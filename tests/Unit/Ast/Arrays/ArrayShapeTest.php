@@ -9,10 +9,12 @@ use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyValue;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ListPart;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\OpaqueKind;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\OpaquePart;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeArm;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeKey;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeSignature;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeWide;
 use PhpParser\Node\Expr\Variable;
+use Workbench\App\Models\User;
 
 /**
  * A presence as `[optional, absent, removed]`.
@@ -195,6 +197,20 @@ describe('ArrayShape', function () {
         'a list part beside an int key' => [new ArrayShape([shapeKey('0')], list: shapeListPart()), Certainty::Maybe],
         'a list part beside unread keys' => [new ArrayShape(wide: new ShapeWide(holdsUnreadKeys: true), list: shapeListPart()), Certainty::Maybe],
     ]);
+});
+
+it('takes other arms and keeps every other field', function () {
+    $extras = new KeyValue(['type' => 'string', 'optional' => false, 'description' => '']);
+    $part = new OpaquePart(new Variable('rest'), OpaqueKind::UnreadSpread);
+    $wide = new ShapeWide(holdsUnreadKeys: true);
+    $list = shapeListPart();
+    $arm = new ShapeArm(['fqcn' => User::class, 'isModel' => true, 'isCollection' => false]);
+    $shape = new ArrayShape([shapeKey('a', new KeyPresence(true, true, false))], $extras, [$part], true, $wide, ['a'], list: $list);
+    $armed = $shape->withArms([$arm]);
+
+    expect($armed->arms)->toBe([$arm])
+        ->and([$armed->entries, $armed->extras, $armed->opaque, $armed->nonEmptyProof, $armed->wide, $armed->presentUnlessEmpty, $armed->list])
+        ->toBe([$shape->entries, $extras, [$part], true, $wide, ['a'], $list]);
 });
 
 it('answers each certainty by its own predicate', function (Certainty $certainty, array $answers) {

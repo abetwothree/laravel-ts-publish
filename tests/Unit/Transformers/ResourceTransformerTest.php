@@ -1475,7 +1475,7 @@ describe('ResourceTransformer with CommentComposedResource — top-level spreads
             ->and($names)->toContain('title')   // from PostResource
             ->and($names)->toContain('email')   // from User::toArray()
             // from Post::tags()->toArray() — an index signature, not a named key: spreading a
-            // collection renumbers its elements 0..n, the same shape buildSpreadArmTypes() wraps
+            // collection renumbers its elements 0..n, the same shape ShapePrinter::armPrints() wraps
             // as `Record<number, Tag>` for the identical spread one level down inside an inline array.
             ->and($properties['[key: number]']['type'])->toBe('Tag');
     });

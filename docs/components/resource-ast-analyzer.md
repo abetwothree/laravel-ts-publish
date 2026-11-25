@@ -705,7 +705,7 @@ Each arm is `Omit<>`'d against every explicit key and every later arm's `keyof`.
 later write win, while TypeScript's `&` intersects both and makes a disagreeing key `never`. Three rules follow:
 
 - **The subtraction is unconditional**: `Omit<T, K>` does not require `K extends keyof T`, so
-  `buildSpreadArmTypes()` needs only a later arm's name, never its shape.
+  `ShapePrinter::armPrints()` needs only a later arm's name, never its shape.
 - **A collection arm is never subtracted, and never subtracts**: its keys are indexes, and every other key is a
   string. The one collision left is a numeric key beside it: the arm keeps
   `[...$members->toArray(), '0' => true]` as `Record<number, User> & { "0": boolean }`, and the publisher's
@@ -854,7 +854,7 @@ publishes each. A JSON:API resource is its document ([above](#jsonapi-resources)
 `StaticCallHandler` types a method called on `new self($x)`, `self::make($x)` or a chain of them. A method that returns
 the same instance keeps the receiver's type, the wrapped value's `| null` included, plus `| null` for a nullable return.
 It says so with a native `static`, `self` or the class name, or with a docblock `@return $this`. Otherwise the method
-body is the payload. `spreadAnalysis()` analyzes it, and `BuildsInlineObjectTypes::buildInlineObjectType()` flattens it.
+body is the payload. `spreadAnalysis()` analyzes it, and `InlineObjectResult::of()` prints it.
 An empty analysis declines, since `{}` would claim the payload has no keys. Either way the method is the one PHP calls
 from the body: the declaring class's own private one on an instance of it or a subclass, over a public namesake, else
 the receiver's (`AnalysisScope::memberClassOf()`).
@@ -901,7 +901,7 @@ A numeric key goes through two layers:
   value as an array, so a delegated or spread model drops it there (`ModelAttributeResolver::serializesAsArray()`). A
   union carries it when each arm that holds an object literal or a `Record<number, …>`
   (`TsTypeShape::holdsKeyedObject()`) does, since the re-index rewrites no other arm. So does an inline literal with a
-  key that is not a number and no spread, when each member holding one does (`InlineObjectResult::keepsMemberKeys()`):
+  key that is not a number and no spread, when each member holding one does (`ShapePrinter::keepsMemberKeys()`):
   the filter keeps a named key's keys.
 
 `DepotTierResource` and its preserve-keys subclass `DepotTierKeyedResource` pin both layers.
@@ -1113,7 +1113,7 @@ and `whenNull()` ones.
 Three more rules keep each FQCN beside its own token:
 
 - **Inline members keep their own arms**: `ThisPropertyHandler` carries a multi-class accessor's FQCNs through
-  `ValueResult::withAttributeChannels()`. `InlineObjectResult` walks members in order, taking each member's
+  `ValueResult::withAttributeChannels()`. `ShapePrinter` walks members in order, taking each member's
   `inlineModelFqcns` over the self-keyed `modelFqcns` map. `WarehouseResource::$probe_nested` pins it.
 - **An overriding key clears its parent's channels**: when a key overrides a spread parent's key,
   `analyzeReturnArray()` clears every channel for it through `MethodAnalysis::forgetChannels()`, the inline ones

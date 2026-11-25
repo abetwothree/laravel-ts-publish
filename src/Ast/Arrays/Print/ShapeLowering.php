@@ -12,6 +12,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\OpaqueKind;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\OpaquePart;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeArm;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeKey;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeSignature;
 
 /**
  * Writes a shape into the analysis publishers read: each entry a row in its order, each value's channels under its
@@ -186,6 +187,37 @@ final class ShapeLowering
         $target->nestedResources = array_replace($target->nestedResources, $value->embedded['nestedResources'] ?? []);
         $target->directEnumFqcns = array_replace($target->directEnumFqcns, $value->embedded['directEnumFqcns'] ?? []);
         $target->modelFqcns = array_replace($target->modelFqcns, $value->embedded['modelFqcns'] ?? []);
+    }
+
+    /**
+     * The row an entry lowers to, as into() writes it.
+     *
+     * @return AnalyzedProperty
+     */
+    public static function rowOf(ShapeKey|ShapeSignature $entry): array
+    {
+        return $entry instanceof ShapeKey
+            ? self::row($entry->name, $entry->value, $entry->presence)
+            : self::row($entry->pattern, $entry->value, null);
+    }
+
+    /**
+     * One name-keyed queue map as into() writes it, in the order the shape keeps: each entry's queue under its name.
+     *
+     * @param  'inlineEnumResourceFqcns'|'wrappedEnums'  $map
+     * @return array<array-key, list<class-string>>
+     */
+    public static function queueMap(ArrayShape $shape, string $map): array
+    {
+        $named = [];
+
+        foreach ($shape->entries as $entry) {
+            if (isset($entry->value->channels[$map])) {
+                $named[$entry instanceof ShapeKey ? $entry->name : $entry->pattern] = $entry->value->channels[$map];
+            }
+        }
+
+        return self::ordered($shape->wide->order[$map] ?? [], $shape->wide->loose[$map] ?? [], $named);
     }
 
     /**

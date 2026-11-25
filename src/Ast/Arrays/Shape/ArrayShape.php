@@ -51,6 +51,19 @@ final readonly class ArrayShape
     }
 
     /**
+     * The same array, printed beside other arms.
+     *
+     * @param  list<ShapeArm>  $arms
+     */
+    public function withArms(array $arms): self
+    {
+        return new self(
+            $this->entries, $this->extras, $this->opaque, $this->nonEmptyProof, $this->wide, $this->presentUnlessEmpty, $arms,
+            $this->list,
+        );
+    }
+
+    /**
      * Whether the array holds a key: yes where the last entry of its name, the one MethodAnalysis::sliceOf() reads,
      * sends it on every path; no only where a sealed shape lacks it.
      */

@@ -57,6 +57,8 @@ classes, the read flags, the flat type alias, variants and each channel map's or
   warns of it (`plus-union`); Inertia's join keeps such a key `unknown`.
 - **Who reads it.** [`ShapeLowering::into()`](../../src/Ast/Arrays/Print/ShapeLowering.php) writes a shape back into
   the `MethodAnalysis` publishers read; `BranchJoin::joinInto()` lifts its branches, joins and lowers them.
+  [`ShapePrinter::inline()`](../../src/Ast/Arrays/Print/ShapePrinter.php) prints one as the inline object type it
+  publishes, from the shapes `InlineObjectResult::of()` lifts, the gap mode read once.
 - **The per-key join.** [`KeyValue::joined()`](../../src/Ast/Arrays/Shape/KeyValue.php) joins one key's values across
   branches: their union and slots, the cast they agree on, their classes split or read by class, and their presence
   through `KeyPresence::join()`. `ShapeJoin::exclusive()` calls it per key, and `ShapeJoin::value()` for a literal's
@@ -69,7 +71,9 @@ classes, the read flags, the flat type alias, variants and each channel map's or
 - **Print rules.** `Arrays/Print` is their home. `ShapeLowering` holds the top-level one: entries become rows, extras
   and the walk's opaque parts become `holdsUnreadKeys` (`folded()`), a literal's opaque parts leave the flags its fold
   set, a list part becomes `holdsUnnamedKeys`, and the arms become the analysis's spread arms. No field holds the
-  never-empty proof or the keys sent unless the array is `[]`.
+  never-empty proof or the keys sent unless the array is `[]`. `ShapePrinter` holds the inline object's as ordered
+  private steps (P1–P3, P10), each arm's text and queue entries built in one pass; its `arms()` (P4) joins a literal's
+  maps into one arm and drops a map its keys do not fit, called from `LiteralWrites::build()`.
 - **The guard.** `BranchJoin::joinInto()`, `LiteralWrites::applyTo()`, `ArrayUnion::plusAnalyses()` and the walk hand
   each analysis to the `ShapeObserver`. The package binds `NullShapeObserver`; `tests/Pest.php` binds
   `RoundTripShapeObserver`, which lifts, lowers and fails on any field that differs, for `tests/Unit/Analyzers`,

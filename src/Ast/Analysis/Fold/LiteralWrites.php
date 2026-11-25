@@ -11,23 +11,20 @@ use AbeTwoThree\LaravelTsPublish\Ast\Analysis\MethodAnalysis;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Ops\JoinOptions;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Ops\ShapeJoin;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Print\ShapeLowering;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Print\ShapePrinter;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ArrayShape;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyPresence;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyValue;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\OpaqueKind;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\OpaquePart;
-use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeArm;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeKey;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeObserver;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeSignature;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeWide;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionHandler;
-use AbeTwoThree\LaravelTsPublish\Ast\Values\InlineObjectResult;
 use AbeTwoThree\LaravelTsPublish\Ast\Values\ObjectMembers;
 use AbeTwoThree\LaravelTsPublish\Ast\Values\ValueResult;
 use AbeTwoThree\LaravelTsPublish\Facades\JsEmitter;
-use AbeTwoThree\LaravelTsPublish\Facades\TsTypeString;
-use AbeTwoThree\LaravelTsPublish\Support\TsTypeShape;
 use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\VisibleGaps;
 use LogicException;
 use PhpParser\Node;
@@ -45,13 +42,9 @@ use PhpParser\Node;
  * @phpstan-import-type ValueExpressionResult from ExpressionHandler
  * @phpstan-import-type KeyedValues from ObjectMembers
  * @phpstan-import-type PrintedArm from LiteralArms
- * @phpstan-import-type MapArm from ShapeArm
- * @phpstan-import-type InlineSpreadArm from InlineObjectResult
- * @phpstan-import-type ObjectSpreadArm from InlineObjectResult
  *
  * @phpstan-type Source = array{analysis: MethodAnalysis}|array{value: ValueExpressionResult}
  * @phpstan-type OrderEntry = array{key: string}|array{signature: int, name: string}
- * @phpstan-type PrintedMapArm = array{arm: InlineSpreadArm|ObjectSpreadArm, map: MapArm}
  * @phpstan-type ReplayedValues = array<array-key, ValueExpressionResult|null>
  *
  * @internal
@@ -358,92 +351,7 @@ final class LiteralWrites
             readsCompletely: $wide->readsCompletely,
             holdsUnreadKeys: $wide->holdsUnreadKeys,
             holdsUnnamedKeys: $wide->holdsUnnamedKeys,
-        ), arms: array_values(array_map(
-            static fn (array $arm): ShapeArm => new ShapeArm($arm['arm'], $arm['map']),
-            array_filter(
-                $this->joinedArms(),
-                static fn (array $arm): bool => $arm['map'] === null || ! $arm['map']['checksKeys']
-                    || self::keysFitMapValue($types, $arm['map']['value']['type']),
-            ),
-        )));
-    }
-
-    /**
-     * One map's arm for several map spreads: their values joined in one union, so a class two of them hold is one
-     * member, and an `unknown` one leaves the value unknown.
-     *
-     * @param  non-empty-list<PrintedMapArm>  $maps
-     * @return PrintedArm
-     */
-    private static function joinedMaps(array $maps): array
-    {
-        $values = array_map(self::mapValue(...), $maps);
-        $value = array_any($values, static fn (array $value): bool => $value['type'] === 'unknown')
-            ? ValueResult::unknown()
-            : ValueResult::unionResults($values);
-        $type = 'Record<string, '.$value['type'].'>';
-
-        // The joined map stands where the last map does, after another item, so every key must fit its value.
-        return [
-            'arm' => ['type' => $type, 'result' => [...$value, 'type' => $type]],
-            'map' => ['value' => $value, 'checksKeys' => true, 'mayBeEmpty' => false],
-        ];
-    }
-
-    /**
-     * A map arm's value, with the custom imports and carried classes its spread carries, which the arm's text needs.
-     *
-     * @param  PrintedMapArm  $arm
-     * @return ValueExpressionResult
-     */
-    private static function mapValue(array $arm): array
-    {
-        $value = $arm['map']['value'];
-        $spread = $arm['arm']['result'] ?? null;
-
-        if (isset($spread['customImports'])) {
-            $value['customImports'] = $spread['customImports'];
-        }
-
-        if (isset($spread['carriedFqcns'])) {
-            $value['carriedFqcns'] = $spread['carriedFqcns'];
-        }
-
-        return $value;
-    }
-
-    /**
-     * Whether every named key the literal publishes fits a map's value, a literal fitting its primitive: no `Omit<>`
-     * can drop a key from the map's signature, so a key it does not fit would read as the map's value.
-     *
-     * @param  array<array-key, string>  $types  each key's type, by name
-     */
-    private static function keysFitMapValue(array $types, string $mapValue): bool
-    {
-        $fits = TsTypeString::splitTopLevelUnion(VisibleGaps::stripped($mapValue)[0]);
-
-        if (in_array('unknown', $fits, true)) {
-            return true;
-        }
-
-        foreach ($types as $name => $type) {
-            $arms = JsEmitter::isIndexSignatureKey((string) $name) ? [] : TsTypeString::splitTopLevelUnion(VisibleGaps::stripped($type)[0]);
-
-            foreach ($arms as $arm) {
-                $primitive = match (true) {
-                    $arm === 'true' || $arm === 'false' => 'boolean',
-                    is_numeric($arm) => 'number',
-                    TsTypeShape::isScalar($arm) && ! in_array($arm, ['number', 'string', 'boolean'], true) => 'string',
-                    default => $arm,
-                };
-
-                if (! in_array($arm, $fits, true) && ! in_array($primitive, $fits, true)) {
-                    return false;
-                }
-            }
-        }
-
-        return true;
+        ), arms: ShapePrinter::arms($this->arms, $types));
     }
 
     /**
@@ -457,40 +365,6 @@ final class LiteralWrites
         unset($result['customImports'], $result['carriedFqcns']);
 
         return $result;
-    }
-
-    /**
-     * The recorded arms with every map's taken into the last map's, in its place: `keyof` a map is every key, so the
-     * print would keep the last map alone, though a key an earlier map wrote holds either map's value.
-     *
-     * A map that may be `[]` prints only joined into a map that is not: printed alone, its signature would also cover
-     * the keys of a resource's arm beside it.
-     *
-     * @return array<int, PrintedArm>
-     */
-    private function joinedArms(): array
-    {
-        $maps = [];
-
-        foreach ($this->arms as $index => $arm) {
-            if ($arm['map'] !== null) {
-                $maps[$index] = $arm;
-            }
-        }
-
-        if (array_all($maps, static fn (array $map): bool => $map['map']['mayBeEmpty'])) {
-            return array_diff_key($this->arms, $maps);
-        }
-
-        if (count($maps) < 2) {
-            return $this->arms;
-        }
-
-        $arms = array_diff_key($this->arms, $maps);
-        $arms[(int) array_key_last($maps)] = self::joinedMaps(array_values($maps));
-        ksort($arms);
-
-        return $arms;
     }
 
     /**
