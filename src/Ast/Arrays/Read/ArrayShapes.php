@@ -8,6 +8,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Analysis\MethodAnalysis;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ArrayShape;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyPresence;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyValue;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeArm;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeKey;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeSignature;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeWide;
@@ -51,10 +52,9 @@ final class ArrayShapes
             flatTypeAlias: $analysis->flatTypeAlias,
             flatTypeAliasFqcn: $analysis->flatTypeAliasFqcn,
             variants: $analysis->variants,
-            spreadArms: $analysis->spreadArms(),
             order: $order,
             loose: $loose,
-        ));
+        ), arms: array_map(static fn (array $arm): ShapeArm => new ShapeArm($arm), $analysis->spreadArms()));
     }
 
     /**

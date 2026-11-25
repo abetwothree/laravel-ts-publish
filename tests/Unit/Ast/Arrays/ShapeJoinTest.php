@@ -13,8 +13,10 @@ use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ArrayShape;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\Certainty;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyPresence;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyValue;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ListPart;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\OpaqueKind;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\OpaquePart;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeArm;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeKey;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeSignature;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeWide;
@@ -51,6 +53,16 @@ function joinShape(array $keys, ?string $extras = null, ShapeWide $wide = new Sh
     }
 
     return new ArrayShape($entries, $extras === null ? null : joinTypeValue($extras), wide: $wide);
+}
+
+/**
+ * A shape holding only a list part of the given element type, which leaves $next as its next auto indexes.
+ *
+ * @param  list<int>|null  $next
+ */
+function joinListShape(string $element, ?array $next): ArrayShape
+{
+    return new ArrayShape(list: new ListPart(joinTypeValue($element), $next));
 }
 
 /**
@@ -239,14 +251,13 @@ it('keeps each branch\'s empty path through the untyped fill a dropping join rea
 });
 
 it('carries no arm and keeps a lone branch\'s wide data', function () {
-    $wide = new ShapeWide(
-        customImports: ['@/x' => ['X']],
-        flatTypeAlias: 'Xs',
-        spreadArms: [['fqcn' => User::class, 'isModel' => true, 'isCollection' => false]],
-    );
-    $joined = ShapeJoin::exclusive([joinShape(['a' => 'number'], wide: $wide)], new JoinOptions);
+    $branch = joinShape(['a' => 'number'], wide: new ShapeWide(customImports: ['@/x' => ['X']], flatTypeAlias: 'Xs'));
+    $armed = new ArrayShape($branch->entries, wide: $branch->wide, arms: [
+        new ShapeArm(['fqcn' => User::class, 'isModel' => true, 'isCollection' => false]),
+    ]);
+    $joined = ShapeJoin::exclusive([$armed], new JoinOptions);
 
-    expect($joined->wide->spreadArms)->toBe([])
+    expect($joined->arms)->toBe([])
         ->and($joined->wide->customImports)->toBe(['@/x' => ['X']])
         ->and($joined->wide->flatTypeAlias)->toBe('Xs');
 });
@@ -386,3 +397,15 @@ it('orders each channel map as its branches first hold a key, and keeps an entry
     expect($joined->wide->order)->toBe(['modelFqcns' => ['b', 'a', 'x']])
         ->and($joined->wide->loose)->toBe(['modelFqcns' => ['x' => Post::class]]);
 });
+
+it('joins the branches\' list parts, keeping the next index only where every branch has one and all agree', function (Closure $branches, ?string $element, ?array $next) {
+    $joined = ShapeJoin::exclusive($branches(), new JoinOptions);
+
+    expect($joined->list?->element->type())->toBe($element)
+        ->and($joined->list?->next)->toBe($next);
+})->with([
+    'agreeing branches' => [fn () => [joinListShape('number', [2]), joinListShape('string', [2])], 'number | string', [2]],
+    'branches apart' => [fn () => [joinListShape('number', [1]), joinListShape('string', [2])], 'number | string', null],
+    'a branch with none' => [fn () => [joinListShape('number', [2]), joinShape([])], 'number', null],
+    'no branch with one' => [fn () => [joinShape([]), joinShape(['k' => 'number'])], null, null],
+]);

@@ -6,6 +6,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ArrayShape;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\Certainty;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyPresence;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyValue;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ListPart;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\OpaqueKind;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\OpaquePart;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeKey;
@@ -37,6 +38,14 @@ function shapeKey(string $name, KeyPresence $presence = new KeyPresence): ShapeK
 function shapeSignature(): ShapeSignature
 {
     return new ShapeSignature('[key: string]', new KeyValue(['type' => 'number | undefined', 'optional' => false, 'description' => '']));
+}
+
+/**
+ * A list part of numbers, which leaves 2 as the next auto index.
+ */
+function shapeListPart(): ListPart
+{
+    return new ListPart(new KeyValue(['type' => 'number', 'optional' => false, 'description' => '']), [2]);
 }
 
 describe('KeyPresence', function () {
@@ -154,6 +163,7 @@ describe('ArrayShape', function () {
         'an opaque part' => [new ArrayShape([shapeKey('a')], opaque: [new OpaquePart(new Variable('rest'), OpaqueKind::UnreadSpread)]), false],
         'unread keys' => [new ArrayShape([shapeKey('a')], wide: new ShapeWide(holdsUnreadKeys: true)), false],
         'unnamed keys' => [new ArrayShape([shapeKey('a')], wide: new ShapeWide(holdsUnnamedKeys: true)), false],
+        'a list part' => [new ArrayShape([shapeKey('a')], list: shapeListPart()), false],
     ]);
 
     it('derives whether it holds a key from its entries and its stored proof', function (ArrayShape $shape, Certainty $nonEmpty) {
@@ -165,6 +175,7 @@ describe('ArrayShape', function () {
         'a map a guard proves holds a key' => [new ArrayShape([shapeSignature()], nonEmptyProof: true), Certainty::Yes],
         'that map once an unset() drops the proof' => [new ArrayShape([shapeSignature()]), Certainty::Maybe],
         'no entry beside unread keys' => [new ArrayShape(wide: new ShapeWide(holdsUnreadKeys: true)), Certainty::Maybe],
+        'a list part that may hold no element' => [new ArrayShape(list: shapeListPart()), Certainty::Maybe],
     ]);
 
     it('is no list where a key PHP stores as a string is sent on every path', function (ArrayShape $shape, Certainty $isList) {
@@ -174,6 +185,15 @@ describe('ArrayShape', function () {
         'a numeric string PHP keeps a string' => [new ArrayShape([shapeKey('1.5')]), Certainty::No],
         'a string key that may be missing' => [new ArrayShape([shapeKey('a', new KeyPresence(true, true, false))]), Certainty::Maybe],
         'an int key' => [new ArrayShape([shapeKey('0')]), Certainty::Maybe],
+        'a list part beside a string key' => [new ArrayShape([shapeKey('a')], list: shapeListPart()), Certainty::No],
+    ]);
+
+    it('is a list where a list part from index 0 alone holds its keys', function (ArrayShape $shape, Certainty $isList) {
+        expect($shape->isList())->toBe($isList);
+    })->with([
+        'a list part alone' => [new ArrayShape(list: shapeListPart()), Certainty::Yes],
+        'a list part beside an int key' => [new ArrayShape([shapeKey('0')], list: shapeListPart()), Certainty::Maybe],
+        'a list part beside unread keys' => [new ArrayShape(wide: new ShapeWide(holdsUnreadKeys: true), list: shapeListPart()), Certainty::Maybe],
     ]);
 });
 

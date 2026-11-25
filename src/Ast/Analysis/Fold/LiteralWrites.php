@@ -11,9 +11,16 @@ use AbeTwoThree\LaravelTsPublish\Ast\Analysis\MethodAnalysis;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Ops\JoinOptions;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Ops\ShapeJoin;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Print\ShapeLowering;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ArrayShape;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyPresence;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyValue;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\OpaqueKind;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\OpaquePart;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeArm;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeKey;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeObserver;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeSignature;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeWide;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionHandler;
 use AbeTwoThree\LaravelTsPublish\Ast\Values\InlineObjectResult;
 use AbeTwoThree\LaravelTsPublish\Ast\Values\ObjectMembers;
@@ -27,8 +34,9 @@ use PhpParser\Node;
 
 /**
  * The key writes of one array literal, held apart from the analysis they become: the item loop records each item's
- * keys here in item order, and applyTo() folds them (LiteralFold) and writes each key once, with the classes and
- * casts of every value it can send, beside the spreads a nested literal's print keeps as arms.
+ * keys here in item order, and build() folds them (LiteralFold) into a shape holding each key once, with the classes
+ * and casts of every value it can send, beside the spreads a nested literal's print keeps as arms and the site of each
+ * item that brings keys no name names. applyTo() lowers that shape into an analysis.
  *
  * A source is what one write's value comes from: a keyed item's value, a spread member's, or the analysis a helper,
  * a parent, a filter, an arm or a merge call reads as. A signature entry is one more runtime key, never folded, and
@@ -37,7 +45,7 @@ use PhpParser\Node;
  * @phpstan-import-type ValueExpressionResult from ExpressionHandler
  * @phpstan-import-type KeyedValues from ObjectMembers
  * @phpstan-import-type PrintedArm from LiteralArms
- * @phpstan-import-type MapArm from LiteralArms
+ * @phpstan-import-type MapArm from ShapeArm
  * @phpstan-import-type InlineSpreadArm from InlineObjectResult
  * @phpstan-import-type ObjectSpreadArm from InlineObjectResult
  *
@@ -61,6 +69,9 @@ final class LiteralWrites
 
     /** @var list<PrintedArm> the spreads the literal's print keeps as arms, in item order */
     private array $arms = [];
+
+    /** @var list<OpaquePart> each item that brings keys no name names, in item order */
+    private array $opaque = [];
 
     /** @var list<OrderEntry> each key's first write and each signature entry, in item order */
     private array $order = [];
@@ -99,13 +110,17 @@ final class LiteralWrites
      * that analysis's row says. Its signature entries keep their place unfolded, and its flags, custom imports and
      * carried classes reach the literal as merge() hands them on.
      *
-     * The item loop records a helper's, a parent's, a model filter's, an arm's and a merge call's analysis here.
+     * The item loop records a helper's, a parent's, a model filter's, an arm's and a merge call's analysis here. One
+     * that may hold keys no name names, or a merge no rule reads, records an opaque part at $site, else at the literal.
      */
-    public function record(MethodAnalysis $source, int $position, bool $fromMerge = false): void
+    public function record(MethodAnalysis $source, int $position, bool $fromMerge = false, ?Node $site = null): void
     {
+        $unreadMerge = $fromMerge && ! $source->readsCompletely;
+
         // A merge of a value no rule reads is read as no key, though filter() lifts whatever keys it sends.
-        if ($source->holdsUnnamedKeys || $source->holdsUnreadKeys || ($fromMerge && ! $source->readsCompletely)) {
+        if ($source->holdsUnnamedKeys || $source->holdsUnreadKeys || $unreadMerge) {
             $this->writeAnyKey($fromMerge);
+            $this->holdOpaque($site ?? $this->literal, $unreadMerge ? OpaqueKind::UnreadMerge : OpaqueKind::OpenValue);
         }
 
         $index = $this->addSource(['analysis' => $source]);
@@ -208,11 +223,13 @@ final class LiteralWrites
     }
 
     /**
-     * Mark that the literal holds a key no name names, as an unread spread or an unnamed key leaves it.
+     * Mark that the literal holds a key no name names, as an unread spread, an open value or an unnamed key leaves it,
+     * and record the item's opaque part at $site, else at the literal.
      */
-    public function holdUnnamedKeys(): void
+    public function holdUnnamedKeys(?Node $site = null, OpaqueKind $kind = OpaqueKind::UnreadSpread): void
     {
         $this->writeAnyKey();
+        $this->holdOpaque($site ?? $this->literal, $kind);
         $this->wide->holdsUnnamedKeys = true;
     }
 
@@ -280,11 +297,8 @@ final class LiteralWrites
     }
 
     /**
-     * Fold the recorded writes and write each key once into an empty analysis, in the order the keys were first
-     * written: its value joined from every source the fold says it can send, its presence the fold's. The arms its
-     * print keeps go beside them (MethodAnalysis::spreadArms()).
-     *
-     * $liftsMerges is Reading::filtersBodyOf() for the body the literal is in, read at the call site.
+     * Lower the literal's shape (build()) into an empty analysis, the arms its print keeps beside its keys
+     * (MethodAnalysis::spreadArms()).
      */
     public function applyTo(MethodAnalysis $target, bool $liftsMerges): void
     {
@@ -292,11 +306,29 @@ final class LiteralWrites
             throw new LogicException('applyTo() writes each key once, into an analysis that holds none.');
         }
 
-        $folded = LiteralFold::fold($this->writes, $liftsMerges);
+        ShapeLowering::into($target, $this->build($liftsMerges));
+        resolve(ShapeObserver::class)->observed($target);
+    }
 
-        foreach ($this->order as $entry) {
+    /**
+     * The literal's shape: each key written once, in the order the keys were first written, its value joined from
+     * every source the fold says it can send and its presence the fold's; each signature entry where it stood; the
+     * arms its print keeps, a map's only where every key it writes fits the map's value; and each item's opaque part.
+     *
+     * $liftsMerges is Reading::filtersBodyOf() for the body the literal is in, read at the call site.
+     */
+    public function build(bool $liftsMerges): ArrayShape
+    {
+        $folded = LiteralFold::fold($this->writes, $liftsMerges);
+        [$signatures, $laid] = $this->signatures();
+        $rows = $signatures->properties;
+        $entries = [];
+
+        foreach ($this->order as $at => $entry) {
             if (isset($entry['signature'])) {
-                $this->writeSignature($target, $entry['signature'], $entry['name']);
+                foreach (array_splice($rows, 0, $laid[$at]) as $row) {
+                    $entries[] = new ShapeSignature($row['name'], KeyValue::of($signatures, $row));
+                }
 
                 continue;
             }
@@ -305,22 +337,35 @@ final class LiteralWrites
 
             if ($key !== null && $key->sources !== []
                 && ! array_all($key->sources, fn (int $source): bool => isset($this->armSources[$source]))) {
-                $this->writeKey($target, $entry['key'], $key);
+                $presence = new KeyPresence($key->optional, $key->absent, $key->removed);
+                $value = $this->keyValue($entry['key'], $key)->withPresence($presence);
+                $entries[] = new ShapeKey($entry['key'], $value, $presence);
             }
         }
 
-        $target->merge($this->wide);
+        $types = [];
+
+        foreach ($entries as $entry) {
+            $types[$entry instanceof ShapeKey ? $entry->name : $entry->pattern] = $entry->value->type();
+        }
+
+        $wide = $this->wide;
+
         // The keys before a map's spread joined the map's value, which the arm's signature would narrow back.
-        $target->setSpreadArms(array_values(array_map(
-            static fn (array $arm): array => $arm['arm'],
+        return new ArrayShape($entries, opaque: $this->opaque, wide: new ShapeWide(
+            customImports: $wide->customImports,
+            carried: $wide->carried,
+            readsCompletely: $wide->readsCompletely,
+            holdsUnreadKeys: $wide->holdsUnreadKeys,
+            holdsUnnamedKeys: $wide->holdsUnnamedKeys,
+        ), arms: array_values(array_map(
+            static fn (array $arm): ShapeArm => new ShapeArm($arm['arm'], $arm['map']),
             array_filter(
                 $this->joinedArms(),
                 static fn (array $arm): bool => $arm['map'] === null || ! $arm['map']['checksKeys']
-                    || self::keysFitMapValue($target, $arm['map']['value']['type']),
+                    || self::keysFitMapValue($types, $arm['map']['value']['type']),
             ),
         )));
-
-        resolve(ShapeObserver::class)->observed($target);
     }
 
     /**
@@ -368,10 +413,12 @@ final class LiteralWrites
     }
 
     /**
-     * Whether every named key an analysis publishes fits a map's value, a literal fitting its primitive: no `Omit<>`
+     * Whether every named key the literal publishes fits a map's value, a literal fitting its primitive: no `Omit<>`
      * can drop a key from the map's signature, so a key it does not fit would read as the map's value.
+     *
+     * @param  array<array-key, string>  $types  each key's type, by name
      */
-    private static function keysFitMapValue(MethodAnalysis $analysis, string $mapValue): bool
+    private static function keysFitMapValue(array $types, string $mapValue): bool
     {
         $fits = TsTypeString::splitTopLevelUnion(VisibleGaps::stripped($mapValue)[0]);
 
@@ -379,7 +426,7 @@ final class LiteralWrites
             return true;
         }
 
-        foreach (array_column($analysis->properties, 'type', 'name') as $name => $type) {
+        foreach ($types as $name => $type) {
             $arms = JsEmitter::isIndexSignatureKey((string) $name) ? [] : TsTypeString::splitTopLevelUnion(VisibleGaps::stripped($type)[0]);
 
             foreach ($arms as $arm) {
@@ -486,6 +533,16 @@ final class LiteralWrites
     }
 
     /**
+     * Record the opaque part an item brings at its site; a fold built by hand, with no literal or site, records none.
+     */
+    private function holdOpaque(?Node $site, OpaqueKind $kind): void
+    {
+        if ($site !== null) {
+            $this->opaque[] = new OpaquePart($site, $kind);
+        }
+    }
+
+    /**
      * The index of a key's one write, where a keyed item writes it under its own name and nothing else may write it.
      */
     private function soleWrite(string $name): ?int
@@ -526,55 +583,64 @@ final class LiteralWrites
     }
 
     /**
-     * Write one folded key once: its one source's row and maps, or every source's joined.
+     * One folded key's value: its one source's value or row, or every source's joined.
      */
-    private function writeKey(MethodAnalysis $target, string $name, FoldedKey $key): void
+    private function keyValue(string $name, FoldedKey $key): KeyValue
     {
-        if (count($key->sources) === 1) {
-            $source = $this->sources[$key->sources[0]];
-
-            if (isset($source['value'])) {
-                $target->addProperty($name, self::withoutWide($source['value']));
-            } else {
-                $target->appendSlice($source['analysis']->sliceOf($name), keepsHeldObjects: false);
-            }
-        } else {
-            $target->appendSlice($this->joinedSlice($name, $key->sources), keepsHeldObjects: false);
+        if (count($key->sources) > 1) {
+            return $this->joinedValue($name, $key->sources);
         }
 
-        $last = array_key_last($target->properties);
-
-        if ($last !== null) {
-            $target->properties[$last] = MethodAnalysis::withPresence(
-                $target->properties[$last], $key->optional, $key->absent, $key->removed,
-            );
-        }
-    }
-
-    /**
-     * Write a signature entry where it stood: a keyed item's value, or every row a source holds under the name.
-     */
-    private function writeSignature(MethodAnalysis $target, int $index, string $name): void
-    {
-        $source = $this->sources[$index];
+        $source = $this->sources[$key->sources[0]];
 
         if (isset($source['value'])) {
-            $target->addSignatureEntry($name, self::withoutWide($source['value']));
-
-            return;
+            return KeyValue::ofResult($name, self::withoutWide($source['value']));
         }
 
-        $target->appendSlice($source['analysis']->sliceOf($name), keepsHeldObjects: false);
+        $slice = $source['analysis']->sliceOf($name);
+
+        return KeyValue::of($slice, $slice->properties[0])->withoutHeldObject();
     }
 
     /**
-     * One key's row and maps, joined from each source's value as a branch join joins them (ShapeJoin::value()): the
-     * first source's untyped value kept, as PHP may still send it, and every class kept apart and imported. The caller
-     * sets the fold's presence.
+     * Every signature entry in item order, laid into one analysis as addSignatureEntry() and merge() lay them, so each
+     * entry of a pattern reads the channels the whole pattern shares; beside it, how many entries each item lays.
+     *
+     * @return array{MethodAnalysis, array<int, int>}
+     */
+    private function signatures(): array
+    {
+        $signatures = new MethodAnalysis;
+        $laid = [];
+
+        foreach ($this->order as $at => $entry) {
+            if (! isset($entry['signature'])) {
+                continue;
+            }
+
+            $held = count($signatures->properties);
+            $source = $this->sources[$entry['signature']];
+
+            if (isset($source['value'])) {
+                $signatures->addSignatureEntry($entry['name'], self::withoutWide($source['value']));
+            } else {
+                $signatures->appendSlice($source['analysis']->sliceOf($entry['name']), keepsHeldObjects: false);
+            }
+
+            $laid[$at] = count($signatures->properties) - $held;
+        }
+
+        return [$signatures, $laid];
+    }
+
+    /**
+     * One key's value joined from each source's value as a branch join joins them (ShapeJoin::value()): the first
+     * source's untyped value kept, as PHP may still send it, and every class kept apart and imported. The caller sets
+     * the fold's presence.
      *
      * @param  list<int>  $sources
      */
-    private function joinedSlice(string $name, array $sources): MethodAnalysis
+    private function joinedValue(string $name, array $sources): KeyValue
     {
         $values = [];
 
@@ -593,11 +659,11 @@ final class LiteralWrites
             throw new LogicException('A joined key has a source.');
         }
 
-        $joined = new MethodAnalysis;
-        $value = ShapeJoin::value($values, new JoinOptions(dropsUntypedBranches: true, keepsFirstUntyped: true));
-        $joined->properties = [['name' => $name, ...$value->row]];
-        ShapeLowering::layChannels($joined, $name, $value);
-        resolve(ShapeObserver::class)->observed($joined);
+        $joined = ShapeJoin::value($values, new JoinOptions(dropsUntypedBranches: true, keepsFirstUntyped: true));
+        $slice = new MethodAnalysis;
+        $slice->properties = [['name' => $name, ...$joined->row]];
+        ShapeLowering::layChannels($slice, $name, $joined);
+        resolve(ShapeObserver::class)->observed($slice);
 
         return $this->withDroppedGap($joined, $values);
     }
@@ -608,22 +674,23 @@ final class LiteralWrites
      *
      * @param  list<KeyValue>  $values
      */
-    private function withDroppedGap(MethodAnalysis $joined, array $values): MethodAnalysis
+    private function withDroppedGap(KeyValue $joined, array $values): KeyValue
     {
-        $property = $joined->properties[0] ?? null;
+        $type = $joined->type();
 
-        if ($property === null || $this->literal === null || $this->scope === null || $property['type'] === 'unknown'
+        if ($this->literal === null || $this->scope === null || $type === 'unknown'
             || ! resolve(AnalysisMemo::class)->showsGaps()) {
             return $joined;
         }
 
         $dropped = array_any(array_slice($values, 1), static fn (KeyValue $value): bool => $value->type() === 'unknown');
 
-        if ($dropped) {
-            $id = DroppedUnionArms::gap($this->scope, 'fold-join', $this->literal, $property['type']);
-            $joined->properties[0]['type'] = VisibleGaps::withArm($property['type'], $id);
+        if (! $dropped) {
+            return $joined;
         }
 
-        return $joined;
+        $id = DroppedUnionArms::gap($this->scope, 'fold-join', $this->literal, $type);
+
+        return $joined->retyped(VisibleGaps::withArm($type, $id));
     }
 }

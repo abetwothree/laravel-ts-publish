@@ -2,9 +2,10 @@
 
 [`ArrayShape`](../../src/Ast/Arrays/Shape/ArrayShape.php) is how inference reads one array: entries in first-write
 order (`ShapeKey` for a named key with its `KeyValue` and `KeyPresence`, `ShapeSignature` for an index signature),
-typed string `extras`, `OpaquePart`s that bring keys no name names, and `ShapeWide` for what the array holds beside its
-keys (custom imports, carried classes, the read flags, the flat type alias, variants, a nested literal's spread arms,
-and each channel map's order). See the [ADR](../decisions/2026-11-22-one-array-model.md).
+typed string `extras`, `OpaquePart`s that bring keys no name names, a literal's printed `arms` (`ShapeArm`), a
+`ListPart` for positional elements, and `ShapeWide` for what the array holds beside its keys (custom imports, carried
+classes, the read flags, the flat type alias, variants and each channel map's order). See the
+[ADR](../decisions/2026-11-22-one-array-model.md).
 
 - **Derived answers.** `certainty()`, `isSealed()`, `nonEmpty()` and `isList()` are computed from the entries, never
   stored; only a proof that the array is never empty is stored, and the keys it sends wherever it is not `[]`
@@ -16,7 +17,12 @@ and each channel map's order). See the [ADR](../decisions/2026-11-22-one-array-m
   joined value's row too, since `KeyValue::joined()` joins and compares rows by it.
 - **Who builds it.** [`ArrayShapes::ofAnalysis()`](../../src/Ast/Arrays/Read/ArrayShapes.php) lifts a
   `MethodAnalysis`, `ShapeJoin` joins shapes, [`ShapeWrites`](../../src/Ast/Arrays/Ops/ShapeWrites.php) writes into
-  one, and `ArrayWalk::shape()` gives the walk's.
+  one, `ArrayWalk::shape()` gives the walk's, and
+  [`LiteralWrites::build()`](../../src/Ast/Analysis/Fold/LiteralWrites.php) a literal's fold, which `applyTo()` lowers.
+- **The literal's fold.** Each key is one entry; a pattern's signature entries are laid through `addSignatureEntry()`
+  and `merge()`, so each carries the channels the whole pattern shares, as a lift reads them. An unread source, an
+  unread or open spread and an unnamed key each record an `OpaquePart` at their item, which warns nowhere yet; the fold
+  still sets the read flags itself.
 - **The walk.** [`ArrayWalk`](../../src/Ast/Arrays/Build/ArrayWalk.php) holds the returned-variable walk as an
   `ArrayShape` and lands its whole writes, `+=`, key writes, `??=`, `unset()`s, loosenings and exclusive joins on it,
   with what each path leaves a key holding in `WalkKeyState`; `ReadsReturnedVariables` decides what each statement
@@ -56,14 +62,14 @@ and each channel map's order). See the [ADR](../decisions/2026-11-22-one-array-m
   through `KeyPresence::join()`. `ShapeJoin::exclusive()` calls it per key, and `ShapeJoin::value()` for a literal's
   key with several sources.
 - **The exclusive join.** [`ShapeJoin::exclusive()`](../../src/Ast/Arrays/Ops/ShapeJoin.php) joins shapes field by
-  field, as PHPStan unions constant arrays; its extras and non-empty rules are inert until a builder makes them. A
-  dropping join first reads every write of a key another branch spells unalike as untyped, or as a gap in the gap mode,
-  the one such rule for branches and a fold's sources. The wide data joins as `MethodAnalysis::merge()` merges it, each
-  channel map in merge order.
+  field, as PHPStan unions constant arrays; its extras, list-part and non-empty rules are inert until a builder makes
+  them. A dropping join first reads every write of a key another branch spells unalike as untyped, or as a gap in the
+  gap mode, the one such rule for branches and a fold's sources. The wide data joins as `MethodAnalysis::merge()`
+  merges it, each channel map in merge order.
 - **Print rules.** `Arrays/Print` is their home. `ShapeLowering` holds the top-level one: entries become rows, extras
-  and the walk's opaque parts become `holdsUnreadKeys` (`folded()`), and the spread arms stay as the analysis held
-  them. An opaque kind no rule lowers yet throws rather than vanish, and no field holds the never-empty proof or the
-  keys sent unless the array is `[]`.
+  and the walk's opaque parts become `holdsUnreadKeys` (`folded()`), a literal's opaque parts leave the flags its fold
+  set, a list part becomes `holdsUnnamedKeys`, and the arms become the analysis's spread arms. No field holds the
+  never-empty proof or the keys sent unless the array is `[]`.
 - **The guard.** `BranchJoin::joinInto()`, `LiteralWrites::applyTo()`, `ArrayUnion::plusAnalyses()` and the walk hand
   each analysis to the `ShapeObserver`. The package binds `NullShapeObserver`; `tests/Pest.php` binds
   `RoundTripShapeObserver`, which lifts, lowers and fails on any field that differs, for `tests/Unit/Analyzers`,

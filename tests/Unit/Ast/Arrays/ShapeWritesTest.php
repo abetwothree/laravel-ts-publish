@@ -11,8 +11,10 @@ use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\ArrayShapes;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ArrayShape;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyPresence;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyValue;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ListPart;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\OpaqueKind;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\OpaquePart;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeArm;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeKey;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeSignature;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeWide;
@@ -354,11 +356,34 @@ it('reads a seed\'s, a whole write\'s or a += value\'s extras and opaque parts a
     'an opaque part' => [false, true],
 ]);
 
-it('refuses an opaque part no rule lowers yet, as the lowering does', function () {
+it('reads a literal\'s opaque part as the read flags its fold set, as the lowering does', function () {
     $spread = shapeWriteUnread(['a' => 'plain'], false, true, OpaqueKind::UnreadSpread);
+    $seeded = ShapeWrites::seeded($spread);
+    $merged = ShapeWrites::merged(new ArrayShape, $spread, false);
 
-    expect(fn () => ShapeWrites::seeded($spread))->toThrow(LogicException::class, 'kind UnreadSpread')
-        ->and(fn () => ShapeWrites::merged(new ArrayShape, $spread, false))->toThrow(LogicException::class, 'kind UnreadSpread');
+    expect([$seeded->wide->holdsUnreadKeys, $seeded->wide->readsCompletely])->toBe([false, true])
+        ->and([$merged->wide->holdsUnreadKeys, $merged->wide->readsCompletely])->toBe([false, true]);
+});
+
+it('keeps a shape\'s arms and list part through each write that rebuilds it, and a seed none', function () {
+    $arm = new ShapeArm(['fqcn' => User::class, 'isModel' => true, 'isCollection' => false]);
+    $list = new ListPart(new KeyValue(['type' => 'number', 'optional' => false, 'description' => '']), [1]);
+    $lifted = ArrayShapes::ofAnalysis(shapeWriteAnalysis(['a' => 'plain', 'b' => 'enum']));
+    $shape = new ArrayShape($lifted->entries, wide: $lifted->wide, arms: [$arm], list: $list);
+    $written = [
+        ShapeWrites::withFlags($shape, holdsUnreadKeys: true),
+        ShapeWrites::mapped($shape, 'a', static fn (ShapeKey|ShapeSignature $entry): ShapeKey|ShapeSignature => $entry),
+        ShapeWrites::withoutKeys($shape, ['a']),
+        ShapeWrites::without($shape, 'b'),
+        ShapeWrites::keyWritten($shape, 'c', shapeWriteValues()['plain'], false, new KeyPresence),
+    ];
+
+    foreach ($written as $each) {
+        expect($each->arms)->toBe([$arm])->and($each->list)->toBe($list);
+    }
+
+    expect(ShapeWrites::merged($shape, new ArrayShape, false)->arms)->toBe([$arm])
+        ->and(ShapeWrites::seeded($shape)->arms)->toBe([]);
 });
 
 it('keeps a written shape\'s extras and opaque parts, and no never-empty proof', function (Closure $write) {

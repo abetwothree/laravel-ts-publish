@@ -11,6 +11,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Analysis\Fold\LiteralArms;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\Fold\LiteralWrites;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\Reading;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\UnreadSpreads;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\OpaqueKind;
 use AbeTwoThree\LaravelTsPublish\Ast\Concerns\InspectsAstNodes;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionEngine;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionHandler;
@@ -260,7 +261,7 @@ final class InlineArrayHandler implements ExpressionHandler
         $writes->recordKeys($keys, $result, $position, $printedArm);
 
         if (! $printedArm && self::holdsUnnamedKeys($result)) {
-            $writes->holdUnnamedKeys();
+            $writes->holdUnnamedKeys($value, OpaqueKind::OpenValue);
 
             // The marker opens the host, but only a value that reads open counts, so either mode counts alike.
             if (self::readsOpen($result)) {
