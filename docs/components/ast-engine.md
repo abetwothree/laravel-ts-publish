@@ -933,8 +933,8 @@ see. The exception is a key the method's own `@return` types: there the arm stay
 [visible gap](#visible-gaps), which the docblock types in place, and only what the docblock leaves untyped is left out.
 A method's own returns, a page's renders, a helper's returns read as a value and a closure's returns drop an untyped
 branch too, and a value holding `unknown` one level down where a fully typed value covers it
-([§ Covered values](#covered-values)). A drop there that leaves only a placeholder, `null` and/or `never[]`, keeps the
-key `unknown` and declines a helper's read, so a declaration still fills it, as
+([§ Covered values](#covered-values)). A drop there that leaves only a placeholder, `null`, `never[]` or an object or
+list holding nothing else, keeps the key `unknown` and declines a helper's read, so a declaration still fills it, as
 [ResourceAstAnalyzer § A spread helper drops an untypable branch][spread-branches] explains.
 A list element is not a union arm, since every response carries it: an element no rule types makes the list `unknown[]`.
 An arm left out still makes the union optional when it can be a `MissingValue`. `ValueResult::unionResults()` leaves out
@@ -1034,7 +1034,8 @@ element, an object key by key, where the covering arm requires no key the other 
 and keeps a key the other makes optional optional unless its value is `unknown` alone; any other type only where both
 spell it alike. So only an `unknown` leaf narrows, and the covering arm is never dropped in its place, which could lose
 a key only the other sends. An empty list's `never` element reaches no path, so `never[]` covers no list, and a leaf
-that is only `null` and/or `never[]` reaches none either: like a lone placeholder, it says nothing of the value there.
+that is a placeholder reaches none either: `null`, `never[]`, or an object or list holding nothing else at any depth
+(`ShadowedArms::isPlaceholder()`) says nothing of the value there.
 
 A covered value that a value staying in the join admits whole stays, since dropping it would leave out nothing and its
 warning would name a value still published. The same walk reads that, with the staying value's `unknown` admitting

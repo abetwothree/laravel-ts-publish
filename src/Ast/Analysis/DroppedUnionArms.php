@@ -154,12 +154,12 @@ final class DroppedUnionArms
     }
 
     /**
-     * Whether a type is a placeholder a drop can leave, `null` and/or `never[]` alone, which claims the value is always
-     * null or always empty.
+     * Whether a type is a placeholder a drop can leave, `null`, `never[]` or an object or list of nothing else, which
+     * says nothing of the value it stands for.
      */
     public static function isPlaceholder(string $type): bool
     {
-        return self::placeholder($type) !== null;
+        return ShadowedArms::isPlaceholder(VisibleGaps::aside($type)[0]);
     }
 
     /** How many arms this process has dropped, recording or not; a caller compares two readings. */

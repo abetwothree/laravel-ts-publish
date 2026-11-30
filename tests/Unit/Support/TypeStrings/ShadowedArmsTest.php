@@ -24,6 +24,7 @@ test('of() finds each value a fully typed value covers, beside the first path it
     'one a kept value holding unknown does not admit' => [['{ k: unknown }', '{ a: unknown }', '{ k: number }'], [0 => ['k']]],
     'one only a whole `unknown` admits' => [['{ k: unknown }', 'unknown', '{ k: number }'], [0 => ['k']]],
     'one a kept `Record` of another value type does not admit' => [['{ k: unknown }', 'Record<string, number>', '{ k: number }'], [0 => ['k']]],
+    'an object leaf holding a typed member beside `null`' => [['{ a: unknown }', '{ a: { k: null; n: number } }'], [0 => ['a']]],
 ]);
 
 test('of() keeps a value no fully typed value covers, or one it cannot read', function (array $types) {
@@ -69,6 +70,26 @@ test('of() keeps a value no fully typed value covers, or one it cannot read', fu
     'a leaf only null' => [['{ k: unknown }', '{ k: null }']],
     'a leaf only an empty list' => [['{ items: unknown }', '{ items: never[] }']],
     'a leaf only null or an empty list' => [['{ k: unknown }', '{ k: null | never[] }']],
+    'an object leaf holding only null' => [['{ a: unknown }', '{ a: { k: null } }']],
+    'an object leaf holding only null and an empty list, deeper' => [['{ a: unknown }', '{ a: { b: { k: null; m: never[] } } }']],
+    'a list leaf of objects holding only null' => [['{ rows: unknown }', '{ rows: { k: null }[] }']],
+]);
+
+test('isPlaceholder() reads a type that says nothing of its value, at any depth', function (string $type, bool $placeholder) {
+    expect(ShadowedArms::isPlaceholder($type))->toBe($placeholder);
+})->with([
+    'null' => ['null', true],
+    'an empty list' => ['never[]', true],
+    'both' => ['null | never[]', true],
+    'an object of null' => ['{ k: null }', true],
+    'an object of null and an empty list, nested' => ['{ a: { b: { k: null; m: never[] } } }', true],
+    'a list of objects of null' => ['{ k: null }[]', true],
+    'an object of null or null' => ['({ k: null }) | null', true],
+    'an object with a typed member' => ['{ k: null; n: number }', false],
+    'an object of unknown' => ['{ k: unknown }', false],
+    'an object with no member' => ['{}', false],
+    'a scalar beside null' => ['string | null', false],
+    'a list of numbers' => ['number[]', false],
 ]);
 
 test('namesUnknown() reads the unknown type, not a key or a literal named so', function (string $type, bool $names) {

@@ -122,6 +122,30 @@ final class JoinDropResource extends JoinDropBase
     }
 
     /**
+     * Values no rule types beside values holding only `null` and empty lists, whole or one level down or deeper.
+     */
+    public function placeholderLeaves(): array
+    {
+        if ($this->id > 2) {
+            return [
+                'row' => ['a' => Opaque::value($this->title)],
+                'deep' => ['a' => Opaque::value($this->title)],
+                'whole' => Opaque::value($this->title),
+                'typed' => ['a' => Opaque::value($this->title)],
+                'helper' => $this->nullRow(),
+            ];
+        }
+
+        return [
+            'row' => ['a' => ['k' => null]],
+            'deep' => ['a' => ['b' => ['k' => null, 'm' => []]]],
+            'whole' => ['k' => null],
+            'typed' => ['a' => ['k' => null, 'n' => 1]],
+            'helper' => $this->nullRow(),
+        ];
+    }
+
+    /**
      * A value no rule types, or a typed row.
      */
     private function helper(): array
@@ -213,6 +237,20 @@ final class JoinDropResource extends JoinDropBase
         }
 
         return ['k' => 1];
+    }
+
+    /**
+     * A row whose `a` no rule types, or one whose `a` holds only `null`.
+     */
+    private function nullRow(): array
+    {
+        if ($this->id > 4) {
+            $row = ['a' => Opaque::value($this->title)];
+
+            return $row;
+        }
+
+        return ['a' => ['k' => null]];
     }
 
     /**

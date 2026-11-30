@@ -9,10 +9,10 @@ use AbeTwoThree\LaravelTsPublish\Support\TsTypeShape;
 /**
  * The values of a join that hold `unknown` one level down, where a fully typed value's arm covers them: each arm
  * holding `unknown` at a key path or list element is admitted, `unknown` read as `never`, by an arm of a value holding
- * no `unknown` that names each key it names and reaches each path it leaves `unknown` with more than `null` or
- * `never[]`, so dropping the value narrows only an `unknown` leaf. A value one that stays in the join admits whole is
- * not dropped. Only object literals, lists, parentheses, unions and types naming no `unknown` are read; any other type
- * is never dropped.
+ * no `unknown` that names each key it names and reaches each path it leaves `unknown` with more than a placeholder,
+ * so dropping the value narrows only an `unknown` leaf. A value one that stays in the join admits whole is not
+ * dropped. Only object literals, lists, parentheses, unions and types naming no `unknown` are read; any other type is
+ * never dropped.
  *
  * @phpstan-type TypePath = list<string|null>
  * @phpstan-type KeyedMembers = array<string, array{string, bool}>
@@ -62,6 +62,28 @@ final class ShadowedArms
     {
         return str_contains($type, 'unknown')
             && preg_match('/(?<![\w$.])unknown(?![\w$])(?!\s*\??\s*:)/', TypeScanner::maskLiterals($type)) === 1;
+    }
+
+    /**
+     * Whether a type says nothing of the value it stands for: `null`, `never[]`, or an object or list holding nothing
+     * else at any depth, alone or in a union.
+     */
+    public static function isPlaceholder(string $type): bool
+    {
+        $arms = TsTypeShape::splitTopLevel(self::unwrapped($type), ['|']);
+
+        return array_all($arms, static function (string $arm): bool {
+            $arm = self::unwrapped($arm);
+            $element = TsTypeShape::elementType($arm);
+            $members = $element === null ? self::keyed($arm) : null;
+
+            return match (true) {
+                $arm === 'null', $arm === 'never[]' => true,
+                $element !== null => trim($element) !== 'never' && self::isPlaceholder($element),
+                default => $members !== null && $members !== []
+                    && array_all($members, static fn (array $member): bool => self::isPlaceholder($member[0])),
+            };
+        });
     }
 
     /**
@@ -341,8 +363,8 @@ final class ShadowedArms
 
     /**
      * Whether some arm of a type reaches a path where it can hold a value: a list's element only where it is no
-     * `never`, so `never[]` reaches none, and a leaf only where it is more than `null` and/or `never[]`, which say
-     * nothing of the value the path holds.
+     * `never`, so `never[]` reaches none, and a leaf only where it is no placeholder, which says nothing of the value
+     * the path holds.
      *
      * @param  TypePath  $path
      */
@@ -351,7 +373,7 @@ final class ShadowedArms
         $type = self::unwrapped($type);
 
         if ($path === []) {
-            return array_diff(TsTypeShape::splitTopLevel($type, ['|']), ['null', 'never[]']) !== [];
+            return ! self::isPlaceholder($type);
         }
 
         $arms = TsTypeShape::splitTopLevel($type, ['|']);
