@@ -1299,7 +1299,7 @@ test('a write the walk cannot read keeps the published type and warns of the wri
     'a reference a named callee keeps, before the last whole write (R07)' => [
         '$this->bindRef($d); $d = ["a" => 1]; $d["k"] = "z"; $this->poke();',
         'a: number; k: string',
-        unreadWriteMessage('$this->bindRef($d)', true),
+        unreadWriteMessage('$this->bindRef($d)'),
     ],
     'an & item' => ['$d = ["a" => 1]; $refs = [&$d]; $refs[0]["a"] = "x";', 'a: number', unreadWriteMessage('&$d', true)],
     'an =&' => ['$d = ["a" => 1]; $r = &$d; $r["a"] = "x";', 'a: number', unreadWriteMessage('$r =& $d', true)],
@@ -1321,6 +1321,7 @@ test('a write the published type already admits warns of nothing', function (str
         'k: unknown',
     ],
     'a key-keeping sort' => ['$d = ["a" => 1]; ksort($d);', 'a: number'],
+    'an array_walk() whose callback takes no element by reference' => ['$d = ["a" => 1]; array_walk($d, function ($v) {});', 'a: number'],
     'a callee taking it by value' => ['$d = ["a" => 1]; $this->peek($d);', 'a: number'],
     'a keyless merge call' => ['$d = ["b" => 1, $this->merge(["m" => 1])];', 'b: number; m: number'],
     'a list' => ['$d = [1, 2];', ''],

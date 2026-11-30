@@ -1961,23 +1961,34 @@ trait ReadsReturnedVariables
         }
 
         foreach ($references as $write) {
-            DroppedUnionArms::unreadWrite($scope, $write, $varName, true);
+            DroppedUnionArms::unreadWrite($scope, $write, $varName, ! $write instanceof CallLike);
         }
     }
 
     /**
-     * Whether a call PHP implements leaves the variable it takes by reference holding each key and value it held, as
-     * ksort(), asort() and the sorts beside them do.
+     * Whether a call PHP implements leaves the variable it takes by reference holding each key and value it held: a
+     * key-keeping sort, or array_walk() with a callback that writes no element.
      */
     private function keepsWhatItHolds(Node $write, string $varName): bool
     {
-        $kept = [ByReferenceEffect::KeepsAny, ByReferenceEffect::KeepsObject];
+        if (! $write instanceof CallLike || $write->isFirstClassCallable()) {
+            return false;
+        }
 
-        return $write instanceof CallLike && ! $write->isFirstClassCallable() && array_any(
-            $write->getArgs(),
-            static fn (Arg $arg): bool => $arg->value instanceof Variable && $arg->value->name === $varName
-                && in_array(resolve(ByReferenceArguments::class)->effect($write, $arg->value), $kept, true),
-        );
+        foreach ($write->getArgs() as $arg) {
+            if (! $arg->value instanceof Variable || $arg->value->name !== $varName) {
+                continue;
+            }
+
+            $form = VariableWrites::byReferenceForm($write, $arg->value, [], [], $this->analysisScope());
+            $effect = $form['effect'] ?? null;
+            $walked = in_array($effect, [ByReferenceEffect::WritesElements, ByReferenceEffect::WritesLeaves], true);
+
+            return in_array($effect, [ByReferenceEffect::KeepsAny, ByReferenceEffect::KeepsObject], true)
+                || ($walked && ($form['values'] ?? null) === []);
+        }
+
+        return false;
     }
 
     /**
