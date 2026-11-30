@@ -1709,9 +1709,13 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
                 continue;
             }
 
-            // Handle a top-level resolve()/toArray() spread — flatten it into this resource's own properties.
+            // Handle a top-level resolve()/toArray() spread — flatten it into this resource's own properties. A value no
+            // arm reads publishes none of it, so none of the classifying read's warnings stands.
             if ($topLevel && $item->key === null && $item->unpack) {
-                $armAnalysis = $this->scope->readingLevel(fn (): ?MethodAnalysis => $this->analyzeSpreadArm($item->value));
+                $armAnalysis = DroppedUnionArms::provisional(
+                    fn (): ?MethodAnalysis => $this->scope->readingLevel(fn (): ?MethodAnalysis => $this->analyzeSpreadArm($item->value)),
+                    static fn (?MethodAnalysis $arm): bool => $arm !== null,
+                );
 
                 if ($armAnalysis !== null) {
                     $writes->record($armAnalysis, $index);

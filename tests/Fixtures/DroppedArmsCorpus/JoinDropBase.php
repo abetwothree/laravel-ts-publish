@@ -9,8 +9,8 @@ use Workbench\App\Models\Post;
 use Workbench\App\Support\Opaque;
 
 /**
- * A resource base whose helper returns a row whose `k` no rule types, or a typed one beside a spread no rule reads, for
- * a subclass to spread through `parent::`.
+ * A resource base whose helpers return a row whose `k` no rule types, or a typed one beside a spread no rule reads, a
+ * value no rule types, or rows beside the model's attributes, for a subclass to spread through `parent::`.
  *
  * @mixin Post
  */
@@ -36,5 +36,33 @@ abstract class JoinDropBase extends JsonResource
     protected function opaqueRow(): array
     {
         return ['k' => Opaque::value($this->title)];
+    }
+
+    /**
+     * A value no rule types, or a row whose `k` may be one.
+     */
+    protected function twoReturns(): array
+    {
+        if ($this->id > 5) {
+            return Opaque::value($this->title);
+        }
+
+        return ['k' => $this->maybeTitle()];
+    }
+
+    /**
+     * A row whose `k` may be a value no rule types, beside the model's attributes.
+     */
+    protected function withAttributes(): array
+    {
+        return ['k' => $this->maybeTitle(), ...$this->resource->getAttributes()];
+    }
+
+    /**
+     * The title, or a value no rule types.
+     */
+    protected function maybeTitle(): mixed
+    {
+        return $this->id > 1 ? $this->title : Opaque::value($this->title);
     }
 }

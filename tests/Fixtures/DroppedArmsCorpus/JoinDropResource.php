@@ -122,6 +122,22 @@ final class JoinDropResource extends JoinDropBase
     }
 
     /**
+     * A parent helper's value spread at the top level, which no rule reads whole, so it adds no key.
+     */
+    public function parentTwoReturns(): array
+    {
+        return [...parent::twoReturns(), 'b' => 1];
+    }
+
+    /**
+     * A parent helper's row spread beside the model's attributes at the top level, which adds no key.
+     */
+    public function parentAttributes(): array
+    {
+        return [...parent::withAttributes(), 'b' => 1];
+    }
+
+    /**
      * Values no rule types beside values holding only `null` and empty lists, whole or one level down or deeper.
      */
     public function placeholderLeaves(): array

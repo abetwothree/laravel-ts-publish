@@ -184,9 +184,9 @@ test('the joins leave an untyped or covered value out beside a typed one and war
         'relayed' => 'Record<string, unknown>',
         'box' => '{ k: number }',
     ])->and($warnings)->toEqualCanonicalizing([
-        typedArmLeftOutMessage(154, '\\Workbench\\App\\Support\\Opaque::value($this->title)'),
-        partLeftOutMessage(168, '$row', 'k'),
-        typedArmLeftOutMessage(181, '\\Workbench\\App\\Support\\Opaque::value($i)'),
+        typedArmLeftOutMessage(170, '\\Workbench\\App\\Support\\Opaque::value($this->title)'),
+        partLeftOutMessage(184, '$row', 'k'),
+        typedArmLeftOutMessage(197, '\\Workbench\\App\\Support\\Opaque::value($i)'),
         partLeftOutMessage(39, '$m', 'k'),
         partLeftOutMessage(40, '$m', 'k'),
     ]);
@@ -222,7 +222,7 @@ test('a nested key named like a declared one leaves an untyped value out beside 
 
     expect(analyzedKeyTypes(JoinDropResource::class, 'nestedAgain'))->toBe(['s' => 'number', 'other' => '{ again: { k: number } }'])
         ->and(array_column(AnalysisWarnings::all(), 'message'))->toBe([
-            typedArmLeftOutMessage(154, '\\Workbench\\App\\Support\\Opaque::value($this->title)'),
+            typedArmLeftOutMessage(170, '\\Workbench\\App\\Support\\Opaque::value($this->title)'),
         ]);
 });
 
@@ -249,6 +249,15 @@ test('a value holding only null and empty lists covers no unknown beside it, at 
         'helper' => '{ a: unknown } | { a: { k: null } }',
     ])
         ->and(array_column(AnalysisWarnings::all(), 'message'))->toBe([
-            typedArmLeftOutMessage(134, '\\Workbench\\App\\Support\\Opaque::value($this->title)'),
+            typedArmLeftOutMessage(150, '\\Workbench\\App\\Support\\Opaque::value($this->title)'),
         ]);
 });
+
+// A top-level `parent::` spread no rule reads whole adds no key, so the reads that classified it warn of nothing.
+test('a parent helper spread that adds no key warns of nothing it reads', function (string $method) {
+    AnalysisWarnings::reset();
+    resolve(AnalysisMemo::class)->reset();
+
+    expect(analyzedKeyTypes(JoinDropResource::class, $method))->toBe(['b' => 'number'])
+        ->and(AnalysisWarnings::all())->toBe([]);
+})->with(['parentTwoReturns', 'parentAttributes']);

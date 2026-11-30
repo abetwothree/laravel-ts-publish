@@ -982,8 +982,9 @@ closure-held write and the self-read of a walked local decline on the rest, keep
 `droppedUncovered()` leaves out each covered drop, which leaves out an `unknown` leaf, never a `null`, so a caster's
 undeclared `serialize()` keeps its `null` on the rest. `AnalysisMemo` replays each drop warning and audit entry a reused
 answer raised or held too, through logs `warningsSince()` and `auditSince()` read, so a read thrown away under
-`provisional()`, as `ValueResolver::resolveListLiteral()`'s read of a literal that is no list or an unread spread's read
-is, withdraws its warnings without silencing a later read that reuses its answers.
+`provisional()`, as `ValueResolver::resolveListLiteral()`'s read of a literal that is no list, an unread spread's read
+or the read that classifies a top-level spread no arm takes is, withdraws its warnings without silencing a later read
+that reuses its answers.
 
 Each site hands its union and each arm it left out, paired with its site, to `DroppedUnionArms::leftOut()`, which
 records each arm and adds one run-output warning per arm left out, naming its line and expression: where the drop

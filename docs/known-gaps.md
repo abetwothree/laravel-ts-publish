@@ -240,8 +240,10 @@ the `null` the call can write.
 ### A spread whose helper the engine cannot read whole can mistype the keys it writes
 
 `['o' => 1, ...$this->opaque()]` publishes `o: number` even when `opaque()` can return `['o' => 'x']`. A `$this->`,
-`self::` or `static::` spread whose helper the engine cannot read adds no key, so the keys before it keep their own
-types; one read by its first return alone adds that return's keys over them, though a later return may send others.
+`self::`, `static::` or `parent::` spread whose helper the engine cannot read adds no key, so the keys before it keep
+their own types, and a top-level `parent::` one warns of nothing its helper leaves out: `[...parent::row(), 'b' => 1]`
+publishes `{ b: number }` with no warning. One read by its first return alone adds that return's keys over them, though
+a later return may send others.
 So can the spread of a resource, model or collection inside a merged array, or inside a helper read for a nested value,
 which the package leaves unread: the keys written before it, a spread's too, keep their own types.
 
