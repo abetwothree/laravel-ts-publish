@@ -47,6 +47,7 @@ use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Controllers\RouteBoundReads
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Controllers\SameNamedEnumPairController;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Controllers\SameNamedUntypedPropsController;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Controllers\SignedInUserController;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Controllers\SteppedStringPropsController;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Controllers\TopLevelKeysController;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Controllers\TypedActionParametersController;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Controllers\UnpublishedFinderController;
@@ -616,6 +617,15 @@ it('reads a route-bound parameter past its reassignment through what the action 
 it('types a list a key-keeping sort leaves out of order as an object of its elements', function () {
     expect(pageData(KeyKeepingSortController::class.'@show')['pageType'] ?? null)
         ->toBe('Inertia.SharedData & { tags: Record<number, string>, sorted: string[], member: { x: Record<number, string> } }');
+});
+
+// PHP steps a numeric string to a number, and a non-numeric one up to another string or, down, leaves it as it is.
+it('types a string key a page steps up or down as a number or a string', function () {
+    AnalysisWarnings::reset();
+
+    expect(pageData(SteppedStringPropsController::class.'@show')['pageType'] ?? null)
+        ->toBe('Inertia.SharedData & { a: number, k: number | string, m: number | string }')
+        ->and(AnalysisWarnings::all())->toBe([]);
 });
 
 // keyBy() keys the rows by id, so Inertia sends an object unless the ids run 0..n-1.

@@ -618,14 +618,11 @@ trait ReadsReturnedVariables
      */
     private static function compoundType(Expr $write, array $held, ?array $operand): ?string
     {
-        $stepped = static fn (bool $up): ?string => self::numericArms($held) ? TsTypeString::union(array_values(array_unique(array_map(
-            static fn (string $arm): string => match (true) {
-                in_array($arm, ['boolean', 'true', 'false'], true) => $arm,
-                $arm === 'null' && ! $up => 'null',
-                default => 'number',
-            },
-            $held,
-        )))) : null;
+        $stepped = static function (bool $up) use ($held): ?string {
+            $arms = array_values(array_unique(self::steppedArms($held, $up)));
+
+            return $arms === [] || in_array('unknown', $arms, true) ? null : TsTypeString::union($arms);
+        };
 
         return match (true) {
             $write instanceof AssignOp\Concat => 'string',
@@ -661,7 +658,7 @@ trait ReadsReturnedVariables
             in_array($arm, ['boolean', 'true', 'false'], true) => [$arm],
             $arm === 'null' => [$up ? 'number' : 'null'],
             $arm === 'number', is_numeric($arm) => ['number'],
-            $arm === 'string' => ['string', 'number'],
+            $arm === 'string' => ['number', 'string'],
             preg_match('/^([\'"])(.*)\1$/s', $arm, $literal) === 1 => match (true) {
                 is_numeric($literal[2]) => ['number'],
                 $up => ['string'],

@@ -1256,6 +1256,11 @@ test('a compound write or an increment of a key the walk holds publishes what th
     'a -- of null, which PHP leaves null' => ['$d = []; $d["k"] = null; $d["k"]--;', 'k: null'],
     'a -- of a number or null' => ['$d = []; $d["k"] = $x ? 2 : null; --$d["k"];', 'k: number | null'],
     'a ++ of a boolean, which PHP leaves as it is' => ['$d = []; $d["k"] = true; $d["k"]++;', 'k: boolean'],
+    'a ++ of a string, which PHP may step to a number (G1s)' => ['$d = ["a" => 1]; $d["k"] = "a"; $d["k"]++;', 'a: number; k: number | string'],
+    'a -- of a string, which PHP steps to a number or leaves as it is' => ['$d = []; $d["k"] = "a"; $d["k"]--;', 'k: number | string'],
+    'a ++ of a string or null' => ['$d = []; $d["k"] = $x ? "a" : null; ++$d["k"];', 'k: number | string'],
+    'a -- of a string or null, which PHP leaves null' => ['$d = []; $d["k"] = $x ? "a" : null; $d["k"]--;', 'k: number | string | null'],
+    'a ++ of a number or a string' => ['$d = []; $d["k"] = $x ? 0 : "a"; $d["k"]++;', 'k: number | string'],
     'a -= of null' => ['$d = []; $d["k"] = null; $d["k"] -= 1;', 'k: number'],
     'a += of a number to null' => ['$d = []; $d["k"] = null; $d["k"] += 1;', 'k: number'],
     'a shift' => ['$d = []; $d["k"] = 1; $d["k"] <<= 2;', 'k: number'],
@@ -1279,7 +1284,6 @@ test('a write the walk cannot read keeps the published type and warns of the wri
     expect(walkedMembers($body, WalkReadsEveryResource::class))->toBe($members)
         ->and(array_column(AnalysisWarnings::all(), 'message'))->toBe([$warned]);
 })->with([
-    'a ++ of a string, which no rule types' => ['$d = []; $d["k"] = "a"; $d["k"]++;', 'k: string', unreadWriteMessage('$d["k"]++')],
     'a key write in a chain (E02)' => [
         '$d = ["a" => 1]; $d["k"] = "z"; $d["m"] = $d["k"] = 5;',
         'a: number; k: string; m: unknown',
@@ -1335,7 +1339,6 @@ test('a write the published type already admits warns of nothing', function (str
     ],
     'a keyless merge call' => ['$d = ["b" => 1, $this->merge(["m" => 1])];', 'b: number; m: number'],
     'a list' => ['$d = [1, 2];', ''],
-    'a ++ of a number or a string, which leaves one of them' => ['$d = []; $d["k"] = $x ? 0 : "a"; $d["k"]++;', 'k: number | string'],
     'a destructuring of a walk naming no key' => ['[$d] = [["a" => 1]];', ''],
 ]);
 
@@ -1357,6 +1360,7 @@ test('a compound write the walk reads in sequence publishes the operator\'s resu
 })->with([
     'a .= in a switch case (F01)' => ['$d = ["a" => 1]; $d["k"] = 0; switch ($x) { case "x": $d["k"] .= "x"; break; }', 'a: number; k: number | string'],
     'a ++ of null in a switch case (F03)' => ['$d = ["a" => 1]; $d["k"] = null; switch ($x) { case "x": $d["k"]++; break; }', 'a: number; k: number | null'],
+    'a ++ of a string in a switch case' => ['$d = []; $d["k"] = "a"; switch ($x) { case "x": $d["k"]++; break; }', 'k: string | number'],
     'a .= in a try body (F05)' => ['$d = []; $d["k"] = 0; try { $d["k"] .= "x"; } catch (Exception $e) {}', 'k: number | string'],
     'a ++ of null in a catch (F07)' => ['$d = []; $d["k"] = null; try { $y = 1; } catch (Exception $e) { $d["k"]++; }', 'k: number | null'],
     'a ++ of null past an early return (F08)' => ['$d = []; $d["k"] = null; if ($x) { return $d; } $d["k"]++;', 'k: number | null'],
