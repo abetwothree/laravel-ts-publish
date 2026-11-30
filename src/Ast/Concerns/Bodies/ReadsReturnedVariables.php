@@ -102,7 +102,7 @@ use WeakMap;
  * @phpstan-import-type MissedWrite from ArrayWalk
  *
  * @phpstan-type UnreadNotes = array{string, list<MissedWrite>, list<array{Node, list<Expr>|null}>}
- * @phpstan-type WalkFrame = array{plain: list<array{Node, Expr}>, flatFrom: int}
+ * @phpstan-type WalkFrame = array{plain: list<array{Node, Expr}>, stmts: array<Node\Stmt>, var: string, flatFrom: int|null}
  *
  * @internal
  */
@@ -245,9 +245,7 @@ trait ReadsReturnedVariables
         $walked = fn (): ?array => $this->walkedValue($before, $name, $this->parameterSeed($name), readsAfter: true);
 
         // A key, a count or an argument reads part of the local, so the writes the walk read past are not published.
-        return $this->publishesWhole($read, $stmts)
-            ? $walked()
-            : DroppedUnionArms::unreadStanding($walked, static fn (): bool => false);
+        return DroppedUnionArms::unreadStanding($walked, fn (): bool => $this->publishesWhole($read, $stmts));
     }
 
     /**
@@ -876,7 +874,9 @@ trait ReadsReturnedVariables
         $unread = VariableWrites::unreadWrites($stmts, $varName, $this->analysisScope());
         $this->walkFrames[] = [
             'plain' => $unread['plain'],
-            'flatFrom' => $readsAfter ? PHP_INT_MAX : $this->firstReturnOf($stmts, $varName),
+            'stmts' => $stmts,
+            'var' => $varName,
+            'flatFrom' => $readsAfter ? PHP_INT_MAX : null,
         ];
         $this->missSeedItems($stmts, $varName, $seed, $walk);
 
@@ -1276,9 +1276,8 @@ trait ReadsReturnedVariables
         // A compound write or an increment of a key the walk holds, writesUnreadKey() having left any other unread.
         if ($compound !== null) {
             [$keyName, $write] = $compound;
-            $frame = $this->walkFrames === [] ? null : $this->walkFrames[array_key_last($this->walkFrames)];
             // Read in sequence, the write may not run on a path that reaches the read, so the held value stays beside.
-            $flat = $isConditional || $stmt->getStartFilePos() > ($frame['flatFrom'] ?? PHP_INT_MAX);
+            $flat = $isConditional || $stmt->getStartFilePos() > $this->flatFrom();
             $result = $this->compoundResult($write, $keyName, $varName, $walk, $flat);
 
             $written = $flat ? clone $walk : $walk;
@@ -2179,13 +2178,22 @@ trait ReadsReturnedVariables
     }
 
     /**
-     * Where the first `return` of the variable a body makes ends, past which the walk reads the body in sequence though
-     * that path has left; the largest offset where none does.
-     *
-     * @param  array<Node\Stmt>  $stmts
+     * Where the first `return` of its variable the innermost walk's body makes ends, past which the walk reads in
+     * sequence though that path has left; the largest offset where none does, or no walk is under way.
      */
-    private function firstReturnOf(array $stmts, string $varName): int
+    private function flatFrom(): int
     {
+        $at = array_key_last($this->walkFrames);
+
+        if ($at === null) {
+            return PHP_INT_MAX; // @codeCoverageIgnore
+        }
+
+        if ($this->walkFrames[$at]['flatFrom'] !== null) {
+            return $this->walkFrames[$at]['flatFrom'];
+        }
+
+        ['stmts' => $stmts, 'var' => $varName] = $this->walkFrames[$at];
         $ends = array_map(
             static fn (Expr $returned): int => $returned->getEndFilePos(),
             array_filter(
@@ -2194,7 +2202,7 @@ trait ReadsReturnedVariables
             ),
         );
 
-        return $ends === [] ? PHP_INT_MAX : min($ends);
+        return $this->walkFrames[$at]['flatFrom'] = $ends === [] ? PHP_INT_MAX : min($ends);
     }
 
     /**
