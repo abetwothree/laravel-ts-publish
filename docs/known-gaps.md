@@ -197,8 +197,9 @@ A method that builds an array in a variable and returns it publishes the keys it
   type, as over a `when()` value, though the key may be unset there and the default sent: after
   `$d = $this->base(); $d['k'] ??= 'x';`, `k?: number` publishes where `base()` sets `k` only in a branch.
 - A value that reads a key of the variable, as `$d['k'] = $d['k'] ?? $this->fallback();` does, reads it as the walk
-  holds it only where nothing else in the value leaves out an arm. Where `fallback()` leaves one out, `$d['k']` is left
-  out and warned of too, so `k: string` publishes though a branch set `k` to `5` (#161).
+  holds it only where nothing else in the value leaves out an arm, a helper's dropped return or a closure's covered one
+  aside. Where a ternary in `fallback()` leaves one out, `$d['k']` is left out and warned of too, so `k: string`
+  publishes though a branch set `k` to `5` (#161).
 - A variable the walk does not read completely is skipped, as any other non-literal return is: one whose base is
   `$this->resource->toArray()`, a helper or a parent `toArray()` that returns something the walk cannot read, or a
   literal with a `$this->`, `self::` or `static::` helper spread the analyzer declines, and one with a write the walk
