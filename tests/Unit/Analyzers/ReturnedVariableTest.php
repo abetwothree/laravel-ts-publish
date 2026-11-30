@@ -114,6 +114,7 @@ use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ReturnedTryLitera
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ReturnedUnionAssignResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ReturnedUnmodeledOnlyResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ReturnedUnmodeledParentResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ReturnedUnreadPublishedResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ReturnedUnsetKeyResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ReturnedUnsetLiteralKeyResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ReturnedUnsetParentKeyResource;
@@ -1303,6 +1304,11 @@ test('a write the walk cannot read keeps the published type and warns of the wri
     ],
     'an & item' => ['$d = ["a" => 1]; $refs = [&$d]; $refs[0]["a"] = "x";', 'a: number', unreadWriteMessage('&$d', true)],
     'an =&' => ['$d = ["a" => 1]; $r = &$d; $r["a"] = "x";', 'a: number', unreadWriteMessage('$r =& $d', true)],
+    'a by-reference foreach writing a value a key does not admit' => [
+        '$d = ["a" => 1]; foreach ($d as &$v) { $v = "x"; } unset($v);',
+        'a: number',
+        unreadWriteMessage('foreach ($d as …)', true),
+    ],
     'a keyless item beside named keys (K13)' => ['$d = ["b" => 1, 7]; $d["k"] = "z";', 'b: number; k: string', unnamedKeyMessage('7')],
     'a computed key' => ['$d = ["b" => 1, $x => 5]; $d["k"] = "z";', 'b: number; k: string', unnamedKeyMessage('$x => 5')],
 ]);
@@ -1323,8 +1329,14 @@ test('a write the published type already admits warns of nothing', function (str
     'a key-keeping sort' => ['$d = ["a" => 1]; ksort($d);', 'a: number'],
     'an array_walk() whose callback takes no element by reference' => ['$d = ["a" => 1]; array_walk($d, function ($v) {});', 'a: number'],
     'a callee taking it by value' => ['$d = ["a" => 1]; $this->peek($d);', 'a: number'],
+    'a by-reference foreach writing a value every key admits' => [
+        '$d = ["a" => 1, "k" => 2]; foreach ($d as &$v) { $v = $v + 1; } unset($v);',
+        'a: number; k: number',
+    ],
     'a keyless merge call' => ['$d = ["b" => 1, $this->merge(["m" => 1])];', 'b: number; m: number'],
     'a list' => ['$d = [1, 2];', ''],
+    'a ++ of a number or a string, which leaves one of them' => ['$d = []; $d["k"] = $x ? 0 : "a"; $d["k"]++;', 'k: number | string'],
+    'a destructuring of a walk naming no key' => ['[$d] = [["a" => 1]];', ''],
 ]);
 
 test('a seed whose literal holds an item its reader leaves out keeps its keys and warns, as one read whole does not', function () {
@@ -1338,3 +1350,40 @@ test('a seed whose literal holds an item its reader leaves out keeps its keys an
         ->toBe('merged: { b: number; n: number }; computed: { b: number; n: number }; read: { b: number; m: number; n: number }')
         ->and(array_column(AnalysisWarnings::all(), 'message'))->toBe([$seeded(40), $seeded(53)]);
 });
+
+// A switch case, a try or a catch, or the statements past an early return, may be skipped on a path the walk reads.
+test('a compound write the walk reads in sequence publishes the operator\'s result beside the value held', function (string $body, string $members) {
+    expect(walkedMembers($body))->toBe($members);
+})->with([
+    'a .= in a switch case (F01)' => ['$d = ["a" => 1]; $d["k"] = 0; switch ($x) { case "x": $d["k"] .= "x"; break; }', 'a: number; k: number | string'],
+    'a ++ of null in a switch case (F03)' => ['$d = ["a" => 1]; $d["k"] = null; switch ($x) { case "x": $d["k"]++; break; }', 'a: number; k: number | null'],
+    'a .= in a try body (F05)' => ['$d = []; $d["k"] = 0; try { $d["k"] .= "x"; } catch (Exception $e) {}', 'k: number | string'],
+    'a ++ of null in a catch (F07)' => ['$d = []; $d["k"] = null; try { $y = 1; } catch (Exception $e) { $d["k"]++; }', 'k: number | null'],
+    'a ++ of null past an early return (F08)' => ['$d = []; $d["k"] = null; if ($x) { return $d; } $d["k"]++;', 'k: number | null'],
+    'a .= past an early return (Y10)' => ['$d = []; $d["k"] = 0; if ($x) { return $d; } $d["k"] .= "x";', 'k: number | string'],
+]);
+
+test('a write the walk read past warns only where the read publishes it closed and whole, and may not admit it', function () {
+    AnalysisWarnings::reset();
+
+    expect(returnedVariableMembers(ReturnedUnreadPublishedResource::class))->toBe(
+        'open: { a: number; [key: string]: unknown }; closed: { a: number; k: string }; part: { x: number }; '
+        .'sorted: { tags: string[]; m: { c: number; b: number } }; pushed: { tags: number[] }; '
+        .'mispushed: { tags: number[] }; reordered: { m: { c: number; b: number } }; s: number',
+    )
+        ->and(array_column(AnalysisWarnings::all(), 'message'))->toBe([
+            publishedUnreadMessage(64, '$this->fillK($d)'),
+            publishedUnreadMessage(119, "array_push(\$d['tags'], 'x')"),
+            publishedUnreadMessage(132, "sort(\$d['m'])"),
+        ]);
+});
+
+/**
+ * The warning that `$d` may be written on a line by a write the walk could not read.
+ */
+function publishedUnreadMessage(int $line, string $write): string
+{
+    return "`\$d` may be written on line {$line} by `{$write}`, which could not be read, so its published type may not "
+        .'admit every value it sends. Write each key in a statement of its own, or declare the array\'s shape with a '
+        .'`@var` or `@return` docblock.';
+}

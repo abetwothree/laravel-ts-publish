@@ -1020,7 +1020,8 @@ reading, and so the warning, as it is.
 `unreadWrite()`, `unnamedKey()` and `unnamedSeed()` warn of no drop: once per write a published returned-variable walk
 could not read, reference it read past, or item of a literal or of a seed's argument its reader left out
 (`ReadsReturnedVariables::warnUnreadWrites()`). They go through the same log, so a read thrown away withdraws them and a
-reused answer raises them again, and they record no arm and count nothing.
+reused answer raises them again, and they record no arm and count nothing. `unreadStanding()` withdraws them where a
+read publishes the walk open, as a method read as a value holding unread keys does, or only part of a local.
 
 `DroppedUnionArmsAuditTest` fails on a workbench arm missing from
 `tests/Unit/Ast/Fixtures/dropped-union-arms-baseline.php`, and on a baseline entry the corpus no longer drops. It also

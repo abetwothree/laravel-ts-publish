@@ -259,15 +259,11 @@ final class VariableWrites
     }
 
     /**
-     * Each place a body may write a local that the walk does not read. The walk reads only a statement's own
-     * `$var = v`, a chain's included, `$var += v`, `$var['lit'] = v`, `$var['lit'] ??= v` and `$var[] = v`, and an
-     * `unset($var['lit'])`, each the one write of the local its statement makes.
+     * Each place a body may write a local that the walk does not read, which reads only a statement's own `$var = v`
+     * (a chain's included), `$var += v`, `$var['lit'] = v`, `$var['lit'] ??= v`, `$var[] = v` or `unset($var['lit'])`.
      *
-     * Every other write is plain, or a reference where another name or a callee the body names may write through it
-     * later: `=&`, `global`, `static`, a by-reference `foreach` or `use`, an `&` item, a destructuring that takes
-     * references into the local, or a by-reference argument of a function PHP does not implement. Unseen are the
-     * writes no scan can see: a call passing the local to a callee the engine cannot name, extract(), eval, include,
-     * a variable variable, or a `goto`, which can jump past a write.
+     * The rest are plain, references another name or a callee may write through later, or unseen by any scan: a call
+     * to a callee the engine cannot name, extract(), eval, include, a variable variable, or a `goto`.
      *
      * @param  array<Node>  $body
      * @return UnreadWrites

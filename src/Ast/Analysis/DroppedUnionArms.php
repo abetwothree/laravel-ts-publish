@@ -67,6 +67,9 @@ use WeakMap;
  */
 final class DroppedUnionArms
 {
+    /** The sites of the warnings of writes a walk could not read, which a read publishing no closed shape withdraws. */
+    private const array UNREAD_SITES = ['unread-write', 'unnamed-key', 'unnamed-seed'];
+
     /** What each placeholder a drop can leave publishes, as the warning words it. */
     private const array PLACEHOLDERS = [
         'null' => '`null`, as if it were always null',
@@ -732,7 +735,7 @@ final class DroppedUnionArms
      * @template TRead
      *
      * @param  Closure(): TRead  $read
-     * @param  Closure(TRead, Expr|null): bool  $kept
+     * @param  Closure(TRead, Expr|null, string|null): bool  $kept  asked too with the warning's once-key, if any
      * @return TRead
      */
     public static function replaceable(Closure $read, Closure $kept): mixed
@@ -750,7 +753,7 @@ final class DroppedUnionArms
         $held = array_pop(self::$held) ?? [];
 
         foreach ($held as $warning) {
-            if (! $kept($value, $warning['arm'] ?? null)) {
+            if (! $kept($value, $warning['arm'] ?? null, $warning['onceKey'] ?? null)) {
                 self::settle([$warning]);
             } elseif (isset($warning['gap'])) {
                 self::holdInRead($warning);
@@ -788,6 +791,23 @@ final class DroppedUnionArms
         }
 
         return $value;
+    }
+
+    /**
+     * Run a read whose warnings of writes a walk could not read stand only where $stands says the value it returns
+     * publishes the walk closed; every other warning it raised or held stands as replaceable() keeps it.
+     *
+     * @template TRead
+     *
+     * @param  Closure(): TRead  $read
+     * @param  Closure(TRead): bool  $stands
+     * @return TRead
+     */
+    public static function unreadStanding(Closure $read, Closure $stands): mixed
+    {
+        return self::replaceable($read, static fn (mixed $value, ?Expr $arm, ?string $onceKey): bool => $onceKey === null
+            || ! in_array(explode("\0", $onceKey)[1] ?? '', self::UNREAD_SITES, true)
+            || $stands($value));
     }
 
     /**
