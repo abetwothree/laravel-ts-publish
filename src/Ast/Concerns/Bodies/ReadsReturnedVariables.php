@@ -631,9 +631,9 @@ trait ReadsReturnedVariables
     }
 
     /**
-     * Record and warn of each value a method's returns or a page's renders left out of a named key beside typed ones,
-     * as the join dropping untyped arms leaves it out: an untyped value, or one ShadowedArms finds covered. Each names
-     * the untyped write its branch saw for the key, else the item writing the key in its literal, else its value.
+     * Record and warn of each value a method's returns or a page's renders left out of a named key beside typed ones:
+     * an untyped value, or one ShadowedArms finds covered, named by the untyped write its branch saw for the key, else
+     * the item writing the key in its literal, else its value, in one warning for every key it leaves out.
      *
      * @param  TAnalysis  $joined
      * @param  list<TAnalysis>  $branches
@@ -651,7 +651,9 @@ trait ReadsReturnedVariables
             $branches,
         );
 
-        foreach ($joined->properties as $at => $property) {
+        $keys = [];
+
+        foreach ($joined->properties as $property) {
             $name = $property['name'];
 
             $typed = VisibleGaps::aside($property['type'])[0] !== 'unknown';
@@ -680,9 +682,16 @@ trait ReadsReturnedVariables
 
             if ($left !== []) {
                 ksort($left);
-                $value = [...ValueResult::unknown(), 'type' => $property['type']];
-                $union = DroppedUnionArms::leftOutOfKey($value, array_values($left), $this->analysisScope(), $name);
-                $joined->properties[$at]['type'] = $union['type'];
+                $keys[$name] = [[...ValueResult::unknown(), 'type' => $property['type']], array_values($left)];
+            }
+        }
+
+        // One value can leave several keys untyped, and its one warning names each.
+        $unions = DroppedUnionArms::leftOutOfKeys($keys, $this->analysisScope());
+
+        foreach ($joined->properties as $at => $property) {
+            if (isset($unions[$property['name']])) {
+                $joined->properties[$at]['type'] = $unions[$property['name']]['type'];
             }
         }
     }

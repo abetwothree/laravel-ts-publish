@@ -992,8 +992,10 @@ leaves the union only `null` and/or `never[]`, of that placeholder, and beside a
 not admit every value the read sends. A union left `unknown` admits every value, so it warns of nothing. The three join
 sites call `leftOutOfJoin()` instead, which words a typed union's warning the same way. An arm left out for a path
 inside it names that path ("leaves out `$m`, whose `k` could not be typed"), read down the arm's literal items to the
-innermost value standing for it. `return-join` warns through `leftOutOfKey()`: once per site and value, as
-`leftBeside()` does, and in the mode on a gap per key. Every drop message names a walk
+innermost value standing for it. `return-join` warns through `leftOutOfKeys()`: once per site and value, as
+`leftBeside()` does, naming every key the value leaves out ("whose `a` and `b` could not be typed"). In the gap mode
+each key's drop holds on a gap of its own and names only its own key, since a fill may withdraw it. Every drop message
+names a walk
 alias (`AnalysisScope::walkAlias()`) as the variable it stands for, so a local's key that defaults to itself, which the
 walk also reads under the alias, warns once; the audit keeps the alias. A read under the alias that drops an arm is
 thrown away for a read of the source, and raises no warning of its own (`replaceable()`); its count and audit entries

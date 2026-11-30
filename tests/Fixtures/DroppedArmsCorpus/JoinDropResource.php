@@ -138,6 +138,32 @@ final class JoinDropResource extends JoinDropBase
     }
 
     /**
+     * A helper's two keys, each holding a value no rule types, spread beside a typed return.
+     */
+    public function bothKeys(): array
+    {
+        if ($this->id > 2) {
+            return ['s' => 0, ...$this->untypedPair()];
+        }
+
+        return ['s' => 1, 'a' => 1, 'b' => 2];
+    }
+
+    /**
+     * The same two keys under a `@return` that types `a` with a member that tells little.
+     *
+     * @return array{s: int, a: mixed}
+     */
+    public function bothKeysOneVague(): array
+    {
+        if ($this->id > 2) {
+            return ['s' => 0, ...$this->untypedPair()];
+        }
+
+        return ['s' => 1, 'a' => 1, 'b' => 2];
+    }
+
+    /**
      * Values no rule types beside values holding only `null` and empty lists, whole or one level down or deeper.
      */
     public function placeholderLeaves(): array
@@ -253,6 +279,14 @@ final class JoinDropResource extends JoinDropBase
         }
 
         return ['k' => 1];
+    }
+
+    /**
+     * Two keys, each holding a value no rule types.
+     */
+    private function untypedPair(): array
+    {
+        return ['a' => Opaque::value($this->title), 'b' => Opaque::value($this->id)];
     }
 
     /**

@@ -67,11 +67,15 @@ function droppedArmLeftOutMessage(string $arm): string
 }
 
 /**
- * The run-output message for an arm on line 7 a join left out beside typed ones for a path inside it.
+ * The run-output message for an arm on line 7 a join left out beside typed ones for paths inside it.
  */
-function droppedArmPartLeftOutMessage(string $arm, string $path): string
+function droppedArmPartLeftOutMessage(string $arm, string ...$paths): string
 {
-    return "The value on line 7 leaves out `{$arm}`, whose `{$path}` could not be typed, so its published type may not admit "
+    $named = array_map(static fn (string $path): string => "`{$path}`", $paths);
+    $last = array_pop($named);
+    $named = $named === [] ? $last : implode(', ', $named).' and '.$last;
+
+    return "The value on line 7 leaves out `{$arm}`, whose {$named} could not be typed, so its published type may not admit "
         .'every value it sends. Give what it reads a return type or a `@return` docblock.';
 }
 
@@ -316,6 +320,27 @@ test('leftOutOfKey() leaves a gap per key at one value, so a merge that fills on
     expect(VisibleGaps::ids($first))->not->toBe(VisibleGaps::ids($second))
         ->and(droppedArmsRunMessages())->toBe([droppedArmPartLeftOutMessage('$m', 'b')]);
 });
+
+// One value left out under several keys warns once, naming each; in the gap mode a fill may withdraw one key's part,
+// so each key names its own and the one left warned of names only itself.
+test('leftOutOfKeys() warns once per value naming every key it leaves out, and in the gap mode each key alone', function (bool $shows) {
+    [$at, $other] = [droppedArm('m'), droppedArm('n')];
+    $scope = droppedArmsScope();
+    $joined = inGapMode($shows, fn (): array => DroppedUnionArms::leftOutOfKeys([
+        'a' => [droppedArmsUnion('number'), [[$at, 'return-join', ['a']]]],
+        'b' => [droppedArmsUnion('number'), [[$at, 'return-join', ['b']]]],
+        'c' => [droppedArmsUnion('string'), [[$at, 'return-join', ['c', 'k']]]],
+        'n' => [droppedArmsUnion('number'), [[$other, 'return-join', []]]],
+    ], $scope));
+    $ids = array_map(static fn (array $value): array => VisibleGaps::ids($value['type']), $joined);
+    DroppedUnionArms::filled($ids['a']);
+    DroppedUnionArms::stripped(array_merge($ids['b'], $ids['c'], $ids['n']));
+
+    expect(array_keys($joined))->toBe(['a', 'b', 'c', 'n'])
+        ->and(droppedArmsRunMessages())->toBe($shows
+            ? [droppedArmPartLeftOutMessage('$m', 'b'), droppedArmLeftOutMessage('$n')]
+            : [droppedArmPartLeftOutMessage('$m', 'a', 'b', 'c.k'), droppedArmLeftOutMessage('$n')]);
+})->with('gap modes');
 
 // A variant group declines on a drop with no typed arm beside it, not on one a typed union warns of.
 test('droppedAlone() counts every drop but one a typed union stands beside, and a thrown-away read keeps none', function () {

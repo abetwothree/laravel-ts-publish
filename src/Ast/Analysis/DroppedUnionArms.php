@@ -38,6 +38,7 @@ use WeakMap;
  * @phpstan-type DroppedUnionArm array{subject: string, line: int, expression: string, site: string}
  * @phpstan-type LeftOutArm array{Expr, string}
  * @phpstan-type LeftOutPart array{Expr, string, TypePath}
+ * @phpstan-type KeyLeftOut array{ValueExpressionResult, list<LeftOutPart>}
  * @phpstan-type HeldWarning array{
  *     subject: string,
  *     message: string,
@@ -372,8 +373,8 @@ final class DroppedUnionArms
             $pair[0],
             $pair[1],
             match (true) {
-                $placeholder !== null => [[self::placeholderMessage($pair[0], $placeholder, path: $pair[2] ?? []), $pair[0]]],
-                $typed => [[self::leftOutMessage($pair[0], $pair[2] ?? []), null]],
+                $placeholder !== null => [[self::placeholderMessage($pair[0], $placeholder, paths: [$pair[2] ?? []]), $pair[0]]],
+                $typed => [[self::leftOutMessage($pair[0], [$pair[2] ?? []]), null]],
                 default => [],
             },
         ], self::recordedPairs(array_map(
@@ -436,9 +437,8 @@ final class DroppedUnionArms
     }
 
     /**
-     * Record each value a join left out of a named key beside typed ones under the site that dropped it, and warn once
-     * per site and value, naming the path inside it that could not be typed; in the gap mode each key's drop leaves a
-     * gap of its own. The key's value is returned as it is.
+     * Record each value a join left out of a named key beside typed ones under the site that dropped it, as
+     * leftOutOfKeys() does for one key.
      *
      * @param  ValueExpressionResult  $union  the key's joined value
      * @param  list<LeftOutPart>  $left  each value the join left out, beside its site and the path inside it
@@ -446,22 +446,42 @@ final class DroppedUnionArms
      */
     public static function leftOutOfKey(array $union, array $left, AnalysisScope $scope, string $key): array
     {
-        $placeholder = self::placeholder($union['type']);
-        $subject = $scope->subjectReflection->getName();
-        $besideTyped = $placeholder === null && VisibleGaps::aside($union['type'])[0] !== 'unknown';
+        return self::leftOutOfKeys([$key => [$union, $left]], $scope)[$key];
+    }
 
-        return self::emitted($union, array_map(static fn (array $part): array => [
-            $part[0],
-            $part[1],
-            [[
-                $placeholder === null
-                    ? self::leftOutMessage($part[0], $part[2])
-                    : self::placeholderMessage($part[0], $placeholder, path: $part[2]),
-                $placeholder === null ? null : $part[0],
-                implode("\0", [$subject, $part[1], self::place($part[0])]),
-            ]],
-            $part[1]."\0".$key,
-        ], self::recordedPairs(array_map(self::innermost(...), $left), $scope, $besideTyped, self::parts($left))), $scope, $besideTyped);
+    /**
+     * Record each value a join left out of named keys beside typed ones under the site that dropped it, and warn once
+     * per site and value, naming every path inside it those keys could not type. In the gap mode each key's drop leaves
+     * a gap of its own, which a fill may withdraw, so each names its own path.
+     *
+     * @param  array<string, KeyLeftOut>  $keys  each key's joined value and the values the join left out of it
+     * @return array<string, ValueExpressionResult> each key's value, as it is
+     */
+    public static function leftOutOfKeys(array $keys, AnalysisScope $scope): array
+    {
+        $subject = $scope->subjectReflection->getName();
+        $read = array_map(static fn (array $key): array => array_map(self::innermost(...), $key[1]), $keys);
+        $named = [];
+
+        foreach (resolve(AnalysisMemo::class)->showsGaps() ? [] : $read as $parts) {
+            foreach ($parts as $part) {
+                $named[self::partOnceKey($subject, $part)][] = $part[2];
+            }
+        }
+
+        $joined = [];
+
+        foreach ($keys as $key => [$union, $left]) {
+            $placeholder = self::placeholder($union['type']);
+            $besideTyped = $placeholder === null && VisibleGaps::aside($union['type'])[0] !== 'unknown';
+            $drops = array_map(
+                static fn (array $part): array => self::keyDrop($part, (string) $key, $subject, $named, $placeholder),
+                self::recordedPairs($read[$key], $scope, $besideTyped, self::parts($left)),
+            );
+            $joined[$key] = self::emitted($union, $drops, $scope, $besideTyped);
+        }
+
+        return $joined;
     }
 
     /**
@@ -936,12 +956,12 @@ final class DroppedUnionArms
 
     /**
      * The warning that a dropped arm left a value only a placeholder, which claims it is always null or always empty;
-     * with a key, the arm is what the value at the node holds under it, and an arm left out for a path inside it names
-     * that path.
+     * with a key, the arm is what the value at the node holds under it, and an arm left out for paths inside it names
+     * them.
      *
-     * @param  TypePath  $path
+     * @param  list<TypePath>  $paths
      */
-    private static function placeholderMessage(Node $arm, string $placeholder, ?string $key = null, array $path = []): string
+    private static function placeholderMessage(Node $arm, string $placeholder, ?string $key = null, array $paths = []): string
     {
         $dropped = $key === null
             ? sprintf('The value on line %d publishes %s, because `%s`', $arm->getStartLine(), $placeholder, self::spelled($arm))
@@ -949,28 +969,81 @@ final class DroppedUnionArms
                 'Key `%s` publishes %s, because what `%s` on line %d holds there',
                 $key, $placeholder, self::spelled($arm), $arm->getStartLine(),
             );
-        $untyped = $path === []
+        $named = self::named($paths);
+        $untyped = $named === null
             ? ' could not be typed and was left out of its union'
-            : sprintf(', whose `%s` could not be typed, was left out of its union', ShadowedArms::printed($path));
+            : sprintf(', whose %s could not be typed, was left out of its union', $named);
 
         return $dropped.$untyped.'. Give what it reads a return type or a `@return` docblock.';
     }
 
     /**
      * The warning that a join left out an arm beside typed ones, so the published type may not admit every value; an
-     * arm left out for a path inside it names that path.
+     * arm left out for paths inside it names them.
      *
-     * @param  TypePath  $path
+     * @param  list<TypePath>  $paths
      */
-    private static function leftOutMessage(Expr $arm, array $path = []): string
+    private static function leftOutMessage(Expr $arm, array $paths = []): string
     {
+        $named = self::named($paths);
+
         return sprintf(
             'The value on line %d leaves out `%s`, %s, so its published type may not admit every value it sends. Give '
             .'what it reads a return type or a `@return` docblock.',
             $arm->getStartLine(),
             self::spelled($arm),
-            $path === [] ? 'which could not be typed' : 'whose `'.ShadowedArms::printed($path).'` could not be typed',
+            $named === null ? 'which could not be typed' : 'whose '.$named.' could not be typed',
         );
+    }
+
+    /**
+     * The drop a part a join left out of a key is: a gap of its own per key, and one warning naming the paths $named
+     * holds for its value, else its own path, as a placeholder where the key's value is one.
+     *
+     * @param  LeftOutPart  $part
+     * @param  array<string, list<TypePath>>  $named  the paths each value's warning names, by its once-key
+     * @return Drop
+     */
+    private static function keyDrop(array $part, string $key, string $subject, array $named, ?string $placeholder): array
+    {
+        $onceKey = self::partOnceKey($subject, $part);
+        $paths = $named[$onceKey] ?? [$part[2]];
+        $message = $placeholder === null
+            ? self::leftOutMessage($part[0], $paths)
+            : self::placeholderMessage($part[0], $placeholder, paths: $paths);
+
+        return [$part[0], $part[1], [[$message, $placeholder === null ? null : $part[0], $onceKey]], $part[1]."\0".$key];
+    }
+
+    /**
+     * The key a part a join left out warns once under: its subject, its site and the place of its value.
+     *
+     * @param  LeftOutPart  $part
+     */
+    private static function partOnceKey(string $subject, array $part): string
+    {
+        return implode("\0", [$subject, $part[1], self::place($part[0])]);
+    }
+
+    /**
+     * The paths inside a value a warning names, each once and in order, as "`a`, `b` and `c`"; null where none is
+     * named, or one is the whole value.
+     *
+     * @param  list<TypePath>  $paths
+     */
+    private static function named(array $paths): ?string
+    {
+        if ($paths === [] || in_array([], $paths, true)) {
+            return null;
+        }
+
+        $printed = array_values(array_unique(array_map(
+            static fn (array $path): string => '`'.ShadowedArms::printed($path).'`',
+            $paths,
+        )));
+        $last = array_pop($printed);
+
+        return $printed === [] ? $last : implode(', ', $printed).' and '.$last;
     }
 
     /**
