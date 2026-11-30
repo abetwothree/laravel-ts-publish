@@ -75,6 +75,49 @@ final class InlineArrayHandler implements ExpressionHandler
     }
 
     /**
+     * classifySpreadArm()'s arm for a spread's value, beside the value it resolved the spread to, where it resolved it.
+     *
+     * @return ClassifiedSpread
+     */
+    public static function classifiedSpread(Expr $expr, AnalysisScope $scope, ExpressionEngine $engine): array
+    {
+        $modelFqcn = self::spreadModelToArrayFqcn($expr, $scope);
+
+        if ($modelFqcn !== null) {
+            return ['arm' => ['fqcn' => $modelFqcn, 'isModel' => true, 'isCollection' => false], 'value' => null];
+        }
+
+        $collectionFqcn = self::spreadCollectionToArrayFqcn($expr, $scope);
+
+        if ($collectionFqcn !== null) {
+            return ['arm' => ['fqcn' => $collectionFqcn, 'isModel' => true, 'isCollection' => true], 'value' => null];
+        }
+
+        $chain = self::spreadRelationChainFqcn($expr, $scope);
+
+        if ($chain !== null) {
+            return ['arm' => ['fqcn' => $chain['fqcn'], 'isModel' => true, 'isCollection' => $chain['isCollection']], 'value' => null];
+        }
+
+        $spreadResult = ValueResult::unsplit($engine->resolve($expr));
+
+        if (isset($spreadResult['resourceFqcn'])
+            && $spreadResult['type'] === TsNaming::resourceTypeName($spreadResult['resourceFqcn'])) {
+            return ['arm' => ['fqcn' => $spreadResult['resourceFqcn'], 'isModel' => false, 'isCollection' => false], 'value' => $spreadResult];
+        }
+
+        // Spreading null throws, so a null arm sets no key, and a gap arm names none. A class no generated file exports
+        // would be a token with no import behind it. A resolved resource's restated keys are one object, though an
+        // intersection.
+        $type = TsTypeString::withoutNullArm(VisibleGaps::aside($spreadResult['type'])[0]);
+        $arm = (self::isObjectType($type) || isset($spreadResult['resolvedFqcn'])) && ValueResult::namesOnlyExportedClasses($spreadResult)
+            ? ['type' => $type, 'result' => $spreadResult]
+            : null;
+
+        return ['arm' => $arm, 'value' => $spreadResult];
+    }
+
+    /**
      * An array literal's items with each spread of a literal keyed only by names PHP keeps strings replaced by that
      * literal's own items, which PHP writes where the spread stands. A spread of any other value stays, as does a
      * literal $staysSpread takes by its index.
@@ -455,49 +498,6 @@ final class InlineArrayHandler implements ExpressionHandler
     {
         return array_all($array->items, static fn (ArrayItem $item): bool => ! $item->unpack && ! $item->byRef
             && $item->key instanceof String_ && PhpArrayKey::storedInt($item->key->value) === null);
-    }
-
-    /**
-     * classifySpreadArm()'s arm for a spread's value, beside the value it resolved the spread to, where it resolved it.
-     *
-     * @return ClassifiedSpread
-     */
-    private static function classifiedSpread(Expr $expr, AnalysisScope $scope, ExpressionEngine $engine): array
-    {
-        $modelFqcn = self::spreadModelToArrayFqcn($expr, $scope);
-
-        if ($modelFqcn !== null) {
-            return ['arm' => ['fqcn' => $modelFqcn, 'isModel' => true, 'isCollection' => false], 'value' => null];
-        }
-
-        $collectionFqcn = self::spreadCollectionToArrayFqcn($expr, $scope);
-
-        if ($collectionFqcn !== null) {
-            return ['arm' => ['fqcn' => $collectionFqcn, 'isModel' => true, 'isCollection' => true], 'value' => null];
-        }
-
-        $chain = self::spreadRelationChainFqcn($expr, $scope);
-
-        if ($chain !== null) {
-            return ['arm' => ['fqcn' => $chain['fqcn'], 'isModel' => true, 'isCollection' => $chain['isCollection']], 'value' => null];
-        }
-
-        $spreadResult = ValueResult::unsplit($engine->resolve($expr));
-
-        if (isset($spreadResult['resourceFqcn'])
-            && $spreadResult['type'] === TsNaming::resourceTypeName($spreadResult['resourceFqcn'])) {
-            return ['arm' => ['fqcn' => $spreadResult['resourceFqcn'], 'isModel' => false, 'isCollection' => false], 'value' => $spreadResult];
-        }
-
-        // Spreading null throws, so a null arm sets no key, and a gap arm names none. A class no generated file exports
-        // would be a token with no import behind it. A resolved resource's restated keys are one object, though an
-        // intersection.
-        $type = TsTypeString::withoutNullArm(VisibleGaps::aside($spreadResult['type'])[0]);
-        $arm = (self::isObjectType($type) || isset($spreadResult['resolvedFqcn'])) && ValueResult::namesOnlyExportedClasses($spreadResult)
-            ? ['type' => $type, 'result' => $spreadResult]
-            : null;
-
-        return ['arm' => $arm, 'value' => $spreadResult];
     }
 
     /**

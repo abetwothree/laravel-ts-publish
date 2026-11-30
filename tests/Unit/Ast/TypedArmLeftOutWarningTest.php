@@ -184,9 +184,9 @@ test('the joins leave an untyped or covered value out beside a typed one and war
         'relayed' => 'Record<string, unknown>',
         'box' => '{ k: number }',
     ])->and($warnings)->toEqualCanonicalizing([
-        typedArmLeftOutMessage(196, '\\Workbench\\App\\Support\\Opaque::value($this->title)'),
-        partLeftOutMessage(210, '$row', 'k'),
-        typedArmLeftOutMessage(223, '\\Workbench\\App\\Support\\Opaque::value($i)'),
+        typedArmLeftOutMessage(211, '\\Workbench\\App\\Support\\Opaque::value($this->title)'),
+        partLeftOutMessage(225, '$row', 'k'),
+        typedArmLeftOutMessage(238, '\\Workbench\\App\\Support\\Opaque::value($i)'),
         partLeftOutMessage(39, '$m', 'k'),
         partLeftOutMessage(40, '$m', 'k'),
     ]);
@@ -222,7 +222,7 @@ test('a nested key named like a declared one leaves an untyped value out beside 
 
     expect(analyzedKeyTypes(JoinDropResource::class, 'nestedAgain'))->toBe(['s' => 'number', 'other' => '{ again: { k: number } }'])
         ->and(array_column(AnalysisWarnings::all(), 'message'))->toBe([
-            typedArmLeftOutMessage(196, '\\Workbench\\App\\Support\\Opaque::value($this->title)'),
+            typedArmLeftOutMessage(211, '\\Workbench\\App\\Support\\Opaque::value($this->title)'),
         ]);
 });
 
@@ -249,7 +249,7 @@ test('a value holding only null and empty lists covers no unknown beside it, at 
         'helper' => '{ a: unknown } | { a: { k: null } }',
     ])
         ->and(array_column(AnalysisWarnings::all(), 'message'))->toBe([
-            typedArmLeftOutMessage(176, '\\Workbench\\App\\Support\\Opaque::value($this->title)'),
+            typedArmLeftOutMessage(191, '\\Workbench\\App\\Support\\Opaque::value($this->title)'),
         ]);
 });
 
@@ -273,6 +273,18 @@ test('one value left out under several keys warns once, naming each', function (
                 .'published type may not admit every value it sends. Give what it reads a return type or a `@return` docblock.',
         ]);
 })->with([
-    'two keys' => ['bothKeys', ['s' => 'number', 'a' => 'number', 'b' => 'number'], 146],
-    'one a `@return` member that tells little types' => ['bothKeysOneVague', ['s' => 'number', 'a' => 'number', 'b' => 'number'], 160],
+    'two keys' => ['bothKeys', ['s' => 'number', 'a' => 'number', 'b' => 'number'], 161],
+    'one a `@return` member that tells little types' => ['bothKeysOneVague', ['s' => 'number', 'a' => 'number', 'b' => 'number'], 175],
 ]);
+
+// A drop that leaves a top-level spread's value an empty list adds no key because of that drop, so it still warns.
+test('a top-level spread a drop leaves empty warns of the value it left out', function () {
+    AnalysisWarnings::reset();
+    resolve(AnalysisMemo::class)->reset();
+
+    expect(analyzedKeyTypes(JoinDropResource::class, 'placeholderSpread'))->toBe(['s' => 'number', 'k?' => 'number'])
+        ->and(array_column(AnalysisWarnings::all(), 'message'))->toBe([
+            'The value on line 149 publishes `never[]`, an array that is always empty, because `$m` could not be typed and '
+                .'was left out of its union. Give what it reads a return type or a `@return` docblock.',
+        ]);
+});

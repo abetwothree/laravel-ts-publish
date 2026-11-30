@@ -1710,12 +1710,13 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
             }
 
             // Handle a top-level resolve()/toArray() spread — flatten it into this resource's own properties. A value no
-            // arm reads publishes none of it, so none of the classifying read's warnings stands.
+            // arm reads publishes none of it, so the classifying read's warnings stand only where a drop left the value
+            // a placeholder, which then adds no key because of that drop.
             if ($topLevel && $item->key === null && $item->unpack) {
                 $armAnalysis = DroppedUnionArms::provisional(
-                    fn (): ?MethodAnalysis => $this->scope->readingLevel(fn (): ?MethodAnalysis => $this->analyzeSpreadArm($item->value)),
-                    static fn (?MethodAnalysis $arm): bool => $arm !== null,
-                );
+                    fn (): array => $this->scope->readingLevel(fn (): array => $this->analyzeSpreadArm($item->value)),
+                    static fn (array $read): bool => $read['analysis'] !== null || $read['placeholder'],
+                )['analysis'];
 
                 if ($armAnalysis !== null) {
                     $writes->record($armAnalysis, $index);
@@ -1902,15 +1903,20 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
     }
 
     /**
-     * Classify a top-level spread's value via InlineArrayHandler::classifySpreadArm() and flatten its shape into this
-     * resource's own properties. Null for anything the classifier declines, or takes only by its type other than a
-     * JSON:API instance or a resolved resource, so the caller falls through to $this->merge()'s own handling.
+     * Classify a top-level spread's value via InlineArrayHandler::classifiedSpread() and flatten its shape into this
+     * resource's own properties, beside whether the value read is a placeholder. No analysis for anything the
+     * classifier declines, or takes only by its type other than a JSON:API instance or a resolved resource.
+     *
+     * @return array{analysis: MethodAnalysis|null, placeholder: bool}
      */
-    private function analyzeSpreadArm(Expr $expr): ?MethodAnalysis
+    private function analyzeSpreadArm(Expr $expr): array
     {
-        $arm = InlineArrayHandler::classifySpreadArm($expr, $this->scope, $this);
+        ['arm' => $arm, 'value' => $value] = InlineArrayHandler::classifiedSpread($expr, $this->scope, $this);
 
-        return $arm === null ? null : $this->spreadArmAnalysis($arm);
+        return [
+            'analysis' => $arm === null ? null : $this->spreadArmAnalysis($arm),
+            'placeholder' => $value !== null && DroppedUnionArms::isPlaceholder($value['type']),
+        ];
     }
 
     /**

@@ -80,9 +80,9 @@ return [
     // The corpus beside the workbench (tests/Fixtures/DroppedArmsCorpus/), which no workbench key drops: the joins of
     // a helper's returns read as a value, a closure's returns and a method's own returns, each leaving out a value no
     // rule types, whole or one level down where a typed value covers it, beside a typed one.
-    ['subject' => 'AbeTwoThree\\LaravelTsPublish\\Tests\\Fixtures\\DroppedArmsCorpus\\JoinDropResource', 'line' => 196, 'expression' => '\\Workbench\\App\\Support\\Opaque::value($this->title)', 'site' => 'method-return'],
-    ['subject' => 'AbeTwoThree\\LaravelTsPublish\\Tests\\Fixtures\\DroppedArmsCorpus\\JoinDropResource', 'line' => 210, 'expression' => '$row', 'site' => 'method-return'],
-    ['subject' => 'AbeTwoThree\\LaravelTsPublish\\Tests\\Fixtures\\DroppedArmsCorpus\\JoinDropResource', 'line' => 223, 'expression' => '\\Workbench\\App\\Support\\Opaque::value($i)', 'site' => 'closure-union'],
+    ['subject' => 'AbeTwoThree\\LaravelTsPublish\\Tests\\Fixtures\\DroppedArmsCorpus\\JoinDropResource', 'line' => 211, 'expression' => '\\Workbench\\App\\Support\\Opaque::value($this->title)', 'site' => 'method-return'],
+    ['subject' => 'AbeTwoThree\\LaravelTsPublish\\Tests\\Fixtures\\DroppedArmsCorpus\\JoinDropResource', 'line' => 225, 'expression' => '$row', 'site' => 'method-return'],
+    ['subject' => 'AbeTwoThree\\LaravelTsPublish\\Tests\\Fixtures\\DroppedArmsCorpus\\JoinDropResource', 'line' => 238, 'expression' => '\\Workbench\\App\\Support\\Opaque::value($i)', 'site' => 'closure-union'],
     ['subject' => 'AbeTwoThree\\LaravelTsPublish\\Tests\\Fixtures\\DroppedArmsCorpus\\JoinDropResource', 'line' => 39, 'expression' => '$m', 'site' => 'return-join'],
     ['subject' => 'AbeTwoThree\\LaravelTsPublish\\Tests\\Fixtures\\DroppedArmsCorpus\\JoinDropResource', 'line' => 40, 'expression' => '$m', 'site' => 'return-join'],
     // A declared CRM `User` beside the author's `User`, one name for two classes, and a `+=` default no rule types.

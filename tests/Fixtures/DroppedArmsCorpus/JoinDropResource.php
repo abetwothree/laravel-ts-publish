@@ -138,6 +138,21 @@ final class JoinDropResource extends JoinDropBase
     }
 
     /**
+     * A local whose `k` no rule types, spread through a ternary whose other arm is empty, beside a typed return.
+     */
+    public function placeholderSpread(): array
+    {
+        if ($this->id > 1) {
+            $m = ['a' => 1];
+            $m['k'] = Opaque::value($this->title);
+
+            return ['s' => 0, ...($this->id > 2 ? $m : [])];
+        }
+
+        return ['s' => 1, 'k' => 1];
+    }
+
+    /**
      * A helper's two keys, each holding a value no rule types, spread beside a typed return.
      */
     public function bothKeys(): array
