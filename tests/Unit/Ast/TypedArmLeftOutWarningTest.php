@@ -184,11 +184,11 @@ test('the joins leave an untyped or covered value out beside a typed one and war
         'relayed' => 'Record<string, unknown>',
         'box' => '{ k: number }',
     ])->and($warnings)->toEqualCanonicalizing([
-        typedArmLeftOutMessage(111, '\\Workbench\\App\\Support\\Opaque::value($this->title)'),
-        partLeftOutMessage(125, '$row', 'k'),
-        typedArmLeftOutMessage(138, '\\Workbench\\App\\Support\\Opaque::value($i)'),
-        partLeftOutMessage(38, '$m', 'k'),
+        typedArmLeftOutMessage(122, '\\Workbench\\App\\Support\\Opaque::value($this->title)'),
+        partLeftOutMessage(136, '$row', 'k'),
+        typedArmLeftOutMessage(149, '\\Workbench\\App\\Support\\Opaque::value($i)'),
         partLeftOutMessage(39, '$m', 'k'),
+        partLeftOutMessage(40, '$m', 'k'),
     ]);
 });
 
@@ -213,3 +213,15 @@ test('a key the @return declares reads under it through a spread helper or a who
     expect(analyzedKeyTypes(JoinDropResource::class, $method))->toBe(['s' => 'number', 'again' => '{ k: unknown } | { k: number }'])
         ->and(AnalysisWarnings::all())->toBe([]);
 })->with(['spreadDeclared', 'wholeDeclared']);
+
+// A key named like one the `@return` declares, nested in a helper's literal, reads under no declaration, so its join
+// leaves the untyped value out and warns, as under any other name.
+test('a nested key named like a declared one leaves an untyped value out beside a typed one', function () {
+    AnalysisWarnings::reset();
+    resolve(AnalysisMemo::class)->reset();
+
+    expect(analyzedKeyTypes(JoinDropResource::class, 'nestedAgain'))->toBe(['s' => 'number', 'other' => '{ again: { k: number } }'])
+        ->and(array_column(AnalysisWarnings::all(), 'message'))->toBe([
+            typedArmLeftOutMessage(122, '\\Workbench\\App\\Support\\Opaque::value($this->title)'),
+        ]);
+});

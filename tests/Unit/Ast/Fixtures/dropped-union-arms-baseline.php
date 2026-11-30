@@ -80,11 +80,11 @@ return [
     // The corpus beside the workbench (tests/Fixtures/DroppedArmsCorpus/), which no workbench key drops: the joins of
     // a helper's returns read as a value, a closure's returns and a method's own returns, each leaving out a value no
     // rule types, whole or one level down where a typed value covers it, beside a typed one.
-    ['subject' => 'AbeTwoThree\\LaravelTsPublish\\Tests\\Fixtures\\DroppedArmsCorpus\\JoinDropResource', 'line' => 111, 'expression' => '\\Workbench\\App\\Support\\Opaque::value($this->title)', 'site' => 'method-return'],
-    ['subject' => 'AbeTwoThree\\LaravelTsPublish\\Tests\\Fixtures\\DroppedArmsCorpus\\JoinDropResource', 'line' => 125, 'expression' => '$row', 'site' => 'method-return'],
-    ['subject' => 'AbeTwoThree\\LaravelTsPublish\\Tests\\Fixtures\\DroppedArmsCorpus\\JoinDropResource', 'line' => 138, 'expression' => '\\Workbench\\App\\Support\\Opaque::value($i)', 'site' => 'closure-union'],
-    ['subject' => 'AbeTwoThree\\LaravelTsPublish\\Tests\\Fixtures\\DroppedArmsCorpus\\JoinDropResource', 'line' => 38, 'expression' => '$m', 'site' => 'return-join'],
+    ['subject' => 'AbeTwoThree\\LaravelTsPublish\\Tests\\Fixtures\\DroppedArmsCorpus\\JoinDropResource', 'line' => 122, 'expression' => '\\Workbench\\App\\Support\\Opaque::value($this->title)', 'site' => 'method-return'],
+    ['subject' => 'AbeTwoThree\\LaravelTsPublish\\Tests\\Fixtures\\DroppedArmsCorpus\\JoinDropResource', 'line' => 136, 'expression' => '$row', 'site' => 'method-return'],
+    ['subject' => 'AbeTwoThree\\LaravelTsPublish\\Tests\\Fixtures\\DroppedArmsCorpus\\JoinDropResource', 'line' => 149, 'expression' => '\\Workbench\\App\\Support\\Opaque::value($i)', 'site' => 'closure-union'],
     ['subject' => 'AbeTwoThree\\LaravelTsPublish\\Tests\\Fixtures\\DroppedArmsCorpus\\JoinDropResource', 'line' => 39, 'expression' => '$m', 'site' => 'return-join'],
+    ['subject' => 'AbeTwoThree\\LaravelTsPublish\\Tests\\Fixtures\\DroppedArmsCorpus\\JoinDropResource', 'line' => 40, 'expression' => '$m', 'site' => 'return-join'],
     // A declared CRM `User` beside the author's `User`, one name for two classes, and a `+=` default no rule types.
     ['subject' => 'AbeTwoThree\\LaravelTsPublish\\Tests\\Fixtures\\DroppedArmsCorpus\\UnreachedSitesResource', 'line' => 34, 'expression' => '$declared', 'site' => 'unalike-fill'],
     ['subject' => 'AbeTwoThree\\LaravelTsPublish\\Tests\\Fixtures\\DroppedArmsCorpus\\UnreachedSitesResource', 'line' => 61, 'expression' => '$this->defaults()', 'site' => 'plus-union'],

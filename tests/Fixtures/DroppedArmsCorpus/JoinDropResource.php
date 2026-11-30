@@ -17,7 +17,8 @@ use Workbench\App\Support\Opaque;
  * returns leave it vague, stay as they were. So do a covering row that requires a key the other lacks, one that
  * requires a key the other may leave out, a helper's covered row read under a `@var` or a `@return` key, whether the
  * key is written here, spread from a helper or returned by one whole, and a spread no key of which is read; a `when()`
- * on a value object reads the covered row as the join does.
+ * on a value object reads the covered row as the join does. A key named like a declared one, nested in a helper's
+ * literal, reads under no declaration.
  *
  * @mixin Post
  */
@@ -103,6 +104,16 @@ final class JoinDropResource extends JoinDropBase
     }
 
     /**
+     * A helper's key holding a key named like one the `@return` declares, which no declaration reaches.
+     *
+     * @return array{s: int, again: array<string, mixed>}
+     */
+    public function nestedAgain(): array
+    {
+        return ['s' => 0, ...$this->nestedPart()];
+    }
+
+    /**
      * A value no rule types, or a typed row.
      */
     private function helper(): array
@@ -168,5 +179,13 @@ final class JoinDropResource extends JoinDropBase
     private function againWhole(): array
     {
         return ['s' => 0, 'again' => $this->covered()];
+    }
+
+    /**
+     * A key holding a key named like one the `@return` declares, a value no rule types or a typed row.
+     */
+    private function nestedPart(): array
+    {
+        return ['other' => ['again' => $this->helper()]];
     }
 }
