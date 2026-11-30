@@ -24,6 +24,7 @@ use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\IndexSignatureKey;
 use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\VisibleGaps;
 use ArrayObject;
 use Closure;
+use PhpParser\Node;
 use PhpParser\Node\ArrayItem;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\Array_;
@@ -42,6 +43,7 @@ use PhpParser\Node\Expr\Variable;
  * @phpstan-import-type PlusLeftOut from ArrayUnion
  *
  * @phpstan-type UntypedKeyWrite = array{string, Expr}
+ * @phpstan-type MissedWrite = array{Node, string|null}
  *
  * @internal
  */
@@ -55,6 +57,9 @@ final class ArrayWalk
 
     /** @var list<OpaquePart> each part that brings keys the walk holds unread, in the order the walk met them */
     private array $opaque = [];
+
+    /** @var list<MissedWrite> each write the walk could not read that may still reach it, with the key it writes */
+    private array $missed = [];
 
     /** The keys the walk holds and what it holds beside them; its opaque parts are kept apart, in $opaque. */
     private ArrayShape $held;
@@ -160,6 +165,17 @@ final class ArrayWalk
     }
 
     /**
+     * Each write the walk could not read that no later write it read replaces, with the key it writes, if one, in the
+     * order the walk met them.
+     *
+     * @return list<MissedWrite>
+     */
+    public function missedWrites(): array
+    {
+        return $this->missed;
+    }
+
+    /**
      * Whether the walk holds a key.
      */
     public function holds(string $key): bool
@@ -176,6 +192,7 @@ final class ArrayWalk
         if (! $conditional && ! self::spreadsVariable($value, $this->varName)) {
             $this->held = new ArrayShape;
             $this->opaque = [];
+            $this->missed = [];
         }
 
         $this->noteUntypedItems($value, $whole);
@@ -226,6 +243,7 @@ final class ArrayWalk
     {
         $this->noteUntyped($key, $result, $written);
         $this->held = $this->written($this->held, $key, $result, $conditional);
+        $this->replaced($key, $conditional);
     }
 
     /**
@@ -312,6 +330,15 @@ final class ArrayWalk
     }
 
     /**
+     * Note a write the walk could not read, of the key it names or of the whole variable; it reaches the walk until a
+     * write the walk reads replaces what it wrote.
+     */
+    public function miss(Node $write, ?string $key): void
+    {
+        $this->missed[] = [$write, $key];
+    }
+
+    /**
      * Hold the keys a part brings that no name the walk reads names, so the walk is not read completely.
      */
     public function holdOpaque(OpaquePart $part): void
@@ -334,6 +361,7 @@ final class ArrayWalk
 
         if (! $conditional) {
             $this->held = ShapeWrites::without($this->held, $key);
+            $this->replaced($key, false);
 
             return;
         }
@@ -378,6 +406,7 @@ final class ArrayWalk
         $shapes = array_map(static fn (self $walk): ArrayShape => $walk->held, $walks);
         $added = [];
         $opaque = [];
+        $missed = [];
 
         foreach ($bodies as $body) {
             array_push($added, ...array_slice($body->untyped, count($this->untyped)));
@@ -388,6 +417,12 @@ final class ArrayWalk
             foreach ($walk->opaque as $part) {
                 if (! in_array($part, $opaque, true)) {
                     $opaque[] = $part;
+                }
+            }
+
+            foreach ($walk->missed as $write) {
+                if (! in_array($write, $missed, true)) {
+                    $missed[] = $write;
                 }
             }
         }
@@ -402,6 +437,7 @@ final class ArrayWalk
         $this->untyped = [...$this->untyped, ...$added];
         $this->paths = $paths;
         $this->opaque = $opaque;
+        $this->missed = $missed;
     }
 
     /**
@@ -526,6 +562,16 @@ final class ArrayWalk
         }
 
         return $joined;
+    }
+
+    /**
+     * Forget each missed write of a key a write that always runs replaces.
+     */
+    private function replaced(string $key, bool $conditional): void
+    {
+        if (! $conditional) {
+            $this->missed = array_values(array_filter($this->missed, static fn (array $write): bool => $write[1] !== $key));
+        }
     }
 
     /**

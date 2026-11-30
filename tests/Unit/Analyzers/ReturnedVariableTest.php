@@ -97,6 +97,7 @@ use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ReturnedReference
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ReturnedRejectedHelperResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ReturnedReplacedVariableResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ReturnedRequiredResetResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ReturnedSeedItemsResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ReturnedSelfReadConfigResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ReturnedSelfReadHelperResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ReturnedSelfReadUnknownResource;
@@ -120,6 +121,7 @@ use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ReturnedUnsetWith
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ReturnedVanishingKeyResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ReturnedVanishingSpreadResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ReturnedWhileLoopResetResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\WalkReadsEveryResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Services\ReturnedVariableLinesService;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Analyzers\Inertia\Fixtures\MiddlewareWithReturnedVariable;
 use AbeTwoThree\LaravelTsPublish\Transformers\BroadcastEventTransformer;
@@ -185,10 +187,12 @@ function sentPostBuiltValues(array $attributes, array $query = []): array
 
 /**
  * The walk of `$d` over a method body given as source, read on a resource over Post.
+ *
+ * @param  class-string  $subject  the resource whose methods the body calls
  */
-function walkedVariable(string $body): ResourceAnalysis
+function walkedVariable(string $body, string $subject = ReturnedHelperVariableResource::class): ResourceAnalysis
 {
-    $analyzer = new class(new ReflectionClass(ReturnedHelperVariableResource::class), Post::class) extends ResourceAstAnalyzer
+    $analyzer = new class(new ReflectionClass($subject), Post::class) extends ResourceAstAnalyzer
     {
         /**
          * The walk of `$d` over a body.
@@ -206,12 +210,14 @@ function walkedVariable(string $body): ResourceAnalysis
 
 /**
  * The members the walk of `$d` publishes over a method body given as source, one `name: type` per key, in order.
+ *
+ * @param  class-string  $subject  the resource whose methods the body calls
  */
-function walkedMembers(string $body): string
+function walkedMembers(string $body, string $subject = ReturnedHelperVariableResource::class): string
 {
     return implode('; ', array_map(
         fn (array $p): string => $p['name'].($p['optional'] ? '?' : '').': '.$p['type'],
-        walkedVariable($body)->properties,
+        walkedVariable($body, $subject)->properties,
     ));
 }
 
@@ -1211,3 +1217,123 @@ test('a ??= or a write reading the variable itself publishes what Laravel sends'
         ],
     ],
 ]);
+
+/**
+ * The warning that `$d` may be written on line 1 by a write the walk could not read, or through a reference to it.
+ */
+function unreadWriteMessage(string $write, bool $reference = false): string
+{
+    return sprintf(
+        '`$d` may be written on line 1 %s `%s`, which could not be read, so its published type may not admit every '
+        .'value it sends. %s, or declare the array\'s shape with a `@var` or `@return` docblock.',
+        $reference ? 'through' : 'by',
+        $write,
+        $reference ? 'Build the array without a reference to it' : 'Write each key in a statement of its own',
+    );
+}
+
+/**
+ * The warning that `$d` is given a key no literal names on line 1 by an item of the literal it is assigned.
+ */
+function unnamedKeyMessage(string $item): string
+{
+    return "`\$d` is given a key no literal names on line 1 by `{$item}`, so its published type may not admit every "
+        .'value it sends. Key each item with a string or int literal, or declare the array\'s shape with a `@var` or '
+        .'`@return` docblock.';
+}
+
+test('a compound write or an increment of a key the walk holds publishes what the operator leaves it', function (string $body, string $members) {
+    AnalysisWarnings::reset();
+
+    expect(walkedMembers($body))->toBe($members)
+        ->and(AnalysisWarnings::all())->toBe([]);
+})->with([
+    'a .= of a number (C02)' => ['$d = ["a" => 1]; $d["k"] = 0; $d["k"] .= "x";', 'a: number; k: string'],
+    'a ++ of null (C08)' => ['$d = ["a" => 1]; $d["k"] = null; $d["k"]++;', 'a: number; k: number'],
+    'a pre-increment of null' => ['$d = []; $d["k"] = null; ++$d["k"];', 'k: number'],
+    'a ++ of a number' => ['$d = []; $d["k"] = 0; $d["k"]++;', 'k: number'],
+    'a -- of null, which PHP leaves null' => ['$d = []; $d["k"] = null; $d["k"]--;', 'k: null'],
+    'a -- of a number or null' => ['$d = []; $d["k"] = $x ? 2 : null; --$d["k"];', 'k: number | null'],
+    'a ++ of a boolean, which PHP leaves as it is' => ['$d = []; $d["k"] = true; $d["k"]++;', 'k: boolean'],
+    'a -= of null' => ['$d = []; $d["k"] = null; $d["k"] -= 1;', 'k: number'],
+    'a += of a number to null' => ['$d = []; $d["k"] = null; $d["k"] += 1;', 'k: number'],
+    'a shift' => ['$d = []; $d["k"] = 1; $d["k"] <<= 2;', 'k: number'],
+    'a bitwise | of numbers' => ['$d = []; $d["k"] = 1; $d["k"] |= 2;', 'k: number'],
+    'a .= of a value no rule types' => ['$d = []; $d["k"] = $this->resource->nowhere; $d["k"] .= "x";', 'k: string'],
+    'a .= of a key its literal holds' => ['$d = ["a" => 1]; $d["a"] .= "x";', 'a: string'],
+    'a .= that reads the variable' => ['$d = ["a" => 1]; $d["k"] = 0; $d["k"] .= $d["a"];', 'a: number; k: string'],
+    'a += of an array to an object, as PHP\'s + lays it' => [
+        '$d = []; $d["k"] = ["x" => 1]; $d["k"] += ["x" => "no", "y" => 2];',
+        'k: { x: number; y: number }',
+    ],
+    'a .= in a branch' => ['$d = []; $d["k"] = 0; if ($x) { $d["k"] .= "x"; }', 'k: number | string'],
+    'a ++ in a loop that may not run' => ['$d = []; $d["k"] = null; foreach ($rows as $r) { $d["k"]++; }', 'k: number | null'],
+    'a ++ of a key a path leaves unset, read as null' => ['$d = []; if ($x) { $d["k"] = 2; } $d["k"]++;', 'k: number'],
+    'a ++ of a value no rule types, which it leaves unknown' => ['$d = []; $d["k"] = $this->resource->nowhere; $d["k"]++;', 'k: unknown'],
+]);
+
+test('a write the walk cannot read keeps the published type and warns of the write', function (string $body, string $members, string $warned) {
+    AnalysisWarnings::reset();
+
+    expect(walkedMembers($body, WalkReadsEveryResource::class))->toBe($members)
+        ->and(array_column(AnalysisWarnings::all(), 'message'))->toBe([$warned]);
+})->with([
+    'a ++ of a string, which no rule types' => ['$d = []; $d["k"] = "a"; $d["k"]++;', 'k: string', unreadWriteMessage('$d["k"]++')],
+    'a key write in a chain (E02)' => [
+        '$d = ["a" => 1]; $d["k"] = "z"; $d["m"] = $d["k"] = 5;',
+        'a: number; k: string; m: unknown',
+        unreadWriteMessage('$d["k"] = 5'),
+    ],
+    'a key write in a condition (E06)' => [
+        '$d = ["a" => 1]; $d["k"] = "z"; $x && ($d["k"] = 5);',
+        'a: number; k: string',
+        unreadWriteMessage('$d["k"] = 5'),
+    ],
+    'a ??= inside an expression' => ['$d = ["a" => 1]; $y = ($d["k"] ??= "z");', 'a: number', unreadWriteMessage('$d["k"] ??= "z"')],
+    'a whole write in a condition' => ['$d = ["a" => 1]; $x && ($d = ["q" => 1]);', 'a: number', unreadWriteMessage('$d = ["q" => 1]')],
+    'a by-reference array_walk()' => [
+        '$d = ["a" => 1]; array_walk($d, function (&$v) { $v = "x"; });',
+        'a: number',
+        unreadWriteMessage('\array_walk($d, function (&$v) { $v = "x"; })'),
+    ],
+    'a reference a named callee keeps, before the last whole write (R07)' => [
+        '$this->bindRef($d); $d = ["a" => 1]; $d["k"] = "z"; $this->poke();',
+        'a: number; k: string',
+        unreadWriteMessage('$this->bindRef($d)', true),
+    ],
+    'an & item' => ['$d = ["a" => 1]; $refs = [&$d]; $refs[0]["a"] = "x";', 'a: number', unreadWriteMessage('&$d', true)],
+    'an =&' => ['$d = ["a" => 1]; $r = &$d; $r["a"] = "x";', 'a: number', unreadWriteMessage('$r =& $d', true)],
+    'a keyless item beside named keys (K13)' => ['$d = ["b" => 1, 7]; $d["k"] = "z";', 'b: number; k: string', unnamedKeyMessage('7')],
+    'a computed key' => ['$d = ["b" => 1, $x => 5]; $d["k"] = "z";', 'b: number; k: string', unnamedKeyMessage('$x => 5')],
+]);
+
+test('a write the published type already admits warns of nothing', function (string $body, string $members) {
+    AnalysisWarnings::reset();
+
+    expect(walkedMembers($body, WalkReadsEveryResource::class))->toBe($members)
+        ->and(AnalysisWarnings::all())->toBe([]);
+})->with([
+    'a key write in a condition of the type the key holds' => ['$d = []; $d["k"] = 1; $x && ($d["k"] = 5);', 'k: number'],
+    'a key write in a condition a later write replaces' => ['$d = []; $d["k"] = "z"; $x && ($d["k"] = 5); $d["k"] = "w";', 'k: string'],
+    'a key write in a condition a later whole write replaces' => ['$d = ["a" => 1]; $x && ($d["k"] = 5); $d = ["b" => 2];', 'b: number'],
+    'a key write in a condition of a key typed unknown' => [
+        '$d = []; $d["k"] = $this->resource->nowhere; $x && ($d["k"] = 5);',
+        'k: unknown',
+    ],
+    'a key-keeping sort' => ['$d = ["a" => 1]; ksort($d);', 'a: number'],
+    'a callee taking it by value' => ['$d = ["a" => 1]; $this->peek($d);', 'a: number'],
+    'a keyless merge call' => ['$d = ["b" => 1, $this->merge(["m" => 1])];', 'b: number; m: number'],
+    'a list' => ['$d = [1, 2];', ''],
+]);
+
+test('a seed whose literal holds an item its reader leaves out keeps its keys and warns, as one read whole does not', function () {
+    AnalysisWarnings::reset();
+    $published = returnedVariableMembers(ReturnedSeedItemsResource::class);
+    $seeded = static fn (int $line): string => "`\$d` on line {$line} starts from an array passed with an item no literal "
+        .'key names, so its published type may not admit every value it sends. Key each item passed with a string or '
+        .'int literal, or declare the array\'s shape with a `@var` or `@return` docblock.';
+
+    expect($published)
+        ->toBe('merged: { b: number; n: number }; computed: { b: number; n: number }; read: { b: number; m: number; n: number }')
+        ->and(array_column(AnalysisWarnings::all(), 'message'))->toBe([$seeded(40), $seeded(53)]);
+});

@@ -960,6 +960,12 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
             return null;
         }
 
+        foreach ($branches as $branch) {
+            if ($branch instanceof ResourceAnalysis) {
+                $this->warnUnreadWrites($branch);
+            }
+        }
+
         $analyses = array_map(fn (Array_|ResourceAnalysis $branch): ResourceAnalysis => $this->untypedKeysStripped(match (true) {
             $branch instanceof ResourceAnalysis => $branch,
             $branch->items === [] => new ResourceAnalysis,

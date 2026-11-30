@@ -21,7 +21,13 @@ and each channel map's order). See the [ADR](../decisions/2026-11-22-one-array-m
   with what each path leaves a key holding in `WalkKeyState`; `ReadsReturnedVariables` decides what each statement
   writes and reads the walk's lowered `state()` only where a written value reads the variable. A join is lowered for
   the observer and the host's drop recorder, which may retype a key, then read back. Every cause of unread keys the
-  walk meets itself records an `OpaquePart` with its site; an unnamed `unset()` records none.
+  walk meets itself records an `OpaquePart` with its site; an unnamed `unset()` records none. A compound write or an
+  increment of a key it holds lands the operator's result, an array's `+=` through `ArrayUnion::plus()`. A write it
+  does not read and an unnamed item of a literal it lands stay noted (`miss()`) until a write it reads replaces them.
+- **What the walk reads.** [`VariableWrites::walkReadsEvery()`](../../src/Ast/Analysis/VariableWrites.php) is the one
+  fail-closed allowlist of the writes the walk reads, over the same scan; `unreadWrites()` sorts the rest into plain,
+  reference and unseen writes. A read the walk adds gates on it. A published walk warns of each plain or reference write
+  still reaching it that its type does not admit, and of a literal's or a seed's unnamed item; unseen ones warn nothing.
 - **Write rules.** `ShapeWrites` lands each write as `MethodAnalysis::merge()`, `addProperty()`, `addSignatureEntry()`,
   `forgetChannels()` and `dropKeys()` land it, per channel map and in each map's key order, so the walk lowers to the
   analysis those methods would build; `ShapeWritesTest` holds it to them over random write sequences, and a join of the

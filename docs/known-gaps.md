@@ -210,6 +210,13 @@ A method that builds an array in a variable and returns it publishes the keys it
   reads instead, beside `[key: string]: unknown` for a helper read as a value whose base or key write the walk could
   not read; with a `return` of another kind, the first `return` is read. A merge closure that returns only a
   variable merges what the walk reads too, but nothing where an `unset()` the walk cannot name may remove a key.
+- A write the walk does not read leaves the keys as the walk read them: a key write inside an expression, as
+  `$d['m'] = $d['k'] = 5;` or `$c && ($d['k'] = 5);`, a reference to the variable, as `$r = &$d`, `[&$d]` or a callee
+  that keeps one, a by-reference call such as `sort()` or `array_walk()`, an operator with no rule for the key's type,
+  as `++` of a string, and an item no literal key names, in a literal written whole or in the array a parameter is
+  passed. The run warns of each where the published type does not already admit what it writes. A compound write or an
+  increment of a key the walk holds is read: `.=` gives a string, arithmetic a number, `++` of `null` a number.
+  A callee the engine cannot name, `extract()`, `eval`, `include` or a variable variable writes unseen and unwarned.
 
 An `Inertia::render()` props local is read by the same walk, from its writes before the render call, unless every
 write the render call sees assigns it a literal whole. It publishes no props where the walk declines, where a `+=`, a
