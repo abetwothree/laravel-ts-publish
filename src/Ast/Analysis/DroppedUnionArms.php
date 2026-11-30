@@ -62,6 +62,7 @@ use WeakMap;
  * @phpstan-type DropWarning array{0: string, 1: Expr|null, 2?: string}
  * @phpstan-type Drop array{0: Node, 1: string, 2: list<DropWarning>, 3?: string}
  * @phpstan-type JoinedDrops array{atJoins: int, covered: int}
+ * @phpstan-type UnreadReach array{keys: list<string>|null, open: bool, listed: bool}
  *
  * @internal
  */
@@ -123,6 +124,13 @@ final class DroppedUnionArms
 
     /** @var array<int, true> each gap a drop beside a typed union it warns of left, which a variant arm reads past */
     private static array $besideTyped = [];
+
+    /**
+     * @var array<string, UnreadReach> by once-key, the top-level keys each warning of a write a walk could not read
+     *                                 reaches (null where any), whether a shape published open admits it there, and
+     *                                 whether the walk's values listed together do
+     */
+    private static array $unreadReach = [];
 
     /** How many extent() reads are under way. */
     private static int $extents = 0;
@@ -427,8 +435,10 @@ final class DroppedUnionArms
      * Warn, once per write, that the array a local holds was written where the walk over its writes could not read it,
      * so the type published from that walk may not admit every value: a write, or with $reference a reference another
      * name may write the array through. The walk's reading stands as it is, the write left out of it.
+     *
+     * @param  UnreadReach  $reach  the keys it reaches, which unreadStanding() asks of
      */
-    public static function unreadWrite(AnalysisScope $scope, Node $write, string $var, bool $reference): void
+    public static function unreadWrite(AnalysisScope $scope, Node $write, string $var, bool $reference, array $reach): void
     {
         $how = $reference ? 'through' : 'by';
         $fix = $reference ? 'Build the array without a reference to it' : 'Write each key in a statement of its own';
@@ -437,7 +447,7 @@ final class DroppedUnionArms
             .'every value it sends. %s, or declare the array\'s shape with a `@var` or `@return` docblock.',
             $var, $write->getStartLine(), $how, self::spelledWrite($write, $var), $fix,
         );
-        self::unreadWarning($scope, 'unread-write', $write, $message);
+        self::unreadWarning($scope, 'unread-write', $write, $message, $reach);
     }
 
     /**
@@ -452,7 +462,7 @@ final class DroppedUnionArms
             .'or `@return` docblock.',
             $var, $item->getStartLine(), self::spelledWrite($item, $var),
         );
-        self::unreadWarning($scope, 'unnamed-key', $item, $message);
+        self::unreadWarning($scope, 'unnamed-key', $item, $message, ['keys' => null, 'open' => true, 'listed' => false]);
     }
 
     /**
@@ -467,7 +477,7 @@ final class DroppedUnionArms
             .'array\'s shape with a `@var` or `@return` docblock.',
             self::spelled($at), $at->getStartLine(),
         );
-        self::unreadWarning($scope, 'unnamed-seed', $at, $message);
+        self::unreadWarning($scope, 'unnamed-seed', $at, $message, ['keys' => null, 'open' => true, 'listed' => false]);
     }
 
     /**
@@ -795,19 +805,20 @@ final class DroppedUnionArms
 
     /**
      * Run a read whose warnings of writes a walk could not read stand only where $stands says the value it returns
-     * publishes the walk closed; every other warning it raised or held stands as replaceable() keeps it.
+     * publishes, at the keys the write reaches, a type that may not admit it; every other warning stands as
+     * replaceable() keeps it.
      *
      * @template TRead
      *
      * @param  Closure(): TRead  $read
-     * @param  Closure(TRead): bool  $stands
+     * @param  Closure(TRead, UnreadReach): bool  $stands
      * @return TRead
      */
     public static function unreadStanding(Closure $read, Closure $stands): mixed
     {
         return self::replaceable($read, static fn (mixed $value, ?Expr $arm, ?string $onceKey): bool => $onceKey === null
             || ! in_array(explode("\0", $onceKey)[1] ?? '', self::UNREAD_SITES, true)
-            || $stands($value));
+            || $stands($value, self::$unreadReach[$onceKey] ?? ['keys' => null, 'open' => false, 'listed' => false]));
     }
 
     /**
@@ -958,11 +969,14 @@ final class DroppedUnionArms
     /**
      * Raise a warning of a write the walk could not read once per subject, site and write, held where a read under
      * way may still be thrown away.
+     *
+     * @param  UnreadReach  $reach  the keys it reaches, which unreadStanding() asks of
      */
-    private static function unreadWarning(AnalysisScope $scope, string $site, Node $at, string $message): void
+    private static function unreadWarning(AnalysisScope $scope, string $site, Node $at, string $message, array $reach): void
     {
         $subject = $scope->subjectReflection->getName();
         $onceKey = implode("\0", [$subject, $site, self::place($at)]);
+        self::$unreadReach[$onceKey] = $reach;
         self::warn($subject, $message, null, $onceKey, self::logged($subject, $message, null, $onceKey, null));
     }
 

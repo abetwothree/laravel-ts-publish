@@ -245,7 +245,7 @@ final class MethodReturnTypeResolver
         $runs = $runtime?->class->getName() ?? $class;
 
         try {
-            // Published open, or not at all, the body's keys admit any write its walks could not read.
+            // Published open, the shape admits a write its walks could not read to a key it does not name.
             $analysis = DroppedUnionArms::unreadStanding(fn (): MethodAnalysis => resolve(AstEngine::class)->analyzeMethod(
                 $class,
                 $methodName,
@@ -255,7 +255,8 @@ final class MethodReturnTypeResolver
                 readsCall: true,
                 runtime: $runtime,
                 reading: $reading,
-            ), static fn (MethodAnalysis $analysis): bool => ! $analysis->holdsUnreadKeys && $analysis->properties !== []);
+            ), static fn (MethodAnalysis $analysis, array $reach): bool => $analysis->properties !== []
+                && ! ($reach['open'] && $analysis->holdsUnreadKeys));
         } finally {
             $memo->leave($key);
         }

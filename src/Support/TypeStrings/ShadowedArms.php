@@ -103,6 +103,14 @@ final class ShadowedArms
     }
 
     /**
+     * Whether a type admits every value another may hold, as tsc assigns one to the other (assigns()).
+     */
+    public static function admits(string $to, string $from): bool
+    {
+        return self::assigns($to, $from, false);
+    }
+
+    /**
      * The first path at which a value holds `unknown` where each of its arms is a typing arm or one a typing arm
      * admits; null where an arm is neither.
      *

@@ -215,12 +215,15 @@ A method that builds an array in a variable and returns it publishes the keys it
   `$d['m'] = $d['k'] = 5;` or `$c && ($d['k'] = 5);`, a reference to the variable, as `$r = &$d`, `[&$d]` or a callee
   that keeps one, a by-reference call such as `sort()` or `array_walk()`, an operator with no rule for the key's type,
   as `+=` of an array onto a list, and an item no literal key names, in a literal written whole or in the array a
-  parameter is passed. The run warns of each only where the walk publishes a closed shape whole, not a key or a count of
-  it, and that shape's type for the key may not admit what the write leaves; a shape published open warns of none. A
-  compound write or an increment of a key the walk holds is read: `.=` gives a string, arithmetic a number, `++` of
-  `null` a number, and `++` or `--` of a string a number or a string. A write no scan sees, through a callee the engine
-  cannot name, `extract()`, `eval`, `include` or a variable variable, leaves the keys as the walk read them, and the run
-  warns of nothing.
+  parameter is passed. The run warns of each where a read publishing the walk publishes, at the keys the write reaches,
+  a type that may not admit what it leaves: a key read publishes its key, a count or a key test none, and a shape
+  published open admits a write to a key it does not name. A reference, a by-reference callee or destructuring may leave
+  anything; a call to a method the class declares, or `Arr::set()` under a literal key, reaches the keys it names. A
+  write whose keys the engine cannot name warns only where the shape is published closed, and a seed into a method of
+  the class only of a key the walk names. A compound write or an increment of a key the walk holds is read: `.=` gives a
+  string, arithmetic a number, `++` of `null` a number, and `++` or `--` of a string a number or a string. A write no
+  scan sees, through a callee the engine cannot name, `extract()`, `eval`, `include` or a variable variable, leaves the
+  keys as the walk read them, and the run warns of nothing.
 
 An `Inertia::render()` props local is read by the same walk, from its writes before the render call, unless every
 write the render call sees assigns it a literal whole. It publishes no props where the walk declines, where a `+=`, a

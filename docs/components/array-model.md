@@ -26,9 +26,10 @@ and each channel map's order). See the [ADR](../decisions/2026-11-22-one-array-m
   does not read and an unnamed item of a literal it lands stay noted (`miss()`) until a write it reads replaces them.
 - **What the walk reads.** [`VariableWrites::walkReadsEvery()`](../../src/Ast/Analysis/VariableWrites.php) is the one
   fail-closed allowlist of the writes the walk reads, over the same scan; `unreadWrites()` sorts the rest into plain,
-  reference and unseen writes. A read the walk adds gates on it. A walk published closed and whole warns of each plain
-  or reference write still reaching it that its type does not admit, and of a literal's or a seed's unnamed item. In a
-  flat read (a `switch` case, a `try`, a `catch`, past a `return` of the variable) a compound write joins what it held.
+  reference and unseen writes. A read the walk adds gates on it. A plain or reference write still reaching the walk, and
+  a literal's or a seed's unnamed item, warn where a read publishing the walk publishes, at the keys they reach, a type
+  not admitting what they leave. In a flat read (a `switch` case, a `try`, a `catch`, past a `return` of the variable) a
+  compound write joins what it held.
 - **Write rules.** `ShapeWrites` lands each write as `MethodAnalysis::merge()`, `addProperty()`, `addSignatureEntry()`,
   `forgetChannels()` and `dropKeys()` land it, per channel map and in each map's key order, so the walk lowers to the
   analysis those methods would build; `ShapeWritesTest` holds it to them over random write sequences, and a join of the

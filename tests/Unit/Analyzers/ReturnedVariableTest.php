@@ -115,6 +115,7 @@ use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ReturnedUnionAssi
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ReturnedUnmodeledOnlyResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ReturnedUnmodeledParentResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ReturnedUnreadPublishedResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ReturnedUnreadReachResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ReturnedUnsetKeyResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ReturnedUnsetLiteralKeyResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ReturnedUnsetParentKeyResource;
@@ -1391,3 +1392,29 @@ function publishedUnreadMessage(int $line, string $write): string
         .'admit every value it sends. Write each key in a statement of its own, or declare the array\'s shape with a '
         .'`@var` or `@return` docblock.';
 }
+
+// A write warns where a read publishing the walk publishes, at the keys the write reaches, a type not admitting it.
+test('a write the walk read past warns where a read publishes a key it reaches and that key may not admit it', function () {
+    AnalysisWarnings::reset();
+    $reached = static fn (int $line, string $write, string $how = 'by'): string => "`\$d` may be written on line {$line} {$how} "
+        ."`{$write}`, which could not be read, so its published type may not admit every value it sends. "
+        .($how === 'by' ? 'Write each key in a statement of its own' : 'Build the array without a reference to it')
+        .', or declare the array\'s shape with a `@var` or `@return` docblock.';
+
+    expect(returnedVariableMembers(ReturnedUnreadReachResource::class))->toBe(
+        'keyed: { x: string }; other: { x: number }; counted: { n: number }; when: { row?: { a: number; k: string } }; '
+        .'cast: { row: { a: number; k: string } }; seeded: { h: { a: number; k: string; n: number } }; '
+        .'openNamed: { a: number; m: number; [key: string]: unknown }; openFilled: { a: number; [key: string]: unknown }; '
+        .'openNamedFilled: { a: number; k: string; [key: string]: unknown }; set: { a: number; k: string; [key: string]: unknown }; '
+        .'lowered: { tags: string[] }; resorted: { rows: { n: number }[] }',
+    )
+        ->and(array_column(AnalysisWarnings::all(), 'message'))->toBe([
+            $reached(55, "\$d['k'] = 5"),
+            $reached(97, "\$d['k'] = 5"),
+            $reached(111, "\$d['k'] = 5"),
+            $reached(125, "\$d['k'] = 5"),
+            $reached(152, "\$r =& \$d['m']", 'through'),
+            $reached(181, '$this->fillK($d)'),
+            $reached(195, "\\Illuminate\\Support\\Arr::set(\$d, 'k', 5)"),
+        ]);
+});
