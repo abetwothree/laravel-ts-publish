@@ -931,8 +931,11 @@ A union arm the engine cannot type is left out, never widened to `unknown`, so `
 the gap instead with a return type, a `@return` docblock or `#[TsCasts]`. [Known gaps][gap-union-arm] records what users
 see. The exception is a key the method's own `@return` types: there the arm stays in the type as a
 [visible gap](#visible-gaps), which the docblock types in place, and only what the docblock leaves untyped is left out.
-Return-branch merges outside a spread helper or a merge call keep the strict rule, where one `unknown` branch makes the
-key `unknown`, as [ResourceAstAnalyzer § A spread helper drops an untypable branch][spread-branches] explains.
+A method's own returns, a page's renders, a helper's returns read as a value and a closure's returns drop an untyped
+branch too, and a value holding `unknown` one level down where a fully typed value covers it
+([§ Covered values](#covered-values)). A drop there that leaves only a placeholder, `null` and/or `never[]`, keeps the
+key `unknown` and declines a helper's read, so a declaration still fills it, as
+[ResourceAstAnalyzer § A spread helper drops an untypable branch][spread-branches] explains.
 A list element is not a union arm, since every response carries it: an element no rule types makes the list `unknown[]`.
 An arm left out still makes the union optional when it can be a `MissingValue`. `ValueResult::unionResults()` leaves out
 an empty `[]`'s `never[]` beside a list or the empty tuple `[]`, since both already admit the empty array: `$rows ?? []`
@@ -950,9 +953,11 @@ a class, recorded once a read through it publishes a type), `ReceiverMemberReade
 `ReceiverMethodReturnResolver`'s read of each class (`binding-join` as well: the write of a `tagOnly` class that cannot
 answer), the walk's branch join (`walk-branch-join`, naming the last key write or array item the branch saw, never a
 sibling's, that it reads as `unknown`) and the join of a merge call's sides or a spread helper's returns
-(`merge-branch-join`, naming the same for each walked, literal or joined branch), and `ArrayUnion::plus()`'s join of a
-`+` or `+=` default (`plus-union`). `analyzeClosureUnion()` records because `unionResults()` receives only resolved
-results and cannot name the expression it drops. `CoalesceHandler`
+(`merge-branch-join`, naming the same for each walked, literal or joined branch), `ArrayUnion::plus()`'s join of a
+`+` or `+=` default (`plus-union`), the join of a method's own returns or a page's renders (`return-join`,
+`ReadsReturnedVariables::recordReturnJoinDrops()`) and the join of a helper's returns read as a value
+(`method-return`, `AstEngine::returnsValue()`). `analyzeClosureUnion()` records because `unionResults()` receives only
+resolved results and cannot name the expression it drops. `CoalesceHandler`
 strips its left operand's `null` with `TsTypeString::withoutNullArm()`, because `??` never returns that `null`, which
 the ternary union would keep. Under an Inertia reading a left with held-object flags is the exception: `??` returns a
 closure or prop object whole, so the `null` its call resolves to stays, and only a plain arm's `null` is replaced. In
@@ -968,15 +973,26 @@ left out: `$this->resource` read whole under its own `instanceof` proof, as the 
 leaves the ternary `unknown`.
 
 Recording is off until a test calls `start()`, but the count always runs. `AccessorBodyAnalyzer` and `VariableHandler`
-compare it around a read to tell a dropped arm's `null` from a literal one, `AnalysisMemo` replays it for a reused
-answer, and `VariantReader` declines a group whose arm reads grew it
-([Variants § Where a group declines](variants.md#where-a-group-declines)).
+compare it around a read to tell a dropped arm's `null` from a literal one, and `AnalysisMemo` replays it for a reused
+answer. Three narrower counts serve readers that decline on a drop. `droppedAlone()` leaves out each drop a typed union
+stands beside and warns of; `VariantReader` declines a group whose arm reads grew it
+([Variants § Where a group declines](variants.md#where-a-group-declines)). `droppedOutsideJoins()` leaves out each part
+one of the four joins left out beside a typed value; `ConditionableCallHandler`, `SubjectPropertyTypeResolver`'s
+closure-held write and the self-read of a walked local decline on the rest, keeping none of a declined read's warnings.
+`droppedUncovered()` leaves out each covered drop, which leaves out an `unknown` leaf, never a `null`, so a caster's
+undeclared `serialize()` keeps its `null` on the rest. `AnalysisMemo` replays each drop warning and audit entry a reused
+answer raised or held too, through logs `warningsSince()` and `auditSince()` read, so a read thrown away under
+`provisional()`, as `ValueResolver::resolveListLiteral()`'s read of a literal that is no list or an unread spread's read
+is, withdraws its warnings without silencing a later read that reuses its answers.
 
 Each site hands its union and each arm it left out, paired with its site, to `DroppedUnionArms::leftOut()`, which
-records each arm and adds one run-output warning per arm left out, naming its line and expression: where the drop leaves
-the union only `null` and/or `never[]`, of that placeholder, and beside a typed arm, that the published type may not
-admit every value the read sends. A union left `unknown` admits every value, so it warns of nothing. The three join
-sites call `leftOutOfJoin()` instead, which words a typed union's warning the same way. Every drop message names a walk
+records each arm and adds one run-output warning per arm left out, naming its line and expression: where the drop
+leaves the union only `null` and/or `never[]`, of that placeholder, and beside a typed arm, that the published type may
+not admit every value the read sends. A union left `unknown` admits every value, so it warns of nothing. The three join
+sites call `leftOutOfJoin()` instead, which words a typed union's warning the same way. An arm left out for a path
+inside it names that path ("leaves out `$m`, whose `k` could not be typed"), read down the arm's literal items to the
+innermost value standing for it. `return-join` warns through `leftOutOfKey()`: once per site and value, as
+`leftBeside()` does, and in the mode on a gap per key. Every drop message names a walk
 alias (`AnalysisScope::walkAlias()`) as the variable it stands for, so a local's key that defaults to itself, which the
 walk also reads under the alias, warns once; the audit keeps the alias. A read under the alias that drops an arm is
 thrown away for a read of the source, and raises no warning of its own (`replaceable()`); its count and audit entries
@@ -1000,13 +1016,38 @@ reading, and so the warning, as it is.
 
 `DroppedUnionArmsAuditTest` fails on a workbench arm missing from
 `tests/Unit/Ast/Fixtures/dropped-union-arms-baseline.php`, and on a baseline entry the corpus no longer drops. It also
-proves each recording site still fires. A `DroppedUnionArms::record()` call, or an `[$arm, '<site>']` pair an entry
-takes, or a `leftBeside()` call, whose site no baseline row names fails `a new recording site cannot go unpinned`, so a
-new site brings its own `UnionHonestyResource` key and row, or, where no workbench key reaches it, a class in
-`tests/Fixtures/DroppedArmsCorpus/`, which the audit reads beside the workbench. Apart from those rows, the baseline
-only shrinks: teach a rule to type the shape, then delete its entries. A recorded arm is a candidate known gap, not a
-proven loss, because `ClosureHandler` and `VariableHandler` fall back to a return-type annotation or to `null`. Read the
+proves each recording site still fires. A `DroppedUnionArms::record()` call, or an `[$arm, '<site>']` pair or
+`[$arm, '<site>', $path]` part an entry takes, or a `leftBeside()` call, whose site no baseline row names fails
+`a new recording site cannot go unpinned`, so a new site brings its own `UnionHonestyResource` key and row, or, where
+no workbench key reaches it, a class in `tests/Fixtures/DroppedArmsCorpus/`, which the audit reads beside the
+workbench. Apart from those rows, the baseline only shrinks: teach a rule to type the shape, then delete its entries. A
+recorded arm is a candidate known gap, not a proven loss, because `ClosureHandler` and `VariableHandler` fall back to a
+return-type annotation or to `null`. Read the
 published property before you call an entry a bug.
+
+### Covered values
+
+`ShadowedArms::of()` finds each value of a join that holds `unknown` below its top level where it is covered: every arm
+of it is either an arm of a value holding no `unknown`, or one an arm of such a value admits and reaches each `unknown`
+path of. Admission is structural, as tsc assigns with `unknown` read as `never`: a union arm by arm, a list by its
+element, an object key by key, where the covering arm requires no key the other lacks, names every key the other names,
+and keeps a key the other makes optional optional unless its value is `unknown` alone; any other type only where both
+spell it alike. So only an `unknown` leaf narrows, and the covering arm is never dropped in its place, which could lose
+a key only the other sends. An empty list's `never` element reaches no path, so `never[]` covers no list, and a leaf
+that is only `null` and/or `never[]` reaches none either: like a lone placeholder, it says nothing of the value there.
+
+A covered value that a value staying in the join admits whole stays, since dropping it would leave out nothing and its
+warning would name a value still published. That reads as tsc assigns too, with the staying value's `unknown`
+admitting anything and a key only the covered value names no bar. It reads only object literals, lists, parentheses
+and unions; any other type naming `unknown`, an index signature, a gap or the open marker keeps the value. `ShapeJoin` drops one for a named key's
+own values under `JoinOptions::$dropsArmsAt`, which reads no unalike fill as untyped, `AstEngine::returnsValue()` drops
+one among a helper's returns, and `analyzeClosureUnion()` among a closure's under `$dropsCovered`.
+
+Under an outer declaration (`AnalysisMemo::readsUnderDeclaration()`: a local's `@var`, a closure's `@return`, or a key
+`AnalysisScope::declaresKey()` names, whatever the gap gate's switch says) none of the four joins drops, and a helper
+whose returns hold `unknown` declines, as before the joins dropped: the declaration fills the `unknown`. A helper whose
+keys land at the frame's level, spread or returned whole, takes the frame's declared keys beside its own, and
+`VariantReader` reads no gap as gone under a declaration, so a nested split literal stays flat for it to fill.
 
 ### Visible gaps
 

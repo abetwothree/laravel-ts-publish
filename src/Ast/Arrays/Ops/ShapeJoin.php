@@ -15,6 +15,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeSignature;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeWide;
 use AbeTwoThree\LaravelTsPublish\Ast\Composition\BranchJoin;
 use AbeTwoThree\LaravelTsPublish\Ast\Composition\TokenSlots;
+use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\ShadowedArms;
 use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\VisibleGaps;
 
 /**
@@ -83,9 +84,9 @@ final class ShapeJoin
             }
 
             $presence = KeyPresence::join($presences[$name] ?? [], count($holders[$name]) === count($branches));
-            $entries[] = new ShapeKey(
-                $name, self::joinedValue(self::besideExtras($keyValues, $holders[$name], $branches), $options), $presence,
-            );
+            $joined = self::besideExtras($keyValues, $holders[$name], $branches);
+            $value = self::joinedValue($joined, $options, count($joined) === count($keyValues) ? $name : null);
+            $entries[] = new ShapeKey($name, $value, $presence);
         }
 
         return new ArrayShape(
@@ -149,13 +150,42 @@ final class ShapeJoin
     }
 
     /**
-     * A key's values joined by KeyValue::joined() under the options' flags.
+     * A key's values joined by KeyValue::joined() under the options' flags. The own values of a named key the options
+     * drop untyped arms at join without each value ShadowedArms finds covered, at the presence all of them join to; a
+     * drop that would leave only a placeholder joins strictly, so the key stays as untyped as the value it leaves out.
      *
      * @param  non-empty-list<KeyValue>  $values
+     * @param  string|null  $ownName  the named key the values are each branch's own value of
      */
-    private static function joinedValue(array $values, JoinOptions $options): KeyValue
+    private static function joinedValue(array $values, JoinOptions $options, ?string $ownName = null): KeyValue
     {
-        return KeyValue::joined($values, $options->dropsUntypedBranches, $options->keepsLoneNull, $options->keepsFirstUntyped);
+        $types = array_map(static fn (KeyValue $value): string => $value->type(), $values);
+        $dropsArms = $ownName !== null && $options->dropsArmsAt !== null && ($options->dropsArmsAt)($ownName)
+            && ! self::leavesPlaceholder($types);
+        $shadowed = $dropsArms ? ShadowedArms::of($types) : [];
+        $kept = array_values(array_diff_key($values, $shadowed));
+        $joined = KeyValue::joined(
+            $shadowed === [] || $kept === [] ? $values : $kept,
+            $options->dropsUntypedBranches || $dropsArms,
+            $options->keepsLoneNull,
+            $options->keepsFirstUntyped,
+        );
+
+        return $shadowed === [] ? $joined : $joined->withPresence(
+            KeyPresence::join(array_map(static fn (KeyValue $value): KeyPresence => $value->presence(), $values), true),
+        );
+    }
+
+    /**
+     * Whether dropping a key's untyped values would leave only a placeholder, `null` and/or `never[]`, beside them.
+     *
+     * @param  list<string>  $types
+     */
+    private static function leavesPlaceholder(array $types): bool
+    {
+        $typed = array_diff($types, ['unknown']);
+
+        return $typed !== $types && $typed !== [] && array_all($typed, DroppedUnionArms::isPlaceholder(...));
     }
 
     /**

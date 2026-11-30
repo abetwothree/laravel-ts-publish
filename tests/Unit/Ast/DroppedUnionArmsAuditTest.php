@@ -137,7 +137,7 @@ test('a new recording site cannot go unpinned', function () {
                 continue;
             }
 
-            $entries = $entries || in_array($call->name->toString(), ['leftOut', 'leftOutOfJoin'], true);
+            $entries = $entries || in_array($call->name->toString(), ['leftOut', 'leftOutOfJoin', 'leftOutOfKey'], true);
 
             // record() takes its site third, leftBeside() second.
             $at = ['record' => 2, 'leftBeside' => 1][$call->name->toString()] ?? null;
@@ -153,11 +153,12 @@ test('a new recording site cannot go unpinned', function () {
                 : $file->getRelativePathname().':'.$call->getStartLine();
         }
 
-        // An entry takes each arm beside the site that dropped it as an `[$arm, '<site>']` pair written in its file.
+        // An entry takes each arm beside the site that dropped it as an `[$arm, '<site>']` pair written in its file,
+        // or as an `[$arm, '<site>', $path]` part naming the path inside the arm that could not be typed.
         $pairSites = [];
 
         foreach ($entries ? $finder->findInstanceOf($stmts, Array_::class) : [] as $array) {
-            [$arm, $site] = count($array->items) === 2 ? $array->items : [null, null];
+            [$arm, $site] = in_array(count($array->items), [2, 3], true) ? $array->items : [null, null];
 
             if ($arm !== null && $site !== null && $arm->key === null && $site->key === null && ! $arm->unpack
                 && ! $arm->value instanceof String_ && $site->value instanceof String_) {
@@ -177,5 +178,6 @@ test('a new recording site cannot go unpinned', function () {
     expect($unparsed)->toBe([], 'These src/ files do not parse, so the scan read none of their DroppedUnionArms::record() calls.')
         ->and(in_array('closure-union', $sites, true))->toBeTrue('The scan did not find the closure-union recording site, so it may have read no pair and proves nothing.')
         ->and(array_intersect(['merge-branch-join', 'unalike-fill'], $sites))->toBe(['merge-branch-join', 'unalike-fill'], 'The scan read no leftBeside() site.')
+        ->and(in_array('return-join', $sites, true) && in_array('method-return', $sites, true))->toBeTrue('The scan read no `[$arm, \'<site>\', $path]` part.')
         ->and(array_values(array_diff($sites, array_column($baseline, 'site'))))->toBe([], $remedy);
 });

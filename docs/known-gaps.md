@@ -30,10 +30,22 @@ type it leaves the read `unknown` instead, unless the write ends a parameter's b
 would be more honest but less specific. The run output warns of the drop, naming the line and the arm left out: that the
 value publishes the placeholder where the drop leaves only `null` or `never[]`, and beside a typed arm, a join's drop
 included, that its published type may not admit every value Laravel sends; a class the generation cache serves prints
-nothing until a `--fresh` run. A spread helper's key or a model accessor's getter body left with only that `null`
-publishes `unknown` instead, while a getter that only ever returns `null` still publishes `null`. A method read as a
-value is the exception: one return it cannot type leaves the whole call `unknown`, or the vague type it declares. So is
+nothing until a `--fresh` run. A key of a spread helper, a model accessor's getter body, a key of a method's own returns
+or of a page's renders and a method read as a value left with only that `null` publish `unknown`, or the vague type the
+method declares, instead, the last three for a `never[]` left alone as well, while a getter that only ever returns
+`null` still publishes `null`. The exception is
 `$this->resource` read whole under its own `instanceof` test, whose untypable class leaves the whole ternary `unknown`.
+A value holding `unknown` one level down is left out the same way where a fully typed value covers it, at a method's or
+a page's returns, a method read as a value and a closure's returns: `{ k: unknown } | { k: number }` publishes
+`{ k: number }`, warning of the value whose `k` could not be typed. Only a value the typed one admits whole, `unknown`
+read as `never`, is covered, so one the typed value would narrow elsewhere stays as it is:
+`{ a: number; k: unknown } | { k: number }` would lose `a`, `{ k: unknown } | { k: number; z: string }` a row without
+`z`, `{ a: string; k: unknown } | { a: number; k: number }` its `string`, `{ m?: { b: string; k: unknown } }` beside a
+required `m` a row without it, and `unknown[] | never[]` every element. A leaf that is only `null` or `never[]` covers
+nothing either, so `{ k: unknown } | { k: null }` stays as it is, and so does a value another kept value admits whole.
+Under a declaration that types the value, a local's `@var`, a closure's `@return` or a key the method's `@return` types,
+written in the method or landed there by a spread helper or a helper returned whole, nothing is left out, and the
+declaration fills the `unknown`; a split literal under such a key publishes the flat row the declaration fills.
 Type the arm with a return type, a `@return` docblock or `#[TsCasts]`, and it comes back; a cast on the key types it but
 leaves the warning. A local's inline `@var` replaces a whole `null` the drop left, a whole `never[]` where the tag
 lists, and a literal's member its own item's drop left where the tag's member admits it; a member a nested literal, a

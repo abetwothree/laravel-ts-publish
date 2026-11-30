@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace AbeTwoThree\LaravelTsPublish\Ast\Variants;
 
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisMemo;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\DeclaredArms;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\DroppedUnionArms;
@@ -41,7 +42,7 @@ use PhpParser\NodeFinder;
  *
  * @phpstan-type Discriminant = array{name: string, read: ReadPath, values: DiscriminantValueList}
  * @phpstan-type SoleKey = array{string, Expr, int}
- * @phpstan-type Picks = array{arms: list<ConditionalArm>, drops: bool}
+ * @phpstan-type Picks = array{arms: list<ConditionalArm>, drops: bool, gaps: list<int>}
  * @phpstan-type ArmFingerprint = array{type: string, optional: bool, wraps: list<string>, reads: list<string>}
  *
  * @internal
@@ -430,6 +431,7 @@ final class VariantReader
             $names,
             VariantGroup::fingerprint($analysis, $names),
             self::variants($dependents, $sent),
+            array_values(array_unique([...array_merge(...array_column($dependents, 'gaps')), ...VariantGroup::gaps($analysis, $names)])),
         );
     }
 
@@ -449,14 +451,18 @@ final class VariantReader
 
     /**
      * The arm a key's value takes for each value the discriminant sends, its result as the literal's reading sends it,
-     * and whether reading them left an arm out; null where a value leaves the first guard undecided.
+     * whether reading them left an arm out with no typed arm beside it, and each gap an arm reads as gone; null where
+     * a value leaves the first guard undecided. A drop a typed arm stands beside, and that warns, reads the flat rows'
+     * way too, so it splits alike, unless an outer declaration will fill its gap, which a variant would never take.
      *
      * @return Picks|null
      */
     private function picks(Expr $value): ?array
     {
-        $dropped = DroppedUnionArms::dropped();
+        $dropped = DroppedUnionArms::droppedAlone();
+        $declared = resolve(AnalysisMemo::class)->readsUnderDeclaration();
         $arms = [];
+        $gaps = [];
 
         foreach ($this->discriminant['values'] as $sent) {
             $arm = $this->selected($this->armsFor($value), $sent);
@@ -465,14 +471,22 @@ final class VariantReader
                 return null;
             }
 
-            // A variant prints apart from the rows a declaration fills, so its arm sends each declared `null` as is.
+            // A variant prints apart from the rows a declaration fills, so its arm sends each declared `null` as is,
+            // and reads as it would out of the gap mode where only drops beside typed values left gaps.
             $result = $arm->result;
+            $bare = $result === null || $declared ? null : DroppedUnionArms::besideTypedGapsStripped($result['type']);
+
+            if ($result !== null && $bare !== null) {
+                array_push($gaps, ...DroppedUnionArms::besideTypedGaps($result['type']));
+                $result = [...$result, 'type' => $bare];
+            }
+
             $arms[] = $result === null
                 ? $arm
                 : new ConditionalArm($arm->guard, $arm->body, DeclaredArms::unmarked(($this->arrayValue)($result)), $arm->throws);
         }
 
-        return ['arms' => $arms, 'drops' => DroppedUnionArms::dropped() !== $dropped];
+        return ['arms' => $arms, 'drops' => DroppedUnionArms::droppedAlone() !== $dropped, 'gaps' => $gaps];
     }
 
     /**

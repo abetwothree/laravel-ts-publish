@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace AbeTwoThree\LaravelTsPublish\Ast\Values;
 
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\DroppedUnionArms;
 use AbeTwoThree\LaravelTsPublish\Ast\Concerns\InspectsAstNodes;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionEngine;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionHandler;
@@ -230,41 +231,11 @@ final class ValueResolver
         } catch (ConstExprEvaluationException) {
         }
 
-        $elements = [];
-        $listed = true;
-
-        foreach ($items as $item) {
-            $element = $engine->reading()->arrayValue($engine->resolve($item->value));
-
-            // A spread copies the string keys of an array keyed by anything, such as PHPDoc's `T[]`, into this one.
-            $listed = $listed && (! $item->unpack || ($element['listKeys'] ?? false) || ! ArrayArms::holdsList($element['type']));
-
-            if ($item->unpack) {
-                $elementType = $this->spreadListElementType($element['type']);
-
-                if ($elementType === null) {
-                    return null;
-                }
-
-                // A spread copies a collection's items into this array, where a resource's filter enters each one.
-                unset($element['keepsKeys']);
-                $element = [...$element, 'type' => $elementType];
-            }
-
-            $elements[] = $element;
-        }
-
-        // Every element is present in every response, so one no rule types cannot be left out as a union arm is.
-        if (array_any($elements, fn (array $element): bool => $element['type'] === 'unknown')) {
-            return ['type' => 'unknown[]', 'optional' => false, ...($listed ? ['listKeys' => true] : [])];
-        }
-
-        // A missing when*() element drops its `optional`: an API resource removes it and re-indexes the rest.
-        $union = ValueResult::unionResults($elements);
-
-        unset($union['listKeys']);
-
-        return [...$union, 'type' => ValueResult::arrayWrapType($union['type']), 'optional' => false, ...($listed ? ['listKeys' => true] : [])];
+        // A literal that is no list is read again as an object, so this read keeps no drop, warning or audit entry.
+        return DroppedUnionArms::provisional(
+            fn (): ?array => $this->listedElements($items, $engine),
+            static fn (?array $list): bool => $list !== null,
+        );
     }
 
     /**
@@ -524,6 +495,51 @@ final class ValueResolver
         }
 
         return $fqcns;
+    }
+
+    /**
+     * A list literal's items read as the list json_encode() writes; null where one spreads anything but a list.
+     *
+     * @param  list<ArrayItem>  $items
+     * @return ValueExpressionResult|null
+     */
+    private function listedElements(array $items, ExpressionEngine $engine): ?array
+    {
+        $elements = [];
+        $listed = true;
+
+        foreach ($items as $item) {
+            $element = $engine->reading()->arrayValue($engine->resolve($item->value));
+
+            // A spread copies the string keys of an array keyed by anything, such as PHPDoc's `T[]`, into this one.
+            $listed = $listed && (! $item->unpack || ($element['listKeys'] ?? false) || ! ArrayArms::holdsList($element['type']));
+
+            if ($item->unpack) {
+                $elementType = $this->spreadListElementType($element['type']);
+
+                if ($elementType === null) {
+                    return null;
+                }
+
+                // A spread copies a collection's items into this array, where a resource's filter enters each one.
+                unset($element['keepsKeys']);
+                $element = [...$element, 'type' => $elementType];
+            }
+
+            $elements[] = $element;
+        }
+
+        // Every element is present in every response, so one no rule types cannot be left out as a union arm is.
+        if (array_any($elements, fn (array $element): bool => $element['type'] === 'unknown')) {
+            return ['type' => 'unknown[]', 'optional' => false, ...($listed ? ['listKeys' => true] : [])];
+        }
+
+        // A missing when*() element drops its `optional`: an API resource removes it and re-indexes the rest.
+        $union = ValueResult::unionResults($elements);
+
+        unset($union['listKeys']);
+
+        return [...$union, 'type' => ValueResult::arrayWrapType($union['type']), 'optional' => false, ...($listed ? ['listKeys' => true] : [])];
     }
 
     /**

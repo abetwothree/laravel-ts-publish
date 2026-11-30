@@ -357,6 +357,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
      *
      * @param  list<ResourceAnalysis>  $analyses
      * @param  list<Node>  $returns  each branch's returned value, where the branches are a method's returns
+     * @param  (Closure(string): bool)|null  $dropsArmsAt  the named keys whose untyped or covered value drops
      */
     public function mergeReturnBranches(
         array $analyses,
@@ -364,9 +365,35 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
         bool $keepsLoneNull = false,
         array $returns = [],
         ?AnalysisScope $scope = null,
+        ?Closure $dropsArmsAt = null,
     ): ResourceAnalysis {
         $merged = new ResourceAnalysis;
-        BranchJoin::joinInto($merged, $analyses, $dropsUntypedBranches, $keepsLoneNull, returns: $returns, scope: $scope);
+        BranchJoin::joinInto($merged, $analyses, $dropsUntypedBranches, $keepsLoneNull, $returns, $scope, $dropsArmsAt);
+
+        return $merged;
+    }
+
+    /**
+     * A method's returns or a page's renders merged leaving an untypable value out beside a typed one, each value a
+     * named key leaves out warned of, naming what its branch returned or rendered. A key the method's `@return` types
+     * joins strictly, as the whole does where a branch names no value or an outer declaration types the read: the
+     * declaration fills what the join leaves vague. Public for `Inertia::render()`.
+     *
+     * @param  list<ResourceAnalysis>  $analyses
+     * @param  list<Expr|null>  $sources  each branch's returned or rendered value
+     */
+    public function droppingReturnJoin(array $analyses, array $sources): ResourceAnalysis
+    {
+        $named = array_values(array_filter($sources, static fn (?Expr $source): bool => $source !== null));
+        $declared = $this->ownReturnMembers()?->declaredKeys() ?? [];
+
+        if (count($named) !== count($analyses) || $declared === true || resolve(AnalysisMemo::class)->readsUnderDeclaration()) {
+            return $this->mergeReturnBranches($analyses);
+        }
+
+        $dropsAt = static fn (string $key): bool => ! in_array($key, $declared, true);
+        $merged = $this->mergeReturnBranches($analyses, dropsArmsAt: $dropsAt);
+        $this->recordReturnJoinDrops($merged, $analyses, $named, $dropsAt);
 
         return $merged;
     }
@@ -765,9 +792,12 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
             ) : [];
             $proofs = $this->proofsAcrossCall($this->scope, $call);
             $rewritten = $this->rewrittenThisPaths($stmts, $this->scope);
-            $analysis = $this->scope->within(function (AnalysisScope $scope) use ($method, $members, $proofs, $rewritten, $stmts, $passed): void {
+            // The helper's keys land at this level, so a key this frame's `@return` declares is declared there too.
+            $declared = AnalysisScope::keysJoined($members->declaredKeys(), $this->scope->declaredKeys);
+            $analysis = $this->scope->within(function (AnalysisScope $scope) use ($method, $members, $proofs, $rewritten, $stmts, $passed, $declared): void {
                 $scope->enterMethod($method, $proofs, $rewritten);
                 $scope->typedKeys = $members->typedKeys();
+                $scope->declaredKeys = $declared;
                 // The helper's body is seeded with its own locals, whatever local read the caller is in.
                 $scope->readingLocals = [];
                 $this->seedVarBindings($method, $stmts, $passed);
@@ -898,6 +928,8 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
 
         /** @var list<Array_|ResourceAnalysis> $branches */
         $branches = [];
+        /** @var list<Expr> $sources each branch's first returned value */
+        $sources = [];
         $taken = 0;
 
         foreach ($candidates as $return) {
@@ -916,6 +948,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
 
             if (! in_array($branch, $branches, true)) {
                 $branches[] = $branch;
+                $sources[] = $expr;
             }
         }
 
@@ -933,7 +966,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
             default => $this->analyzeReturnArray($branch),
         }), $branches);
 
-        $merged = count($analyses) === 1 ? $analyses[0] : $this->mergeReturnBranches($analyses);
+        $merged = count($analyses) === 1 ? $analyses[0] : $this->droppingReturnJoin($analyses, $sources);
 
         // A return no branch stands for is unread: the published shape stays, but a child that builds on it cannot
         // trust its key set.
@@ -1131,9 +1164,11 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
 
         return $this->inGapExtent(function () use ($members, $stmts, $passesKeys): ResourceAnalysis {
             // share() and provide() lay their own `@return` over every key, so no key of theirs reads in the gap mode.
+            $typesKeys = $members !== null && ! $this->docblockOutranksBody();
             $analysis = $this->scope->typingKeys(
-                $members === null || $this->docblockOutranksBody() ? [] : $members->typedKeys(),
+                $typesKeys ? $members->typedKeys() : [],
                 fn (): ?ResourceAnalysis => $this->analyzeAllReturnBranches($stmts) ?? $this->ownFirstReturnAnalysis($stmts),
+                $typesKeys ? $members->declaredKeys() : [],
             );
 
             if ($analysis === null) {
@@ -1685,9 +1720,12 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
                 }
             }
 
-            $spread = $item->key === null && $item->unpack
-                ? $this->scope->readingLevel(fn (): array => $this->analyzeValueExpression($item->value))
-                : null;
+            // A spread whose keys and map go unread publishes none of its value, so none of its read's warnings stands.
+            $spread = $item->key === null && $item->unpack ? DroppedUnionArms::provisional(
+                fn (): array => $this->scope->readingLevel(fn (): array => $this->analyzeValueExpression($item->value)),
+                fn (array $read): bool => InlineArrayHandler::spreadKeys($item->value, $read, $this->scope) !== null
+                    || InlineArrayHandler::spreadSignature($item->value, $read, $this->scope) !== null,
+            ) : null;
 
             if ($spread !== null) {
                 // A printed arm stands before every key, so a spread a later arm follows stays an arm, over the keys

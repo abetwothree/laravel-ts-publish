@@ -19,6 +19,7 @@ use AbeTwoThree\LaravelTsPublish\Support\ClassTokenQueue;
 use AbeTwoThree\LaravelTsPublish\Support\TsTypeShape;
 use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\ArrayArms;
 use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\RedundantArms;
+use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\ShadowedArms;
 use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\VisibleGaps;
 use Closure;
 use PhpParser\Node\Expr;
@@ -620,7 +621,8 @@ final class ValueResult
      * duplicate types are removed and import metadata is collected from all branches.
      *
      * With $firstIsChecked, the first expression is the checked operand of a short `?:`; $resolve resolves each one in
-     * the engine's place, as a closure reads its returns.
+     * the engine's place, as a closure reads its returns. With $dropsCovered, a closure's return holding `unknown` one
+     * level down where a typed return covers it (ShadowedArms) is left out as well.
      *
      * @param  list<Expr>  $returns
      * @param  (Closure(Expr): ValueExpressionResult)|null  $resolve
@@ -632,6 +634,7 @@ final class ValueResult
         AnalysisScope $scope,
         bool $firstIsChecked = false,
         ?Closure $resolve = null,
+        bool $dropsCovered = false,
     ): array {
         $results = array_map($resolve ?? $engine->resolve(...), $returns);
 
@@ -642,9 +645,13 @@ final class ValueResult
         // Paired with their expressions here because unionResults() receives results only, and by then
         // the Expr an audit has to name is gone. The arm is still dropped, never widened to `unknown`.
         $left = [];
+        $shadowed = $dropsCovered ? ShadowedArms::of(array_column($results, 'type')) : [];
 
         foreach ($results as $index => $result) {
-            if ($result['type'] === 'unknown') {
+            if (isset($shadowed[$index])) {
+                $left[] = [$returns[$index], 'closure-union', $shadowed[$index]];
+                $results[$index] = [...self::unknown(), 'optional' => $result['optional']];
+            } elseif ($result['type'] === 'unknown') {
                 $left[] = [$returns[$index], 'closure-union'];
             }
         }

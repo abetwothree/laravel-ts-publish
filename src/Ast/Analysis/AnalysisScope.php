@@ -141,7 +141,8 @@ use ReflectionMethod;
  *      filtersNestedResources: bool,
  *      mapResultArrayed: bool,
  *      readsCallableReturn: bool,
- *      typedKeys: TypedKeys
+ *      typedKeys: TypedKeys,
+ *      declaredKeys: TypedKeys
  * }
  *
  * @internal
@@ -273,6 +274,15 @@ final class AnalysisScope
      * @var TypedKeys
      */
     public array|true $typedKeys = [];
+
+    /**
+     * The keys the frame's `@return` types with a member that tells something, whatever the gap gate's switch says,
+     * and those a helper's frame lands at a level whose `@return` declares them: an outer declaration fills each read
+     * of one (readingKey()).
+     *
+     * @var TypedKeys
+     */
+    public array|true $declaredKeys = [];
 
     /**
      * Closure parameter names bound to an expression: a required `when()` parameter to its condition's `$this->prop`,
@@ -747,6 +757,18 @@ final class AnalysisScope
     }
 
     /**
+     * Two sets of keys as one: every key where either holds every key.
+     *
+     * @param  TypedKeys  $keys
+     * @param  TypedKeys  $more
+     * @return TypedKeys
+     */
+    public static function keysJoined(array|true $keys, array|true $more): array|true
+    {
+        return $keys === true || $more === true ? true : array_values(array_unique([...$keys, ...$more]));
+    }
+
+    /**
      * Move the scope to another subject and backing model, re-deriving the proxy target and the collection facts from
      * them: the one way a builder rebases a scope after construction.
      *
@@ -1181,14 +1203,21 @@ final class AnalysisScope
      */
     public function typesKey(string $name): bool
     {
-        return $this->typedKeys !== []
-            && ($this->typedKeys === true || in_array($name, $this->typedKeys, true))
-            && ! JsEmitter::isIndexSignatureKey($name);
+        return self::namesKey($this->typedKeys, $name);
+    }
+
+    /**
+     * Whether a declaration fills a key the frame reads, with a member that tells something, as typesKey() reads one.
+     */
+    public function declaresKey(string $name): bool
+    {
+        return self::namesKey($this->declaredKeys, $name);
     }
 
     /**
      * Run a key's value read in the gap mode where the frame's `@return` types the key, so a merge can fill each arm
-     * the read drops in place; any other read keeps the mode it is in.
+     * the read drops in place, and under a declaration where one declares it with a member that tells something; any
+     * other read keeps the mode it is in.
      *
      * @template TRead
      *
@@ -1197,7 +1226,15 @@ final class AnalysisScope
      */
     public function readingKey(string $name, Closure $read): mixed
     {
-        return $this->typesKey($name) ? resolve(AnalysisMemo::class)->showingGaps($read) : $read();
+        $declares = $this->declaresKey($name);
+
+        if (! $declares && ! $this->typesKey($name)) {
+            return $read();
+        }
+
+        $memo = resolve(AnalysisMemo::class);
+
+        return $memo->showingGaps($declares ? static fn (): mixed => $memo->markingDeclared($read) : $read);
     }
 
     /**
@@ -1216,26 +1253,29 @@ final class AnalysisScope
     }
 
     /**
-     * Run a read with $typed as the frame's typed keys, then put the frame's own back, even on a throw.
+     * Run a read with $typed as the frame's typed keys, and $declared as those its `@return` itself types, then put the
+     * frame's own back, even on a throw.
      *
      * @template TRead
      *
      * @param  TypedKeys  $typed
      * @param  Closure(): TRead  $read
+     * @param  TypedKeys  $declared
      * @return TRead
      */
-    public function typingKeys(array|true $typed, Closure $read): mixed
+    public function typingKeys(array|true $typed, Closure $read, array|true $declared = []): mixed
     {
-        if ($typed === $this->typedKeys) {
+        if ($typed === $this->typedKeys && $declared === $this->declaredKeys) {
             return $read();
         }
 
-        [$own, $this->typedKeys] = [$this->typedKeys, $typed];
+        [$own, $ownDeclared] = [$this->typedKeys, $this->declaredKeys];
+        [$this->typedKeys, $this->declaredKeys] = [$typed, $declared];
 
         try {
             return $read();
         } finally {
-            $this->typedKeys = $own;
+            [$this->typedKeys, $this->declaredKeys] = [$own, $ownDeclared];
         }
     }
 
@@ -1470,6 +1510,7 @@ final class AnalysisScope
         $this->nonNullReads = $proofs;
         $this->resolvingLocalVars = [];
         $this->typedKeys = [];
+        $this->declaredKeys = [];
         $this->declaringFileClass = LaravelTsPublish::methodDeclaringFileClass($method);
         $this->declaringClass = $method->getDeclaringClass();
     }
@@ -1698,6 +1739,16 @@ final class AnalysisScope
         if (isset($snapshot['passedValues'][$from])) {
             $this->passedValues[$to] = $snapshot['passedValues'][$from];
         }
+    }
+
+    /**
+     * Whether a set of keys names a key, which an index signature, standing for many keys, never is.
+     *
+     * @param  TypedKeys  $keys
+     */
+    private static function namesKey(array|true $keys, string $name): bool
+    {
+        return $keys !== [] && ($keys === true || in_array($name, $keys, true)) && ! JsEmitter::isIndexSignatureKey($name);
     }
 
     /**
@@ -1978,6 +2029,7 @@ final class AnalysisScope
             'mapResultArrayed' => $this->mapResultArrayed,
             'readsCallableReturn' => $this->readsCallableReturn,
             'typedKeys' => $this->typedKeys,
+            'declaredKeys' => $this->declaredKeys,
         ];
     }
 
@@ -2004,5 +2056,6 @@ final class AnalysisScope
         $this->mapResultArrayed = $state['mapResultArrayed'];
         $this->readsCallableReturn = $state['readsCallableReturn'];
         $this->typedKeys = $state['typedKeys'];
+        $this->declaredKeys = $state['declaredKeys'];
     }
 }

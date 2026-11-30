@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace AbeTwoThree\LaravelTsPublish\Ast\Variants;
 
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\DroppedUnionArms;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\Fold\LiteralWrites;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\MethodAnalysis;
 use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\VisibleGaps;
@@ -27,17 +28,20 @@ final readonly class VariantGroup
      * @param  list<string>  $keys  the discriminant and its dependents, in item order
      * @param  RowFingerprints  $fingerprints  each key's row at the fold
      * @param  list<Variant>  $variants  in the order of each one's first value
+     * @param  list<int>  $gaps  each gap a drop beside a typed value left that an arm or a row read as gone
      */
     public function __construct(
         public string $discriminant,
         public array $keys,
         public array $fingerprints,
         public array $variants,
+        public array $gaps = [],
     ) {}
 
     /**
      * The type and presence of each named key's row in an analysis, in the order given, a declared `null`'s mark read
-     * as the `null` it stands for, as a strip leaves it; a key it lacks is left out.
+     * as the `null` it stands for and a gap a drop beside a typed value left read as gone, as a strip leaves them; a
+     * key it lacks is left out.
      *
      * @param  list<string>  $keys
      * @return RowFingerprints
@@ -49,7 +53,8 @@ final readonly class VariantGroup
 
         foreach ($keys as $key) {
             if (isset($rows[$key])) {
-                $fingerprints[$key] = ['type' => VisibleGaps::unmarked($rows[$key]['type']), 'optional' => $rows[$key]['optional']];
+                $type = DroppedUnionArms::besideTypedGapsStripped($rows[$key]['type']) ?? $rows[$key]['type'];
+                $fingerprints[$key] = ['type' => VisibleGaps::unmarked($type), 'optional' => $rows[$key]['optional']];
             }
         }
 
@@ -57,11 +62,31 @@ final readonly class VariantGroup
     }
 
     /**
-     * Whether every key's row in the analysis is still the one the group was read beside.
+     * Each gap fingerprint() reads as gone in the named keys' rows of an analysis.
+     *
+     * @param  list<string>  $keys
+     * @return list<int>
+     */
+    public static function gaps(MethodAnalysis $analysis, array $keys): array
+    {
+        $gaps = [];
+
+        foreach ($analysis->writtenProperties() as $row) {
+            if (in_array($row['name'], $keys, true)) {
+                array_push($gaps, ...DroppedUnionArms::besideTypedGaps($row['type']));
+            }
+        }
+
+        return $gaps;
+    }
+
+    /**
+     * Whether every key's row in the analysis is still the one the group was read beside, and no merge filled a gap
+     * the group read as gone, as a declaration typing the value a drop left out does.
      */
     public function holdsFor(MethodAnalysis $analysis): bool
     {
-        return self::fingerprint($analysis, $this->keys) === $this->fingerprints;
+        return ! DroppedUnionArms::filledAny($this->gaps) && self::fingerprint($analysis, $this->keys) === $this->fingerprints;
     }
 
     /**

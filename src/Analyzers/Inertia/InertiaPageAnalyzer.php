@@ -51,6 +51,7 @@ use PhpParser\Node\Name;
 use PhpParser\Node\Scalar\String_;
 use ReflectionClass;
 use Throwable;
+use WeakMap;
 
 /**
  * Detects Inertia::render() calls in controller actions and types their page props with the AST engine.
@@ -86,6 +87,9 @@ class InertiaPageAnalyzer
 
     /** TypeScript's own generic heads a rendered type spells without a PHP class; not ImportNameRegistry's list. */
     private const UTILITY_TYPES = ['Record', 'Omit', 'Pick', 'Partial', 'Required', 'Readonly', 'Exclude', 'Extract', 'NonNullable'];
+
+    /** @var WeakMap<ResourceAnalysis, Expr>|null the props value each page analysis was read from, a drop's name */
+    private ?WeakMap $propsSources = null;
 
     /**
      * Analyze a controller action and extract Inertia page data.
@@ -231,8 +235,15 @@ class InertiaPageAnalyzer
             return [new ResourceAnalysis];
         }
 
-        return $this->readProps($propsArg, $context, $analyzer, $scope)
+        $analyses = $this->readProps($propsArg, $context, $analyzer, $scope)
             ?? [$this->analyzeDelegatedProps($propsArg, $context)];
+        $this->propsSources ??= new WeakMap;
+
+        foreach ($analyses as $analysis) {
+            $this->propsSources[$analysis] ??= $propsArg;
+        }
+
+        return $analyses;
     }
 
     /**
@@ -386,8 +397,9 @@ class InertiaPageAnalyzer
         $externalImports = [];
 
         foreach ($branches as $analyses) {
+            $sources = array_map(fn (ResourceAnalysis $page): ?Expr => $this->propsSources[$page] ?? null, $analyses);
             [$analyses, $sent] = $this->renumberEach($analyses, $subject);
-            $analysis = count($analyses) === 1 ? $analyses[0] : $analyzer->mergeReturnBranches($analyses);
+            $analysis = count($analyses) === 1 ? $analyses[0] : $analyzer->droppingReturnJoin($analyses, $sources);
             $keys = array_column($analysis->properties, 'name');
             $castKeys = $this->castKeysAsSent(array_keys($overrides), $sent, $keys, $subject);
             $sentOverrides = TopLevelRenumbering::rekey(array_intersect_key($overrides, $castKeys), $castKeys);
@@ -800,12 +812,16 @@ class InertiaPageAnalyzer
      */
     private function literalProps(array $literals, ResourceAstAnalyzer $analyzer): array
     {
+        $sources = $this->propsSources ??= new WeakMap;
+
         // This literal IS the render call's whole props shape, not an array embedded inside it —
         // top-level, so a top-level resolve()/toArray() spread inside it flattens instead of vanishing.
-        return array_map(
-            fn (Array_ $array): ResourceAnalysis => $analyzer->returnArrayAnalysis($array, topLevel: true),
-            $literals,
-        );
+        return array_map(static function (Array_ $array) use ($analyzer, $sources): ResourceAnalysis {
+            $analysis = $analyzer->returnArrayAnalysis($array, topLevel: true);
+            $sources[$analysis] ??= $array;
+
+            return $analysis;
+        }, $literals);
     }
 
     /**
@@ -857,7 +873,7 @@ class InertiaPageAnalyzer
 
         $analyses = $this->literalProps($literals, $analyzer);
 
-        return count($analyses) === 1 ? $analyses[0] : $analyzer->mergeReturnBranches($analyses);
+        return count($analyses) === 1 ? $analyses[0] : $analyzer->droppingReturnJoin($analyses, $literals);
     }
 
     /**

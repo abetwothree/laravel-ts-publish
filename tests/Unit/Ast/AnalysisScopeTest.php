@@ -539,7 +539,7 @@ it('within() restores every name table and ambient field after a read, a throw i
     $ambient = [
         'provenProxy', 'modelClass', 'forwardsUndeclaredMembersTo', 'declaringFileClass', 'declaringClass',
         'runtime', 'collectedElement', 'resolvingLocalVars', 'readingLocals', 'visitedSpreadMethods',
-        'appliedProxyProof', 'filtersNestedResources', 'mapResultArrayed', 'readsCallableReturn', 'typedKeys',
+        'appliedProxyProof', 'filtersNestedResources', 'mapResultArrayed', 'readsCallableReturn', 'typedKeys', 'declaredKeys',
     ];
     $scope = new AnalysisScope(new ReflectionClass(PostResource::class), Post::class);
     $fields = array_values(array_filter(

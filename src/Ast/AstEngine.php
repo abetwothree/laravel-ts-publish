@@ -7,6 +7,7 @@ namespace AbeTwoThree\LaravelTsPublish\Ast;
 use AbeTwoThree\LaravelTsPublish\Analyzers\ResourceAstAnalyzer;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisMemo;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\DroppedUnionArms;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\HeldCallables;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\MethodAnalysis;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\Reading;
@@ -27,6 +28,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Resources\ModelClassResolver;
 use AbeTwoThree\LaravelTsPublish\Ast\Values\ValueResult;
 use AbeTwoThree\LaravelTsPublish\Facades\LaravelTsPublish;
 use AbeTwoThree\LaravelTsPublish\Facades\TsTypeString;
+use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\ShadowedArms;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Resources\Json\JsonResource;
 use PhpParser\Node\Expr;
@@ -433,8 +435,10 @@ final class AstEngine
     }
 
     /**
-     * A function-like body's own returns, merged strictly; null if it yields, may return a callable, or one is unknown.
-     * A returned variable is read through the walk over its writes where the engine reads one.
+     * A function-like body's own returns, merged as every join is: a return no rule types, or one a typed return covers
+     * one level down (ShadowedArms), is left out and warned of. Null if it yields, may return a callable, or no return
+     * but a placeholder, `null` or `never[]`, stands once the drops are gone. A returned variable is read through the
+     * walk over its writes where the engine reads one.
      *
      * @return ValueExpressionResult|null
      */
@@ -455,12 +459,34 @@ final class AstEngine
             ? fn (Expr $returned): array => $engine->resolveReturned($returned, $stmts)
             : $engine->resolve(...), $returns);
 
-        // unionResults() would drop a return typed unknown and claim less than PHP can return, so the read declines.
-        if (array_any($results, fn (array $result): bool => $result['type'] === 'unknown')) {
+        // An outer declaration fills each `unknown` a return holds: under one nothing drops, and an `unknown` declines.
+        $declared = resolve(AnalysisMemo::class)->readsUnderDeclaration();
+        $shadowed = $declared ? [] : ShadowedArms::of(array_column($results, 'type'));
+        $left = [];
+
+        foreach ($results as $index => $result) {
+            if (isset($shadowed[$index]) || $result['type'] === 'unknown') {
+                $left[] = [$returns[$index], 'method-return', $shadowed[$index] ?? []];
+            }
+
+            if (isset($shadowed[$index])) {
+                $results[$index] = [...ValueResult::unknown(), 'optional' => $result['optional']];
+            }
+        }
+
+        $typed = array_filter($results, static fn (array $result): bool => $result['type'] !== 'unknown');
+
+        // A body whose drops leave it only a placeholder, `null` and/or `never[]`, is one the engine cannot type.
+        $leftPlaceholder = $left !== [] && array_all(
+            $typed,
+            static fn (array $result): bool => DroppedUnionArms::isPlaceholder($result['type']),
+        );
+
+        if ($typed === [] || $leftPlaceholder || ($declared && $left !== [])) {
             return null;
         }
 
-        $result = ValueResult::unionResults($results);
+        $result = DroppedUnionArms::leftOut(ValueResult::unionResults($results), $left, $scope);
 
         return $this->canEndWithoutValue($function)
             ? [...$result, 'type' => TsTypeString::withNullArm($result['type'])]

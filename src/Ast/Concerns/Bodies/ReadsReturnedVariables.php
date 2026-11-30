@@ -26,6 +26,8 @@ use AbeTwoThree\LaravelTsPublish\Ast\Values\InlineObjectResult;
 use AbeTwoThree\LaravelTsPublish\Ast\Values\ObjectMembers;
 use AbeTwoThree\LaravelTsPublish\Ast\Values\ValueResult;
 use AbeTwoThree\LaravelTsPublish\Facades\JsEmitter;
+use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\IndexSignatureKey;
+use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\ShadowedArms;
 use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\VisibleGaps;
 use Closure;
 use Illuminate\Support\Arr;
@@ -87,8 +89,10 @@ use WeakMap;
  *
  * @phpstan-import-type ValueExpressionResult from ExpressionHandler
  * @phpstan-import-type LeftOutArm from DroppedUnionArms
+ * @phpstan-import-type LeftOutPart from DroppedUnionArms
  * @phpstan-import-type UntypedKeyWrite from ArrayWalk
  * @phpstan-import-type PlusLeftOut from ArrayUnion
+ * @phpstan-import-type TypePath from ShadowedArms
  *
  * @internal
  */
@@ -627,6 +631,63 @@ trait ReadsReturnedVariables
     }
 
     /**
+     * Record and warn of each value a method's returns or a page's renders left out of a named key beside typed ones,
+     * as the join dropping untyped arms leaves it out: an untyped value, or one ShadowedArms finds covered. Each names
+     * the untyped write its branch saw for the key, else the item writing the key in its literal, else its value.
+     *
+     * @param  TAnalysis  $joined
+     * @param  list<TAnalysis>  $branches
+     * @param  list<Expr>  $sources  each branch's returned or rendered value
+     * @param  Closure(string): bool  $dropsAt  the named keys the join dropped untyped values at
+     */
+    protected function recordReturnJoinDrops(
+        MethodAnalysis $joined,
+        array $branches,
+        array $sources,
+        Closure $dropsAt,
+    ): void {
+        $types = array_map(
+            fn (MethodAnalysis $branch): array => array_column($branch->properties, 'type', 'name'),
+            $branches,
+        );
+
+        foreach ($joined->properties as $at => $property) {
+            $name = $property['name'];
+
+            $typed = VisibleGaps::aside($property['type'])[0] !== 'unknown';
+
+            if (IndexSignatureKey::is($name) || ! $dropsAt($name) || ! $typed) {
+                continue;
+            }
+
+            $held = array_filter(
+                array_map(fn (array $branchTypes): ?string => $branchTypes[$name] ?? null, $types),
+                static fn (?string $type): bool => $type !== null,
+            );
+            $holders = array_keys($held);
+            $left = [];
+
+            foreach (ShadowedArms::of(array_values($held)) as $position => $path) {
+                $index = $holders[$position];
+                $left[$index] = $this->droppedValue($branches[$index], $sources[$index], $name, $path);
+            }
+
+            foreach ($held as $index => $type) {
+                if ($type === 'unknown') {
+                    $left[$index] = $this->droppedValue($branches[$index], $sources[$index], $name, []);
+                }
+            }
+
+            if ($left !== []) {
+                ksort($left);
+                $value = [...ValueResult::unknown(), 'type' => $property['type']];
+                $union = DroppedUnionArms::leftOutOfKey($value, array_values($left), $this->analysisScope(), $name);
+                $joined->properties[$at]['type'] = $union['type'];
+            }
+        }
+    }
+
+    /**
      * The keys a parameter holds on entry: the object literal its bound value spells, read back key by key; null where
      * the host binds none.
      */
@@ -1128,6 +1189,33 @@ trait ReadsReturnedVariables
     }
 
     /**
+     * The value a join's drop names for a branch's key and the path inside it that could not be typed: the untyped
+     * write the branch saw for a key left `unknown` whole, else the item writing the key in a returned literal, or its
+     * one keyless item, a spread or a merge call, that brings it, else the returned value itself.
+     *
+     * @param  TypePath  $path  the path inside the key's value that could not be typed
+     * @return LeftOutPart
+     */
+    private function droppedValue(MethodAnalysis $branch, Expr $source, string $key, array $path): array
+    {
+        $write = $path === [] ? $this->lastUntypedWrite($key, $this->branchNotes[$branch] ?? []) : null;
+        $item = null;
+        $keyless = [];
+
+        foreach ($source instanceof Array_ ? $source->items : [] as $at) {
+            $item = ! $at->unpack && $at->key !== null && $this->namedKey($at->key) === $key ? $at : $item;
+            $keyless = $at->key === null ? [...$keyless, $at] : $keyless;
+        }
+
+        return match (true) {
+            $write !== null => [$write, 'return-join', []],
+            $item !== null => [$item->value, 'return-join', $path],
+            count($keyless) === 1 => [$keyless[0]->value, 'return-join', [$key, ...$path]],
+            default => [$source, 'return-join', [$key, ...$path]],
+        };
+    }
+
+    /**
      * The last value written to a key that the engine cannot type, among the untyped writes one branch saw.
      *
      * @param  list<UntypedKeyWrite>  $notes
@@ -1291,16 +1379,17 @@ trait ReadsReturnedVariables
             return $read($value); // @codeCoverageIgnore
         }
 
-        $dropped = DroppedUnionArms::dropped();
-        // A read thrown away below raises no warning; the read of the source that replaces it warns of its own drops.
+        $dropped = DroppedUnionArms::droppedOutsideJoins();
+        // A read thrown away below raises no warning; the read of the source that replaces it warns of its own drops. A
+        // join's drop beside a typed value is no reason to throw it away: it warns of what it leaves.
         $result = DroppedUnionArms::replaceable(fn (): mixed => $this->analysisScope()->within(
             function (AnalysisScope $scope) use ($alias, $bound): void {
                 $scope->varValueBindings[$alias] = $bound;
             },
             fn (): mixed => $read($copy),
-        ), static fn (): bool => DroppedUnionArms::dropped() === $dropped);
+        ), static fn (): bool => DroppedUnionArms::droppedOutsideJoins() === $dropped);
 
-        if (DroppedUnionArms::dropped() === $dropped) {
+        if (DroppedUnionArms::droppedOutsideJoins() === $dropped) {
             return $result;
         }
 

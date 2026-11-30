@@ -137,8 +137,14 @@ answers; see [AST engine § Handler ordering](ast-engine.md#handler-ordering).
 resolved to `unknown` and unions the rest, as a ternary drops its untypable arm. A key still publishes `unknown` when
 every branch is `unknown`, or, for a spread helper alone, when only `null` is left, since that `null` says nothing
 about the dropped value; a merge call keeps that `null` (`keepsLoneNull`), as a ternary does.
-`toArray()`'s own branches and `InertiaPageAnalyzer`'s merge keep the strict rule: one `unknown` branch makes the key
-`unknown`, because `unknown` absorbs whatever it joins.
+`toArray()`'s own branches and `InertiaPageAnalyzer`'s merge drop one too, through `droppingReturnJoin()`
+(`JoinOptions::$dropsArmsAt`), which reads no unalike fill as untyped, and drop a value holding `unknown` one level
+down where a fully typed value covers it ([AST engine § Covered values](ast-engine.md#covered-values)); a lone `null`
+leaves the key `unknown`. `recordReturnJoinDrops()` warns of each drop (`return-join`), naming the untyped write its
+branch saw, else the item writing the key or the one spread bringing it, else the returned or rendered value, with the
+path inside it.
+A branch with no value to name joins strictly, and so does a key the method's `@return` types, or every key under an
+outer declaration: the declaration fills what the join leaves vague.
 
 In the [gap mode](#the-gap-mode), the branch a spread helper's join drops beside a typed one stays as a gap arm on the
 key (`merge-branch-join`): held with the warning of the untyped write the branch names (`recordedMergeJoin()`), or,

@@ -1105,6 +1105,83 @@ final class VariantFormsResource extends JsonResource
     }
 
     /**
+     * A test whose arm reads a helper returning a row whose `k` no rule types, or a typed one, which the helper's join
+     * leaves out and warns of beside the typed row.
+     *
+     * @return array<string, mixed>
+     */
+    public function coveredHelperArm(): array
+    {
+        return ['pinned' => $this->is_pinned, 'v' => $this->is_pinned ? $this->coveredRow() : ['z' => 1]];
+    }
+
+    /**
+     * A test whose arm maps through a closure returning a row whose `k` no rule types, or a typed one, which the
+     * closure's join leaves out and warns of beside the typed row.
+     *
+     * @return array<string, mixed>
+     */
+    public function coveredClosureArm(): array
+    {
+        return [
+            'pinned' => $this->is_pinned,
+            'v' => $this->is_pinned ? collect([1, 2])->map(function (int $i): array {
+                if ($i > 1) {
+                    return ['k' => json_decode($this->title)];
+                }
+
+                return ['k' => $i];
+            })->all() : [],
+        ];
+    }
+
+    /**
+     * A test whose pinned arm picks a value no rule types or a number, and whose other arm sends `null`, which the
+     * `@return` fills with no arm the rows lack.
+     *
+     * @return array{pinned: bool, v: int|null}
+     */
+    public function gapFilledNull(): array
+    {
+        return ['pinned' => $this->is_pinned, 'v' => $this->is_pinned ? ($this->id > 1 ? json_decode($this->title) : 5) : null];
+    }
+
+    /**
+     * A test whose pinned arm picks a value no rule types or a number, and whose other arm sends a string, which the
+     * `@return` fills with no arm the rows lack.
+     *
+     * @return array{pinned: bool, v: int|string}
+     */
+    public function gapFilledString(): array
+    {
+        return ['pinned' => $this->is_pinned, 'v' => $this->is_pinned ? ($this->id > 1 ? json_decode($this->title) : 5) : 'z'];
+    }
+
+    /**
+     * A test whose pinned arm picks a value no rule types or a number, with no `@return` to fill what it leaves out.
+     *
+     * @return array<string, mixed>
+     */
+    public function gapLeftWarned(): array
+    {
+        return ['pinned' => $this->is_pinned, 'v' => $this->is_pinned ? ($this->id > 1 ? json_decode($this->title) : 5) : 'z'];
+    }
+
+    /**
+     * A test whose nested literal's pinned arm picks a value no rule types or a number, under a key the `@return`
+     * types, whose declaration fills what the arm leaves out.
+     *
+     * @return array{pinned: bool, row: array{on: bool, v: int|null}}
+     */
+    public function nestedGapDeclared(): array
+    {
+        return [
+            'pinned' => $this->is_pinned,
+            'row' => ['on' => $this->is_pinned, 'v' => $this->is_pinned ? ($this->id > 1 ? json_decode($this->title) : 5) : null],
+        ];
+    }
+
+    /**
      * Clears the pin, writing the read the pinned keys send.
      */
     private function clearPin(): bool
@@ -1140,5 +1217,21 @@ final class VariantFormsResource extends JsonResource
     private function extras(): array
     {
         return ['v' => 1];
+    }
+
+    /**
+     * A row whose `k` no rule types, or a typed one.
+     *
+     * @return array<string, mixed>
+     */
+    private function coveredRow(): array
+    {
+        if ($this->id > 1) {
+            $row = ['k' => json_decode($this->title)];
+
+            return $row;
+        }
+
+        return ['k' => 1];
     }
 }

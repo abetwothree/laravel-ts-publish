@@ -12,7 +12,7 @@ use Workbench\Crm\Models\User as CrmUser;
 
 /**
  * A test-only resource whose returns send the app's or the CRM's `Status` and `User`, or a value no rule types, under
- * one key each (GH-76): the untyped return keeps each key `unknown`.
+ * one key each (GH-76): the join leaves the untyped return out of each key and keeps the two classes apart.
  *
  * @property-read EnumWrapBox $resource
  */

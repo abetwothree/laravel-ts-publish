@@ -118,15 +118,16 @@ final class ConditionableCallHandler implements ExpressionHandler
         AnalysisScope $scope,
         ExpressionEngine $engine,
     ): ?array {
-        $dropped = DroppedUnionArms::dropped();
+        $dropped = DroppedUnionArms::droppedOutsideJoins();
         $passed = $this->passedArguments($callables, $object, $condition, $receiver, $scope, $engine);
         $arms = array_map(
             fn (Expr $callable): array => ValueResult::calledValue($this->callbackValueOfRead($callable, $passed, $scope, $engine)),
             $callables,
         );
 
-        // An arm read with a value left out would publish the null that value left as the object.
-        if (DroppedUnionArms::dropped() !== $dropped || ! array_all($arms, $this->readsWhatIsSent(...))) {
+        // An arm read with a value left out would publish the null that value left as the object; a join's drop beside
+        // a typed value leaves none, and warns.
+        if (DroppedUnionArms::droppedOutsideJoins() !== $dropped || ! array_all($arms, $this->readsWhatIsSent(...))) {
             return null;
         }
 

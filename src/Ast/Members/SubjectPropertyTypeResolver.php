@@ -561,16 +561,21 @@ final class SubjectPropertyTypeResolver
             return null;
         }
 
-        $dropped = DroppedUnionArms::dropped();
-        $written = resolve(AstEngine::class)->analyzeExpressionValue(
-            new MethodContext($self, $method, resolve(AstParser::class)->parseFile($file)),
-            $value,
-            $runtime,
-            within: $closures,
-        );
+        // A closure's untypable name, such as a by-reference import, read through `??` would leave only the fallback;
+        // a join's drop beside a typed value warns of what it leaves. A declined read keeps none of its warnings.
+        [$written, $stands] = DroppedUnionArms::provisional(static function () use ($self, $method, $file, $value, $runtime, $closures): array {
+            $dropped = DroppedUnionArms::droppedOutsideJoins();
+            $written = resolve(AstEngine::class)->analyzeExpressionValue(
+                new MethodContext($self, $method, resolve(AstParser::class)->parseFile($file)),
+                $value,
+                $runtime,
+                within: $closures,
+            );
 
-        // A closure's untypable name, such as a by-reference import, read through `??` would leave only the fallback.
-        return $closures !== [] && DroppedUnionArms::dropped() !== $dropped ? null : $written;
+            return [$written, $closures === [] || DroppedUnionArms::droppedOutsideJoins() === $dropped];
+        }, static fn (array $read): bool => $read[1]);
+
+        return $stands ? $written : null;
     }
 
     /**

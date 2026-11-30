@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use AbeTwoThree\LaravelTsPublish\Analyzers\Inertia\InertiaPageAnalyzer;
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisMemo;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\MethodAnalysis;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\Reading;
@@ -38,6 +39,7 @@ use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Controllers\NullableEnumRes
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Controllers\PaginatorSourcesController;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Controllers\PropsLocalController;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Controllers\ReassignedRouteModelController;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Controllers\RenderJoinDropController;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Controllers\ResolvedApiCardController;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Controllers\ResolvedCardController;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Controllers\ResourceExtrasController;
@@ -1521,21 +1523,56 @@ it('spells a wrapped enum\'s const after typeof beside the same-named model, whe
     ])->and([$sent->grade->subject, $sent->badge->name, $sent->badge->value])->toBe(['Math', 'Pass', 'pass']);
 });
 
-// GH-76: render branches holding the app's and the CRM's User keep both, each aliased, but an untyped render keeps the
-// prop unknown, as a strict join stands for the branch it cannot type.
-it('keeps two same-named models apart across render branches, and an untyped render\'s prop unknown', function () {
+// GH-76: render branches holding the app's and the CRM's User keep both, each aliased; an untyped render is left out
+// beside them and warned of.
+it('keeps two same-named models apart across render branches, and leaves an untyped render out with a warning', function () {
+    AnalysisWarnings::reset();
     app(Router::class)->get('/same-named/returns', [SameNamedUntypedPropsController::class, 'returns']);
     app(Router::class)->get('/same-named/literals', [SameNamedUntypedPropsController::class, 'literals']);
     $transformer = new RouteTransformer(SameNamedUntypedPropsController::class);
 
     expect(array_column($transformer->actions, 'pageType'))->toBe([
-        'Inertia.SharedData & { user: unknown }',
+        'Inertia.SharedData & { user: WorkbenchUser | CrmUser | null }',
         'Inertia.SharedData & { user: WorkbenchUser | CrmUser | null }',
     ])->and($transformer->typeImports)->toBe([
         '../../../../../../workbench/app/models' => ['User as WorkbenchUser'],
         '../../../../../../workbench/crm/models' => ['User as CrmUser'],
+    ])->and(array_column(AnalysisWarnings::all(), 'message'))->toBe([
+        "The value on line 28 leaves out `json_decode((string) \$request->input('x'))`, which could not be typed, so its "
+            .'published type may not admit every value it sends. Give what it reads a return type or a `@return` docblock.',
     ]);
 });
+
+// A render's prop no rule types is left out beside a typed render, whole or one level down where a typed value names
+// each of its keys and admits each typed leaf, and warned of by the value it reads; a lone `null` stays `unknown`, and
+// an empty list covers no element.
+it('leaves an untyped or covered render prop out beside a typed one and warns, naming the value', function (string $action, string $pageType, array $warnings) {
+    AnalysisWarnings::reset();
+    resolve(AnalysisMemo::class)->reset();
+
+    expect(pageData(RenderJoinDropController::class.'@'.$action)['pageType'] ?? null)->toBe($pageType)
+        ->and(array_column(AnalysisWarnings::all(), 'message'))->toBe($warnings);
+})->with([
+    'a walked local\'s key' => ['walked', 'Inertia.SharedData & { heading: string, n: number }', [
+        "The value on line 24 leaves out `\$request->input('u')`, which could not be typed, so its published type may not "
+            .'admit every value it sends. Give what it reads a return type or a `@return` docblock.',
+    ]],
+    'a covered row, and one no typed row covers' => ['nested', 'Inertia.SharedData & { row: { a: number; k: number }, kept: { a: number; k: unknown } | { k: number } }', [
+        'The value on line 42 leaves out `$row`, whose `k` could not be typed, so its published type may not admit every '
+            .'value it sends. Give what it reads a return type or a `@return` docblock.',
+    ]],
+    'a lone null' => ['lone', 'Inertia.SharedData & { n: unknown }', []],
+    'a typed leaf the other render types otherwise' => [
+        'nullableLeaf',
+        'Inertia.SharedData & { row: { a: number | null; k: unknown } | { a: number; k: number } }',
+        [],
+    ],
+    'a list beside an empty one' => ['emptyRows', 'Inertia.SharedData & { rows: unknown[] }', []],
+    'a local spread into itself beside a helper\'s covered row' => ['selfSpread', 'Inertia.SharedData & { heading: string, row: { k: number } }', [
+        'The value on line 101 leaves out `$row`, whose `k` could not be typed, so its published type may not admit every '
+            .'value it sends. Give what it reads a return type or a `@return` docblock.',
+    ]],
+]);
 
 // GH-76: a resource's `with()` keys join its response with the record of which `Address` token is the model's.
 it('keeps a model and a resource of one name apart in the keys a resource\'s with() sends', function () {

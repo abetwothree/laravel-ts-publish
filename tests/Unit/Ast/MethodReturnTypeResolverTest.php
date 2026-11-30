@@ -99,7 +99,7 @@ test('an application method whose declaration is vague publishes what its return
 ]);
 
 // A declined read leaves the declaration's own answer, or none at all, for the next step to take.
-test('the value read declines a returned closure, a generator, a vendor method and a return nothing types', function (string $class, string $method, ?string $expected) {
+test('the value read declines a returned closure, a generator, a vendor method and a return nothing types alone', function (string $class, string $method, ?string $expected) {
     expect(resolve(MethodReturnTypeResolver::class)->resolve($class, $method)['type'] ?? null)->toBe($expected);
 })->with([
     'a returned closure' => [NamesakeEdgeResource::class, 'formatter', null],
@@ -116,11 +116,22 @@ test('the value read declines a returned closure, a generator, a vendor method a
     'a closure as a match arm' => [NamesakeEdgeResource::class, 'matchedFormatter', null],
     'two locals bound to each other' => [NamesakeEdgeResource::class, 'cyclicLocals', null],
     'a generator' => [PostMetaService::class, 'generatedMeta', 'unknown[]'],
-    'an iterable, with an iterator return nothing types' => [PostMetaService::class, 'iterableMeta', 'unknown[]'],
     'a vendor method, whose conditional @return names a template' => [Collection::class, 'sum', null],
     'a method of this package, which an application installs under vendor/' => [CastHandler::class, 'nodeClasses', 'unknown[]'],
     'a return nothing types' => [NamesakeInvoiceResource::class, 'opaque', null],
 ]);
+
+// The read leaves a return nothing types out beside a typed one, as every join does, and warns.
+test('the value read leaves a return nothing types out beside a typed one, and warns naming it', function () {
+    AnalysisWarnings::reset();
+
+    expect(resolve(MethodReturnTypeResolver::class)->resolve(PostMetaService::class, 'iterableMeta')['type'] ?? null)
+        ->toBe('{ id: number }')
+        ->and(array_column(AnalysisWarnings::all(), 'message'))->toBe([
+            'The value on line 88 leaves out `new \\ArrayIterator([])`, which could not be typed, so its published type '
+                .'may not admit every value it sends. Give what it reads a return type or a `@return` docblock.',
+        ]);
+});
 
 test('a vendor method whose conditional @return\'s every arm resolves publishes their union', function () {
     expect(resolve(MethodReturnTypeResolver::class)->resolve(Str::class, 'contains')['type'] ?? null)->toBe('boolean');

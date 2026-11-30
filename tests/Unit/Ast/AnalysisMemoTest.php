@@ -400,6 +400,32 @@ test('replays the warning a gap raised before a merge in the same answer filled 
         ]);
 })->with(['a read that consumed it' => ['consumed'], 'a strip' => ['stripped'], 'the end of its extent' => ['extent']]);
 
+// A drop no typed arm stands beside counts as lone, so a reused answer counts it again as computing it would.
+test('replays the lone drops of a reused answer, though the read that computed it was thrown away', function (bool $shows) {
+    AnalysisWarnings::reset();
+    $memo = resolve(AnalysisMemo::class);
+    $memo->reset();
+    $scope = new AnalysisScope(new ReflectionClass(stdClass::class));
+    $arm = new Variable('arm', ['startLine' => 7]);
+    $compute = static fn (): array => DroppedUnionArms::leftOut(
+        [...ValueResult::unknown(), 'type' => 'null'], [[$arm, 'closure-union']], $scope,
+    );
+    $read = static fn (): array => $shows
+        ? $memo->showingGaps(static fn (): array => $memo->remember('k', $compute))
+        : $memo->hidingGaps(static fn (): array => $memo->remember('k', $compute));
+
+    $thrownAway = DroppedUnionArms::provisional($read, static fn (): bool => false);
+    $alone = DroppedUnionArms::droppedAlone();
+    $reused = DroppedUnionArms::extent($read);
+
+    expect($reused)->toBe($thrownAway)
+        ->and(DroppedUnionArms::droppedAlone() - $alone)->toBe(1)
+        ->and(array_column(AnalysisWarnings::all(), 'message'))->toBe([
+            'The value on line 7 publishes `null`, as if it were always null, because `$arm` could not be typed and was '
+                .'left out of its union. Give what it reads a return type or a `@return` docblock.',
+        ]);
+})->with(['gaps hidden' => [false], 'gaps shown' => [true]]);
+
 test('replays the gap ids a reused answer logged when it was computed, its own and a reused answer\'s inside it', function () {
     $memo = new AnalysisMemo;
     $scope = new AnalysisScope(new ReflectionClass(stdClass::class));
@@ -513,6 +539,21 @@ test('keeps an answer read in the declaration mode apart, and the gap mode, whic
 
     expect([$read(), $memo->markingDeclared($read), $memo->showingGaps($read), $memo->markingDeclared($read)])->toBe([1, 2, 3, 2])
         ->and($memo->keys())->toBe(['k', 'k@declared', 'k@gaps']);
+});
+
+// A join under a declaration drops nothing, so its answer is kept apart from one out of it.
+test('reads under a declaration in the declaration mode, and the gap mode only inside one, keyed apart', function () use ($counting) {
+    $memo = new AnalysisMemo;
+    $runs = new ArrayObject;
+    $read = fn (): int => $memo->remember('k', $counting($runs));
+    $under = fn (): bool => $memo->readsUnderDeclaration();
+
+    expect([$under(), $memo->markingDeclared($under), $memo->showingGaps($under), $memo->markingDeclared(fn () => $memo->showingGaps($under))])
+        ->toBe([false, true, false, true])
+        ->and($memo->markingDeclared(fn () => $memo->hidingGaps($under)))->toBeFalse()
+        ->and([$memo->showingGaps($read), $memo->markingDeclared(fn () => $memo->showingGaps($read)), $memo->showingGaps($read)])
+        ->toBe([1, 2, 1])
+        ->and($memo->keys())->toBe(['k@gaps', 'k@declared@gaps']);
 });
 
 test('the declaration mode restores itself around a read, a throw included, and hiding gaps or a fact ends it', function () {
