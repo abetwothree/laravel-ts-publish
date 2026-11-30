@@ -45,7 +45,7 @@ required `m` a row without it, and `unknown[] | never[]` every element. A leaf t
 nothing either, so `{ k: unknown } | { k: null }` stays as it is, and so does a value another kept value admits whole.
 Under a declaration that types the value, a local's `@var`, a closure's `@return` or a key the method's `@return` types,
 written in the method or landed there by a spread helper or a helper returned whole, nothing is left out, and the
-declaration fills the `unknown`; a split literal under such a key publishes the flat row the declaration fills.
+declaration fills the `unknown`; a split literal under such a declaration publishes the flat row the declaration fills.
 Type the arm with a return type, a `@return` docblock or `#[TsCasts]`, and it comes back; a cast on the key types it but
 leaves the warning. A local's inline `@var` replaces a whole `null` the drop left, a whole `never[]` where the tag
 lists, and a literal's member its own item's drop left where the tag's member admits it; a member a nested literal, a

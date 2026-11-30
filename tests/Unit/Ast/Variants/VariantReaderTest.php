@@ -251,6 +251,21 @@ it('makes no group in a nested literal under a key the `@return` types', functio
         ->and(AnalysisWarnings::all())->toBe([]);
 });
 
+// Under a local's `@var` a nested literal's arm would reject the `null` the tag declares, so any drop declines it; the
+// ternary still warns of the value it left out.
+it('makes no group in a nested literal under a local\'s `@var`', function () {
+    AnalysisWarnings::reset();
+    resolve(AnalysisMemo::class)->reset();
+    $analysis = variantFormsAnalysis('nested_var_declared');
+
+    expect(array_column($analysis->properties, 'type', 'name')['row'])->toBe('{ on: boolean; v: number | null }')
+        ->and(variantRows($analysis))->toBe([])
+        ->and(array_column(AnalysisWarnings::all(), 'message'))->toBe([
+            'The value on line 1193 leaves out `json_decode($this->title)`, which could not be typed, so its published type '
+                .'may not admit every value it sends. Give what it reads a return type or a `@return` docblock.',
+        ]);
+});
+
 // Eight levels deep the true arm keeps its own union, the ninth ternary's, rather than select its `title` arm.
 it('selects a value through eight levels of arms at most', function () {
     expect(variantsOf('nine_levels'))->toBe(['pinned' => [['true', ['v' => 'string | number']], ['false', ['v' => 'null']]]]);

@@ -1047,8 +1047,8 @@ Under an outer declaration (`AnalysisMemo::readsUnderDeclaration()`: a local's `
 `AnalysisScope::declaresKey()` names, whatever the gap gate's switch says) none of the four joins drops, and a helper
 whose returns hold `unknown` declines, as before the joins dropped: the declaration fills the `unknown`. A helper whose
 keys land at the frame's level, spread or returned whole, takes the frame's declared keys beside its own; a value's own
-keys, a nested literal's in that helper included, are a level of their own that no declared key reaches.
-`VariantReader` reads no gap as gone under a declaration, so a nested split literal stays flat for it to fill.
+keys, a nested literal's in that helper included, are a level of their own that no declared key reaches. Under a
+declaration `VariantReader` declines a group on any drop, so a nested split literal stays flat for it to fill.
 
 ### Visible gaps
 

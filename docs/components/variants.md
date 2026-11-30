@@ -86,14 +86,15 @@ and a group where:
   typed arm beside it, since `DroppedUnionArms::droppedAlone()` grew while it was read
   ([Dropped union arms](ast-engine.md#dropped-union-arms)). A drop a typed union stands beside, and warns of, reads the
   flat rows' way too, so it splits alike: in the gap mode its gap is read as gone, in the arm and in the fingerprint
-  below (`DroppedUnionArms::besideTypedGapsStripped()`);
+  below (`DroppedUnionArms::besideTypedGapsStripped()`). Under an outer declaration any drop declines the group, since
+  `dropped()` grew: a variant never takes the declaration's fill;
 - an item of its window may change the discriminant's read, as [below](#what-may-change-a-discriminant).
 
 A group stays unprinted where its rows changed after the fold. Each group fingerprints its rows
 (`VariantGroup::holdsFor()`), and a nested literal its whole fold (`LiteralVariants::holdsFor()`), so a `@return`
 fill, a method `#[TsCasts]`, `MethodAnalysis::stripGaps()` or a rename voids it. A group also keeps each gap its arms
 or fingerprint read as gone, and a fill of any of them voids it, since the arm would reject the value the fill types.
-Under an outer declaration no arm reads a gap as gone, so the group declines: a nested literal prints before the fill.
+Under an outer declaration no arm reads a gap as gone either: a nested literal prints before the fill.
 A class or model `#[TsCasts]` on a grouped key declines the group at the top level, through `VariantUnions::apply()`'s
 `$declinedKeys`. A nested literal also fingerprints its casts, since its replayed objects never carry one laid after
 the fold.

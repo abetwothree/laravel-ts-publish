@@ -451,15 +451,16 @@ final class VariantReader
 
     /**
      * The arm a key's value takes for each value the discriminant sends, its result as the literal's reading sends it,
-     * whether reading them left an arm out with no typed arm beside it, and each gap an arm reads as gone; null where
-     * a value leaves the first guard undecided. A drop a typed arm stands beside, and that warns, reads the flat rows'
-     * way too, so it splits alike, unless an outer declaration will fill its gap, which a variant would never take.
+     * whether reading them left an arm out with no typed arm beside it, any arm under an outer declaration, and each
+     * gap an arm reads as gone; null where a value leaves the first guard undecided. A drop a typed arm stands beside,
+     * and that warns, reads the flat rows' way too, so it splits alike.
      *
      * @return Picks|null
      */
     private function picks(Expr $value): ?array
     {
         $dropped = DroppedUnionArms::droppedAlone();
+        $all = DroppedUnionArms::dropped();
         $declared = resolve(AnalysisMemo::class)->readsUnderDeclaration();
         $arms = [];
         $gaps = [];
@@ -486,7 +487,10 @@ final class VariantReader
                 : new ConditionalArm($arm->guard, $arm->body, DeclaredArms::unmarked(($this->arrayValue)($result)), $arm->throws);
         }
 
-        return ['arms' => $arms, 'drops' => DroppedUnionArms::droppedAlone() !== $dropped, 'gaps' => $gaps];
+        // A variant never takes an outer declaration's fill, so under one any drop declines the group.
+        $drops = $declared ? DroppedUnionArms::dropped() !== $all : DroppedUnionArms::droppedAlone() !== $dropped;
+
+        return ['arms' => $arms, 'drops' => $drops, 'gaps' => $gaps];
     }
 
     /**

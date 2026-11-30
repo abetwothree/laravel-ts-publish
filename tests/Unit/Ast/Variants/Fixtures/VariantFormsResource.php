@@ -1182,6 +1182,20 @@ final class VariantFormsResource extends JsonResource
     }
 
     /**
+     * A test whose local literal's pinned arm picks a value no rule types or a number, under the local's `@var`, whose
+     * declaration fills what the arm leaves out.
+     *
+     * @return array<string, mixed>
+     */
+    public function nestedVarDeclared(): array
+    {
+        /** @var array{on: bool, v: int|null} $row */
+        $row = ['on' => $this->is_pinned, 'v' => $this->is_pinned ? ($this->id > 1 ? json_decode($this->title) : 5) : null];
+
+        return ['pinned' => $this->is_pinned, 'row' => $row];
+    }
+
+    /**
      * Clears the pin, writing the read the pinned keys send.
      */
     private function clearPin(): bool
