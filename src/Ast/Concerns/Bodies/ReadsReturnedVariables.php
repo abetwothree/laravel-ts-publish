@@ -2110,15 +2110,15 @@ trait ReadsReturnedVariables
     }
 
     /**
-     * Whether what a walk publishes for a key already admits a missed write of it: the frame's `@return` types the
-     * key, its type is `unknown`, or each type the write may leave it holding is one of its arms.
+     * Whether what a walk publishes for a key already admits a missed write of it: a `@return` declares the key, its
+     * type is `unknown`, or each type the write may leave it holding is one of its arms.
      */
     private function admitsMissedWrite(MethodAnalysis $analysis, string $key, Node $write, string $varName): bool
     {
         $row = array_find($analysis->properties, static fn (array $property): bool => $property['name'] === $key);
         $held = $row === null ? null : VisibleGaps::aside($row['type'])[0];
 
-        if ($this->analysisScope()->typesKey($key) || $held === 'unknown') {
+        if ($this->analysisScope()->declaresKey($key) || $held === 'unknown') {
             return true;
         }
 
