@@ -102,7 +102,7 @@ final class ShadowedArms
                 return null;
             }
 
-            $covers = static fn (string $covering): bool => self::admits($covering, $arm) && array_all(
+            $covers = static fn (string $covering): bool => self::assigns($covering, $arm, true) && array_all(
                 $unknown,
                 static fn (array $path): bool => self::reaches($covering, $path),
             );
@@ -118,48 +118,55 @@ final class ShadowedArms
     }
 
     /**
-     * Whether a type admits every value another may hold, `unknown` read as `never`, as tsc would assign one to the
-     * other, and names each key the other names: a union arm by arm, a list by its element, an object key by key, with
-     * each key it requires one the other holds required, and each key the other makes optional optional, unless its
-     * value is `unknown` alone; any other type only where both spell it alike.
+     * Whether a type admits every value another may hold, as tsc assigns one to the other: a union arm by arm, a list
+     * by its element, an object key by key, any other type only where both spell it alike. A covering arm reads the
+     * other's `unknown` as `never` and holds its keys as coveringMembers() says; a kept one as keptMembers() says.
      */
-    private static function admits(string $covering, string $dropped): bool
+    private static function assigns(string $to, string $from, bool $covering): bool
     {
-        [$covering, $dropped] = [self::unwrapped($covering), self::unwrapped($dropped)];
+        [$to, $from] = [self::unwrapped($to), self::unwrapped($from)];
 
-        if ($dropped === 'unknown' || $dropped === 'never') {
+        if ($from === 'never' || ($covering ? $from === 'unknown' : $to === 'unknown')) {
             return true;
         }
 
-        $droppedArms = TsTypeShape::splitTopLevel($dropped, ['|']);
+        $fromArms = TsTypeShape::splitTopLevel($from, ['|']);
 
-        if (count($droppedArms) > 1) {
-            return array_all($droppedArms, static fn (string $arm): bool => self::admits($covering, $arm));
+        if (count($fromArms) > 1) {
+            return array_all($fromArms, static fn (string $arm): bool => self::assigns($to, $arm, $covering));
         }
 
-        $coveringArms = TsTypeShape::splitTopLevel($covering, ['|']);
+        $toArms = TsTypeShape::splitTopLevel($to, ['|']);
 
-        if (count($coveringArms) > 1) {
-            return array_any($coveringArms, static fn (string $arm): bool => self::admits($arm, $dropped));
+        if (count($toArms) > 1) {
+            return array_any($toArms, static fn (string $arm): bool => self::assigns($arm, $from, $covering));
         }
 
-        $element = TsTypeShape::elementType($dropped);
+        $element = TsTypeShape::elementType($from);
 
         if ($element !== null) {
-            $own = TsTypeShape::elementType($covering);
+            $own = TsTypeShape::elementType($to);
 
-            return $own !== null && self::admits($own, $element);
+            return $own !== null && self::assigns($own, $element, $covering);
         }
 
-        $members = self::keyed($dropped);
+        $members = self::keyed($from);
 
         if ($members === null) {
-            return $covering === $dropped;
+            return $to === $from;
         }
 
-        $own = self::keyed($covering);
+        if ($covering) {
+            $own = self::keyed($to);
 
-        return $own !== null && self::admitsMembers($own, $members);
+            return $own !== null && self::coveringMembers($own, $members);
+        }
+
+        $index = self::indexValue($to);
+
+        return $index !== null
+            ? array_all($members, static fn (array $member): bool => self::assigns($index, $member[0], false))
+            : self::keptMembers(self::keyed($to), $members);
     }
 
     /**
@@ -177,7 +184,7 @@ final class ShadowedArms
             $kept = array_filter(array_diff_key($types, $shadowed), static fn (string $type): bool => trim($type) !== 'unknown');
             $admitted = array_filter(
                 $shadowed,
-                static fn (int $index): bool => array_any($kept, static fn (string $type): bool => self::holds($type, $types[$index])),
+                static fn (int $index): bool => array_any($kept, static fn (string $type): bool => self::assigns($type, $types[$index], false)),
                 ARRAY_FILTER_USE_KEY,
             );
             $shadowed = array_diff_key($shadowed, $admitted);
@@ -187,45 +194,24 @@ final class ShadowedArms
     }
 
     /**
-     * Whether a type admits every value another may hold, as tsc assigns one to the other: its `unknown` admits any
-     * value, and a key the other names beside its own is no bar.
+     * Whether a kept object's members hold another's, its `unknown` admitting any value: each key it requires is one
+     * the other requires, each key both name holds the other's value, and a key only the other names is no bar.
+     *
+     * @param  KeyedMembers|null  $kept  each key's value and whether it is optional; null for a type read as no object
+     * @param  KeyedMembers  $value
      */
-    private static function holds(string $kept, string $value): bool
+    private static function keptMembers(?array $kept, array $value): bool
     {
-        [$kept, $value] = [self::unwrapped($kept), self::unwrapped($value)];
-
-        if ($kept === 'unknown' || $value === 'never') {
-            return true;
+        if ($kept === null) {
+            return false;
         }
 
-        $valueArms = TsTypeShape::splitTopLevel($value, ['|']);
+        foreach ($kept as $key => [$type, $optional]) {
+            $held = isset($value[$key])
+                ? ($optional || ! $value[$key][1]) && self::assigns($type, $value[$key][0], false)
+                : $optional;
 
-        if (count($valueArms) > 1) {
-            return array_all($valueArms, static fn (string $arm): bool => self::holds($kept, $arm));
-        }
-
-        $keptArms = TsTypeShape::splitTopLevel($kept, ['|']);
-
-        if (count($keptArms) > 1) {
-            return array_any($keptArms, static fn (string $arm): bool => self::holds($arm, $value));
-        }
-
-        $element = TsTypeShape::elementType($value);
-
-        if ($element !== null) {
-            $own = TsTypeShape::elementType($kept);
-
-            return $own !== null && self::holds($own, $element);
-        }
-
-        [$own, $members] = [self::keyed($kept), self::keyed($value)];
-
-        if ($own === null || $members === null) {
-            return $kept === $value;
-        }
-
-        foreach ($own as $key => [$type, $optional]) {
-            if (isset($members[$key]) ? ($members[$key][1] && ! $optional) || ! self::holds($type, $members[$key][0]) : ! $optional) {
+            if (! $held) {
                 return false;
             }
         }
@@ -234,12 +220,31 @@ final class ShadowedArms
     }
 
     /**
-     * Whether an object's members admit another's, as admits() reads two objects.
+     * The value type a `Record<string, V>`, or an object that is one string index signature, gives every key; null for
+     * any other type.
+     */
+    private static function indexValue(string $type): ?string
+    {
+        $record = TsTypeShape::recordArguments($type);
+
+        if ($record !== null) {
+            return trim($record[0]) === 'string' ? $record[1] : null;
+        }
+
+        $members = TsTypeShape::members($type) ?? [];
+
+        return count($members) === 1 && preg_match('/^\[\w+: string\]$/', $members[0][0]) === 1 ? $members[0][1] : null;
+    }
+
+    /**
+     * Whether a covering object's members admit another's: each key it requires is one the other names, it names each
+     * key the other names, keeps optional each key the other makes optional unless its value is `unknown` alone, and
+     * admits each value.
      *
      * @param  KeyedMembers  $covering  each key's value and whether it is optional
      * @param  KeyedMembers  $dropped
      */
-    private static function admitsMembers(array $covering, array $dropped): bool
+    private static function coveringMembers(array $covering, array $dropped): bool
     {
         foreach ($covering as $key => [, $optional]) {
             if (! $optional && ! isset($dropped[$key])) {
@@ -251,7 +256,7 @@ final class ShadowedArms
             $free = $optional && trim($value) === 'unknown';
 
             if (! isset($covering[$key]) || ($optional && ! $free && ! $covering[$key][1])
-                || ! self::admits($covering[$key][0], $value)) {
+                || ! self::assigns($covering[$key][0], $value, true)) {
                 return false;
             }
         }

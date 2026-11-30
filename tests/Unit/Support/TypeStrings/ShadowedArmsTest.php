@@ -23,6 +23,7 @@ test('of() finds each value a fully typed value covers, beside the first path it
     // A value no kept one admits whole drops beside it, and warns rightly.
     'one a kept value holding unknown does not admit' => [['{ k: unknown }', '{ a: unknown }', '{ k: number }'], [0 => ['k']]],
     'one only a whole `unknown` admits' => [['{ k: unknown }', 'unknown', '{ k: number }'], [0 => ['k']]],
+    'one a kept `Record` of another value type does not admit' => [['{ k: unknown }', 'Record<string, number>', '{ k: number }'], [0 => ['k']]],
 ]);
 
 test('of() keeps a value no fully typed value covers, or one it cannot read', function (array $types) {
@@ -62,6 +63,8 @@ test('of() keeps a value no fully typed value covers, or one it cannot read', fu
     'a list of a union against a union of lists' => [['{ tags: (string | number)[]; k: unknown }', '{ tags: string[] | number[]; k: number }']],
     // A kept value admits the covered one whole, so its drop would leave out nothing.
     'a value a kept one holding unknown admits whole' => [['{ k: unknown }', '{ k: unknown; z: string }', '{ k: number; z: string }']],
+    'a value a kept `Record` admits whole' => [['{ k: unknown }', 'Record<string, unknown>', '{ k: number }']],
+    'a value a kept index signature admits whole' => [['{ k: unknown; a?: number }', '{ [key: string]: unknown }', '{ k: number; a?: number }']],
     // A leaf that is only `null` or `never[]` says nothing of the value there, as a lone placeholder keeps `unknown`.
     'a leaf only null' => [['{ k: unknown }', '{ k: null }']],
     'a leaf only an empty list' => [['{ items: unknown }', '{ items: never[] }']],

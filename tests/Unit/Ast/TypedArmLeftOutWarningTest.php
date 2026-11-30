@@ -184,9 +184,9 @@ test('the joins leave an untyped or covered value out beside a typed one and war
         'relayed' => 'Record<string, unknown>',
         'box' => '{ k: number }',
     ])->and($warnings)->toEqualCanonicalizing([
-        typedArmLeftOutMessage(122, '\\Workbench\\App\\Support\\Opaque::value($this->title)'),
-        partLeftOutMessage(136, '$row', 'k'),
-        typedArmLeftOutMessage(149, '\\Workbench\\App\\Support\\Opaque::value($i)'),
+        typedArmLeftOutMessage(130, '\\Workbench\\App\\Support\\Opaque::value($this->title)'),
+        partLeftOutMessage(144, '$row', 'k'),
+        typedArmLeftOutMessage(157, '\\Workbench\\App\\Support\\Opaque::value($i)'),
         partLeftOutMessage(39, '$m', 'k'),
         partLeftOutMessage(40, '$m', 'k'),
     ]);
@@ -222,6 +222,15 @@ test('a nested key named like a declared one leaves an untyped value out beside 
 
     expect(analyzedKeyTypes(JoinDropResource::class, 'nestedAgain'))->toBe(['s' => 'number', 'other' => '{ again: { k: number } }'])
         ->and(array_column(AnalysisWarnings::all(), 'message'))->toBe([
-            typedArmLeftOutMessage(122, '\\Workbench\\App\\Support\\Opaque::value($this->title)'),
+            typedArmLeftOutMessage(130, '\\Workbench\\App\\Support\\Opaque::value($this->title)'),
         ]);
+});
+
+// A map that admits a covered row whole keeps it: dropping the row would leave out nothing the map does not send.
+test('a covered row a kept map admits whole stays, with no warning', function () {
+    AnalysisWarnings::reset();
+    resolve(AnalysisMemo::class)->reset();
+
+    expect(analyzedKeyTypes(JoinDropResource::class, 'keptByMap'))->toBe(['row' => '{ k: unknown } | Record<string, unknown> | { k: number }'])
+        ->and(AnalysisWarnings::all())->toBe([]);
 });

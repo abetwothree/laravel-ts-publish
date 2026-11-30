@@ -1037,9 +1037,10 @@ a key only the other sends. An empty list's `never` element reaches no path, so 
 that is only `null` and/or `never[]` reaches none either: like a lone placeholder, it says nothing of the value there.
 
 A covered value that a value staying in the join admits whole stays, since dropping it would leave out nothing and its
-warning would name a value still published. That reads as tsc assigns too, with the staying value's `unknown`
-admitting anything and a key only the covered value names no bar. It reads only object literals, lists, parentheses
-and unions; any other type naming `unknown`, an index signature, a gap or the open marker keeps the value. `ShapeJoin` drops one for a named key's
+warning would name a value still published. The same walk reads that, with the staying value's `unknown` admitting
+anything, a key only the covered value names no bar, and a `Record<string, V>` or a string index signature admitting
+an object whose every member `V` admits. It reads only object literals, lists, parentheses and unions; any other type
+naming `unknown`, an index signature, a gap or the open marker keeps the value. `ShapeJoin` drops one for a named key's
 own values under `JoinOptions::$dropsArmsAt`, which reads no unalike fill as untyped, `AstEngine::returnsValue()` drops
 one among a helper's returns, and `analyzeClosureUnion()` among a closure's under `$dropsCovered`.
 

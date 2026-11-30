@@ -18,7 +18,7 @@ use Workbench\App\Support\Opaque;
  * requires a key the other may leave out, a helper's covered row read under a `@var` or a `@return` key, whether the
  * key is written here, spread from a helper or returned by one whole, and a spread no key of which is read; a `when()`
  * on a value object reads the covered row as the join does. A key named like a declared one, nested in a helper's
- * literal, reads under no declaration.
+ * literal, reads under no declaration, and a map that admits a covered row whole keeps it.
  *
  * @mixin Post
  */
@@ -114,6 +114,14 @@ final class JoinDropResource extends JoinDropBase
     }
 
     /**
+     * A helper's row whose `k` no rule types beside a map that admits it whole and a typed row.
+     */
+    public function keptByMap(): array
+    {
+        return ['row' => $this->rowOrMap()];
+    }
+
+    /**
      * A value no rule types, or a typed row.
      */
     private function helper(): array
@@ -187,5 +195,33 @@ final class JoinDropResource extends JoinDropBase
     private function nestedPart(): array
     {
         return ['other' => ['again' => $this->helper()]];
+    }
+
+    /**
+     * A row whose `k` no rule types, a map of any values, or a typed row.
+     */
+    private function rowOrMap(): array
+    {
+        if ($this->id > 2) {
+            $row = ['k' => Opaque::value($this->title)];
+
+            return $row;
+        }
+
+        if ($this->id > 1) {
+            return $this->anyMap();
+        }
+
+        return ['k' => 1];
+    }
+
+    /**
+     * A map of any values.
+     *
+     * @return array<string, mixed>
+     */
+    private function anyMap(): array
+    {
+        return Opaque::value($this->title);
     }
 }
