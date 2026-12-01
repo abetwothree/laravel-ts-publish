@@ -219,7 +219,7 @@ trait ReadsReturnedVariables
      * variable variable, where no statement runs first, where the path declines, or where the walk reads the writes
      * only partly or finds no key. A read on a path into a block may find the local holding no key, sent as `[]`, and
      * declines where its walk holds `unknown` (untypedOnPath()) unless no join can set it beside a typed value
-     * (readsApart()).
+     * (readsApart()); a declined block read's warnings do not stand.
      *
      * ResolvesReturnedValues entry point for a value read of a local built by key writes.
      *
@@ -241,13 +241,19 @@ trait ReadsReturnedVariables
             return null;
         }
 
-        $branch = $this->readFrom($path, $name, false, $this->parameterSeed($name), readsAfter: true);
+        $walk = fn (): ?MethodAnalysis => $this->readFrom($path, $name, false, $this->parameterSeed($name), readsAfter: true);
 
-        if ($before === null && $branch !== null && $this->untypedOnPath($branch) && ! $this->readsApart($read, $branch, $stmts)) {
-            return null;
+        if ($before !== null) {
+            return $this->inlineValue($walk());
         }
 
-        return $this->inlineValue($branch, mayBeEmpty: $before === null);
+        $keeps = null;
+        $branch = DroppedUnionArms::provisional($walk, function (?MethodAnalysis $branch) use (&$keeps, $read, $stmts): bool {
+            return $keeps ??= $branch !== null && $branch->readsCompletely && $branch->properties !== []
+                && (! $this->untypedOnPath($branch) || $this->readsApart($read, $branch, $stmts));
+        });
+
+        return $keeps === true ? $this->inlineValue($branch, mayBeEmpty: true) : null;
     }
 
     /**
@@ -878,7 +884,12 @@ trait ReadsReturnedVariables
      */
     private function asWholeWalk(Variable $read, MethodAnalysis $branch, array $stmts): bool
     {
-        $whole = is_string($read->name) ? $this->readFrom($stmts, $read->name, false, $this->parameterSeed($read->name)) : null;
+        $name = $read->name;
+        // Only a check: the return reads this walk itself where the check fails, so its warnings stand only then.
+        $whole = is_string($name) ? DroppedUnionArms::provisional(
+            fn (): ?MethodAnalysis => $this->readFrom($stmts, $name, false, $this->parameterSeed($name)),
+            static fn (): bool => false,
+        ) : null;
 
         if ($whole === null || ! $whole->readsCompletely) {
             return false;

@@ -688,7 +688,7 @@ These shapes stay unbound on purpose, so they resolve as `unknown` rather than a
   only as a returned literal's keyed value no other return names, or as a whole `return` whose walk holds only the
   whole-body walk's keys, typed alike. A render's props keep a key whose whole value is `unknown` only where the
   component's other renders type it with more than a placeholder, or leave it out (`InertiaPageAnalyzer`), so the
-  render join leaves it out; a declined render read's warnings do not stand. A local a reference can write through,
+  render join leaves it out; a declined block read's warnings do not stand. A local a reference can write through,
   made by `=&`, `use (&$x)`, `global`, `static` or `foreach (… as &$x)`, stays unbound past every write. A member or
   key write on a local holding only models, such as `$p->title = 'x'`, is no write of it, since Laravel stores the
   value in that model, where the scan shows the column holds it (a constant, `.=`, `+=` or `++`) and no key write lands

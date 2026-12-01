@@ -53,6 +53,7 @@ class KeyBuiltLocalBlockPathResource extends JsonResource
             'early_return_other_key_untyped' => $this->earlyReturnOtherKeyUntyped(),
             'keyed_beside_typed' => $this->keyedBesideTyped(),
             'off_path_compound_write' => [...$this->offPathCompoundWrite()],
+            'declined_read_drops_arm' => $this->declinedReadDropsArm(),
             'early_return_rows' => collect([1])->map(function (): array {
                 if ($this->resource->flag) {
                     $m = ['a' => 1];
@@ -623,6 +624,31 @@ class KeyBuiltLocalBlockPathResource extends JsonResource
         $m['a'] .= 'y';
 
         return ['n' => 1, 'm' => $m];
+    }
+
+    /**
+     * A local returned under a key from its block, beside a return typing that key, whose walk leaves out an arm of
+     * one key and cannot type another.
+     *
+     * @return array<string, mixed>
+     */
+    private function declinedReadDropsArm(): array
+    {
+        if ($this->resource->flag) {
+            $m = ['a' => 1];
+
+            if ($this->resource->pick === 'x') {
+                $m['b'] = json_decode('"dropped"');
+            } else {
+                $m['b'] = 'z';
+            }
+
+            $m['c'] = json_decode('"y"');
+
+            return ['row' => $m];
+        }
+
+        return ['row' => ['k' => 1]];
     }
 
     /**

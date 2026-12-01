@@ -1154,6 +1154,7 @@ test('a key-built local read inside the block that writes it reads the writes on
         'early_return_other_key_untyped' => '{ a: number; k: number; z: unknown }',
         'keyed_beside_typed' => '{ row: { k: number } }',
         'off_path_compound_write' => '{ row?: { a: number; b: string }; n?: number; m?: { a: string } }',
+        'declined_read_drops_arm' => '{ row: { k: number } }',
         'early_return_rows' => '{ a: number; k: number }[]',
     ])->and($sent(true, 'x', [['done' => true]]))->toMatchArray([
         'in_if' => ['row' => ['a' => 1, 'b' => 'hi']],
@@ -1195,8 +1196,10 @@ test('a key-built local read inside the block that writes it reads the writes on
         'read_before_holding_write' => ['row' => []],
     ])->and($sent(true, 's', [['done' => true], ['done' => true]])['loop_carries_previous_pass'])
         ->toBe(['row' => ['prev' => 'hi', 'k' => 'hi', 'i' => 1]])
-        ->and($warnings)->toContain('The value on line 562 leaves out `$m`, which could not be typed')
-        ->and($warnings)->toContain('The value on line 602 leaves out `$m`, which could not be typed');
+        ->and($warnings)->toContain('The value on line 563 leaves out `$m`, which could not be typed')
+        ->and($warnings)->toContain('The value on line 603 leaves out `$m`, which could not be typed')
+        ->and($warnings)->toContain('The value on line 648 leaves out `$m`, which could not be typed')
+        ->and($warnings)->not->toContain('json_decode(\'"dropped"\')');
 });
 
 // The join binds the read of `$m` to parent::toArray(), which a value read cannot type, so the walk reads that write.
