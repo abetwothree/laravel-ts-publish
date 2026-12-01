@@ -232,8 +232,10 @@ the local, where a loop body or case reaches the read with no whole write of its
 block holds it. Where that walk holds a value the engine cannot type, the read keeps the reading it had too, `unknown`
 or no keys, except as a returned literal's keyed value no other return of its body names, a whole `return` whose keys
 and types match the whole-body walk's, or a render's props whose untyped values are whole keys the page's other renders
-type with more than a placeholder such as `null`, `[]` or an object of them, or leave out: a spread or a copy of it
-leaves out the keys the block writes, and a key the other renders send only as such a placeholder keeps that type.
+type with more than a placeholder such as `null`, `[]` or an object of them, or leave out. A block render that itself
+holds such a key counts as sending nothing, so a key it sends as such a placeholder can still publish `unknown`. A
+spread or a copy of the local leaves out the keys the block writes, and a key the other renders send only as such a
+placeholder keeps that type.
 
 The first two are judged within the body that holds the read, so a caller's join can still lay that value beside a
 typed one: a helper returning `['row' => $m]` from such a block, spread beside a caller's return of `'row' => ['k' =>
