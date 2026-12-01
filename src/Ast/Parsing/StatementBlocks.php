@@ -268,9 +268,9 @@ final class StatementBlocks
     }
 
     /**
-     * Whether an `if`, `elseif`, `else` or `case` block that always exits holds the node and not the read, counted as
-     * the guard and binding passes count one: it ends in a `return`, `throw` or `exit`, holds no `break` or
-     * `continue`, and sits in no nested function and no `try` with a `catch` or `finally`.
+     * Whether an `if`, `elseif`, `else` or `case` block that always exits holds the node and not the read: it ends in
+     * a `return`, `throw` or `exit`, holds no `break` or `continue` at any depth, stricter than the guard pass so a
+     * block it doubts may run first, and sits in no nested function and no `try` with a `catch` or `finally`.
      *
      * @param  array<Stmt>  $stmts  the body holding both
      */

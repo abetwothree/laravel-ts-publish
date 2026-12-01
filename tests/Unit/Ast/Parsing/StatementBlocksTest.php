@@ -122,8 +122,8 @@ it('declines a block kind it does not enter, or a statement on the path it does 
     'a read inside the statement that writes the local' => ['if ($f) { $m = ["a" => 1]; $m["b"] = ["row" => $m]; }'],
 ]);
 
-// A call of `f()` and the read of `$m` an item `'row' => $m` makes: two branches of one `if` never both run, and a block
-// that always exits, counted as the guard pass counts one, never runs before a read past it.
+// A call of `f()` and the read of `$m` an item `'row' => $m` makes: two branches of one `if` never both run, and a
+// block that always exits, holding no `break` or `continue` at any depth, never runs before a read past it.
 it('finds whether a node may run before a read', function (string $body, bool $before) {
     /** @var list<Stmt> $stmts */
     $stmts = new AstParser()->parseSource('<?php '.$body);

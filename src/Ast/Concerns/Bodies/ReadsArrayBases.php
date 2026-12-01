@@ -19,12 +19,10 @@ use PhpParser\Node;
 use PhpParser\Node\ArrayItem;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\Array_;
-use PhpParser\Node\Expr\ArrayDimFetch;
-use PhpParser\Node\Expr\BinaryOp\Coalesce;
 use PhpParser\Node\Expr\BinaryOp\Plus;
 use PhpParser\Node\Expr\FuncCall;
-use PhpParser\Node\Expr\Ternary;
 use PhpParser\Node\Expr\Variable;
+use PhpParser\NodeFinder;
 
 /**
  * Reads a whole array a method returns or builds a variable from, and gates that read by syntax alone: a literal, a
@@ -132,33 +130,17 @@ trait ReadsArrayBases
     }
 
     /**
-     * Whether a value carries a local's read the walk declines where walksBase() admits it, or one missesWrite() finds:
-     * the local, a key read of it, or a literal, `??` or ternary holding one, whose type the stale write would give.
+     * Whether a value mentions a local whose read the walk declines where walksBase() admits it, or one missesWrite()
+     * finds, itself or through a local the value reads that an earlier write spells from such a read.
      *
      * @param  array<Node\Stmt>  $body  the body holding the read
      * @param  string|null  $own  the local whose walk reads the value, which reads its own reads against that walk
      */
     protected function carriesUnreadBase(Expr $expr, array $body, ?string $own = null): bool
     {
-        $root = $expr;
+        $seen = [];
 
-        while ($root instanceof ArrayDimFetch) {
-            $root = $root->var;
-        }
-
-        return match (true) {
-            $root instanceof Variable => $root->name !== $own
-                && (($this->walksBase($root) && $this->walkedBase($root) === null) || $this->missesWrite($root, $body)),
-            $expr instanceof Array_ => array_any(
-                $expr->items,
-                fn (ArrayItem $item): bool => $this->carriesUnreadBase($item->value, $body, $own),
-            ),
-            $expr instanceof Coalesce => $this->carriesUnreadBase($expr->left, $body, $own)
-                || $this->carriesUnreadBase($expr->right, $body, $own),
-            $expr instanceof Ternary => $this->carriesUnreadBase($expr->if ?? $expr->cond, $body, $own)
-                || $this->carriesUnreadBase($expr->else, $body, $own),
-            default => false,
-        };
+        return $this->mentionsUnreadBase($expr, $body, $own, $seen);
     }
 
     /**
@@ -190,6 +172,40 @@ trait ReadsArrayBases
             [...$unread['unseen'], ...$unread['references']],
             static fn (Node $write): bool => StatementBlocks::mayRunBefore($body, $write, $expr),
         );
+    }
+
+    /**
+     * Reads carriesUnreadBase(): any form around a variable may carry its type, so every variable the value names
+     * counts, and an alias is followed through the writes each read of it spells, since those differ by position.
+     *
+     * @param  array<Node\Stmt>  $body  the body holding the read
+     * @param  array<int, true>  $seen  the reads already followed, by node id
+     */
+    private function mentionsUnreadBase(Expr $expr, array $body, ?string $own, array &$seen): bool
+    {
+        return new NodeFinder()->findFirst($expr, function (Node $node) use ($body, $own, &$seen): bool {
+            if (! $node instanceof Variable || ! is_string($node->name) || isset($seen[spl_object_id($node)])) {
+                return false;
+            }
+
+            $seen[spl_object_id($node)] = true;
+
+            if ($node->name === $own || $node->name === 'this') {
+                return false;
+            }
+
+            if (($this->walksBase($node) && $this->walkedBase($node) === null) || $this->missesWrite($node, $body)) {
+                return true;
+            }
+
+            foreach ($this->spelledWrites($node, $this->analysisScope()) ?? [] as $write) {
+                if ($this->mentionsUnreadBase($write, $body, $own, $seen)) {
+                    return true;
+                }
+            }
+
+            return false;
+        }) !== null;
     }
 
     /**

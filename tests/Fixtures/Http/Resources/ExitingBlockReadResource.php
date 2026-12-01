@@ -48,6 +48,13 @@ class ExitingBlockReadResource extends JsonResource
             'reference_item_copy' => [...$this->referenceItemCopy()],
             'untyped_overwrite' => [...$this->untypedOverwrite()],
             'untyped_overwrite_beside' => [...$this->untypedOverwriteBeside()],
+            'match_key_read_copy' => [...$this->matchKeyReadCopy()],
+            'cast_key_read_copy' => [...$this->castKeyReadCopy()],
+            'helper_copy' => [...$this->helperCopy()],
+            'alias_key_read_copy' => [...$this->aliasKeyReadCopy()],
+            'alias_whole_key_read_copy' => [...$this->aliasWholeKeyReadCopy()],
+            'alias_key_write_value' => [...$this->aliasKeyWriteValue()],
+            'rebound_alias_copy' => [...$this->reboundAliasCopy()],
         ];
     }
 
@@ -609,6 +616,166 @@ class ExitingBlockReadResource extends JsonResource
         }
 
         return ['late' => $m];
+    }
+
+    /**
+     * A copy built from a key of the local in a `match` arm, past a key write the walk cannot name.
+     *
+     * @return array<string, mixed>
+     */
+    private function matchKeyReadCopy(): array
+    {
+        $m = ['a' => 1];
+
+        if ($this->resource->flag) {
+            $m[$this->resource->pick] = 'str';
+            $copy = ['k' => match ($this->resource->title) {
+                'q' => 0,
+                default => $m['a'],
+            }];
+            $copy['c'] = 3;
+
+            return ['row' => $copy];
+        }
+
+        return ['late' => $m];
+    }
+
+    /**
+     * The same, the key read cast to an array.
+     *
+     * @return array<string, mixed>
+     */
+    private function castKeyReadCopy(): array
+    {
+        $m = ['a' => ['q' => 1]];
+
+        if ($this->resource->flag) {
+            $m[$this->resource->pick] = ['q' => 'str'];
+            $copy = ['k' => (array) $m['a']];
+            $copy['c'] = 3;
+
+            return ['row' => $copy];
+        }
+
+        return ['late' => $m];
+    }
+
+    /**
+     * A copy a helper builds from the local, past a key write the walk cannot name.
+     *
+     * @return array<string, mixed>
+     */
+    private function helperCopy(): array
+    {
+        $m = ['a' => 1];
+
+        if ($this->resource->flag) {
+            $m[$this->resource->pick] = 'str';
+            $copy = $this->keyOf($m);
+            $copy['c'] = 3;
+
+            return ['row' => $copy];
+        }
+
+        return ['late' => $m];
+    }
+
+    /**
+     * A copy built from a local holding a key of the local, past a key write the walk cannot name.
+     *
+     * @return array<string, mixed>
+     */
+    private function aliasKeyReadCopy(): array
+    {
+        $m = ['a' => 1];
+
+        if ($this->resource->flag) {
+            $m[$this->resource->pick] = 'str';
+            $a = $m['a'];
+            $copy = ['k' => $a];
+            $copy['c'] = 3;
+
+            return ['row' => $copy];
+        }
+
+        return ['late' => $m];
+    }
+
+    /**
+     * The same, the other local holding the whole local.
+     *
+     * @return array<string, mixed>
+     */
+    private function aliasWholeKeyReadCopy(): array
+    {
+        $m = ['a' => 1];
+
+        if ($this->resource->flag) {
+            $m[$this->resource->pick] = 'str';
+            $all = $m;
+            $copy = ['k' => $all['a']];
+            $copy['c'] = 3;
+
+            return ['row' => $copy];
+        }
+
+        return ['late' => $m];
+    }
+
+    /**
+     * The same, the other local written into a third local's key.
+     *
+     * @return array<string, mixed>
+     */
+    private function aliasKeyWriteValue(): array
+    {
+        $m = ['a' => 1];
+
+        if ($this->resource->flag) {
+            $m[$this->resource->pick] = 'str';
+            $a = $m['a'];
+            $out = ['z' => 0];
+            $out['k'] = $a;
+
+            return ['row' => $out];
+        }
+
+        return ['late' => $m];
+    }
+
+    /**
+     * A copy built from two locals, one holding a key of the local through the other before that other is rebound.
+     *
+     * @return array<string, mixed>
+     */
+    private function reboundAliasCopy(): array
+    {
+        $m = ['a' => 1];
+
+        if ($this->resource->flag) {
+            $m[$this->resource->pick] = 'str';
+            $a = $m['a'];
+            $b = $a;
+            $a = 0;
+            $copy = ['k' => [$a, $b]];
+            $copy['c'] = 3;
+
+            return ['row' => $copy];
+        }
+
+        return ['late' => $m];
+    }
+
+    /**
+     * A row holding one key of a local.
+     *
+     * @param  array<string, mixed>  $m
+     * @return array<string, mixed>
+     */
+    private function keyOf(array $m): array
+    {
+        return ['k' => $m['a']];
     }
 
     /**

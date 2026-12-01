@@ -1377,6 +1377,30 @@ test('a copy built in a block that always exits past a write the walk cannot rea
         ]);
 });
 
+// The walk declines `$m` past the key write, so a value naming it in any form, or through a local written from it,
+// declines with it.
+test('a copy built from any value that mentions a local the walk declines reads unknown', function () {
+    $declined = '{ row?: unknown; late?: { a: number } }';
+
+    expect(exitingBlockReadMembers())->toMatchArray([
+        'match_key_read_copy' => $declined,
+        'cast_key_read_copy' => '{ row?: unknown; late?: { a: { q: number } } }',
+        'helper_copy' => $declined,
+        'alias_key_read_copy' => $declined,
+        'alias_whole_key_read_copy' => $declined,
+        'alias_key_write_value' => $declined,
+        'rebound_alias_copy' => $declined,
+    ])->and(exitingBlockReadSent(true, 'a'))->toMatchArray([
+        'match_key_read_copy' => ['row' => ['k' => 'str', 'c' => 3]],
+        'cast_key_read_copy' => ['row' => ['k' => ['q' => 'str'], 'c' => 3]],
+        'helper_copy' => ['row' => ['k' => 'str', 'c' => 3]],
+        'alias_key_read_copy' => ['row' => ['k' => 'str', 'c' => 3]],
+        'alias_whole_key_read_copy' => ['row' => ['k' => 'str', 'c' => 3]],
+        'alias_key_write_value' => ['row' => ['z' => 0, 'k' => 'str']],
+        'rebound_alias_copy' => ['row' => ['k' => [0, 'str'], 'c' => 3]],
+    ]);
+});
+
 // The block replaces `a` with a value of no known type, so `unknown` is its true type there (ratified for B5).
 test('a key a block that always exits overwrites with an untyped value reads unknown there', function () {
     expect(exitingBlockReadMembers())->toMatchArray([
