@@ -79,6 +79,22 @@ class PropsLocalController
         return Inertia::render('PropsLocal/PlusUntypedBesideNull', ['heading' => 'y', 'n' => 1, 'm' => 2, 'm2' => null]);
     }
 
+    /** Renders the `+` of a local holding a helper's value and one holding a key a render beside sends as `null`. */
+    public function plusWarnedBesideNull(Request $request): Response
+    {
+        if ($request->boolean('x')) {
+            $props = ['heading' => 'x'];
+            $props['g'] = $this->countOrInput($request);
+            $props['n'] = $request->input('u');
+            $extra = ['m' => 1];
+            $extra['m2'] = $request->input('v');
+
+            return Inertia::render('PropsLocal/PlusWarnedBesideNull', $props + $extra);
+        }
+
+        return Inertia::render('PropsLocal/PlusWarnedBesideNull', ['heading' => 'y', 'n' => 1, 'g' => 1, 'm' => 2, 'm2' => null]);
+    }
+
     /** Renders a dotted key a block reads from the request, beside a render that sends the filters it unpacks into. */
     public function dottedUntypedBesideNull(Request $request): Response
     {
@@ -660,5 +676,17 @@ class PropsLocalController
     private function maybe(): ?string
     {
         return null;
+    }
+
+    /**
+     * The request's `w` where it asks for it, else 1; declared without a return type, so its body types it.
+     */
+    private function countOrInput(Request $request)
+    {
+        if ($request->boolean('z')) {
+            return $request->input('w');
+        }
+
+        return 1;
     }
 }

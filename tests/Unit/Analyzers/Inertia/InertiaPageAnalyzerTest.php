@@ -519,6 +519,17 @@ it('reads a props local a block gives an untyped key, beside a render that types
     AnalysisWarnings::reset();
 });
 
+// The `+` declines on its right operand, so the page publishes no props from this render, nor warns of its left one's.
+it('warns of nothing a block render declined on its later operand leaves out', function () {
+    AnalysisWarnings::reset();
+
+    expect(pageData(PropsLocalController::class.'@plusWarnedBesideNull')['pageType'])
+        ->toBe('Inertia.SharedData & { heading?: string, n?: number, g?: number, m?: number, m2?: null }')
+        ->and(AnalysisWarnings::all())->toBe([]);
+
+    AnalysisWarnings::reset();
+});
+
 it('throws for the request the in-block props local is never assigned on', function () {
     expect(fn () => new PropsLocalController()->inBlock(Request::create('/')))->toThrow(NotFoundHttpException::class);
 });

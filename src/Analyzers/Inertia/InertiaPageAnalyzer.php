@@ -638,8 +638,8 @@ class InertiaPageAnalyzer
 
     /**
      * Whether the analyses that name a key type it, together, with more than a placeholder, as the render join needs to
-     * leave a value it cannot type out; true where none names the key, false where a dotted name, which Inertia unpacks,
-     * holds the key or a key under it.
+     * leave a value it cannot type out; true where none names the key, false where a dotted name, which Inertia
+     * unpacks, holds the key or a key under it.
      *
      * @param  list<ResourceAnalysis>  $analyses
      */
@@ -701,11 +701,21 @@ class InertiaPageAnalyzer
 
             // The second read asks again for each key it reads, a `+` operand's the first read never reached included.
             if (array_all($keys, $typed)) {
-                $keeps = static function (array $asked) use ($typed): bool {
+                $declined = false;
+                $keeps = static function (array $asked) use ($typed, &$declined): bool {
                     /** @var list<string> $asked */
-                    return array_all($asked, $typed);
+                    $kept = array_all($asked, $typed);
+                    $declined = $declined || ! $kept;
+
+                    return $kept;
                 };
-                $reads[$index] = $this->analyzeProps($propsArgs[$index], $context, $analyzer, $scope, $keeps);
+                // A read declined on a later `+` operand publishes nothing, so its kept operands' warnings go too.
+                $reads[$index] = DroppedUnionArms::provisional(
+                    fn (): array => $this->analyzeProps($propsArgs[$index], $context, $analyzer, $scope, $keeps),
+                    static function () use (&$declined): bool {
+                        return ! $declined;
+                    },
+                );
             }
         }
 
