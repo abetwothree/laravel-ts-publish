@@ -317,10 +317,12 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
      * Public for `Inertia::render()`, which copies its props argument where it runs.
      *
      * @param  array<Node\Stmt>  $stmts  the body holding the read
+     * @param  (Closure(list<string>): bool)|null  $keepsUntypedKeys  whether a block read's keys that hold `unknown`
+     *                                                                whole may stand
      */
-    public function variableAnalysis(Variable $read, array $stmts): ?ResourceAnalysis
+    public function variableAnalysis(Variable $read, array $stmts, ?Closure $keepsUntypedKeys = null): ?ResourceAnalysis
     {
-        return $this->walkedAnalysis($read, $stmts);
+        return $this->walkedAnalysis($read, $stmts, $keepsUntypedKeys);
     }
 
     /**

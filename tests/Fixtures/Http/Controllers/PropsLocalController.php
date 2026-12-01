@@ -38,6 +38,32 @@ class PropsLocalController
         return Inertia::render('PropsLocal/UntypedInBlock', ['heading' => 'y', 'n' => 1]);
     }
 
+    /** Renders a local a block gives a key no reading types, beside a render that sends that key as `null`. */
+    public function untypedBesideNull(Request $request): Response
+    {
+        if ($request->boolean('x')) {
+            $props = ['heading' => 'x'];
+            $props['n'] = $request->input('u');
+
+            return Inertia::render('PropsLocal/UntypedBesideNull', $props);
+        }
+
+        return Inertia::render('PropsLocal/UntypedBesideNull', ['heading' => 'y', 'n' => null]);
+    }
+
+    /** Renders the search a block reads from the request, beside a render that sends no search. */
+    public function searchInBlock(Request $request): Response
+    {
+        if ($request->filled('search')) {
+            $props = ['heading' => 'Results'];
+            $props['search'] = $request->input('search');
+
+            return Inertia::render('PropsLocal/SearchInBlock', $props);
+        }
+
+        return Inertia::render('PropsLocal/SearchInBlock', ['heading' => 'All', 'search' => null]);
+    }
+
     /** Renders a local spread through a ternary in a block that gives it a key no reading types. */
     public function conditionalSpreadInBlock(Request $request): Response
     {

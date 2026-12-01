@@ -279,12 +279,15 @@ trait ReadsReturnedVariables
      * A function or class nested in the body may bind the name itself, so a read inside one is declined too, and so is
      * one past a write whose value the walk may lose (writesPastTheWalk()), or past a value written to the variable
      * that the walk could not read against its keys. A read inside a block that writes the local walks its path there,
-     * and declines where that walk holds `unknown` other than as a key's whole value, which a render join leaves out.
+     * and declines where that walk holds `unknown` inside a key's value, or as a key's whole value $keepsUntypedKeys
+     * does not keep; a declined block read's warnings do not stand.
      *
      * @param  array<Node\Stmt>  $stmts  the body holding the read
+     * @param  (Closure(list<string>): bool)|null  $keepsUntypedKeys  whether a block read's keys that hold `unknown`
+     *                                                                whole may stand
      * @return TAnalysis|null
      */
-    protected function walkedAnalysis(Variable $read, array $stmts): ?MethodAnalysis
+    protected function walkedAnalysis(Variable $read, array $stmts, ?Closure $keepsUntypedKeys = null): ?MethodAnalysis
     {
         $name = $read->name;
         $nested = fn (Node $node): bool => ($node instanceof FunctionLike || $node instanceof ClassLike)
@@ -302,18 +305,18 @@ trait ReadsReturnedVariables
         }
 
         $missed = $this->selfReadsMissed;
-        $branch = $this->variableBranch($before, $name, readsAfter: true);
-
-        if ($plain === null && $this->untypedOnPath($branch, belowKeys: true)) {
-            return null;
-        }
-
+        $walk = fn (): ?MethodAnalysis => $this->variableBranch($before, $name, readsAfter: true);
         // Such a value is read as the body's other reads read it, which can leave out the type of a key that is sent.
-        if ($branch === null || $this->selfReadsMissed !== $missed) {
-            return null;
-        }
+        $stands = fn (?MethodAnalysis $branch): bool => $branch !== null && $this->selfReadsMissed === $missed;
+        $keeps = null;
+        $branch = $plain !== null ? $walk() : DroppedUnionArms::provisional(
+            $walk,
+            function (?MethodAnalysis $branch) use (&$keeps, $stands, $keepsUntypedKeys): bool {
+                return $keeps ??= $stands($branch) && $this->keepsBlockKeys($branch, $keepsUntypedKeys);
+            },
+        );
 
-        return $branch;
+        return $stands($branch) && ($plain !== null || $keeps === true) ? $branch : null;
     }
 
     /**
@@ -808,6 +811,26 @@ trait ReadsReturnedVariables
             static fn (array $property): bool => ! ($belowKeys && $property['type'] === 'unknown')
                 && ShadowedArms::namesUnknown($property['type']),
         );
+    }
+
+    /**
+     * Whether a block read's keys may stand: none holds `unknown` inside its value, and those that hold it whole are
+     * none, or ones $keepsUntypedKeys keeps.
+     *
+     * @param  (Closure(list<string>): bool)|null  $keepsUntypedKeys
+     */
+    private function keepsBlockKeys(?MethodAnalysis $branch, ?Closure $keepsUntypedKeys): bool
+    {
+        if ($branch === null || $this->untypedOnPath($branch, belowKeys: true)) {
+            return false;
+        }
+
+        $untyped = array_map(
+            static fn (array $property): string => (string) $property['name'],
+            array_values(array_filter($branch->properties, static fn (array $property): bool => $property['type'] === 'unknown')),
+        );
+
+        return $untyped === [] || ($keepsUntypedKeys !== null && $keepsUntypedKeys($untyped));
     }
 
     /**

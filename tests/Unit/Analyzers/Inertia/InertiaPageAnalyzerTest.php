@@ -243,6 +243,18 @@ it('reads a props local through its writes', function (string $action, string $t
         [['x' => 1, 'y' => 1, 'u' => 'w'], ['x' => 1], []],
         [['heading' => 'x', 'n' => 'w'], ['heading' => 'x'], ['heading' => 'y', 'n' => 1]],
     ],
+    'in a block giving a key no reading types, beside a render that sends it as null' => [
+        'untypedBesideNull',
+        '{ heading?: string, n?: null }',
+        [['x' => 1, 'u' => 'w'], []],
+        [['heading' => 'x', 'n' => 'w'], ['heading' => 'y', 'n' => null]],
+    ],
+    'in a block giving the search the request holds, beside a render that sends none' => [
+        'searchInBlock',
+        '{ heading?: string, search?: null }',
+        [['search' => 'tea'], []],
+        [['heading' => 'Results', 'search' => 'tea'], ['heading' => 'All', 'search' => null]],
+    ],
     'in a block giving a nested key no reading types, beside a render that types it' => [
         'filtersInBlock',
         '{ heading?: string, filters?: { search: string; page: number } }',
@@ -475,7 +487,8 @@ it('reads a props local a block builds and renders there', function () {
         ->and($sent([]))->toEqual(['heading' => 'y']);
 });
 
-// The block's render sends a key no reading types; the join leaves it out beside the other render's typed one and warns.
+// The block's render sends a key no reading types; the join leaves it out beside the other render's typed one, and
+// warns.
 it('reads a props local a block gives an untyped key, beside a render that types it', function () {
     AnalysisWarnings::reset();
     $type = pageData(PropsLocalController::class.'@untypedInBlock')['pageType'];

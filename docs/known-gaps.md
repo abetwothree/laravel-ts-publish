@@ -231,8 +231,10 @@ its path into that block. It keeps the reading it had where a condition, loop he
 the local, where a loop body or case reaches the read with no whole write of its own, or a `catch`, `finally` or bare
 block holds it. Where that walk holds a value the engine cannot type, the read keeps the reading it had too,
 `unknown` or no keys, except as a returned literal's keyed value no other return names, a whole `return` whose keys and
-types match the whole-body walk's, or a render's props whose untyped values are whole keys: a spread or a copy of it
-leaves out the keys the block writes, since a join could lay its `unknown` over another return's typed key.
+types match the whole-body walk's, or a render's props whose untyped values are whole keys the page's other renders
+type with more than `null` or `[]`, or leave out: a spread or a copy of it leaves out the keys the block writes, since a
+join could lay its `unknown` over another return's typed key, and a key the other renders send only as `null` or `[]`
+keeps that type.
 
 Return a literal on each path, or state the keys in `#[TsCasts]`.
 
