@@ -11,6 +11,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Members\MethodReturnTypeResolver;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\AstParser;
 use AbeTwoThree\LaravelTsPublish\Support\AnalysisWarnings;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\EmptyBranchBlockReadResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ExitingBlockReadResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\KeyBuiltLocalBlockPathResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\KeyBuiltLocalGapResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\KeyBuiltLocalScopesResource;
@@ -1254,6 +1255,67 @@ test('an in-block read of a local a branch may leave empty sends each key every 
         'do_else_unset' => ['row' => ['j' => 2]],
     ])->and($sent('x')['nested_branch'])->toBe(['row' => ['j' => 0]])
         ->and($sent('s', [['done' => true]])['two_branches_two_keys'])->toBe(['row' => ['j' => 2]]);
+});
+
+// Past a block that always exits the local holds what it held before the block; inside it, past the block's own write,
+// the walk reads the writes on the read's path, a copy's included. Where the walk does not read that path, as in a
+// loop or past a key it cannot name, the read keeps the value from before the block.
+test('a local written in a block that always exits is read there with that write, and past it without', function () {
+    $members = collect((new ResourceTransformer(ExitingBlockReadResource::class))->properties)
+        ->map(fn (array $p): string => $p['type'])
+        ->all();
+    $sent = function (bool $flag, string $pick = '', array $rows = []): array {
+        $line = new CreditLine(new MailRecipient('Ada', 'a@x'), 'hi', $flag, $pick);
+        $line->rows = $rows;
+
+        return new ExitingBlockReadResource($line)->resolve(Request::create('/'));
+    };
+
+    expect($members)->toBe([
+        'key_write' => '{ early?: { a: number; b: number }; late?: { a: number } }',
+        'key_spread' => '{ by?: string; n?: number }',
+        'unset_key' => '{ early?: { b: number }; late?: { a: number; b: number } }',
+        'whole_then_key' => '{ early?: { z: number; b: number }; late?: { a: number } }',
+        'nested_whole' => '{ early?: { a?: number; z?: number }; late?: { a: number } }',
+        'throw_exit' => '{ early?: { a: number; b: number }; late?: { a: number } }',
+        'two_exiting_blocks' => '{ first?: { a: number; b: number }; second?: { a: number; c: number }; mid?: { a: number }; late?: { a: number } }',
+        'copy_built' => '{ row?: { a: number; b: number; c: number }; late?: { a: number } }',
+        'read_before_write' => '{ before?: { a: number } | { b: number }; after?: { a?: number; b?: number; k: number }; late?: { a: number } | { b: number } }',
+        'two_blocks_one_statement' => '{ first?: { a: number; b: number }; second?: { a: number; c: number }; third?: { a: number }; late?: { a: number } }',
+        'loop_exit' => '{ early?: { a: number }; late?: { a: number } }',
+        'unnamed_key_copy' => '{ row?: { a: number; c: number }; late?: { a: number } }',
+    ])->and($sent(true, 'x'))->toBe([
+        'key_write' => ['early' => ['a' => 1, 'b' => 2]],
+        'key_spread' => ['by' => 'hi'],
+        'unset_key' => ['early' => ['b' => 2]],
+        'whole_then_key' => ['early' => ['z' => 2, 'b' => 3]],
+        'nested_whole' => ['early' => ['z' => 1]],
+        'throw_exit' => ['early' => ['a' => 1, 'b' => 2]],
+        'two_exiting_blocks' => ['first' => ['a' => 1, 'b' => 2]],
+        'copy_built' => ['row' => ['a' => 1, 'b' => 2, 'c' => 3]],
+        'read_before_write' => ['before' => ['b' => 2], 'after' => ['b' => 2, 'k' => 1]],
+        'two_blocks_one_statement' => ['first' => ['a' => 1, 'b' => 2]],
+        'loop_exit' => ['late' => ['a' => 1]],
+        'unnamed_key_copy' => ['row' => ['a' => 1, 'x' => 2, 'c' => 3]],
+    ])->and($sent(false, 'x', [['done' => true]]))->toBe([
+        'key_write' => ['late' => ['a' => 1]],
+        'key_spread' => ['n' => 1],
+        'unset_key' => ['late' => ['a' => 1, 'b' => 2]],
+        'whole_then_key' => ['late' => ['a' => 1]],
+        'nested_whole' => ['late' => ['a' => 1]],
+        'throw_exit' => ['late' => ['a' => 1]],
+        'two_exiting_blocks' => ['second' => ['a' => 1, 'c' => 3], 'mid' => ['a' => 1]],
+        'copy_built' => ['late' => ['a' => 1]],
+        'read_before_write' => ['late' => ['b' => 2]],
+        'two_blocks_one_statement' => ['late' => ['a' => 1]],
+        'loop_exit' => ['early' => ['a' => 1, 'b' => 2]],
+        'unnamed_key_copy' => ['late' => ['a' => 1]],
+    ])->and($sent(true, 's'))->toMatchArray([
+        'nested_whole' => ['early' => ['a' => 1]],
+        'read_before_write' => ['before' => ['a' => 1], 'after' => ['a' => 1, 'k' => 1]],
+        'two_blocks_one_statement' => ['third' => ['a' => 1]],
+    ])->and($sent(true, 's', [['done' => false]])['two_blocks_one_statement'])->toBe(['second' => ['a' => 1, 'c' => 3]])
+        ->and($sent(false, 's')['two_exiting_blocks'])->toBe(['late' => ['a' => 1]]);
 });
 
 // The join binds the read of `$m` to parent::toArray(), which a value read cannot type, so the walk reads that write.

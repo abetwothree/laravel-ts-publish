@@ -229,7 +229,8 @@ the engine cannot type, or where a callback holds the render call.
 A local read inside the block that writes it, as `if (…) { $m['k'] = …; return ['row' => $m]; }`, reads the writes
 on its path into that block. It keeps the reading it had where a condition, loop head or case evaluated first may write
 the local, where a loop body or case reaches the read with no whole write of its own, or a `catch`, `finally` or bare
-block holds it. Where that walk holds a value the engine cannot type, the read keeps the reading it had too, `unknown`
+block holds it; in a block that always exits, the reading it had is the value from before the block, without its
+writes. Where that walk holds a value the engine cannot type, the read keeps the reading it had too, `unknown`
 or no keys, except as a returned literal's keyed value no other return of its body names, a whole `return` whose keys
 and types match the whole-body walk's, or a render's props whose untyped values are whole keys the page's other renders
 type with more than a placeholder such as `null`, `[]` or an object of them, or leave out. A block render that itself

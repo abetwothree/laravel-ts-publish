@@ -13,6 +13,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\BaseForm;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\BaseForms;
 use AbeTwoThree\LaravelTsPublish\Ast\Concerns\InspectsAstNodes;
 use Closure;
+use PhpParser\Node;
 use PhpParser\Node\ArrayItem;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\Array_;
@@ -62,6 +63,18 @@ trait ReadsArrayBases
     abstract protected function hostReadsArrayBase(Expr $expr): bool;
 
     /**
+     * The keys a local holds where it is read, walked as a returned variable's are; null where the walk declines.
+     *
+     * @param  array<Node\Stmt>  $stmts  the body holding the read
+     * @return TAnalysis|null
+     */
+    abstract protected function walkedAnalysis(
+        Variable $read,
+        array $stmts,
+        ?Closure $keepsUntypedKeys = null,
+    ): ?MethodAnalysis;
+
+    /**
      * The analysis of a whole array a method returns or builds a variable from: a literal, a local whose read sees one
      * write of a base, a `+` of bases, or a base the host reads; null for any other expression.
      *
@@ -69,7 +82,7 @@ trait ReadsArrayBases
      */
     protected function analyzeArrayExpression(Expr $expr, bool $topLevel = true): ?MethodAnalysis
     {
-        return match ($this->baseForm($expr, $local)) {
+        return $this->walkedBase($expr) ?? match ($this->baseForm($expr, $local)) {
             BaseForm::Literal => $expr instanceof Array_ ? $this->arrayLiteralAnalysis($expr, $topLevel) : null,
             BaseForm::Local => $local === null ? null : $this->analysisScope()->readingLocal(
                 $local[0],
@@ -94,6 +107,27 @@ trait ReadsArrayBases
             BaseForm::Literal, BaseForm::Merge, BaseForm::Host => true,
             null => false,
         };
+    }
+
+    /**
+     * The keys a local read past its write in a block that always exits holds there, as the walk reads them, since the
+     * write its read spells misses that write; null for any other read, and where the walk declines.
+     *
+     * @return TAnalysis|null
+     */
+    private function walkedBase(Expr $expr): ?MethodAnalysis
+    {
+        $scope = $this->analysisScope();
+
+        if (! $expr instanceof Variable || ! is_string($expr->name) || isset($scope->readingLocals[$expr->name])
+            || ! $scope->walksFirst($expr) || ! isset($scope->keyBuiltLocals[$expr->name])
+        ) {
+            return null;
+        }
+
+        $stmts = $scope->keyBuiltLocals[$expr->name];
+
+        return $scope->readingLocal($expr->name, fn (): ?MethodAnalysis => $this->walkedAnalysis($expr, $stmts));
     }
 
     /**

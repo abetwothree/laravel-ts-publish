@@ -499,6 +499,35 @@ it('reads a props local a block builds and renders there', function () {
         ->and($sent([]))->toEqual(['heading' => 'y']);
 });
 
+// A block that exits renders the local with its own write; past the block a render reads the local as it was. A whole
+// write nested in the block may replace the key the other render sends.
+it('reads a props local written in a block that renders it and exits', function (string $action, string $type, array $paths) {
+    $sent = function (array $query) use ($action): array {
+        $request = Request::create('/', 'GET', $query);
+
+        return (array) inertiaProps(new InertiaPropsWalkController()->{$action}($request), $request);
+    };
+
+    expect(pageData(InertiaPropsWalkController::class.'@'.$action)['pageType'])->toBe($type)
+        ->and(array_map($sent, array_column($paths, 0)))->toBe(array_column($paths, 1));
+})->with([
+    'a key write' => ['exitingKeyWrite', 'Inertia.SharedData & { heading: string, total?: number }', [
+        [['x' => 1], ['heading' => 'x', 'total' => 5]],
+        [[], ['heading' => 'x']],
+    ]],
+    'a whole write nested in the block' => ['exitingNestedWhole', 'Inertia.SharedData & { heading?: string, total?: number }', [
+        [['x' => 1, 'y' => 1], ['total' => 5]],
+        [['x' => 1], ['heading' => 'x']],
+        [[], ['heading' => 'x']],
+    ]],
+]);
+
+// The walk does not read a block in a loop body, so that render keeps the local's literal from before the block.
+it('reads a props local a loop\'s exiting block gives a key as the literal written before it', function () {
+    expect(pageData(PropsLocalController::class.'@exitingLoopRender')['pageType'])
+        ->toBe('Inertia.SharedData & { heading: string }');
+});
+
 // The block's render sends a key no reading types; the join leaves it out beside the other render's typed one, and
 // warns.
 it('reads a props local a block gives an untyped key, beside a render that types it', function () {

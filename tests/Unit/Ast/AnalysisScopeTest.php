@@ -146,6 +146,7 @@ function analysisScopeWithEveryTableBound(): AnalysisScope
         $scope->bindingEnds[$name] = 0;
         $scope->bindingGaps[$name] = [[5, 9, null, false, false]];
         $scope->keyBuiltLocals[$name] = [new Return_(new Variable('outer'))];
+        $scope->walkFirstSpans[$name] = [[5, 9]];
         $scope->passedValues[$name] = $expr;
         $scope->relativeParameters[$name] = true;
         $scope->referenceParameters[$name] = true;
@@ -201,20 +202,21 @@ it('releases an unclaimed closure parameter and leaves a claimed closure paramet
 });
 
 // A proof spells the read it proves, `$item` here, so it never holds for a read of another name; a binding's end is an
-// offset in the caller's body, which the parameter's body never reaches, a key-built local walks the caller's body, and
-// a by-reference mark is the parameter's own declaration's.
-it('copies every entry a variable held in a capture onto a parameter, in every name-keyed table but the proofs, ends, gaps, key-built locals and reference marks', function () {
+// offset in the caller's body, which the parameter's body never reaches, as a walk-first span is, a key-built local
+// walks the caller's body, and a by-reference mark is the parameter's own declaration's.
+it('copies every entry a variable held in a capture onto a parameter, in every name-keyed table but the proofs, ends, gaps, key-built locals, walk-first spans and reference marks', function () {
     $captured = analysisScopeWithEveryTableBound()->nameBindings();
     $scope = new AnalysisScope(new ReflectionClass(stdClass::class));
 
     $scope->copyBindings(new Variable('item'), 'param', $captured);
 
-    expect(array_map(array_keys(...), array_diff_key($scope->nameBindings(), ['claimedClosures' => true, 'nonNullReads' => true, 'bindingEnds' => true, 'bindingGaps' => true, 'keyBuiltLocals' => true, 'referenceParameters' => true])))->each->toBe(['param'])
+    expect(array_map(array_keys(...), array_diff_key($scope->nameBindings(), ['claimedClosures' => true, 'nonNullReads' => true, 'bindingEnds' => true, 'bindingGaps' => true, 'keyBuiltLocals' => true, 'walkFirstSpans' => true, 'referenceParameters' => true])))->each->toBe(['param'])
         ->and($scope->nonNullReads)->toBe([])
         ->and($scope->referenceParameters)->toBe([])
         ->and($scope->bindingEnds)->toBe([])
         ->and($scope->bindingGaps)->toBe([])
         ->and($scope->keyBuiltLocals)->toBe([])
+        ->and($scope->walkFirstSpans)->toBe([])
         ->and($scope->closureParamExprBindings['param'])->toBe($captured['closureParamExprBindings']['item'])
         ->and($scope->varClassBindings['param'])->toBe([User::class])
         ->and($scope->varGuardBindings['param'])->toBe($captured['varGuardBindings']['item'])
@@ -250,6 +252,20 @@ it('holds no binding inside a gap, and holds it again past the gap', function ()
         ->and($scope->holdsBinding($at(11)))->toBeFalse()
         ->and($scope->holdsBinding($at(20)))->toBeFalse()
         ->and($scope->holdsBinding($at(21)))->toBeTrue();
+});
+
+it('walks a read first only inside a walk-first span of its own name', function () {
+    $scope = new AnalysisScope(new ReflectionClass(stdClass::class));
+    $scope->walkFirstSpans['post'] = [[10, 20], [30, 40]];
+    $at = fn (string $name, int $offset): Variable => new Variable($name, ['startFilePos' => $offset]);
+
+    expect($scope->walksFirst($at('post', 10)))->toBeFalse()
+        ->and($scope->walksFirst($at('post', 11)))->toBeTrue()
+        ->and($scope->walksFirst($at('post', 20)))->toBeTrue()
+        ->and($scope->walksFirst($at('post', 25)))->toBeFalse()
+        ->and($scope->walksFirst($at('post', 35)))->toBeTrue()
+        ->and($scope->walksFirst($at('other', 15)))->toBeFalse()
+        ->and($scope->walksFirst(new Variable(new Variable('post'), ['startFilePos' => 15])))->toBeFalse();
 });
 
 it('finds the gap a read falls in, the one whose write came latest', function () {

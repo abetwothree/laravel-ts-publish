@@ -197,10 +197,13 @@ final class VariableHandler implements ExpressionHandler, KeepsHeldObjects
         }
 
         $span = $scope->declaredAt($expr);
-        $value = $span === null
-            ? $this->boundValue($expr, $expr->name, $scope, $engine)
-                ?? $this->keyBuiltValue($expr, $expr->name, $scope, $engine)
-            : $this->declaredLocalValue($expr->name, $span, $scope, $engine);
+        $value = match (true) {
+            $span !== null => $this->declaredLocalValue($expr->name, $span, $scope, $engine),
+            $scope->walksFirst($expr) => $this->keyBuiltValue($expr, $expr->name, $scope, $engine)
+                ?? $this->boundValue($expr, $expr->name, $scope, $engine),
+            default => $this->boundValue($expr, $expr->name, $scope, $engine)
+                ?? $this->keyBuiltValue($expr, $expr->name, $scope, $engine),
+        };
 
         $matches = $value === null ? $this->writtenMatches($expr, $scope) : null;
 

@@ -22642,27 +22642,27 @@
                 },
                 {
                     "name": "key_write_in_exiting_block",
-                    "type": "{ by?: { name: string | null; email: string | null }; n?: number }",
+                    "type": "{ by?: string; n?: number }",
                     "optional": false
                 },
                 {
                     "name": "exiting_key_write_nested",
-                    "type": "{ row?: { by: { name: string | null; email: string | null } }; n?: number }",
+                    "type": "{ row?: { by: string }; n?: number }",
                     "optional": false
                 },
                 {
                     "name": "exiting_maybe_key_write",
-                    "type": "{ by?: { name: string | null; email: string | null }; n?: number }",
+                    "type": "{ by?: { name: string | null; email: string | null } | string; n?: number }",
                     "optional": false
                 },
                 {
                     "name": "whole_write_nested_in_exiting_block",
-                    "type": "{ early?: { a: number }; late?: { a: number } }",
+                    "type": "{ early?: { a?: number; z?: number }; late?: { a: number } }",
                     "optional": false
                 },
                 {
                     "name": "nested_whole_write_then_spread",
-                    "type": "{ by?: { name: string | null; email: string | null }; n?: number }",
+                    "type": "{ by?: { name: string | null; email: string | null } | string; n?: number }",
                     "optional": false
                 }
             ]

@@ -6989,11 +6989,11 @@ declare global {
             emptiness_guard_throws: { row?: Record<string, number> | never[]; n?: number };
             emptiness_guard_returns: { n?: number; row?: Record<string, number> | never[] };
             conditional_unset_in_block: { row?: { id: number; secret?: string }; n?: number };
-            key_write_in_exiting_block: { by?: { name: string | null; email: string | null }; n?: number };
-            exiting_key_write_nested: { row?: { by: { name: string | null; email: string | null } }; n?: number };
-            exiting_maybe_key_write: { by?: { name: string | null; email: string | null }; n?: number };
-            whole_write_nested_in_exiting_block: { early?: { a: number }; late?: { a: number } };
-            nested_whole_write_then_spread: { by?: { name: string | null; email: string | null }; n?: number };
+            key_write_in_exiting_block: { by?: string; n?: number };
+            exiting_key_write_nested: { row?: { by: string }; n?: number };
+            exiting_maybe_key_write: { by?: { name: string | null; email: string | null } | string; n?: number };
+            whole_write_nested_in_exiting_block: { early?: { a?: number; z?: number }; late?: { a: number } };
+            nested_whole_write_then_spread: { by?: { name: string | null; email: string | null } | string; n?: number };
         }
         /**
          * Two returns; the first spreads a local an inner `if` may write over an earlier `by` (GH-161). Where the local holds

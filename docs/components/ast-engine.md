@@ -598,12 +598,14 @@ read takes only those branches' values, a local written once there included (`br
 callable (`HeldCallables::mayHold()`, a variable it cannot follow counted) leaves it unbound, since a returned Closure
 object reads apart. A member read leaves out a joined `null`, as it does a ternary's `null` arm, and a write naming no
 class beside a value that names one (`ReceiverClassResolver::fromGap()`), which warns where it publishes a type and no
-rule types the write. A write in a block that always exits reaches no read past it. Any other write leaves the name
-unbound until its next top-level `$x = …;`, and a name a reference can write through is never joined. A parameter takes
-the same walk from its own binding, for values only, and walks each block a statement holds too, so a read there past
-the block's own `$x = …;` takes that value: an `if` branch starts from what the name held before the statement, a loop
-body or a `switch` case also from every value the statement writes. Its own `$x = …;` replaces the value it binds, alone
-or beside a class, and a model's where the write is a typed value naming no class, so `$t = json_decode($t)` reads
+rule types the write. A write in a block that always exits reaches no read past it; inside that block, past the
+statement holding it, a key-built local's value read, render props and a copy's base walk first
+(`AnalysisScope::$walkFirstSpans`), and take the join's value only where the walk declines. Any other write leaves the
+name unbound until its next top-level `$x = …;`, and a name a reference can write through is never joined. A parameter
+takes the same walk from its own binding, for values only, and walks each block a statement holds too, so a read there
+past the block's own `$x = …;` takes that value: an `if` branch starts from what the name held before the statement, a
+loop body or a `switch` case also from every value the statement writes. Its own `$x = …;` replaces the value it binds,
+alone or beside a class, and a model's where the write is a typed value naming no class, so `$t = json_decode($t)` reads
 `unknown` past it while a model's untyped write keeps the model (O11); any other class binding alone, or any other
 write, stops the walk, though in a block a write that leaves such a binding standing joins it, as past the block. An
 expression binding the receiver resolver names a class for, such as a relation read, holds that class beside its value.

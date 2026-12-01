@@ -693,6 +693,22 @@ class PropsLocalController
         return Inertia::render('PropsLocal/LoopElseUnset', ['heading' => 'y']);
     }
 
+    /** Renders a local a loop's block gives a key and exits with, a path the walk does not read. */
+    public function exitingLoopRender(Request $request): Response
+    {
+        $props = ['heading' => 'x'];
+
+        foreach ([1, 2] as $id) {
+            if ($request->boolean('x')) {
+                $props['n'] = $id;
+
+                return Inertia::render('PropsLocal/ExitingLoopRender', $props);
+            }
+        }
+
+        return Inertia::render('PropsLocal/ExitingLoopRender', $props);
+    }
+
     /** A label that may be missing, which one action passes as a callable and another wraps in an always prop. */
     private function maybe(): ?string
     {

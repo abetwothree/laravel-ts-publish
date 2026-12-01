@@ -101,6 +101,7 @@ use ReflectionMethod;
  * @phpstan-type ByReferenceFormsMap array<string, non-empty-list<ByReferenceForm>>
  * @phpstan-type RequestVarNamesMap array<string, class-string<Request>>
  * @phpstan-type KeyBuiltLocalsMap array<string, list<Node\Stmt>>
+ * @phpstan-type WalkFirstSpansMap array<string, non-empty-list<array{int, int}>>
  * @phpstan-type TypedKeys list<string>|true
  * @phpstan-type NameBindingsSnapshot array{
  *      closureParamExprBindings: ClosureParamExprBindingsMap,
@@ -119,6 +120,7 @@ use ReflectionMethod;
  *      bindingEnds: array<string, int>,
  *      bindingGaps: BindingGapsMap,
  *      keyBuiltLocals: KeyBuiltLocalsMap,
+ *      walkFirstSpans: WalkFirstSpansMap,
  *      passedValues: ClosureParamExprBindingsMap,
  *      relativeParameters: array<string, true>,
  *      referenceParameters: array<string, true>,
@@ -171,6 +173,7 @@ final class AnalysisScope
         'bindingEnds' => [],
         'bindingGaps' => [],
         'keyBuiltLocals' => [],
+        'walkFirstSpans' => [],
         'passedValues' => [],
         'relativeParameters' => [],
         'referenceParameters' => [],
@@ -469,6 +472,14 @@ final class AnalysisScope
      * @var KeyBuiltLocalsMap
      */
     public array $keyBuiltLocals = [];
+
+    /**
+     * The spans of key-built locals' joined gaps that lie past a write in a block that always exits, in that block: the
+     * gap's values miss the write, so a read there takes what the walk reads first, the gap's only where it declines.
+     *
+     * @var WalkFirstSpansMap
+     */
+    public array $walkFirstSpans = [];
 
     /**
      * What a call passed each callback parameter no binding holds, since nothing types the value, so a join that leaves
@@ -1078,6 +1089,19 @@ final class AnalysisScope
     }
 
     /**
+     * Whether a read of a key-built local lies past its write in a block that always exits, where it walks first.
+     */
+    public function walksFirst(Variable $read): bool
+    {
+        $offset = $read->getStartFilePos();
+
+        return is_string($read->name) && array_any(
+            $this->walkFirstSpans[$read->name] ?? [],
+            static fn (array $span): bool => $offset > $span[0] && $offset <= $span[1],
+        );
+    }
+
+    /**
      * The gap a read falls inside, the one whose write came latest, or null when it falls in none.
      *
      * @return BindingGap|null
@@ -1445,6 +1469,7 @@ final class AnalysisScope
             'bindingEnds' => $this->bindingEnds,
             'bindingGaps' => $this->bindingGaps,
             'keyBuiltLocals' => $this->keyBuiltLocals,
+            'walkFirstSpans' => $this->walkFirstSpans,
             'passedValues' => $this->passedValues,
             'relativeParameters' => $this->relativeParameters,
             'referenceParameters' => $this->referenceParameters,
@@ -1477,6 +1502,7 @@ final class AnalysisScope
         $this->bindingEnds = $snapshot['bindingEnds'];
         $this->bindingGaps = $snapshot['bindingGaps'];
         $this->keyBuiltLocals = $snapshot['keyBuiltLocals'];
+        $this->walkFirstSpans = $snapshot['walkFirstSpans'];
         $this->passedValues = $snapshot['passedValues'];
         $this->relativeParameters = $snapshot['relativeParameters'];
         $this->referenceParameters = $snapshot['referenceParameters'];
@@ -2008,6 +2034,7 @@ final class AnalysisScope
                 $this->bindingEnds[$name],
                 $this->bindingGaps[$name],
                 $this->keyBuiltLocals[$name],
+                $this->walkFirstSpans[$name],
                 $this->passedValues[$name],
                 $this->relativeParameters[$name],
                 $this->referenceParameters[$name],
