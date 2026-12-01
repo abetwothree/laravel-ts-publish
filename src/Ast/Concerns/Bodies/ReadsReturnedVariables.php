@@ -21,6 +21,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Calls\ByReferenceEffect;
 use AbeTwoThree\LaravelTsPublish\Ast\Composition\IndexSignatureReconciler;
 use AbeTwoThree\LaravelTsPublish\Ast\Concerns\InspectsAstNodes;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionHandler;
+use AbeTwoThree\LaravelTsPublish\Ast\Effects\Trust\FrameworkFamily;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\MethodLocator;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\StatementBlocks;
 use AbeTwoThree\LaravelTsPublish\Ast\Values\InlineObjectResult;
@@ -28,6 +29,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Values\ObjectMembers;
 use AbeTwoThree\LaravelTsPublish\Ast\Values\ValueResult;
 use AbeTwoThree\LaravelTsPublish\Facades\JsEmitter;
 use AbeTwoThree\LaravelTsPublish\Facades\TsTypeString;
+use AbeTwoThree\LaravelTsPublish\Support\TsTypeShape;
 use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\ArrayArms;
 use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\IndexSignatureKey;
 use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\ShadowedArms;
@@ -87,6 +89,7 @@ use PhpParser\NodeFinder;
 use PhpParser\NodeTraverser;
 use PhpParser\NodeVisitor\CloningVisitor;
 use PhpParser\NodeVisitorAbstract;
+use ReflectionMethod;
 use WeakMap;
 
 /**
@@ -122,10 +125,10 @@ trait ReadsReturnedVariables
         'array_replace_recursive',
     ];
 
-    /** The built-ins that read a local's keys, or test a value in it, and return none of its values. */
+    /** The built-ins that read a local's keys, test a value in it, or read one the engine publishes `unknown`. */
     private const array READS_NO_VALUE = [
-        'array_key_exists', 'array_key_first', 'array_key_last', 'array_keys', 'array_search', 'count', 'in_array',
-        'is_array', 'key_exists', 'sizeof',
+        'array_key_exists', 'array_key_first', 'array_key_last', 'array_keys', 'array_search', 'count', 'data_get',
+        'in_array', 'is_array', 'key_exists', 'sizeof',
     ];
 
     /** @var WeakMap<MethodAnalysis, list<UntypedKeyWrite>>|null each walked or literal branch's untyped key writes */
@@ -252,9 +255,10 @@ trait ReadsReturnedVariables
             return null;
         }
 
-        $walked = fn (): ?array => $this->walkedValue($before, $name, $this->parameterSeed($name), readsAfter: true);
+        $seeds = $this->seedsHelper($read, $stmts);
+        $walked = fn (): ?array => $this->walkedValue($before, $name, $this->parameterSeed($name), readsAfter: true, seeds: $seeds);
 
-        return DroppedUnionArms::unreadStanding($walked, fn (?array $value, array $reach): bool => $this->publishes($read, $stmts, $reach));
+        return DroppedUnionArms::unreadStanding($walked, fn (?array $value, array $reach): bool => $this->publishes($read, $stmts, $reach, $value));
     }
 
     /**
@@ -714,6 +718,20 @@ trait ReadsReturnedVariables
     }
 
     /**
+     * The type each element of a key's value holds: a list's element, a `Record`'s value, or an object's member values
+     * together; null for any other type.
+     */
+    private static function elementOf(string $type): ?string
+    {
+        $record = TsTypeShape::recordArguments($type);
+        $members = TsTypeShape::members($type);
+
+        return ArrayArms::listElement($type) ?? $record[1] ?? ($members === null || $members === []
+            ? null
+            : TsTypeString::union(array_values(array_unique(array_column($members, 1)))));
+    }
+
+    /**
      * A merged value's branch, or null when the host does not read it completely, as variableBranch() decides.
      *
      * @return TAnalysis|null
@@ -754,7 +772,7 @@ trait ReadsReturnedVariables
      *                            variable among them ends another path, not one this read sees
      * @return ValueExpressionResult|null
      */
-    private function walkedValue(array $stmts, string $varName, ?MethodAnalysis $bound, bool $readsAfter = false): ?array
+    private function walkedValue(array $stmts, string $varName, ?MethodAnalysis $bound, bool $readsAfter = false, bool $seeds = false): ?array
     {
         $branch = $this->readFrom($stmts, $varName, false, $bound, $readsAfter);
 
@@ -762,10 +780,21 @@ trait ReadsReturnedVariables
             return null;
         }
 
-        $this->warnUnreadWrites($branch);
-        resolve(IndexSignatureReconciler::class)->reconcile($branch);
+        $notes = $seeds ? $this->unreadNotes[$branch] ?? null : null;
 
-        return new InlineObjectResult()->of($branch);
+        if (! $seeds) {
+            $this->warnUnreadWrites($branch);
+        }
+
+        resolve(IndexSignatureReconciler::class)->reconcile($branch);
+        $value = new InlineObjectResult()->of($branch);
+
+        // The method's walk of the parameter this value seeds warns of them, as it publishes it.
+        if ($notes !== null) {
+            DroppedUnionArms::passSeed($this->analysisScope(), $value['type'], $notes[1], $notes[2]);
+        }
+
+        return $value;
     }
 
     /**
@@ -907,7 +936,9 @@ trait ReadsReturnedVariables
         $this->branchNotes ??= new WeakMap;
         $this->branchNotes[$analysis] = $walk->untypedWrites();
         $this->unreadNotes ??= new WeakMap;
-        $this->unreadNotes[$analysis] = [$varName, $walk->missedWrites(), $unread['references'], $stmts];
+        $passed = $seed === null ? [[], []]
+            : DroppedUnionArms::seededWrites($this->analysisScope(), $this->analysisScope()->varValueBindings[$varName]['type'] ?? '');
+        $this->unreadNotes[$analysis] = [$varName, [...$walk->missedWrites(), ...$passed[0]], [...$unread['references'], ...$passed[1]], $stmts];
         resolve(ShapeObserver::class)->observed($analysis);
 
         return $analysis;
@@ -2079,8 +2110,10 @@ trait ReadsReturnedVariables
         }
 
         $keys = $this->writtenKeys($write, $varName);
+        $arms = $write instanceof Assign && ! $write->var instanceof List_ && ! $write->var instanceof Array_
+            && $write->var instanceof ArrayDimFetch ? $this->armsOf($write->expr) : null;
 
-        return $keys === null ? ['keys' => null, 'open' => true, 'listed' => false] : $this->keysReach($analysis, $keys);
+        return $keys === null ? ['keys' => null, 'open' => true, 'listed' => false, 'arms' => $arms] : $this->keysReach($analysis, $keys);
     }
 
     /**
@@ -2106,24 +2139,24 @@ trait ReadsReturnedVariables
 
         if ($reference instanceof Foreach_ && $target instanceof Variable) {
             return match (true) {
-                $written === null => ['keys' => null, 'open' => true, 'listed' => false],
+                $written === null => ['keys' => null, 'open' => true, 'listed' => false, 'arms' => null],
                 array_all($analysis->properties, fn (array $property): bool => IndexSignatureKey::is($property['name'])
                     || $this->analysisScope()->declaresKey($property['name'])
                     || self::admitsAll(VisibleGaps::aside($property['type'])[0], $written)) => null,
-                default => ['keys' => null, 'open' => false, 'listed' => false],
+                default => ['keys' => null, 'open' => false, 'listed' => false, 'arms' => $written],
             };
         }
 
         if ($key === null) {
             $keys = $reference instanceof CallLike ? $this->writtenKeys($reference, $varName) : null;
 
-            return $keys === null ? ['keys' => null, 'open' => true, 'listed' => false] : $this->keysReach($analysis, $keys);
+            return $keys === null ? ['keys' => null, 'open' => true, 'listed' => false, 'arms' => null] : $this->keysReach($analysis, $keys);
         }
 
         $element = $reference instanceof Foreach_ && $target instanceof ArrayDimFetch && $target->var instanceof Variable;
 
         return $this->keyReach($analysis, $key, static function (string $held) use ($element, $written): ?array {
-            $of = $element ? ArrayArms::listElement($held) : null;
+            $of = $element ? self::elementOf($held) : null;
 
             return $of !== null && $written !== null && self::admitsAll($of, $written) ? [$held] : null;
         });
@@ -2158,9 +2191,9 @@ trait ReadsReturnedVariables
         $listed = $arms !== null && self::admitsAll(TsTypeString::union(array_values($values)), $arms);
 
         return match (true) {
-            $held === null => ['keys' => [$key], 'open' => true, 'listed' => $listed],
+            $held === null => ['keys' => [$key], 'open' => true, 'listed' => $listed, 'arms' => $arms],
             $arms !== null && self::admitsAll($held, $arms) => null,
-            default => ['keys' => [$key], 'open' => false, 'listed' => $listed],
+            default => ['keys' => [$key], 'open' => false, 'listed' => $listed, 'arms' => $arms],
         };
     }
 
@@ -2181,6 +2214,7 @@ trait ReadsReturnedVariables
             'keys' => $keys,
             'open' => array_all($reaches, static fn (array $reach): bool => $reach['open']),
             'listed' => false,
+            'arms' => null,
         ];
     }
 
@@ -2235,7 +2269,8 @@ trait ReadsReturnedVariables
 
     /**
      * The top-level keys a write naming no key of the variable reaches where it spells them: each key of it a call
-     * takes or destructuring assigns, and for the variable itself, what calledKeys() reads. Null where it may reach any.
+     * takes or destructuring assigns, and for the variable itself, what calledKeys() reads. Null where it may reach
+     * any.
      *
      * @return list<string>|null
      */
@@ -2300,11 +2335,7 @@ trait ReadsReturnedVariables
      */
     private function calleeKeys(Node $call, int $at): ?array
     {
-        $declaring = $this->analysisScope()->declaringClass;
-        $own = ($call instanceof MethodCall && $call->var instanceof Variable && $call->var->name === 'this')
-            || ($call instanceof StaticCall && $call->class instanceof Name && $call->class->isSpecialClassName());
-        $name = ($call instanceof MethodCall || $call instanceof StaticCall) && $call->name instanceof Identifier ? $call->name->toString() : null;
-        $method = $own && $name !== null && $declaring->hasMethod($name) ? $declaring->getMethod($name) : null;
+        $method = $call instanceof CallLike ? $this->ownMethod($call) : null;
         $parameter = $method?->getParameters()[$at] ?? null;
         $body = $method === null ? null : resolve(MethodLocator::class)->locate($method->getDeclaringClass()->getName(), $method->getName())?->method->stmts;
 
@@ -2369,7 +2400,7 @@ trait ReadsReturnedVariables
             $scope = $this->analysisScope();
             $form = VariableWrites::byReferenceForm($call, $target, [], [], $scope);
             $added = $form === null ? [] : array_merge(...array_map($this->armsOf(...), $form['values']));
-            $left = $form === null ? null : $form['effect']->left($held, static fn (): array => $added, [], $scope->reindexesNumericKeys, $form['matches']);
+            $left = $form === null ? null : $form['effect']->left($held, static fn (): array => $added, [], $scope->reindexesNumericKeys && $this->reading()->filtersBodyOf($scope), $form['matches']);
 
             return $left !== null && self::admitsAll($held, TsTypeString::splitTopLevelUnion($left));
         }
@@ -2431,15 +2462,44 @@ trait ReadsReturnedVariables
     }
 
     /**
-     * Whether a read of a local publishes the keys a warning of a write the walk read past reaches, where what it
-     * publishes may not admit the write: a key read the key, a seed into a method of the class the keys a shape it
-     * publishes open does not admit, array_values() what the walk's values listed together do not admit, a count, a
-     * key test or the keys none, and any other read the whole value closed.
+     * Whether a read of a local publishes, at the keys a write the walk read past reaches, a type that may not admit
+     * it: a key read its key, array_values() or array_map() the values listed, a count, a key test or `unknown` none.
      *
      * @param  array<Node\Stmt>  $stmts  the body holding the read
      * @param  UnreadReach  $reach
+     * @param  ValueExpressionResult|null  $value  what the read reads
      */
-    private function publishes(Variable $read, array $stmts, array $reach): bool
+    private function publishes(Variable $read, array $stmts, array $reach, ?array $value): bool
+    {
+        [$parent, $call] = $this->readSite($read, $stmts);
+        $key = $parent instanceof ArrayDimFetch && $parent->var === $read && $parent->dim !== null ? $this->namedKey($parent->dim) : null;
+        $member = $key === null || $value === null ? null : TsTypeShape::memberType($value['type'], $key);
+        $function = $call instanceof FuncCall && $call->name instanceof Name ? $call->name->toLowerString() : null;
+        $chained = $function === 'collect' ? array_find(
+            new NodeFinder()->findInstanceOf($stmts, MethodCall::class),
+            static fn (MethodCall $next): bool => $next->var === $call,
+        ) : null;
+        $step = $chained?->name instanceof Identifier ? $chained->name->toLowerString() : null;
+
+        return match (true) {
+            $parent instanceof Isset_, $parent instanceof Empty_ => false,
+            $key !== null && $reach['keys'] === null => $reach['arms'] === null || $member === null || ! self::admitsAll($member, $reach['arms']),
+            $key !== null => in_array($key, $reach['keys'], true),
+            $function === 'array_values', $function === 'array_map', $step === 'map' => ! $reach['listed'],
+            $function === 'collect' => $chained === null || in_array($step, ['all', 'toarray'], true),
+            $function !== null => ! in_array($function, self::READS_NO_VALUE, true),
+            $call instanceof StaticCall && $call->class instanceof Name && $call->class->toString() === Arr::class => false,
+            default => true,
+        };
+    }
+
+    /**
+     * The node holding a read of a local, and the call it is an argument of, if any.
+     *
+     * @param  array<Node\Stmt>  $stmts  the body holding the read
+     * @return array{Node|null, CallLike|null}
+     */
+    private function readSite(Variable $read, array $stmts): array
     {
         $holds = static fn (Node $node): bool => array_any(
             $node->getSubNodeNames(),
@@ -2447,35 +2507,38 @@ trait ReadsReturnedVariables
                 || (is_array($node->{$name}) && in_array($read, $node->{$name}, true)),
         );
         $parent = new NodeFinder()->findFirst($stmts, $holds);
-        $arg = $parent instanceof Arg ? $parent : null;
-        $call = $arg === null ? null : array_find(
+        $call = $parent instanceof Arg ? array_find(
             new NodeFinder()->findInstanceOf($stmts, CallLike::class),
-            static fn (CallLike $node): bool => ! $node->isFirstClassCallable() && in_array($arg, $node->getArgs(), true),
-        );
-        $key = $parent instanceof ArrayDimFetch && $parent->var === $read && $parent->dim !== null ? $this->namedKey($parent->dim) : null;
+            static fn (CallLike $node): bool => ! $node->isFirstClassCallable() && in_array($parent, $node->getArgs(), true),
+        ) : null;
 
-        return match (true) {
-            $parent instanceof Isset_, $parent instanceof Empty_ => false,
-            $key !== null => $reach['keys'] === null ? ! $reach['open'] : in_array($key, $reach['keys'], true),
-            $call instanceof FuncCall && $call->name instanceof Name && $call->name->toLowerString() === 'array_values' => ! $reach['listed'],
-            $call instanceof FuncCall => ! ($call->name instanceof Name && in_array($call->name->toLowerString(), self::READS_NO_VALUE, true)),
-            $call !== null && $this->seedsHelper($call) => ! $reach['open'],
-            default => true,
-        };
+        return [$parent, $call];
     }
 
     /**
-     * Whether a call is to a method of the class an application writes, whose walk starts from what it is passed
-     * and publishes it as its body fallback does, open where it holds keys the walk did not read.
+     * Whether a read of a local is passed to a method of the class whose walk of the parameter starts from it, so that
+     * walk warns of the writes this one read past, as the method publishes them.
+     *
+     * @param  array<Node\Stmt>  $stmts  the body holding the read
      */
-    private function seedsHelper(CallLike $call): bool
+    private function seedsHelper(Variable $read, array $stmts): bool
+    {
+        [, $call] = $this->readSite($read, $stmts);
+        $method = $call === null ? null : $this->ownMethod($call);
+
+        return $method !== null && ! FrameworkFamily::ResourceHelpers->declares($method) && ! FrameworkFamily::Eloquent->declares($method);
+    }
+
+    /**
+     * The method of the class a `$this->`, `self::`, `static::` or `parent::` call names; null for any other call.
+     */
+    private function ownMethod(CallLike $call): ?ReflectionMethod
     {
         $declaring = $this->analysisScope()->declaringClass;
-        $name = ($call instanceof MethodCall || $call instanceof StaticCall) && $call->name instanceof Identifier ? $call->name->toString() : null;
         $own = ($call instanceof MethodCall && $call->var instanceof Variable && $call->var->name === 'this')
             || ($call instanceof StaticCall && $call->class instanceof Name && $call->class->isSpecialClassName());
+        $name = ($call instanceof MethodCall || $call instanceof StaticCall) && $call->name instanceof Identifier ? $call->name->toString() : null;
 
-        return $own && $name !== null && $declaring->hasMethod($name)
-            && ! str_starts_with($declaring->getMethod($name)->getDeclaringClass()->getName(), 'Illuminate\\');
+        return $own && $name !== null && $declaring->hasMethod($name) ? $declaring->getMethod($name) : null;
     }
 }

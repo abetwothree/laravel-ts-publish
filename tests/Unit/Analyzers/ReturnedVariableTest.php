@@ -90,6 +90,7 @@ use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ReturnedParentWit
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ReturnedPartialHelperResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ReturnedPartialValueResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ReturnedPartlyReadSpreadResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ReturnedPreservedSortResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ReturnedPushedKeyResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ReturnedReadableHelperResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ReturnedReadableHelperVariableResource;
@@ -116,6 +117,7 @@ use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ReturnedUnmodeled
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ReturnedUnmodeledParentResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ReturnedUnreadPublishedResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ReturnedUnreadReachResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ReturnedUnreadSeedResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ReturnedUnsetKeyResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ReturnedUnsetLiteralKeyResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ReturnedUnsetParentKeyResource;
@@ -1416,5 +1418,34 @@ test('a write the walk read past warns where a read publishes a key it reaches a
             $reached(152, "\$r =& \$d['m']", 'through'),
             $reached(181, '$this->fillK($d)'),
             $reached(195, "\\Illuminate\\Support\\Arr::set(\$d, 'k', 5)"),
+        ]);
+});
+
+// A seed is warned of where the helper publishes it, a map where the values listed together do not admit the write.
+test('a write the walk read past warns where a helper, a map or a key read publishes what may not admit it', function () {
+    AnalysisWarnings::reset();
+    $reached = static fn (int $line, string $write): string => "`\$d` may be written on line {$line} by `{$write}`, "
+        .'which could not be read, so its published type may not admit every value it sends. Write each key in a '
+        .'statement of its own, or declare the array\'s shape with a `@var` or `@return` docblock.';
+
+    expect(returnedVariableMembers(ReturnedUnreadSeedResource::class))->toBe(
+        'seeded: { h: { a: number; n: number } }; picked: { h: { a: number } }; mapped: { row: { a: string; k: string } }; '
+        .'got: { x: unknown }; dynamic: { x: string }; labels: { m: { b: string; c: string } }',
+    )
+        ->and(array_column(AnalysisWarnings::all(), 'message'))->toBe([
+            $reached(37, "\$d['k'] = 5"),
+            $reached(92, "\$d[\$this->resource === 'x' ? 'k' : 'm'] = 5"),
+        ]);
+});
+
+// A resource keeping its keys sends a list a key-keeping sort reorders as an object, which its type does not admit.
+test('a key-keeping sort of a list warns where the response keeps its keys', function () {
+    AnalysisWarnings::reset();
+
+    expect(returnedVariableMembers(ReturnedPreservedSortResource::class))->toBe('tags: string[]')
+        ->and(array_column(AnalysisWarnings::all(), 'message'))->toBe([
+            "`\$d` may be written on line 22 by `asort(\$d['tags'])`, which could not be read, so its published type may "
+            .'not admit every value it sends. Write each key in a statement of its own, or declare the array\'s shape '
+            .'with a `@var` or `@return` docblock.',
         ]);
 });

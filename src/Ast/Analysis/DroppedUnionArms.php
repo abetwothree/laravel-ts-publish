@@ -62,7 +62,8 @@ use WeakMap;
  * @phpstan-type DropWarning array{0: string, 1: Expr|null, 2?: string}
  * @phpstan-type Drop array{0: Node, 1: string, 2: list<DropWarning>, 3?: string}
  * @phpstan-type JoinedDrops array{atJoins: int, covered: int}
- * @phpstan-type UnreadReach array{keys: list<string>|null, open: bool, listed: bool}
+ * @phpstan-type UnreadReach array{keys: list<string>|null, open: bool, listed: bool, arms: list<string>|null}
+ * @phpstan-type SeededWrites array{list<array{Node, string|null}>, list<Node>}
  *
  * @internal
  */
@@ -132,6 +133,12 @@ final class DroppedUnionArms
      */
     private static array $unreadReach = [];
 
+    /**
+     * @var array<string, SeededWrites> by subject and passed type, the writes and references a local's walk read past,
+     *                                  passed to a method of the class whose walk warns of them
+     */
+    private static array $seeded = [];
+
     /** How many extent() reads are under way. */
     private static int $extents = 0;
 
@@ -167,6 +174,30 @@ final class DroppedUnionArms
         self::$extents = 0;
         self::$emitted = [];
         self::$besideTyped = [];
+        self::$unreadReach = [];
+        self::$seeded = [];
+    }
+
+    /**
+     * Hold the writes a local's walk could not read, and the references it read past, for the walk of the method
+     * parameter its value seeds, which warns of them where what the method publishes may not admit them.
+     *
+     * @param  list<array{Node, string|null}>  $missed
+     * @param  list<Node>  $references
+     */
+    public static function passSeed(AnalysisScope $scope, string $type, array $missed, array $references): void
+    {
+        self::$seeded[$scope->subjectReflection->getName()."\0".$type] = [$missed, $references];
+    }
+
+    /**
+     * The writes and references a local passed as $type held for the parameter walk it seeds (passSeed()).
+     *
+     * @return SeededWrites
+     */
+    public static function seededWrites(AnalysisScope $scope, string $type): array
+    {
+        return self::$seeded[$scope->subjectReflection->getName()."\0".$type] ?? [[], []];
     }
 
     /**
@@ -462,7 +493,7 @@ final class DroppedUnionArms
             .'or `@return` docblock.',
             $var, $item->getStartLine(), self::spelledWrite($item, $var),
         );
-        self::unreadWarning($scope, 'unnamed-key', $item, $message, ['keys' => null, 'open' => true, 'listed' => false]);
+        self::unreadWarning($scope, 'unnamed-key', $item, $message, ['keys' => null, 'open' => true, 'listed' => false, 'arms' => null]);
     }
 
     /**
@@ -477,7 +508,7 @@ final class DroppedUnionArms
             .'array\'s shape with a `@var` or `@return` docblock.',
             self::spelled($at), $at->getStartLine(),
         );
-        self::unreadWarning($scope, 'unnamed-seed', $at, $message, ['keys' => null, 'open' => true, 'listed' => false]);
+        self::unreadWarning($scope, 'unnamed-seed', $at, $message, ['keys' => null, 'open' => true, 'listed' => false, 'arms' => null]);
     }
 
     /**
@@ -818,7 +849,7 @@ final class DroppedUnionArms
     {
         return self::replaceable($read, static fn (mixed $value, ?Expr $arm, ?string $onceKey): bool => $onceKey === null
             || ! in_array(explode("\0", $onceKey)[1] ?? '', self::UNREAD_SITES, true)
-            || $stands($value, self::$unreadReach[$onceKey] ?? ['keys' => null, 'open' => false, 'listed' => false]));
+            || $stands($value, self::$unreadReach[$onceKey] ?? ['keys' => null, 'open' => false, 'listed' => false, 'arms' => null]));
     }
 
     /**

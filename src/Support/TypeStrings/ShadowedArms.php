@@ -103,7 +103,9 @@ final class ShadowedArms
     }
 
     /**
-     * Whether a type admits every value another may hold, as tsc assigns one to the other (assigns()).
+     * Whether a type admits every value another may hold, in the subset of tsc's assignability assigns() reads: a
+     * union arm by arm, a list by element, an object key by key, else equal text. A literal does not widen to its base,
+     * an object naming keys beside an index signature admits no object, and a `Record` no list.
      */
     public static function admits(string $to, string $from): bool
     {
