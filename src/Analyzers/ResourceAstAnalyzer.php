@@ -960,12 +960,6 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
             return null;
         }
 
-        foreach ($branches as $branch) {
-            if ($branch instanceof ResourceAnalysis) {
-                $this->warnUnreadWrites($branch);
-            }
-        }
-
         $analyses = array_map(fn (Array_|ResourceAnalysis $branch): ResourceAnalysis => $this->untypedKeysStripped(match (true) {
             $branch instanceof ResourceAnalysis => $branch,
             $branch->items === [] => new ResourceAnalysis,
@@ -1541,31 +1535,21 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
             $this->readsKeylessAttributeNames = $methodName === 'toAttributes'
                 && JsonApiResources::is($this->scope->runtime->class->getName());
             $branches = [];
-            $walked = [];
             $returns = $this->collectReturnExpressions($stmts);
 
             foreach ($returns as $returned) {
                 $branch = match (true) {
                     $returned instanceof Array_ && $returned->items === [] => new ResourceAnalysis,
                     $returned instanceof Array_ => $this->literalBranch($returned, $this->analyzeReturnArray($returned, $topLevel)),
-                    $returned instanceof Variable && is_string($returned->name) => $walked[] = $this->resolveVariableReturnAnalysis(
-                        $stmts, $returned->name, $topLevel, warns: false,
-                    ),
+                    $returned instanceof Variable && is_string($returned->name) => $this->resolveVariableReturnAnalysis($stmts, $returned->name, $topLevel),
                     default => null,
                 };
                 $branches[] = $branch === null ? null : $this->untypedKeysStripped($branch);
             }
 
-            $classified = $branches !== [] && ! in_array(null, $branches, true);
-
-            // A walk publishes only where every return is classified; the first-return path reads its return again.
-            if ($classified) {
-                array_walk($walked, fn (ResourceAnalysis $branch) => $this->warnUnreadWrites($branch));
-            }
-
             // Every branch classified: each is a shape the method can return, so a key missing from
             // one publishes optional. Anything unclassifiable falls back to the first-return path.
-            return $classified
+            return $branches !== [] && ! in_array(null, $branches, true)
                 ? (count($branches) === 1
                     ? $branches[0]
                     : $this->recordedMergeJoin(

@@ -21,16 +21,12 @@ use AbeTwoThree\LaravelTsPublish\Ast\Calls\ByReferenceEffect;
 use AbeTwoThree\LaravelTsPublish\Ast\Composition\IndexSignatureReconciler;
 use AbeTwoThree\LaravelTsPublish\Ast\Concerns\InspectsAstNodes;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionHandler;
-use AbeTwoThree\LaravelTsPublish\Ast\Effects\Trust\FrameworkFamily;
-use AbeTwoThree\LaravelTsPublish\Ast\Parsing\MethodLocator;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\StatementBlocks;
 use AbeTwoThree\LaravelTsPublish\Ast\Values\InlineObjectResult;
 use AbeTwoThree\LaravelTsPublish\Ast\Values\ObjectMembers;
 use AbeTwoThree\LaravelTsPublish\Ast\Values\ValueResult;
 use AbeTwoThree\LaravelTsPublish\Facades\JsEmitter;
 use AbeTwoThree\LaravelTsPublish\Facades\TsTypeString;
-use AbeTwoThree\LaravelTsPublish\Support\TsTypeShape;
-use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\ArrayArms;
 use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\IndexSignatureKey;
 use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\ShadowedArms;
 use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\VisibleGaps;
@@ -38,7 +34,6 @@ use Closure;
 use Illuminate\Support\Arr;
 use PhpParser\Node;
 use PhpParser\Node\Arg;
-use PhpParser\Node\ArrayItem;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\Array_;
 use PhpParser\Node\Expr\ArrayDimFetch;
@@ -46,17 +41,12 @@ use PhpParser\Node\Expr\Assign;
 use PhpParser\Node\Expr\AssignOp;
 use PhpParser\Node\Expr\AssignOp\Coalesce as CoalesceAssign;
 use PhpParser\Node\Expr\AssignOp\Plus;
-use PhpParser\Node\Expr\AssignRef;
 use PhpParser\Node\Expr\BinaryOp;
 use PhpParser\Node\Expr\BinaryOp\Concat;
 use PhpParser\Node\Expr\CallLike;
 use PhpParser\Node\Expr\ClassConstFetch;
 use PhpParser\Node\Expr\Closure as ClosureExpr;
-use PhpParser\Node\Expr\Empty_;
 use PhpParser\Node\Expr\FuncCall;
-use PhpParser\Node\Expr\Isset_;
-use PhpParser\Node\Expr\List_;
-use PhpParser\Node\Expr\MethodCall;
 use PhpParser\Node\Expr\PostDec;
 use PhpParser\Node\Expr\PostInc;
 use PhpParser\Node\Expr\PreDec;
@@ -89,7 +79,6 @@ use PhpParser\NodeFinder;
 use PhpParser\NodeTraverser;
 use PhpParser\NodeVisitor\CloningVisitor;
 use PhpParser\NodeVisitorAbstract;
-use ReflectionMethod;
 use WeakMap;
 
 /**
@@ -105,11 +94,8 @@ use WeakMap;
  * @phpstan-import-type UntypedKeyWrite from ArrayWalk
  * @phpstan-import-type PlusLeftOut from ArrayUnion
  * @phpstan-import-type TypePath from ShadowedArms
- * @phpstan-import-type MissedWrite from ArrayWalk
- * @phpstan-import-type UnreadReach from DroppedUnionArms
  *
- * @phpstan-type UnreadNotes = array{string, list<MissedWrite>, list<Node>, array<Node\Stmt>}
- * @phpstan-type WalkFrame = array{plain: list<array{Node, Expr}>, stmts: array<Node\Stmt>, var: string, flatFrom: int|null}
+ * @phpstan-type WalkFrame = array{stmts: array<Node\Stmt>, var: string, flatFrom: int|null}
  *
  * @internal
  */
@@ -125,12 +111,6 @@ trait ReadsReturnedVariables
         'array_replace_recursive',
     ];
 
-    /** The built-ins that read a local's keys, test a value in it, or read one the engine publishes `unknown`. */
-    private const array READS_NO_VALUE = [
-        'array_key_exists', 'array_key_first', 'array_key_last', 'array_keys', 'array_search', 'count', 'data_get',
-        'in_array', 'is_array', 'key_exists', 'sizeof',
-    ];
-
     /** @var WeakMap<MethodAnalysis, list<UntypedKeyWrite>>|null each walked or literal branch's untyped key writes */
     private ?WeakMap $branchNotes = null;
 
@@ -139,9 +119,6 @@ trait ReadsReturnedVariables
 
     /** @var list<WalkFrame> each walk under way, innermost last */
     private array $walkFrames = [];
-
-    /** @var WeakMap<MethodAnalysis, UnreadNotes>|null each walk's variable, missed writes and references read past */
-    private ?WeakMap $unreadNotes = null;
 
     /**
      * The analysis of a whole-array write's value, or null for an expression the host does not read.
@@ -255,10 +232,7 @@ trait ReadsReturnedVariables
             return null;
         }
 
-        $seeds = fn (): bool => $this->seedsHelper($read, $stmts) && $this->readKeys($read, $stmts) === null;
-        $walked = fn (): ?array => $this->walkedValue($before, $name, $this->parameterSeed($name), readsAfter: true, seeds: $seeds);
-
-        return DroppedUnionArms::unreadStanding($walked, fn (?array $value, array $reach): bool => $this->publishes($read, $stmts, $reach, $value));
+        return $this->walkedValue($before, $name, $this->parameterSeed($name), readsAfter: true);
     }
 
     /**
@@ -275,16 +249,11 @@ trait ReadsReturnedVariables
         array $stmts,
         string $varName,
         bool $topLevel = true,
-        bool $warns = true,
     ): MethodAnalysis {
         $seed = $this->entrySeed($stmts, $varName, $this->parameterSeed($varName));
         $reads = $this->readsVariableArray($stmts, $varName, $seed);
         $analysis = $this->walkVariable($stmts, $varName, $topLevel, $seed);
         $analysis->readsCompletely = $analysis->readsCompletely && $reads;
-
-        if ($warns) {
-            $this->warnUnreadWrites($analysis);
-        }
 
         return $analysis;
     }
@@ -322,8 +291,6 @@ trait ReadsReturnedVariables
         if ($branch === null || $this->selfReadsMissed !== $missed) {
             return null;
         }
-
-        $this->warnUnreadWrites($branch);
 
         return $branch;
     }
@@ -432,11 +399,7 @@ trait ReadsReturnedVariables
         bool $nested = false,
     ): void {
         foreach ($stmts as $stmt) {
-            $read = $this->readStatement($stmt, $varName, $isConditional, $walk, $topLevel, $nested);
-
-            if ($read !== null) {
-                $this->missUnreadWrites($stmt, $read, $varName, $walk);
-            }
+            $this->readStatement($stmt, $varName, $isConditional, $walk, $topLevel, $nested);
         }
     }
 
@@ -471,7 +434,7 @@ trait ReadsReturnedVariables
 
                 $read[$returned->name] = true;
                 $branch = count($returns) === 1 && ! $this->unsetsUnnamedKey($stmts, $returned->name)
-                    ? $this->resolveVariableReturnAnalysis($stmts, $returned->name, topLevel: false, warns: false)
+                    ? $this->resolveVariableReturnAnalysis($stmts, $returned->name, topLevel: false)
                     : $this->variableBranch($stmts, $returned->name, topLevel: false);
             } else {
                 $branch = $this->mergedValueBranch($returned);
@@ -488,10 +451,6 @@ trait ReadsReturnedVariables
         }
 
         $complete = $complete && array_all($branches, fn (MethodAnalysis $branch): bool => $branch->readsCompletely);
-
-        if ($complete) {
-            array_walk($branches, fn (MethodAnalysis $branch) => $this->warnUnreadWrites($branch));
-        }
 
         // A guard's `return []` merges nothing, so beside a branch that sets a key it is a branch like any other.
         $setsKey = array_any($branches, fn (MethodAnalysis $branch): bool => $branch->properties !== []);
@@ -708,30 +667,6 @@ trait ReadsReturnedVariables
     }
 
     /**
-     * Whether a type admits each arm, as tsc assigns one to the other (ShadowedArms::admits()).
-     *
-     * @param  list<string>  $arms
-     */
-    private static function admitsAll(string $type, array $arms): bool
-    {
-        return $arms !== [] && array_all($arms, static fn (string $arm): bool => ShadowedArms::admits($type, $arm));
-    }
-
-    /**
-     * The type each element of a key's value holds: a list's element, a `Record`'s value, or an object's member values
-     * together; null for any other type.
-     */
-    private static function elementOf(string $type): ?string
-    {
-        $record = TsTypeShape::recordArguments($type);
-        $members = TsTypeShape::members($type);
-
-        return ArrayArms::listElement($type) ?? $record[1] ?? ($members === null || $members === []
-            ? null
-            : TsTypeString::union(array_values(array_unique(array_column($members, 1)))));
-    }
-
-    /**
      * A merged value's branch, or null when the host does not read it completely, as variableBranch() decides.
      *
      * @return TAnalysis|null
@@ -770,10 +705,9 @@ trait ReadsReturnedVariables
      * @param  array<Node\Stmt>  $stmts
      * @param  bool  $readsAfter  whether the statements all run before one read past them, so a `return` of the
      *                            variable among them ends another path, not one this read sees
-     * @param  (Closure(): bool)|null  $seeds  whether the read seeds a method's walk, which then warns of what it read past
      * @return ValueExpressionResult|null
      */
-    private function walkedValue(array $stmts, string $varName, ?MethodAnalysis $bound, bool $readsAfter = false, ?Closure $seeds = null): ?array
+    private function walkedValue(array $stmts, string $varName, ?MethodAnalysis $bound, bool $readsAfter = false): ?array
     {
         $branch = $this->readFrom($stmts, $varName, false, $bound, $readsAfter);
 
@@ -781,23 +715,9 @@ trait ReadsReturnedVariables
             return null;
         }
 
-        $notes = $this->unreadNotes[$branch] ?? null;
-        // Only a walk that read past a write asks whether the read seeds a method's walk, which scans the body.
-        $notes = $notes !== null && ($notes[1] !== [] || $notes[2] !== []) && $seeds !== null && $seeds() ? $notes : null;
-
-        if ($notes === null) {
-            $this->warnUnreadWrites($branch);
-        }
-
         resolve(IndexSignatureReconciler::class)->reconcile($branch);
-        $value = new InlineObjectResult()->of($branch);
 
-        // The method's walk of the parameter this value seeds warns of them, as it publishes it.
-        if ($notes !== null) {
-            DroppedUnionArms::passSeed($this->analysisScope(), $value['type'], $notes[1], $notes[2]);
-        }
-
-        return $value;
+        return new InlineObjectResult()->of($branch);
     }
 
     /**
@@ -919,14 +839,11 @@ trait ReadsReturnedVariables
         );
         $live = $this->fromLastReplacement($stmts, $varName, readsBefore: true);
         $collect = fn () => $this->collectVariableArrayAssignments($live, $varName, false, $walk, $topLevel);
-        $unread = VariableWrites::unreadWrites($stmts, $varName, $this->analysisScope());
         $this->walkFrames[] = [
-            'plain' => $unread['plain'],
             'stmts' => $stmts,
             'var' => $varName,
             'flatFrom' => $readsAfter ? PHP_INT_MAX : null,
         ];
-        $this->missSeedItems($stmts, $varName, $seed, $walk);
 
         try {
             // A typed key written from the variable reads the keys written before it, so each reads as that key does.
@@ -938,10 +855,6 @@ trait ReadsReturnedVariables
         $analysis = $walk->state();
         $this->branchNotes ??= new WeakMap;
         $this->branchNotes[$analysis] = $walk->untypedWrites();
-        $this->unreadNotes ??= new WeakMap;
-        $passed = $seed === null ? [[], []]
-            : DroppedUnionArms::seededWrites($this->analysisScope(), $this->analysisScope()->varValueBindings[$varName]['type'] ?? '');
-        $this->unreadNotes[$analysis] = [$varName, [...$walk->missedWrites(), ...$passed[0]], [...$unread['references'], ...$passed[1]], $stmts];
         resolve(ShapeObserver::class)->observed($analysis);
 
         return $analysis;
@@ -1247,7 +1160,6 @@ trait ReadsReturnedVariables
 
             // A write that always runs replaces every key held before it, as fromLastReplacement() does at the top.
             $walk->assign(ArrayShapes::ofAnalysis($baseAnalysis), $isConditional, $assigned);
-            $this->missUnnamedItems($assigned, $walk);
 
             return $read;
         }
@@ -1275,7 +1187,6 @@ trait ReadsReturnedVariables
             $walk->plus(
                 ArrayShapes::ofAnalysis($addedAnalysis), $isConditional, $added, $this->plusLeftOut($added),
             );
-            $this->missUnnamedItems($added, $walk);
 
             return $read;
         }
@@ -1868,97 +1779,6 @@ trait ReadsReturnedVariables
     }
 
     /**
-     * Note each write of the variable a statement makes, outside the blocks it holds, that the walk did not read and
-     * VariableWrites::unreadWrites() finds plain, past those in $read.
-     *
-     * @param  list<Node>  $read
-     * @param  ArrayWalk<TAnalysis>  $walk
-     */
-    private function missUnreadWrites(Node\Stmt $stmt, array $read, string $varName, ArrayWalk $walk): void
-    {
-        $plain = $this->walkFrames === [] ? [] : $this->walkFrames[array_key_last($this->walkFrames)]['plain'];
-
-        if ($plain === []) {
-            return;
-        }
-
-        $blocks = array_merge(...StatementBlocks::inner($stmt));
-
-        foreach ($plain as [$write, $target]) {
-            $inBlock = array_any($blocks, static fn (Node\Stmt $inner): bool => StatementBlocks::encloses($inner, $write));
-
-            if (! in_array($write, $read, true) && StatementBlocks::encloses($stmt, $write) && ! $inBlock) {
-                $walk->miss($write, $this->missedKey($target, $varName));
-            }
-        }
-    }
-
-    /**
-     * Note each item of an array literal written whole that its reader leaves out: a key written as no string or int
-     * literal that names none, or, beside named keys, a keyless value PHP numbers, but a merge call or a name the host
-     * reads.
-     *
-     * @param  ArrayWalk<TAnalysis>  $walk
-     */
-    private function missUnnamedItems(Expr $value, ArrayWalk $walk): void
-    {
-        if (! $value instanceof Array_
-            || ! array_any($value->items, static fn (ArrayItem $item): bool => ! $item->unpack && $item->key !== null)) {
-            return;
-        }
-
-        foreach ($value->items as $item) {
-            $unnamed = match (true) {
-                $item->unpack => false,
-                $item->key instanceof String_, $item->key instanceof Int_ => false,
-                $item->key !== null => $this->resolveKeyName($item->key, $this->analysisScope()) === null,
-                default => ! $this->isThisMethodCall($item->value, 'merge')
-                    && ! $this->isThisMethodCall($item->value, 'mergeWhen')
-                    && ! $this->isThisMethodCall($item->value, 'mergeUnless')
-                    && $this->appendedKey($item->value) === null,
-            };
-
-            if ($unnamed) {
-                $walk->miss($item, null);
-            }
-        }
-    }
-
-    /**
-     * Note the parameter a walk starts from where the literal its caller passes holds an item its reader left out
-     * (`droppedItems`), at the variable's first place in the body.
-     *
-     * @param  array<Node\Stmt>  $stmts
-     * @param  ArrayWalk<TAnalysis>  $walk
-     */
-    private function missSeedItems(array $stmts, string $varName, ?MethodAnalysis $seed, ArrayWalk $walk): void
-    {
-        $bound = $seed === null ? null : $this->analysisScope()->varValueBindings[$varName] ?? null;
-        $at = ($bound['droppedItems'] ?? false) ? new NodeFinder()->findFirst(
-            $stmts,
-            static fn (Node $node): bool => $node instanceof Variable && $node->name === $varName,
-        ) : null;
-
-        if ($at !== null) {
-            $walk->miss($at, null);
-        }
-    }
-
-    /**
-     * The key of the variable a missed write writes, the outermost key of a nested one; null for the whole variable.
-     */
-    private function missedKey(Expr $target, string $varName): ?string
-    {
-        $key = null;
-
-        for ($at = $target; $at instanceof ArrayDimFetch; $at = $at->var) {
-            $key = $at;
-        }
-
-        return $at instanceof Variable && $at->name === $varName && $key?->dim !== null ? $this->namedKey($key->dim) : null;
-    }
-
-    /**
      * The key and the write of a statement that is a compound write or an increment of a key of the variable a
      * literal names; null for any other statement.
      *
@@ -2064,379 +1884,6 @@ trait ReadsReturnedVariables
     }
 
     /**
-     * Warn of each write a published walk could not read where the type the walk publishes, at the keys the write
-     * reaches, may not admit what it leaves; the read publishing the walk keeps only those it publishes (publishes()).
-     */
-    private function warnUnreadWrites(MethodAnalysis $analysis): void
-    {
-        $notes = $this->unreadNotes[$analysis] ?? null;
-
-        // A walk naming no key publishes no shape a write could contradict.
-        if ($notes === null || $analysis->properties === []) {
-            return;
-        }
-
-        [$varName, $missed, $references, $stmts] = $notes;
-        $scope = $this->analysisScope();
-
-        foreach ($missed as [$write, $key]) {
-            if ($write instanceof ArrayItem) {
-                DroppedUnionArms::unnamedKey($scope, $write, $varName);
-            } elseif ($write instanceof Variable) {
-                DroppedUnionArms::unnamedSeed($scope, $write);
-            } elseif (($reach = $this->missedReach($analysis, $write, $key, $varName)) !== null) {
-                DroppedUnionArms::unreadWrite($scope, $write, $varName, false, $reach);
-            }
-        }
-
-        foreach ($references as $reference) {
-            if (($reach = $this->referenceReach($analysis, $reference, $varName, $stmts)) !== null) {
-                DroppedUnionArms::unreadWrite($scope, $reference, $varName, ! $reference instanceof CallLike, $reach);
-            }
-        }
-    }
-
-    /**
-     * The keys a missed write reaches where what the walk publishes there may not admit what it leaves; null where
-     * every key it reaches admits it. A write naming no key reaches the keys a call spells, or any.
-     *
-     * @return UnreadReach|null
-     */
-    private function missedReach(MethodAnalysis $analysis, Node $write, ?string $key, string $varName): ?array
-    {
-        if ($key !== null) {
-            return $this->keyReach($analysis, $key, fn (string $held): ?array => $this->leftArms($write, $varName, $key, $held));
-        }
-
-        if ($this->keepsWhatItHolds($write, $varName)) {
-            return null;
-        }
-
-        $keys = $this->writtenKeys($write, $varName);
-        $arms = $write instanceof Assign && ! $write->var instanceof List_ && ! $write->var instanceof Array_
-            && $write->var instanceof ArrayDimFetch ? $this->armsOf($write->expr) : null;
-
-        return $keys === null ? ['keys' => null, 'open' => true, 'listed' => false, 'arms' => $arms] : $this->keysReach($analysis, $keys);
-    }
-
-    /**
-     * Where a reference the walk read past may leave what the walk publishes there does not admit: a by-reference
-     * `foreach` over the variable checks each key, one over a key that key's elements, against what it writes, read
-     * by the scan; any other reference into a key may write it anything, a call the keys it spells, and the rest any.
-     *
-     * @param  array<Node\Stmt>  $stmts  the walked body
-     * @return UnreadReach|null
-     */
-    private function referenceReach(MethodAnalysis $analysis, Node $reference, string $varName, array $stmts): ?array
-    {
-        $target = match (true) {
-            $reference instanceof Foreach_, $reference instanceof AssignRef => $reference->expr,
-            $reference instanceof ArrayItem => $reference->value,
-            default => null,
-        };
-        $key = $target === null ? null : $this->topKey($target, $varName);
-        $values = $reference instanceof Foreach_ && $reference->byRef
-            ? VariableWrites::foreachElementValues($reference, VariableWrites::of($stmts, $this->analysisScope()), $stmts)
-            : null;
-        $written = $values === null ? null : array_merge(...array_map($this->armsOf(...), $values));
-
-        if ($reference instanceof Foreach_ && $target instanceof Variable) {
-            return match (true) {
-                $written === null => ['keys' => null, 'open' => true, 'listed' => false, 'arms' => null],
-                array_all($analysis->properties, fn (array $property): bool => IndexSignatureKey::is($property['name'])
-                    || $this->analysisScope()->declaresKey($property['name'])
-                    || self::admitsAll(VisibleGaps::aside($property['type'])[0], $written)) => null,
-                default => ['keys' => null, 'open' => false, 'listed' => false, 'arms' => $written],
-            };
-        }
-
-        if ($key === null) {
-            $keys = $reference instanceof CallLike ? $this->writtenKeys($reference, $varName) : null;
-
-            return $keys === null ? ['keys' => null, 'open' => true, 'listed' => false, 'arms' => null] : $this->keysReach($analysis, $keys);
-        }
-
-        $element = $reference instanceof Foreach_ && $target instanceof ArrayDimFetch && $target->var instanceof Variable;
-
-        return $this->keyReach($analysis, $key, static function (string $held) use ($element, $written): ?array {
-            $of = $element ? self::elementOf($held) : null;
-
-            return $of !== null && $written !== null && self::admitsAll($of, $written) ? [$held] : null;
-        });
-    }
-
-    /**
-     * Where a write leaving a key holding what $left reads from the key's type may not be admitted: a typed key the
-     * write leaves what its type does not admit, or a key the walk does not name, which only a shape published open
-     * admits. Null where a `@return` declares the key, its type is `unknown`, or it admits each arm left.
-     *
-     * @param  Closure(string): (list<string>|null)  $left  the arms the write leaves, null where it may leave anything
-     * @return UnreadReach|null
-     */
-    private function keyReach(MethodAnalysis $analysis, string $key, Closure $left): ?array
-    {
-        if ($this->analysisScope()->declaresKey($key)) {
-            return null;
-        }
-
-        $row = array_find($analysis->properties, static fn (array $property): bool => $property['name'] === $key);
-        $held = $row === null ? null : VisibleGaps::aside($row['type'])[0];
-
-        if ($held === 'unknown') {
-            return null;
-        }
-
-        $arms = $held === null ? null : $left($held);
-        $values = array_map(
-            static fn (array $property): string => VisibleGaps::aside($property['type'])[0],
-            array_filter($analysis->properties, static fn (array $property): bool => ! IndexSignatureKey::is($property['name'])),
-        );
-        $listed = $arms !== null && self::admitsAll(TsTypeString::union(array_values($values)), $arms);
-
-        return match (true) {
-            $held === null => ['keys' => [$key], 'open' => true, 'listed' => $listed, 'arms' => $arms],
-            $arms !== null && self::admitsAll($held, $arms) => null,
-            default => ['keys' => [$key], 'open' => false, 'listed' => $listed, 'arms' => $arms],
-        };
-    }
-
-    /**
-     * Where a write the walk cannot read that reaches $keys may leave what is not admitted: anything in each.
-     *
-     * @param  list<string>  $keys
-     * @return UnreadReach|null
-     */
-    private function keysReach(MethodAnalysis $analysis, array $keys): ?array
-    {
-        $reaches = array_values(array_filter(array_map(
-            fn (string $key): ?array => $this->keyReach($analysis, $key, static fn (): ?array => null),
-            $keys,
-        )));
-
-        return $reaches === [] ? null : [
-            'keys' => $keys,
-            'open' => array_all($reaches, static fn (array $reach): bool => $reach['open']),
-            'listed' => false,
-            'arms' => null,
-        ];
-    }
-
-    /**
-     * The arms a missed write of a key leaves it holding, from the arms it holds: the value assigned, the operator's
-     * result, or what a by-reference built-in leaves; null where the write may leave anything.
-     *
-     * @return list<string>|null
-     */
-    private function leftArms(Node $write, string $varName, string $key, string $held): ?array
-    {
-        $arms = TsTypeString::splitTopLevelUnion($held);
-        $whole = $write instanceof Assign && ($write->var instanceof List_ || $write->var instanceof Array_);
-        $left = match (true) {
-            $write instanceof CallLike => $this->keyKeptBy($write, $varName, $key, $held) ? $arms : null,
-            $whole => null,
-            $write instanceof Assign, $write instanceof CoalesceAssign => $this->armsOf($write->expr),
-            $write instanceof AssignOp => self::compoundType($write, $arms, $this->armsOf($write->expr)),
-            $write instanceof PreInc, $write instanceof PostInc => self::steppedArms($arms, true),
-            $write instanceof PreDec, $write instanceof PostDec => self::steppedArms($arms, false),
-            default => null,
-        };
-
-        return is_string($left) ? TsTypeString::splitTopLevelUnion($left) : $left;
-    }
-
-    /**
-     * Whether a call PHP implements leaves the variable it takes by reference holding each key and value it held: a
-     * key-keeping sort, or array_walk() with a callback that writes no element.
-     */
-    private function keepsWhatItHolds(Node $write, string $varName): bool
-    {
-        if (! $write instanceof CallLike || $write->isFirstClassCallable()) {
-            return false;
-        }
-
-        foreach ($write->getArgs() as $arg) {
-            if (! $arg->value instanceof Variable || $arg->value->name !== $varName) {
-                continue;
-            }
-
-            $form = VariableWrites::byReferenceForm($write, $arg->value, [], [], $this->analysisScope());
-            $effect = $form['effect'] ?? null;
-            $walked = in_array($effect, [ByReferenceEffect::WritesElements, ByReferenceEffect::WritesLeaves], true);
-
-            return in_array($effect, [ByReferenceEffect::KeepsAny, ByReferenceEffect::KeepsObject], true)
-                || ($walked && ($form['values'] ?? null) === []);
-        }
-
-        return false;
-    }
-
-    /**
-     * The top-level keys a write naming no key of the variable reaches where it spells them: each key of it a call
-     * takes or destructuring assigns, and for the variable itself, what calledKeys() reads. Null where it may reach
-     * any.
-     *
-     * @return list<string>|null
-     */
-    private function writtenKeys(Node $write, string $varName): ?array
-    {
-        $targets = match (true) {
-            $write instanceof CallLike && ! $write->isFirstClassCallable() => array_map(
-                static fn (Arg $arg): ?Expr => $arg->name === null ? $arg->value : null,
-                $write->getArgs(),
-            ),
-            $write instanceof Assign && ($write->var instanceof List_ || $write->var instanceof Array_) => array_map(
-                static fn (?ArrayItem $item): ?Expr => $item?->value,
-                $write->var->items,
-            ),
-            default => [],
-        };
-        $rooted = array_filter($targets, static fn (?Expr $target): bool => $target !== null && VariableWrites::rootVariable($target) === $varName);
-        $keys = [];
-
-        foreach ($rooted as $at => $target) {
-            $named = $target instanceof Variable
-                ? ($write instanceof CallLike ? $this->calledKeys($write, $at) : null)
-                : [$this->topKey($target, $varName)];
-
-            if ($named === null || in_array(null, $named, true)) {
-                return null;
-            }
-
-            array_push($keys, ...$named);
-        }
-
-        return $rooted === [] ? null : array_values(array_unique(array_filter($keys, is_string(...))));
-    }
-
-    /**
-     * The top-level keys a call writes into a variable it takes whole by reference at $at where it spells them:
-     * `Arr::set()` or `data_set()` under a literal key, or a method of the class whose body writes its parameter only
-     * under literal keys (calleeKeys()). Null where it may write any key.
-     *
-     * @return list<string>|null
-     */
-    private function calledKeys(CallLike $call, int $at): ?array
-    {
-        $setter = ($call instanceof StaticCall && $call->class instanceof Name && $call->class->toString() === Arr::class
-            && $call->name instanceof Identifier && $call->name->toLowerString() === 'set')
-            || ($call instanceof FuncCall && $call->name instanceof Name && $call->name->toLowerString() === 'data_set');
-        $path = $setter ? ($call->getArgs()[1] ?? null)?->value : null;
-
-        return match (true) {
-            ! $setter => $this->calleeKeys($call, $at),
-            $at === 0 && $path instanceof String_ && ! str_contains($path->value, '*') => [explode('.', $path->value)[0]],
-            default => null,
-        };
-    }
-
-    /**
-     * The top-level keys a method of the class writes into the parameter at $at, taken by reference, where its body
-     * uses that parameter only under keys it names and writes it only by assigning, stepping or unsetting them; null
-     * where it may write the parameter otherwise.
-     *
-     * @return list<string>|null
-     */
-    private function calleeKeys(Node $call, int $at): ?array
-    {
-        $method = $call instanceof CallLike ? $this->ownMethod($call) : null;
-        $parameter = $method?->getParameters()[$at] ?? null;
-        $body = $method === null ? null : resolve(MethodLocator::class)->locate($method->getDeclaringClass()->getName(), $method->getName())?->method->stmts;
-
-        if ($body === null || $parameter === null || ! $parameter->isPassedByReference() || $parameter->isVariadic()) {
-            return null;
-        }
-
-        $param = $parameter->getName();
-        $finder = new NodeFinder;
-        $keyed = static fn (Node $node): bool => $node instanceof ArrayDimFetch && $node->var instanceof Variable
-            && $node->var->name === $param && ($node->dim instanceof String_ || $node->dim instanceof Int_);
-        $rooted = static fn (?Node $node): bool => $node instanceof Expr && VariableWrites::rootVariable($node) === $param;
-        $uses = $finder->find($body, static fn (Node $node): bool => $node instanceof Variable && $node->name === $param);
-        $escapes = $finder->findFirst($body, static fn (Node $node): bool => ($node instanceof Arg && $rooted($node->value))
-            || ($node instanceof AssignRef && $rooted($node->expr))
-            || ($node instanceof Foreach_ && ($rooted($node->expr) || $rooted($node->valueVar) || $rooted($node->keyVar)))
-            || ($node instanceof ArrayItem && $rooted($node->value) && $node->byRef)
-            || (($node instanceof List_ || $node instanceof Array_) && array_any($node->items, static fn (?ArrayItem $item): bool => $item !== null && $rooted($item->value)))
-            || $node instanceof FunctionLike);
-
-        // Each use names a key, and nothing hands the parameter, or a key of it, to code that may write it otherwise.
-        if ($escapes !== null || count($uses) !== count($finder->find($body, $keyed))) {
-            return null;
-        }
-
-        $targets = array_merge(...array_map(static fn (Node $node): array => match (true) {
-            $node instanceof Unset_ => $node->vars,
-            $node instanceof Assign, $node instanceof AssignOp, $node instanceof AssignRef, $node instanceof PreInc,
-            $node instanceof PostInc, $node instanceof PreDec, $node instanceof PostDec => [$node->var],
-            default => [],
-        }, $finder->find($body, static fn (Node $node): bool => true)));
-        $keys = [];
-
-        foreach (array_filter($targets, $rooted) as $target) {
-            while ($target instanceof ArrayDimFetch && $target->var instanceof ArrayDimFetch) {
-                $target = $target->var;
-            }
-
-            $keys[] = $target instanceof ArrayDimFetch && ($target->dim instanceof String_ || $target->dim instanceof Int_)
-                ? (string) $target->dim->value
-                : null;
-        }
-
-        return in_array(null, $keys, true) ? null : array_values(array_unique(array_filter($keys, is_string(...))));
-    }
-
-    /**
-     * Whether a by-reference call leaves a key of the variable it takes holding a value of its published type, as
-     * ByReferenceEffect::left() reads the call's form: a sort keeping a list or an object, or values pushed that fit.
-     * A response re-listing int keys sends a list a key-keeping sort reorders as one.
-     */
-    private function keyKeptBy(CallLike $call, string $varName, string $key, string $held): bool
-    {
-        foreach ($call->isFirstClassCallable() ? [] : $call->getArgs() as $arg) {
-            $target = $arg->value;
-
-            if (! $target instanceof ArrayDimFetch || ! $target->var instanceof Variable || $target->var->name !== $varName
-                || $target->dim === null || $this->namedKey($target->dim) !== $key) {
-                continue;
-            }
-
-            $scope = $this->analysisScope();
-            $form = VariableWrites::byReferenceForm($call, $target, [], [], $scope);
-            $added = $form === null ? [] : array_merge(...array_map($this->armsOf(...), $form['values']));
-            $left = $form === null ? null : $form['effect']->left($held, static fn (): array => $added, [], $scope->reindexesNumericKeys && $this->reading()->filtersBodyOf($scope), $form['matches']);
-
-            return $left !== null && self::admitsAll($held, TsTypeString::splitTopLevelUnion($left));
-        }
-
-        return false;
-    }
-
-    /**
-     * The arms of the type a value reads as, read where a thrown-away read leaves no warning or count.
-     *
-     * @return list<string>
-     */
-    private function armsOf(Expr $value): array
-    {
-        $type = DroppedUnionArms::provisional(fn (): array => $this->analyzeValueExpression($value), static fn (): bool => false)['type'];
-
-        return TsTypeString::splitTopLevelUnion(VisibleGaps::aside($type)[0]);
-    }
-
-    /**
-     * The top-level key a target names under a variable, `$d['k']` or a deeper key of it; null for anything else.
-     */
-    private function topKey(Expr $target, string $varName): ?string
-    {
-        while ($target instanceof ArrayDimFetch && $target->var instanceof ArrayDimFetch) {
-            $target = $target->var;
-        }
-
-        return $target instanceof ArrayDimFetch && $target->var instanceof Variable && $target->var->name === $varName
-            && $target->dim !== null ? $this->namedKey($target->dim) : null;
-    }
-
-    /**
      * Where the first `return` of its variable the innermost walk's body makes ends, past which the walk reads in
      * sequence though that path has left; the largest offset where none does, or no walk is under way.
      */
@@ -2462,128 +1909,5 @@ trait ReadsReturnedVariables
         );
 
         return $this->walkFrames[$at]['flatFrom'] = $ends === [] ? PHP_INT_MAX : min($ends);
-    }
-
-    /**
-     * Whether a read of a local publishes, at the keys a write the walk read past reaches, a type that may not admit
-     * it: a key read its key, array_values() or array_map() the values listed, a count, a key test or `unknown` none.
-     *
-     * @param  array<Node\Stmt>  $stmts  the body holding the read
-     * @param  UnreadReach  $reach
-     * @param  ValueExpressionResult|null  $value  what the read reads
-     */
-    private function publishes(Variable $read, array $stmts, array $reach, ?array $value): bool
-    {
-        [$parent, $call] = $this->readSite($read, $stmts);
-        $key = $parent instanceof ArrayDimFetch && $parent->var === $read && $parent->dim !== null ? $this->namedKey($parent->dim) : null;
-        $member = $key === null || $value === null ? null : TsTypeShape::memberType($value['type'], $key);
-        $function = $call instanceof FuncCall && $call->name instanceof Name ? $call->name->toLowerString() : null;
-        $chained = $function === 'collect' ? array_find(
-            new NodeFinder()->findInstanceOf($stmts, MethodCall::class),
-            static fn (MethodCall $next): bool => $next->var === $call,
-        ) : null;
-        $step = $chained?->name instanceof Identifier ? $chained->name->toLowerString() : null;
-
-        $picked = $call === null ? null : $this->readKeys($read, $stmts);
-
-        return match (true) {
-            $parent instanceof Isset_, $parent instanceof Empty_ => false,
-            $picked !== null => $reach['keys'] === null || array_intersect($reach['keys'], $picked) !== [],
-            $key !== null && $reach['keys'] === null => $reach['arms'] === null || $member === null || ! self::admitsAll($member, $reach['arms']),
-            $key !== null => in_array($key, $reach['keys'], true),
-            $function === 'array_values', $function === 'array_map', $step === 'map' => ! $reach['listed'],
-            $function === 'collect' => $chained === null || in_array($step, ['all', 'toarray'], true),
-            $function !== null => ! in_array($function, self::READS_NO_VALUE, true),
-            $call instanceof StaticCall && $call->class instanceof Name && $call->class->toString() === Arr::class => false,
-            default => true,
-        };
-    }
-
-    /**
-     * The node holding a read of a local, and the call it is an argument of, if any.
-     *
-     * @param  array<Node\Stmt>  $stmts  the body holding the read
-     * @return array{Node|null, CallLike|null}
-     */
-    private function readSite(Variable $read, array $stmts): array
-    {
-        $holds = static fn (Node $node): bool => array_any(
-            $node->getSubNodeNames(),
-            static fn (string $name): bool => $node->{$name} === $read
-                || (is_array($node->{$name}) && in_array($read, $node->{$name}, true)),
-        );
-        $parent = new NodeFinder()->findFirst($stmts, $holds);
-        $call = $parent instanceof Arg ? array_find(
-            new NodeFinder()->findInstanceOf($stmts, CallLike::class),
-            static fn (CallLike $node): bool => ! $node->isFirstClassCallable() && in_array($parent, $node->getArgs(), true),
-        ) : null;
-
-        return [$parent, $call];
-    }
-
-    /**
-     * Whether a read of a local is passed to a method of the class whose walk of the parameter starts from it, so that
-     * walk warns of the writes this one read past, as the method publishes them.
-     *
-     * @param  array<Node\Stmt>  $stmts  the body holding the read
-     */
-    private function seedsHelper(Variable $read, array $stmts): bool
-    {
-        [, $call] = $this->readSite($read, $stmts);
-        $method = $call === null ? null : $this->ownMethod($call);
-
-        return $method !== null && ! FrameworkFamily::ResourceHelpers->declares($method) && ! FrameworkFamily::Eloquent->declares($method);
-    }
-
-    /**
-     * The keys a method of the class a read is passed to reads of its parameter, where its body only reads it by literal
-     * key or counts it, so the call publishes those keys of the read; null where it writes it or reads it whole.
-     *
-     * @param  array<Node\Stmt>  $stmts  the body holding the read
-     * @return list<string>|null
-     */
-    private function readKeys(Variable $read, array $stmts): ?array
-    {
-        [$arg, $call] = $this->readSite($read, $stmts);
-        $at = $call === null ? false : array_search($arg, $call->getArgs(), true);
-        $method = $call === null || ! is_int($at) ? null : $this->ownMethod($call);
-        $parameter = $method?->getParameters()[$at] ?? null;
-        $body = $method === null ? null : resolve(MethodLocator::class)->locate($method->getDeclaringClass()->getName(), $method->getName())?->method->stmts;
-
-        if ($body === null || $parameter === null || $parameter->isPassedByReference()) {
-            return null;
-        }
-
-        $name = $parameter->getName();
-        $finder = new NodeFinder;
-        $uses = $finder->find($body, static fn (Node $node): bool => $node instanceof Variable && $node->name === $name);
-        $keyed = $finder->find($body, static fn (Node $node): bool => $node instanceof ArrayDimFetch && $node->var instanceof Variable
-            && $node->var->name === $name && ($node->dim instanceof String_ || $node->dim instanceof Int_));
-        $counted = $finder->find($body, static fn (Node $node): bool => $node instanceof FuncCall && $node->name instanceof Name
-            && in_array($node->name->toLowerString(), self::READS_NO_VALUE, true)
-            && array_any($node->getArgs(), static fn (Arg $passed): bool => $passed->value instanceof Variable && $passed->value->name === $name));
-        $written = $finder->findFirst($body, static fn (Node $node): bool => ($node instanceof Assign || $node instanceof AssignOp
-            || $node instanceof AssignRef || $node instanceof Unset_) && VariableWrites::rootVariable($node instanceof Unset_ ? $node->vars[0] : $node->var) === $name);
-
-        $keys = [];
-
-        foreach ($keyed as $fetch) {
-            $keys[] = $fetch instanceof ArrayDimFetch && ($fetch->dim instanceof String_ || $fetch->dim instanceof Int_) ? (string) $fetch->dim->value : '';
-        }
-
-        return $written === null && count($uses) === count($keyed) + count($counted) ? array_values(array_unique($keys)) : null;
-    }
-
-    /**
-     * The method of the class a `$this->`, `self::`, `static::` or `parent::` call names; null for any other call.
-     */
-    private function ownMethod(CallLike $call): ?ReflectionMethod
-    {
-        $declaring = $this->analysisScope()->declaringClass;
-        $own = ($call instanceof MethodCall && $call->var instanceof Variable && $call->var->name === 'this')
-            || ($call instanceof StaticCall && $call->class instanceof Name && $call->class->isSpecialClassName());
-        $name = ($call instanceof MethodCall || $call instanceof StaticCall) && $call->name instanceof Identifier ? $call->name->toString() : null;
-
-        return $own && $name !== null && $declaring->hasMethod($name) ? $declaring->getMethod($name) : null;
     }
 }

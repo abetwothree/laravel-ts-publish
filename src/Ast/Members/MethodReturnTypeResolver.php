@@ -7,7 +7,6 @@ namespace AbeTwoThree\LaravelTsPublish\Ast\Members;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisMemo;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\DeclaredArms;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\DroppedUnionArms;
-use AbeTwoThree\LaravelTsPublish\Ast\Analysis\MethodAnalysis;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\Reading;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\RuntimeClass;
 use AbeTwoThree\LaravelTsPublish\Ast\AstEngine;
@@ -245,8 +244,7 @@ final class MethodReturnTypeResolver
         $runs = $runtime?->class->getName() ?? $class;
 
         try {
-            // Published open, the shape admits a write its walks could not read to a key it does not name.
-            $analysis = DroppedUnionArms::unreadStanding(fn (): MethodAnalysis => resolve(AstEngine::class)->analyzeMethod(
+            $analysis = resolve(AstEngine::class)->analyzeMethod(
                 $class,
                 $methodName,
                 $backing ?? (is_a($runs, Model::class, true) ? $runs : null),
@@ -255,8 +253,7 @@ final class MethodReturnTypeResolver
                 readsCall: true,
                 runtime: $runtime,
                 reading: $reading,
-            ), static fn (MethodAnalysis $analysis, array $reach): bool => $analysis->properties !== []
-                && ! ($reach['open'] && $analysis->holdsUnreadKeys));
+            );
         } finally {
             $memo->leave($key);
         }

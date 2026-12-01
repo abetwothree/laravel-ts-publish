@@ -16,13 +16,9 @@ use PhpParser\Node;
 use PhpParser\Node\ArrayItem;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\Array_;
-use PhpParser\Node\Expr\Closure as ClosureExpr;
 use PhpParser\Node\Expr\Variable;
 use PhpParser\Node\Scalar\Int_;
 use PhpParser\Node\Scalar\String_;
-use PhpParser\Node\Stmt;
-use PhpParser\Node\Stmt\Catch_;
-use PhpParser\Node\Stmt\Foreach_;
 use PhpParser\NodeTraverser;
 use PhpParser\NodeVisitor\CloningVisitor;
 use PhpParser\NodeVisitorAbstract;
@@ -62,16 +58,11 @@ use WeakMap;
  * @phpstan-type DropWarning array{0: string, 1: Expr|null, 2?: string}
  * @phpstan-type Drop array{0: Node, 1: string, 2: list<DropWarning>, 3?: string}
  * @phpstan-type JoinedDrops array{atJoins: int, covered: int}
- * @phpstan-type UnreadReach array{keys: list<string>|null, open: bool, listed: bool, arms: list<string>|null}
- * @phpstan-type SeededWrites array{list<array{Node, string|null}>, list<Node>}
  *
  * @internal
  */
 final class DroppedUnionArms
 {
-    /** The sites of the warnings of writes a walk could not read, which a read publishing no closed shape withdraws. */
-    private const array UNREAD_SITES = ['unread-write', 'unnamed-key', 'unnamed-seed'];
-
     /** What each placeholder a drop can leave publishes, as the warning words it. */
     private const array PLACEHOLDERS = [
         'null' => '`null`, as if it were always null',
@@ -126,19 +117,6 @@ final class DroppedUnionArms
     /** @var array<int, true> each gap a drop beside a typed union it warns of left, which a variant arm reads past */
     private static array $besideTyped = [];
 
-    /**
-     * @var array<string, UnreadReach> by once-key, the top-level keys each warning of a write a walk could not read
-     *                                 reaches (null where any), whether a shape published open admits it there, and
-     *                                 whether the walk's values listed together do
-     */
-    private static array $unreadReach = [];
-
-    /**
-     * @var array<string, SeededWrites> by subject and passed type, the writes and references a local's walk read past,
-     *                                  passed to a method of the class whose walk warns of them
-     */
-    private static array $seeded = [];
-
     /** How many extent() reads are under way. */
     private static int $extents = 0;
 
@@ -174,30 +152,6 @@ final class DroppedUnionArms
         self::$extents = 0;
         self::$emitted = [];
         self::$besideTyped = [];
-        self::$unreadReach = [];
-        self::$seeded = [];
-    }
-
-    /**
-     * Hold the writes a local's walk could not read, and the references it read past, for the walk of the method
-     * parameter its value seeds, which warns of them where what the method publishes may not admit them.
-     *
-     * @param  list<array{Node, string|null}>  $missed
-     * @param  list<Node>  $references
-     */
-    public static function passSeed(AnalysisScope $scope, string $type, array $missed, array $references): void
-    {
-        self::$seeded[$scope->subjectReflection->getName()."\0".$type] = [$missed, $references];
-    }
-
-    /**
-     * The writes and references a local passed as $type held for the parameter walk it seeds (passSeed()).
-     *
-     * @return SeededWrites
-     */
-    public static function seededWrites(AnalysisScope $scope, string $type): array
-    {
-        return self::$seeded[$scope->subjectReflection->getName()."\0".$type] ?? [[], []];
     }
 
     /**
@@ -460,55 +414,6 @@ final class DroppedUnionArms
         self::hold($id, $message, null, $subject, $onceKey, self::logged($subject, $message, null, $onceKey, $id));
 
         return $id;
-    }
-
-    /**
-     * Warn, once per write, that the array a local holds was written where the walk over its writes could not read it,
-     * so the type published from that walk may not admit every value: a write, or with $reference a reference another
-     * name may write the array through. The walk's reading stands as it is, the write left out of it.
-     *
-     * @param  UnreadReach  $reach  the keys it reaches, which unreadStanding() asks of
-     */
-    public static function unreadWrite(AnalysisScope $scope, Node $write, string $var, bool $reference, array $reach): void
-    {
-        $how = $reference ? 'through' : 'by';
-        $fix = $reference ? 'Build the array without a reference to it' : 'Write each key in a statement of its own';
-        $message = sprintf(
-            '`$%s` may be written on line %d %s `%s`, which could not be read, so its published type may not admit '
-            .'every value it sends. %s, or declare the array\'s shape with a `@var` or `@return` docblock.',
-            $var, $write->getStartLine(), $how, self::spelledWrite($write, $var), $fix,
-        );
-        self::unreadWarning($scope, 'unread-write', $write, $message, $reach);
-    }
-
-    /**
-     * Warn, once per item, that an array literal a local is assigned holds an item under a key no literal names,
-     * which the walk over the local's writes leaves out.
-     */
-    public static function unnamedKey(AnalysisScope $scope, ArrayItem $item, string $var): void
-    {
-        $message = sprintf(
-            '`$%s` is given a key no literal names on line %d by `%s`, so its published type may not admit every '
-            .'value it sends. Key each item with a string or int literal, or declare the array\'s shape with a `@var` '
-            .'or `@return` docblock.',
-            $var, $item->getStartLine(), self::spelledWrite($item, $var),
-        );
-        self::unreadWarning($scope, 'unnamed-key', $item, $message, ['keys' => null, 'open' => true, 'listed' => false, 'arms' => null]);
-    }
-
-    /**
-     * Warn, once per variable, that the array a parameter's caller passes holds an item its reader left out, which the
-     * walk over the parameter's writes then starts without.
-     */
-    public static function unnamedSeed(AnalysisScope $scope, Variable $at): void
-    {
-        $message = sprintf(
-            '`%s` on line %d starts from an array passed with an item no literal key names, so its published type may '
-            .'not admit every value it sends. Key each item passed with a string or int literal, or declare the '
-            .'array\'s shape with a `@var` or `@return` docblock.',
-            self::spelled($at), $at->getStartLine(),
-        );
-        self::unreadWarning($scope, 'unnamed-seed', $at, $message, ['keys' => null, 'open' => true, 'listed' => false, 'arms' => null]);
     }
 
     /**
@@ -776,7 +681,7 @@ final class DroppedUnionArms
      * @template TRead
      *
      * @param  Closure(): TRead  $read
-     * @param  Closure(TRead, Expr|null, string|null): bool  $kept  asked too with the warning's once-key, if any
+     * @param  Closure(TRead, Expr|null): bool  $kept
      * @return TRead
      */
     public static function replaceable(Closure $read, Closure $kept): mixed
@@ -794,7 +699,7 @@ final class DroppedUnionArms
         $held = array_pop(self::$held) ?? [];
 
         foreach ($held as $warning) {
-            if (! $kept($value, $warning['arm'] ?? null, $warning['onceKey'] ?? null)) {
+            if (! $kept($value, $warning['arm'] ?? null)) {
                 self::settle([$warning]);
             } elseif (isset($warning['gap'])) {
                 self::holdInRead($warning);
@@ -832,24 +737,6 @@ final class DroppedUnionArms
         }
 
         return $value;
-    }
-
-    /**
-     * Run a read whose warnings of writes a walk could not read stand only where $stands says the value it returns
-     * publishes, at the keys the write reaches, a type that may not admit it; every other warning stands as
-     * replaceable() keeps it.
-     *
-     * @template TRead
-     *
-     * @param  Closure(): TRead  $read
-     * @param  Closure(TRead, UnreadReach): bool  $stands
-     * @return TRead
-     */
-    public static function unreadStanding(Closure $read, Closure $stands): mixed
-    {
-        return self::replaceable($read, static fn (mixed $value, ?Expr $arm, ?string $onceKey): bool => $onceKey === null
-            || ! in_array(explode("\0", $onceKey)[1] ?? '', self::UNREAD_SITES, true)
-            || $stands($value, self::$unreadReach[$onceKey] ?? ['keys' => null, 'open' => false, 'listed' => false, 'arms' => null]));
     }
 
     /**
@@ -976,39 +863,6 @@ final class DroppedUnionArms
 
         // Only an alias, or a string holding `$@`, prints `$@`, so the copy is made only then.
         return $at instanceof Expr && str_contains($printed, '$@') ? self::printed(self::unaliased($at)) : $printed;
-    }
-
-    /**
-     * A write as unreadWrite() names it, on one line: an expression or an array item as spelled() names it, a closure
-     * by the `use` it binds the local with, and a statement by its head.
-     */
-    private static function spelledWrite(Node $write, string $var): string
-    {
-        $spelled = match (true) {
-            $write instanceof ClosureExpr => 'use (&$'.$var.')',
-            $write instanceof Expr => self::spelled($write),
-            $write instanceof ArrayItem => substr(self::spelled(new Array_([$write])), 1, -1),
-            $write instanceof Foreach_ => 'foreach ('.self::spelled($write->expr).' as …)',
-            $write instanceof Catch_ => 'catch (…)',
-            $write instanceof Stmt => rtrim(new Standard()->prettyPrint([$write]), ';'),
-            default => self::spelled($write),
-        };
-
-        return (string) preg_replace('/\s+/', ' ', $spelled);
-    }
-
-    /**
-     * Raise a warning of a write the walk could not read once per subject, site and write, held where a read under
-     * way may still be thrown away.
-     *
-     * @param  UnreadReach  $reach  the keys it reaches, which unreadStanding() asks of
-     */
-    private static function unreadWarning(AnalysisScope $scope, string $site, Node $at, string $message, array $reach): void
-    {
-        $subject = $scope->subjectReflection->getName();
-        $onceKey = implode("\0", [$subject, $site, self::place($at)]);
-        self::$unreadReach[$onceKey] = $reach;
-        self::warn($subject, $message, null, $onceKey, self::logged($subject, $message, null, $onceKey, null));
     }
 
     /**

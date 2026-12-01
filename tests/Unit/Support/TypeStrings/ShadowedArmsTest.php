@@ -111,18 +111,3 @@ test('printed() spells a path as a warning names it', function (array $path, str
     'a list\'s element' => [[null], '[]'],
     'a key of a list\'s element' => [['rows', null, 'k'], 'rows[].k'],
 ]);
-
-it('admits a value arm by arm, element by element and key by key, and no literal or open shape by widening', function (string $to, string $from, bool $admits) {
-    expect(ShadowedArms::admits($to, $from))->toBe($admits);
-})->with([
-    'the same type' => ['number', 'number', true],
-    'an arm of a union' => ['number | string', 'number', true],
-    'each arm of a union' => ['number | string', 'string | number', true],
-    'a list by its element' => ['(number | string)[]', 'number[]', true],
-    'an object key by key' => ['{ a: number; k?: string }', '{ a: number }', true],
-    'an object missing a required key' => ['{ a: number; k: string }', '{ a: number }', false],
-    'a key of another type' => ['{ a: number }', '{ a: string }', false],
-    'a literal, not widened' => ['string', "'q'", false],
-    'an object beside an index signature' => ['{ x: number; [key: string]: unknown }', '{ x: number }', false],
-    'a list into a Record' => ['Record<number, string>', 'string[]', false],
-]);
