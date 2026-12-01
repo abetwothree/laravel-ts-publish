@@ -229,8 +229,9 @@ the engine cannot type, or where a callback holds the render call.
 A local read inside the block that writes it, as `if (…) { $m['k'] = …; return ['row' => $m]; }`, reads the writes
 on its path into that block. It keeps the reading it had where a condition, loop head or case evaluated first may write
 the local, where a loop body or case reaches the read with no whole write of its own, or a `catch`, `finally` or bare
-block holds it. In a block that always exits, past a write the walk cannot read, a value read of the local, or of a
-local written from it, keeps the value from before the block, without that write, while a copy or a key written there
+block holds it. In a block that always exits, past a write the walk cannot read, such as a key written from another
+local holding a key of it, a value read of the local, or of a local written from it, keeps the value from before the
+block, without that write, while a copy or a key written there
 from any value naming the local, directly or through a local written from it, reads `unknown` or holds that value as
 `unknown`. Where that walk holds a value the engine cannot type, the read keeps the reading it had too,
 `unknown`

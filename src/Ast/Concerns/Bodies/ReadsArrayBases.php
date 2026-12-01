@@ -140,7 +140,7 @@ trait ReadsArrayBases
     {
         $seen = [];
 
-        return $this->mentionsUnreadBase($expr, $body, $own, $seen);
+        return $this->mentionsUnreadBase($expr, $body, $own, $seen, false);
     }
 
     /**
@@ -180,15 +180,24 @@ trait ReadsArrayBases
      *
      * @param  array<Node\Stmt>  $body  the body holding the read
      * @param  array<int, true>  $seen  the reads already followed, by node id
+     * @param  bool  $followed  whether the value is a write an alias's read spells
      */
-    private function mentionsUnreadBase(Expr $expr, array $body, ?string $own, array &$seen): bool
+    private function mentionsUnreadBase(Expr $expr, array $body, ?string $own, array &$seen, bool $followed): bool
     {
-        return new NodeFinder()->findFirst($expr, function (Node $node) use ($body, $own, &$seen): bool {
+        return new NodeFinder()->findFirst($expr, function (Node $node) use ($body, $own, &$seen, $followed): bool {
             if (! $node instanceof Variable || ! is_string($node->name) || isset($seen[spl_object_id($node)])) {
                 return false;
             }
 
             $seen[spl_object_id($node)] = true;
+
+            $scope = $this->analysisScope();
+
+            // A read an alias spells of a local whose value walk is under way cannot walk again, so it takes the
+            // value from before the block's writes.
+            if ($followed && isset($scope->resolvingLocalVars[$node->name]) && $scope->walksFirst($node)) {
+                return true;
+            }
 
             if ($node->name === $own || $node->name === 'this') {
                 return false;
@@ -198,8 +207,8 @@ trait ReadsArrayBases
                 return true;
             }
 
-            foreach ($this->spelledWrites($node, $this->analysisScope()) ?? [] as $write) {
-                if ($this->mentionsUnreadBase($write, $body, $own, $seen)) {
+            foreach ($this->spelledWrites($node, $scope) ?? [] as $write) {
+                if ($this->mentionsUnreadBase($write, $body, $own, $seen, true)) {
                     return true;
                 }
             }

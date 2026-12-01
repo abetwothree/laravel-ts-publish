@@ -1401,6 +1401,18 @@ test('a copy built from any value that mentions a local the walk declines reads 
     ]);
 });
 
+// The value read of `$m` walks it, so the other local's read of `$m['a']` cannot walk again and takes the value from
+// before the block: the walk declines to the reading it had. A copy's walk reads that local through a walk of its own.
+test('a key written from a local holding a key of the walked local declines a value read, not a copy', function () {
+    expect(exitingBlockReadMembers())->toMatchArray([
+        'own_alias_key_write' => '{ early?: { a: number }; late?: { a: number } }',
+        'own_alias_then_copy' => '{ row?: { a: string; b: string; c: number }; late?: { a: number } }',
+    ])->and(exitingBlockReadSent(true))->toMatchArray([
+        'own_alias_key_write' => ['early' => ['a' => 'str', 'b' => 'str']],
+        'own_alias_then_copy' => ['row' => ['a' => 'str', 'b' => 'str', 'c' => 3]],
+    ]);
+});
+
 // The block replaces `a` with a value of no known type, so `unknown` is its true type there (ratified for B5).
 test('a key a block that always exits overwrites with an untyped value reads unknown there', function () {
     expect(exitingBlockReadMembers())->toMatchArray([

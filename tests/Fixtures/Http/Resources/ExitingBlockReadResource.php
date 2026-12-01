@@ -55,6 +55,8 @@ class ExitingBlockReadResource extends JsonResource
             'alias_whole_key_read_copy' => [...$this->aliasWholeKeyReadCopy()],
             'alias_key_write_value' => [...$this->aliasKeyWriteValue()],
             'rebound_alias_copy' => [...$this->reboundAliasCopy()],
+            'own_alias_key_write' => [...$this->ownAliasKeyWrite()],
+            'own_alias_then_copy' => [...$this->ownAliasThenCopy()],
         ];
     }
 
@@ -759,6 +761,48 @@ class ExitingBlockReadResource extends JsonResource
             $b = $a;
             $a = 0;
             $copy = ['k' => [$a, $b]];
+            $copy['c'] = 3;
+
+            return ['row' => $copy];
+        }
+
+        return ['late' => $m];
+    }
+
+    /**
+     * A key written in the block from another local holding a key of the local, past that key's own write.
+     *
+     * @return array<string, mixed>
+     */
+    private function ownAliasKeyWrite(): array
+    {
+        $m = ['a' => 1];
+
+        if ($this->resource->flag) {
+            $m['a'] = 'str';
+            $a = $m['a'];
+            $m['b'] = $a;
+
+            return ['early' => $m];
+        }
+
+        return ['late' => $m];
+    }
+
+    /**
+     * The same, the local then copied.
+     *
+     * @return array<string, mixed>
+     */
+    private function ownAliasThenCopy(): array
+    {
+        $m = ['a' => 1];
+
+        if ($this->resource->flag) {
+            $m['a'] = 'str';
+            $a = $m['a'];
+            $m['b'] = $a;
+            $copy = $m;
             $copy['c'] = 3;
 
             return ['row' => $copy];
