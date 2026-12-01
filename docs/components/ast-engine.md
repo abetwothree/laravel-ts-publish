@@ -1022,7 +1022,8 @@ could not read, reference it read past, or item of a literal or of a seed's argu
 (`ReadsReturnedVariables::warnUnreadWrites()`). They go through the same log, so a read thrown away withdraws them and a
 reused answer raises them again, and they record no arm and count nothing. Each carries the keys it reaches
 (`UnreadReach`); `unreadStanding()` keeps it only where the read publishing the walk publishes those keys, as a key read
-of its key or a whole read does, and drops one a shape published open admits.
+of its key or a whole read does, and drops one a shape published open admits. A local passed to a method of the class
+hands its writes to that method's walk of the parameter (`passSeed()`), which warns of them as it publishes them.
 
 `DroppedUnionArmsAuditTest` fails on a workbench arm missing from
 `tests/Unit/Ast/Fixtures/dropped-union-arms-baseline.php`, and on a baseline entry the corpus no longer drops. It also
