@@ -126,6 +126,9 @@ trait ReadsReturnedVariables
     /** @var list<WalkFrame> each walk under way, innermost last */
     private array $walkFrames = [];
 
+    /** @var list<array<Node\Stmt>> the body of each walk to one read inside a block under way, innermost last */
+    private array $blockWalkBodies = [];
+
     /**
      * The analysis of a whole-array write's value, or null for an expression the host does not read.
      */
@@ -249,10 +252,13 @@ trait ReadsReturnedVariables
         }
 
         $keeps = null;
-        $branch = DroppedUnionArms::provisional($walk, function (?MethodAnalysis $branch) use (&$keeps, $read, $stmts): bool {
-            return $keeps ??= $branch !== null && $branch->readsCompletely && $branch->properties !== []
-                && (! $this->untypedOnPath($branch) || $this->readsApart($read, $branch, $stmts));
-        });
+        $branch = DroppedUnionArms::provisional(
+            fn (): ?MethodAnalysis => $this->walkingToBlockRead($stmts, $walk),
+            function (?MethodAnalysis $branch) use (&$keeps, $read, $stmts): bool {
+                return $keeps ??= $branch !== null && $branch->readsCompletely && $branch->properties !== []
+                    && (! $this->untypedOnPath($branch) || $this->readsApart($read, $branch, $stmts));
+            },
+        );
 
         return $keeps === true ? $this->inlineValue($branch, mayBeEmpty: true) : null;
     }
@@ -317,7 +323,7 @@ trait ReadsReturnedVariables
         $stands = fn (?MethodAnalysis $branch): bool => $branch !== null && $this->selfReadsMissed === $missed;
         $keeps = null;
         $branch = $plain !== null ? $walk() : DroppedUnionArms::provisional(
-            $walk,
+            fn (): ?MethodAnalysis => $this->walkingToBlockRead($stmts, $walk),
             function (?MethodAnalysis $branch) use (&$keeps, $stands, $keepsUntypedKeys): bool {
                 return $keeps ??= $stands($branch) && $this->keepsBlockKeys($branch, $keepsUntypedKeys);
             },
@@ -602,6 +608,20 @@ trait ReadsReturnedVariables
     }
 
     /**
+     * The body of the walk under way to one read inside a block, a road develop never read, where it holds a node.
+     *
+     * @return array<Node\Stmt>|null
+     */
+    protected function blockReadBody(Node $node): ?array
+    {
+        $body = $this->blockWalkBodies === [] ? [] : $this->blockWalkBodies[array_key_last($this->blockWalkBodies)];
+
+        $holds = array_any($body, static fn (Node\Stmt $stmt): bool => StatementBlocks::encloses($stmt, $node));
+
+        return $holds ? $body : null;
+    }
+
+    /**
      * The string, int or class-constant literal a local holds at a read that sees its one write, so a key write or an
      * unset() through that local names its key; null for any other read.
      */
@@ -828,6 +848,26 @@ trait ReadsReturnedVariables
         $walked = $this->fromLastReplacement($path, $varName, readsBefore: true);
 
         return VariableWrites::walkReadsEvery($stmts, $varName, $this->analysisScope(), $walked) ? $path : null;
+    }
+
+    /**
+     * Run a walk to one read inside a block of a body, marked for blockReadBody().
+     *
+     * @template TRead
+     *
+     * @param  array<Node\Stmt>  $stmts  the body holding the read
+     * @param  Closure(): TRead  $walk
+     * @return TRead
+     */
+    private function walkingToBlockRead(array $stmts, Closure $walk): mixed
+    {
+        $this->blockWalkBodies[] = $stmts;
+
+        try {
+            return $walk();
+        } finally {
+            array_pop($this->blockWalkBodies);
+        }
     }
 
     /**

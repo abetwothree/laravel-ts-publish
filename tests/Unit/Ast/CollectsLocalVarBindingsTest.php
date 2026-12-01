@@ -502,6 +502,7 @@ it('records a local assigned whole and built by keys, but one a binding holds or
     'a literal written whole in a block that always exits' => ['$a = ["k" => 1]; if ($c) { if ($d) { $a = ["j" => 2]; } return $a; }', ['a']],
     'another value written whole in such a block' => ['$a = ["k" => 1]; if ($c) { if ($d) { $a = $this->author; } return $a; }', []],
     'a literal written whole in a block that goes on' => ['$a = ["k" => 1]; if ($c) { $a = ["j" => 2]; }', []],
+    'a literal local passed by reference in such a block' => ['$a = ["k" => 1]; if ($c) { $this->fillInstance($a); return $a; }', ['a']],
     'a literal written whole in such a block before any top-level write' => ['if ($c) { if ($d) { $a = ["j" => 2]; } return $a; } $a = ["k" => 1];', []],
     'no whole write' => ['$a["k"] = 1;', []],
     'a reference' => ['$a = []; $r = &$a; $a["k"] = 1;', []],

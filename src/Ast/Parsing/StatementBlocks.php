@@ -82,6 +82,40 @@ final class StatementBlocks
     }
 
     /**
+     * Whether a node may run before a read in a body: it sits in a statement before the read's, or both share one
+     * whose head may run first, a loop body run again, or blocks other than two branches of one `if`.
+     *
+     * @param  array<Stmt>  $stmts  the body holding both
+     */
+    public static function mayRunBefore(array $stmts, Node $node, Node $read): bool
+    {
+        $holder = array_find($stmts, static fn (Stmt $stmt): bool => self::encloses($stmt, $node));
+        $reading = array_find($stmts, static fn (Stmt $stmt): bool => self::encloses($stmt, $read));
+
+        if ($holder === null || $reading === null || $holder !== $reading) {
+            return $holder !== null && $reading !== null && $holder->getStartFilePos() < $reading->getStartFilePos();
+        }
+
+        $blocks = self::inner($holder);
+        $blockOf = static fn (Node $inner): int|string|null => array_find_key(
+            $blocks,
+            static fn (array $block): bool => array_any(
+                $block,
+                static fn (Stmt $stmt): bool => self::encloses($stmt, $inner),
+            ),
+        );
+        $inNode = $blockOf($node);
+        $inRead = $blockOf($read);
+
+        return match (true) {
+            $inNode === null || $inRead === null => true,
+            $inNode !== $inRead => ! $holder instanceof If_,
+            default => $holder instanceof Foreach_ || $holder instanceof For_ || $holder instanceof While_
+                || $holder instanceof Do_ || self::mayRunBefore($blocks[$inNode], $node, $read),
+        };
+    }
+
+    /**
      * The value a body returns where its only statement is a `return` of one; null for any other body.
      *
      * @param  array<Stmt>  $stmts

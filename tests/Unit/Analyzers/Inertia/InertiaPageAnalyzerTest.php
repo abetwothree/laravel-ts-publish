@@ -522,6 +522,12 @@ it('reads a props local written in a block that renders it and exits', function 
     ]],
 ]);
 
+// A copy built past a key the walk cannot name declines with the walk, so its render publishes no props, as develop's.
+it('reads a props copy an exiting block builds past a key the walk cannot name as develop does', function () {
+    expect(pageData(PropsLocalController::class.'@exitingCopyRender')['pageType'])
+        ->toBe('Inertia.SharedData & { heading?: string }');
+});
+
 // The walk does not read a block in a loop body, so that render keeps the local's literal from before the block.
 it('reads a props local a loop\'s exiting block gives a key as the literal written before it', function () {
     expect(pageData(PropsLocalController::class.'@exitingLoopRender')['pageType'])

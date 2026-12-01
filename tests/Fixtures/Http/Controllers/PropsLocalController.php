@@ -693,6 +693,22 @@ class PropsLocalController
         return Inertia::render('PropsLocal/LoopElseUnset', ['heading' => 'y']);
     }
 
+    /** Renders a copy a block that exits builds past a key the walk cannot name. */
+    public function exitingCopyRender(Request $request): Response
+    {
+        $props = ['heading' => 'x'];
+
+        if ($request->boolean('x')) {
+            $props[$request->string('k')->toString()] = 1;
+            $copy = $props;
+            $copy['n'] = 1;
+
+            return Inertia::render('PropsLocal/ExitingCopyRender', $copy);
+        }
+
+        return Inertia::render('PropsLocal/ExitingCopyRender', $props);
+    }
+
     /** Renders a local a loop's block gives a key and exits with, a path the walk does not read. */
     public function exitingLoopRender(Request $request): Response
     {

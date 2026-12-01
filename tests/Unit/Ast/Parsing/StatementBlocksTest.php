@@ -121,3 +121,32 @@ it('declines a block kind it does not enter, or a statement on the path it does 
     'a static on the path' => ['if ($f) { static $s = 1; $m = ["a" => $s]; return ["row" => $m]; }'],
     'a read inside the statement that writes the local' => ['if ($f) { $m = ["a" => 1]; $m["b"] = ["row" => $m]; }'],
 ]);
+
+// A call of `f()` and the read of `$m` an item `'row' => $m` makes: only two branches of one `if` never both run.
+it('finds whether a node may run before a read', function (string $body, bool $before) {
+    /** @var list<Stmt> $stmts */
+    $stmts = new AstParser()->parseSource('<?php '.$body);
+    $finder = new NodeFinder;
+    $call = $finder->findFirst($stmts, static fn (Node $node): bool => $node instanceof Node\Expr\FuncCall
+        && $node->name instanceof Node\Name && $node->name->toString() === 'f');
+    $item = $finder->findFirst($stmts, static fn (Node $node): bool => $node instanceof ArrayItem
+        && $node->key instanceof String_ && $node->key->value === 'row');
+
+    if ($call === null || ! $item instanceof ArrayItem) {
+        throw new LogicException('The body calls no `f()` or reads no `row`.');
+    }
+
+    expect(StatementBlocks::mayRunBefore($stmts, $call, $item->value))->toBe($before);
+})->with([
+    'an earlier statement' => ['f($m); $x = [\'row\' => $m];', true],
+    'a later statement' => ['$x = [\'row\' => $m]; f($m);', false],
+    'an earlier statement in the same block' => ['if ($c) { f($m); $x = [\'row\' => $m]; }', true],
+    'a later statement in the same block' => ['if ($c) { $x = [\'row\' => $m]; f($m); }', false],
+    'a branch before the read' => ['if ($c) { f($m); } $x = [\'row\' => $m];', true],
+    'another branch of the same if' => ['if ($c) { f($m); } else { $x = [\'row\' => $m]; }', false],
+    'an elseif of the same if' => ['if ($c) { $x = [\'row\' => $m]; } elseif ($d) { f($m); }', false],
+    'the condition of the if holding the read' => ['if (f($m)) { $x = [\'row\' => $m]; }', true],
+    'a case a case falls through from' => ['switch ($c) { case 1: f($m); case 2: $x = [\'row\' => $m]; }', true],
+    'a try whose catch reads' => ['try { f($m); } catch (\Exception) { $x = [\'row\' => $m]; }', true],
+    'a loop body past the read' => ['foreach ($l as $i) { $x = [\'row\' => $m]; f($m); }', true],
+]);

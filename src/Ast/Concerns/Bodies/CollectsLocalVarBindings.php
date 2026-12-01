@@ -264,12 +264,9 @@ trait CollectsLocalVarBindings
     }
 
     /**
-     * Record each local the body assigns whole and builds through a key, an unset() of one or `+=`, with the body's
-     * statements, for a read no join binds to walk the writes before it. A name a binding holds, or a reference can
-     * write through, is left out.
-     *
-     * A local the body assigns only array literals, the first at its top level, counts as built where a later one lies
-     * in a block that always exits, so the reads in that block past it walk first.
+     * Record each local the body assigns whole and builds by key, unset() or `+=`, or assigns literals only, the first
+     * at its top level, then writes whole or by reference in a block that always exits, for a read no join binds to
+     * walk. A name a binding holds, or a reference can write through, is left out.
      *
      * @param  array<Node\Stmt>  $stmts
      * @param  NamedWrites  $writes  the body's writes that replace a variable
@@ -294,21 +291,24 @@ trait CollectsLocalVarBindings
             } elseif ($kind === VariableWrite::Replaces) {
                 $assigned[$name] = true;
                 $literal[$name] = ($literal[$name] ?? true) && $node instanceof Assign && $node->expr instanceof Array_;
-                $offset = $node->getStartFilePos();
-
-                if ($this->isStatementOf($stmts, $node)) {
-                    $topLevel[$name] = min($topLevel[$name] ?? PHP_INT_MAX, $offset);
-                } elseif ($exitingBlock !== null && $exitingBlock($node) !== null) {
-                    $exiting[$name] = min($exiting[$name] ?? PHP_INT_MAX, $offset);
-                }
             } elseif ($target instanceof ArrayDimFetch || $node instanceof AssignOp\Plus) {
                 $keyed[$name] = true;
+            }
+
+            $offset = $node->getStartFilePos();
+
+            if ($kind === VariableWrite::Replaces && $this->isStatementOf($stmts, $node)) {
+                $topLevel[$name] = min($topLevel[$name] ?? PHP_INT_MAX, $offset);
+            } elseif (($kind === VariableWrite::Replaces || $kind === VariableWrite::ByReference)
+                && $exitingBlock !== null && $exitingBlock($node) !== null
+            ) {
+                $exiting[$name] = min($exiting[$name] ?? PHP_INT_MAX, $offset);
             }
         }
 
         // Before its first top-level write a local may be unset, which the walk would read as `[]`.
         foreach ($exiting as $name => $offset) {
-            if ($literal[$name] && ($topLevel[$name] ?? PHP_INT_MAX) < $offset) {
+            if (($literal[$name] ?? false) && ($topLevel[$name] ?? PHP_INT_MAX) < $offset) {
                 $keyed[$name] = true;
             }
         }

@@ -7,11 +7,13 @@ namespace AbeTwoThree\LaravelTsPublish\Ast\Concerns\Bodies;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\DroppedUnionArms;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\MethodAnalysis;
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\VariableWrites;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Ops\ArrayUnion;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Ops\JoinOptions;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\BaseForm;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\BaseForms;
 use AbeTwoThree\LaravelTsPublish\Ast\Concerns\InspectsAstNodes;
+use AbeTwoThree\LaravelTsPublish\Ast\Parsing\StatementBlocks;
 use Closure;
 use PhpParser\Node;
 use PhpParser\Node\ArrayItem;
@@ -75,6 +77,13 @@ trait ReadsArrayBases
     ): ?MethodAnalysis;
 
     /**
+     * The body of the walk under way to one read inside a block, a road develop never read, where it holds a node.
+     *
+     * @return array<Node\Stmt>|null
+     */
+    abstract protected function blockReadBody(Node $node): ?array;
+
+    /**
      * The analysis of a whole array a method returns or builds a variable from: a literal, a local whose read sees one
      * write of a base, a `+` of bases, or a base the host reads; null for any other expression.
      *
@@ -82,7 +91,17 @@ trait ReadsArrayBases
      */
     protected function analyzeArrayExpression(Expr $expr, bool $topLevel = true): ?MethodAnalysis
     {
-        return $this->walkedBase($expr) ?? match ($this->baseForm($expr, $local)) {
+        $walks = $this->walksBase($expr);
+        $walked = $walks ? $this->walkedBase($expr) : null;
+        $body = $this->blockReadBody($expr);
+
+        // The write a base's read spells can miss a write before it, so a block read, which develop never typed, takes
+        // such a base, or a literal holding one whole, only as the walk reads it.
+        if ($body !== null && ($walks || $this->missesWrite($expr, $body) || $this->holdsUnreadBase($expr, $body))) {
+            return $walked;
+        }
+
+        return $walked ?? match ($this->baseForm($expr, $local)) {
             BaseForm::Literal => $expr instanceof Array_ ? $this->arrayLiteralAnalysis($expr, $topLevel) : null,
             BaseForm::Local => $local === null ? null : $this->analysisScope()->readingLocal(
                 $local[0],
@@ -110,8 +129,47 @@ trait ReadsArrayBases
     }
 
     /**
-     * The keys a local read past its write in a block that always exits holds there, as the walk reads them, since the
-     * write its read spells misses that write; null for any other read, and where the walk declines.
+     * Whether a base is a key-built local read past its write in a block that always exits, which only the walk reads.
+     */
+    private function walksBase(Expr $expr): bool
+    {
+        $scope = $this->analysisScope();
+
+        return $expr instanceof Variable && is_string($expr->name) && ! isset($scope->readingLocals[$expr->name])
+            && $scope->walksFirst($expr) && isset($scope->keyBuiltLocals[$expr->name]);
+    }
+
+    /**
+     * Whether a write no scan records, such as a call the engine cannot name passing the local, may run before a read.
+     *
+     * @param  array<Node\Stmt>  $body  the body holding the read
+     */
+    private function missesWrite(Expr $expr, array $body): bool
+    {
+        return $expr instanceof Variable && is_string($expr->name) && array_any(
+            VariableWrites::unreadWrites($body, $expr->name, $this->analysisScope())['unseen'],
+            static fn (Node $write): bool => StatementBlocks::mayRunBefore($body, $write, $expr),
+        );
+    }
+
+    /**
+     * Whether a literal, or one nested in it, holds whole a local the walk declines where walksBase() admits it, or one
+     * missesWrite() finds, as a spread or a key's value.
+     *
+     * @param  array<Node\Stmt>  $body  the body holding the read
+     */
+    private function holdsUnreadBase(Expr $expr, array $body): bool
+    {
+        return $expr instanceof Array_ && array_any(
+            $expr->items,
+            fn (ArrayItem $item): bool => $this->holdsUnreadBase($item->value, $body)
+                || ($this->walksBase($item->value) && $this->walkedBase($item->value) === null)
+                || $this->missesWrite($item->value, $body),
+        );
+    }
+
+    /**
+     * The keys a local holds where walksBase() admits its read, as the walk reads them; null where the walk declines.
      *
      * @return TAnalysis|null
      */
@@ -119,9 +177,7 @@ trait ReadsArrayBases
     {
         $scope = $this->analysisScope();
 
-        if (! $expr instanceof Variable || ! is_string($expr->name) || isset($scope->readingLocals[$expr->name])
-            || ! $scope->walksFirst($expr) || ! isset($scope->keyBuiltLocals[$expr->name])
-        ) {
+        if (! $expr instanceof Variable || ! is_string($expr->name) || ! isset($scope->keyBuiltLocals[$expr->name])) {
             return null;
         }
 

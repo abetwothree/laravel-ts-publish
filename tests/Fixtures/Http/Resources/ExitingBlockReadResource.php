@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources;
 
+use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use RuntimeException;
@@ -32,6 +33,14 @@ class ExitingBlockReadResource extends JsonResource
             'two_blocks_one_statement' => [...$this->twoBlocksOneStatement()],
             'loop_exit' => [...$this->loopExit()],
             'unnamed_key_copy' => [...$this->unnamedKeyCopy()],
+            'spread_copy' => [...$this->spreadCopy()],
+            'nested_copy' => [...$this->nestedCopy()],
+            'filled_copy' => [...$this->filledCopy()],
+            'unresolved_filled_copy' => [...$this->unresolvedFilledCopy()],
+            'whole_return_copy' => $this->wholeReturnCopy(),
+            'other_branch_fill_copy' => [...$this->otherBranchFillCopy()],
+            'untyped_overwrite' => [...$this->untypedOverwrite()],
+            'untyped_overwrite_beside' => [...$this->untypedOverwriteBeside()],
         ];
     }
 
@@ -268,7 +277,7 @@ class ExitingBlockReadResource extends JsonResource
     }
 
     /**
-     * A copy built in the block past a key the walk cannot name, so its base is the local as it was before the block.
+     * A copy built in the block past a key the walk cannot name, whose base the walk declines.
      *
      * @return array<string, mixed>
      */
@@ -285,5 +294,188 @@ class ExitingBlockReadResource extends JsonResource
         }
 
         return ['late' => $m];
+    }
+
+    /**
+     * The same, the copy spreading the local.
+     *
+     * @return array<string, mixed>
+     */
+    private function spreadCopy(): array
+    {
+        $m = ['a' => 1];
+
+        if ($this->resource->flag) {
+            $m[$this->resource->pick] = 2;
+            $copy = [...$m];
+            $copy['c'] = 3;
+
+            return ['row' => $copy];
+        }
+
+        return ['late' => $m];
+    }
+
+    /**
+     * The same, the copy holding the local under a key.
+     *
+     * @return array<string, mixed>
+     */
+    private function nestedCopy(): array
+    {
+        $m = ['a' => 1];
+
+        if ($this->resource->flag) {
+            $m[$this->resource->pick] = 2;
+            $copy = ['k' => $m];
+            $copy['c'] = 3;
+
+            return ['row' => $copy];
+        }
+
+        return ['late' => $m];
+    }
+
+    /**
+     * A copy built in the block past a by-reference fill of the local.
+     *
+     * @return array<string, mixed>
+     */
+    private function filledCopy(): array
+    {
+        $m = ['a' => 1];
+
+        if ($this->resource->flag) {
+            $this->fill($m);
+            $copy = $m;
+            $copy['c'] = 3;
+
+            return ['row' => $copy];
+        }
+
+        return ['late' => $m];
+    }
+
+    /**
+     * The same, through a callee the engine cannot name.
+     *
+     * @return array<string, mixed>
+     */
+    private function unresolvedFilledCopy(): array
+    {
+        $m = ['a' => 1];
+
+        if ($this->resource->flag) {
+            $fill = $this->filler();
+            $fill($m);
+            $copy = $m;
+            $copy['c'] = 3;
+
+            return ['row' => $copy];
+        }
+
+        return ['late' => $m];
+    }
+
+    /**
+     * A copy built in the block past a key the walk cannot name and returned whole, which develop read by the whole body.
+     *
+     * @return array<string, mixed>
+     */
+    private function wholeReturnCopy(): array
+    {
+        $m = ['a' => 1];
+
+        if ($this->resource->flag) {
+            $m[$this->resource->pick] = 2;
+            $copy = $m;
+            $copy['c'] = 3;
+
+            return $copy;
+        }
+
+        return ['late' => 1];
+    }
+
+    /**
+     * A copy built in one branch of the block, the fill through a callee the engine cannot name in the other.
+     *
+     * @return array<string, mixed>
+     */
+    private function otherBranchFillCopy(): array
+    {
+        $m = ['a' => 1];
+
+        if ($this->resource->flag) {
+            if ($this->resource->pick === 'x') {
+                $fill = $this->filler();
+                $fill($m);
+            } else {
+                $copy = $m;
+                $copy['c'] = 3;
+
+                return ['row' => $copy];
+            }
+
+            return ['filled' => 1];
+        }
+
+        return ['late' => $m];
+    }
+
+    /**
+     * A typed key the block overwrites with an untyped value.
+     *
+     * @return array<string, mixed>
+     */
+    private function untypedOverwrite(): array
+    {
+        $m = ['a' => 1];
+
+        if ($this->resource->flag) {
+            $m['a'] = json_decode($this->resource->title);
+
+            return ['early' => $m];
+        }
+
+        return ['late' => $m];
+    }
+
+    /**
+     * The same, beside a key the block keeps.
+     *
+     * @return array<string, mixed>
+     */
+    private function untypedOverwriteBeside(): array
+    {
+        $m = ['a' => 1, 'z' => 'q'];
+
+        if ($this->resource->flag) {
+            $m['a'] = json_decode($this->resource->title);
+
+            return ['early' => $m];
+        }
+
+        return ['late' => $m];
+    }
+
+    /**
+     * Give a local a key through a reference.
+     *
+     * @param  array<string, mixed>  $m
+     */
+    private function fill(array &$m): void
+    {
+        $m['k'] = 3;
+    }
+
+    /**
+     * A closure that gives a local a key through a reference.
+     */
+    private function filler(): Closure
+    {
+        return static function (array &$m): void {
+            $m['k'] = 3;
+        };
     }
 }

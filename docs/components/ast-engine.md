@@ -599,9 +599,11 @@ callable (`HeldCallables::mayHold()`, a variable it cannot follow counted) leave
 object reads apart. A member read leaves out a joined `null`, as it does a ternary's `null` arm, and a write naming no
 class beside a value that names one (`ReceiverClassResolver::fromGap()`), which warns where it publishes a type and no
 rule types the write. A write in a block that always exits reaches no read past it; inside that block, past the
-statement holding it, a key-built local's value read, render props and a copy's base walk first
-(`AnalysisScope::$walkFirstSpans`), and take the join's value only where the walk declines. Any other write leaves the
-name unbound until its next top-level `$x = …;`, and a name a reference can write through is never joined. A parameter
+statement holding it, a key-built local's value read and render props walk first (`AnalysisScope::$walkFirstSpans`),
+and take the join's value only where the walk declines. A walk to a read in a block takes a base there, or a literal
+holding it whole, as the walk reads it alone, declining with it, as for a base a call the engine cannot name may write
+first. Any other write leaves the name unbound until its next top-level `$x = …;`, and a name a reference can write
+through is never joined. A parameter
 takes the same walk from its own binding, for values only, and walks each block a statement holds too, so a read there
 past the block's own `$x = …;` takes that value: an `if` branch starts from what the name held before the statement, a
 loop body or a `switch` case also from every value the statement writes. Its own `$x = …;` replaces the value it binds,
