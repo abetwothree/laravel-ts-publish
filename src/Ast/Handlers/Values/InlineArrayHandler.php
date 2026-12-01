@@ -720,27 +720,9 @@ final class InlineArrayHandler implements ExpressionHandler
         $result = new InlineObjectResult()->of($analysis, $analysis->spreadArms());
 
         // The object names only the keys written as a string or an int, so array_keys() may find others in it.
-        if (array_all($array->items, static fn (ArrayItem $item): bool => ! $item->unpack && ($item->key instanceof String_ || $item->key instanceof Int_))) {
-            return $result;
-        }
-
-        $dropped = $analysis->holdsUnnamedKeys || ! $analysis->readsCompletely || $this->holdsNumberedItem($array);
-
-        return [...$result, 'unnamedKeys' => true, ...($dropped ? ['droppedItems' => true] : [])];
-    }
-
-    /**
-     * Whether a literal naming a key holds a keyless value PHP numbers, which its object type leaves out: any but a
-     * spread or a merge call.
-     */
-    private function holdsNumberedItem(Array_ $array): bool
-    {
-        $named = array_any($array->items, static fn (ArrayItem $item): bool => ! $item->unpack && $item->key !== null);
-
-        return $named && array_any($array->items, fn (ArrayItem $item): bool => ! $item->unpack && $item->key === null
-            && ! $this->isThisMethodCall($item->value, 'merge')
-            && ! $this->isThisMethodCall($item->value, 'mergeWhen')
-            && ! $this->isThisMethodCall($item->value, 'mergeUnless'));
+        return array_all($array->items, static fn (ArrayItem $item): bool => ! $item->unpack && ($item->key instanceof String_ || $item->key instanceof Int_))
+            ? $result
+            : [...$result, 'unnamedKeys' => true];
     }
 
     /**

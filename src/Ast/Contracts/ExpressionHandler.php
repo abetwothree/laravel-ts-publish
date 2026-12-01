@@ -40,7 +40,6 @@ use PhpParser\Node\Expr;
  *      carriedFqcns?: CarriedMap,
  *      keepsKeys?: bool,
  *      unnamedKeys?: bool,
- *      droppedItems?: bool,
  *      listKeys?: bool,
  *      absentReadsNull?: bool,
  *      absentKeys?: bool,
@@ -100,9 +99,6 @@ use PhpParser\Node\Expr;
  *
  * `unnamedKeys` says the value is an array literal holding a key its object type leaves out: one read at runtime,
  * spread in, numbered past a keyless item, or written as any expression but a string or an int.
- *
- * `droppedItems` says such a literal's reader left an item out: a keyless value beside named keys, a key no literal
- * names, or a spread or a merge whose keys it could not read.
  *
  * `listKeys` says each list arm of the type is keyed by ints, as a list literal, a `list<T>` and a collection's items
  * are; a list without it may be PHPDoc's `T[]` or a native `array`, keyed by anything.

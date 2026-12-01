@@ -55,7 +55,7 @@ final class ValueResult
 
     /** The keys of a result that say what the value is, not which classes or keys its printed objects hold. */
     private const array VALUE_FACTS = [
-        'optional', 'absent', 'removed', 'unnamedKeys', 'droppedItems', 'listKeys', 'absentReadsNull', 'absentKeys', 'heldObject',
+        'optional', 'absent', 'removed', 'unnamedKeys', 'listKeys', 'absentReadsNull', 'absentKeys', 'heldObject',
         'mayHoldObject', 'heldProp', 'returnsCallable', 'closedToDottedKeys', 'resolvedFqcn',
     ];
 
@@ -962,10 +962,6 @@ final class ValueResult
 
         if (array_any($branchResults, fn (array $inner): bool => $inner['unnamedKeys'] ?? false)) {
             $result['unnamedKeys'] = true;
-        }
-
-        if (array_any($branchResults, fn (array $inner): bool => $inner['droppedItems'] ?? false)) {
-            $result['droppedItems'] = true;
         }
 
         // A literal beside an enum's scalar carries no enum, so only the arms that carry one decide.
