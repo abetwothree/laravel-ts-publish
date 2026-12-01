@@ -27,7 +27,9 @@ and each channel map's order). See the [ADR](../decisions/2026-11-22-one-array-m
   bodies that each hold a key proves the walk holds one until an `unset()`, a whole write or a loosening; the lowering
   drops that proof, so `ReadsReturnedVariables` keeps it beside the walk's analysis for an in-block read's `| never[]`.
   A join beside `[]` names each key every other path sends, its row still optional; every write lands a shape that names
-  none, as does a join of bodies a `break` or `continue` may leave. An in-block read prints them required beside the
+  none, and each join, the walk's own `??=` and `+=` joins too, names them again. A join of bodies a `break` or
+  `continue` may leave names none, and past a loop only a key its body sends on every path is named, since the walk
+  reads the body once while a later pass may enter it holding keys. An in-block read prints them required beside the
   `| never[]`, as PHPStan reads `array{}|array{k: 1}`.
 - **What the walk reads.** [`VariableWrites::walkReadsEvery()`](../../src/Ast/Analysis/VariableWrites.php) is the one
   fail-closed allowlist of the writes the walk reads, over the same scan; `unreadWrites()` sorts the rest into plain,

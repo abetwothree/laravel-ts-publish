@@ -22,8 +22,7 @@ use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\VisibleGaps;
 /**
  * Joins exclusive array shapes field by field, as PHPStan unions constant arrays: a key by KeyValue::joined(), absent
  * where a branch lacks it or joined with that branch's extras, signatures by pattern, extras and opaque parts unioned,
- * the wide data as MethodAnalysis::merge() merges it, and no arm carried. No named key is absorbed into the extras. A
- * `[]` branch stays its own path, as PHPStan keeps `array{}` apart, so a key every other path sends is named as such.
+ * the wide data as MethodAnalysis::merge() merges it, and no arm carried. No named key is absorbed into the extras.
  *
  * @internal
  */

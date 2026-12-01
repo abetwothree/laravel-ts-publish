@@ -1454,7 +1454,9 @@ trait ReadsReturnedVariables
 
         // A loop may run zero times, so the keys held before it are a branch beside its body's.
         if ($stmt instanceof Foreach_ || $stmt instanceof For_ || $stmt instanceof While_) {
-            $this->collectExclusiveAssignments([$stmt->stmts], true, $varName, $isConditional, $walk, $topLevel);
+            $this->collectExclusiveAssignments(
+                [$stmt->stmts], true, $varName, $isConditional, $walk, $topLevel, repeats: true,
+            );
         }
 
         return $read;
@@ -1487,6 +1489,7 @@ trait ReadsReturnedVariables
      *
      * @param  non-empty-list<array<Node\Stmt>>  $bodies
      * @param  ArrayWalk<TAnalysis>  $walk
+     * @param  bool  $repeats  whether the bodies are a loop's, which may run again from the keys a pass leaves
      */
     private function collectExclusiveAssignments(
         array $bodies,
@@ -1495,6 +1498,7 @@ trait ReadsReturnedVariables
         bool $isConditional,
         ArrayWalk $walk,
         bool $topLevel,
+        bool $repeats = false,
     ): void {
         // Bodies that never name the variable leave its keys as they are.
         $names = fn (Node $node): bool => $node instanceof Variable && $node->name === $varName;
@@ -1520,7 +1524,7 @@ trait ReadsReturnedVariables
 
         $walk->branches($walks, $mayRunNone, function (MethodAnalysis $joined, array $branches, array $notes): void {
             $this->recordJoinDrops($joined, $branches, $notes, fn (Expr $write): array => [$write, 'walk-branch-join']);
-        }, mayLeaveEarly: $leavesEarly);
+        }, mayLeaveEarly: $leavesEarly, repeats: $repeats);
     }
 
     /**
@@ -1669,6 +1673,7 @@ trait ReadsReturnedVariables
 
             $this->collectVariableArrayAssignments($head, $varName, $isConditional, $walk, $topLevel, nested: true);
             $this->collectVariableArrayAssignments($tail, $varName, true, $walk, $topLevel, nested: true);
+            $walk->repeated();
 
             return;
         }

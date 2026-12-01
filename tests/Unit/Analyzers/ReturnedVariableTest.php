@@ -1204,7 +1204,7 @@ test('a key-built local read inside the block that writes it reads the writes on
 });
 
 // PHPStan reads `$m = []; if ($c) { $m['k'] = 1; }` as `array{}|array{k: 1}`, so an in-block value read sends each key
-// beside `never[]`; a later write fills the empty path, and a `break` or `continue` may leave a body before its writes.
+// beside `never[]`. A later write fills the empty path; a `break`, `continue` or later loop pass may leave keys out.
 test('an in-block read of a local a branch may leave empty sends each key every other path holds beside never[]', function () {
     $members = collect((new ResourceTransformer(EmptyBranchBlockReadResource::class))->properties)
         ->map(fn (array $p): string => $p['type'])
@@ -1229,6 +1229,9 @@ test('an in-block read of a local a branch may leave empty sends each key every 
         'loop_body' => '{ row?: { k: number } | never[]; n?: number }',
         'loop_break' => '{ row?: { k?: number; j?: number } | never[]; n?: number }',
         'loop_continue' => '{ row?: { k?: number; j?: number } | never[]; n?: number }',
+        'loop_else_unset' => '{ row?: { k?: number; j?: number } | never[]; n?: number }',
+        'do_else_unset' => '{ row?: { k?: number; j?: number } | never[]; n?: number }',
+        'branch_then_loop' => '{ row?: { k: number | string } | never[]; n?: number }',
         'top_level' => '{ k?: number }',
     ])->and($sent('s'))->toMatchArray([
         'empty_branch' => ['row' => []],
@@ -1237,6 +1240,7 @@ test('an in-block read of a local a branch may leave empty sends each key every 
         'then_coalesce' => ['row' => ['k' => 'z']],
         'nested_branch' => ['row' => []],
         'loop_body' => ['row' => []],
+        'branch_then_loop' => ['row' => []],
         'top_level' => [],
     ])->and($sent('x', [['done' => true]]))->toMatchArray([
         'empty_branch' => ['row' => ['k' => 1]],
@@ -1244,6 +1248,10 @@ test('an in-block read of a local a branch may leave empty sends each key every 
         'when_beside_sure' => ['row' => ['k' => 1, 'w' => 2]],
         'loop_break' => ['row' => ['k' => 1]],
         'loop_continue' => ['row' => ['k' => 1]],
+        'branch_then_loop' => ['row' => ['k' => 'y']],
+    ])->and($sent('x', [['done' => false], ['done' => true]]))->toMatchArray([
+        'loop_else_unset' => ['row' => ['j' => 2]],
+        'do_else_unset' => ['row' => ['j' => 2]],
     ])->and($sent('x')['nested_branch'])->toBe(['row' => ['j' => 0]])
         ->and($sent('s', [['done' => true]])['two_branches_two_keys'])->toBe(['row' => ['j' => 2]]);
 });

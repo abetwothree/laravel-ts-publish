@@ -672,6 +672,27 @@ class PropsLocalController
         ]);
     }
 
+    /** Renders a value prop a loop gives two keys on one pass and takes one of them from on a later pass. */
+    public function loopElseUnset(Request $request): Response
+    {
+        if ($request->boolean('x')) {
+            $d = [];
+
+            foreach ([true, $request->boolean('y')] as $on) {
+                if ($on) {
+                    $d['k'] = 1;
+                    $d['j'] = 2;
+                } else {
+                    unset($d['k']);
+                }
+            }
+
+            return Inertia::render('PropsLocal/LoopElseUnset', ['heading' => 'x', 'row' => $d]);
+        }
+
+        return Inertia::render('PropsLocal/LoopElseUnset', ['heading' => 'y']);
+    }
+
     /** A label that may be missing, which one action passes as a callable and another wraps in an always prop. */
     private function maybe(): ?string
     {

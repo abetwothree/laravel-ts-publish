@@ -325,6 +325,14 @@ final class ArrayWalk
     }
 
     /**
+     * Forget the keys a join named as sent unless the walk is `[]`, read on a loop body's first pass only.
+     */
+    public function repeated(): void
+    {
+        $this->held = $this->held->withPresentUnlessEmpty([]);
+    }
+
+    /**
      * Hold the keys a part brings that no name the walk reads names, so the walk is not read completely.
      */
     public function holdOpaque(OpaquePart $part): void
@@ -381,21 +389,29 @@ final class ArrayWalk
     }
 
     /**
-     * Join the walks of exclusive bodies, each a copy of this walk that wrote one body, where one runs, or none where
-     * $mayRunNone, this walk's keys then one more branch leading each union. A key takes each body's own value; where
-     * every branch holds a key, the join proves the walk holds one. $recordDrops records each value the join leaves
-     * out, beside each body's own untyped writes, and may retype a key.
-     *
-     * A join beside `[]` names each key every other path sends, until the next write lands a shape naming none. Where
-     * $mayLeaveEarly, a body may be left before its end, as a `break` leaves a loop, so the join names none.
+     * Join the walks of exclusive bodies, copies of this walk that each wrote one, where one runs or none ($mayRunNone,
+     * this walk's keys then leading each union). A key takes each body's value, a key in every branch proves one held,
+     * and $recordDrops records, and may retype, each value left out beside the bodies' own untyped writes.
      *
      * @param  non-empty-list<self<TAnalysis>>  $bodies
      * @param  Closure(TAnalysis, non-empty-list<TAnalysis>, list<list<UntypedKeyWrite>>): void  $recordDrops
+     * @param  bool  $mayLeaveEarly  whether a body may stop before its end, as at a `break`, so the join names no key
+     * @param  bool  $repeats  whether the bodies may run again, as a loop's do, so each body's named keys are dropped
      */
-    public function branches(array $bodies, bool $mayRunNone, Closure $recordDrops, bool $mayLeaveEarly = false): void
-    {
+    public function branches(
+        array $bodies,
+        bool $mayRunNone,
+        Closure $recordDrops,
+        bool $mayLeaveEarly = false,
+        bool $repeats = false,
+    ): void {
         $walks = $mayRunNone ? [$this, ...$bodies] : $bodies;
-        $shapes = array_map(static fn (self $walk): ArrayShape => $walk->held, $walks);
+        $shapes = array_map(
+            fn (self $walk): ArrayShape => $repeats && $walk !== $this
+                ? $walk->held->withPresentUnlessEmpty([])
+                : $walk->held,
+            $walks,
+        );
         $added = [];
         $opaque = [];
 

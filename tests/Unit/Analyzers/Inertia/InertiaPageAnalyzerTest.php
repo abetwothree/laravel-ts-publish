@@ -530,6 +530,21 @@ it('warns of nothing a block render declined on its later operand leaves out', f
     AnalysisWarnings::reset();
 });
 
+// The loop body is walked once, from `[]`; a later pass that unsets `k` sends `j` alone, so neither key is required.
+it('reads a value prop a later loop pass takes a key from as sending neither key on every path', function () {
+    $sent = static function (array $query): string {
+        $request = Request::create('/', 'GET', $query);
+
+        return inertiaPropsJson(new PropsLocalController()->loopElseUnset($request), $request);
+    };
+
+    expect(pageData(PropsLocalController::class.'@loopElseUnset')['pageType'])
+        ->toBe('Inertia.SharedData & { heading: string, row?: { k?: number; j?: number } | never[] }')
+        ->and($sent(['x' => 1]))->toBe('{"heading":"x","row":{"j":2}}')
+        ->and($sent(['x' => 1, 'y' => 1]))->toBe('{"heading":"x","row":{"k":1,"j":2}}')
+        ->and($sent([]))->toBe('{"heading":"y"}');
+});
+
 it('throws for the request the in-block props local is never assigned on', function () {
     expect(fn () => new PropsLocalController()->inBlock(Request::create('/')))->toThrow(NotFoundHttpException::class);
 });

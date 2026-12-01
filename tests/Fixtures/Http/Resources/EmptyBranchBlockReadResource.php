@@ -32,6 +32,9 @@ class EmptyBranchBlockReadResource extends JsonResource
             'loop_body' => [...$this->loopBody()],
             'loop_break' => [...$this->loopBreak()],
             'loop_continue' => [...$this->loopContinue()],
+            'loop_else_unset' => [...$this->loopElseUnset()],
+            'do_else_unset' => [...$this->doElseUnset()],
+            'branch_then_loop' => [...$this->branchThenLoop()],
             'top_level' => $this->topLevel(),
         ];
     }
@@ -302,6 +305,83 @@ class EmptyBranchBlockReadResource extends JsonResource
                 }
 
                 $m['j'] = 2;
+            }
+
+            return ['row' => $m];
+        }
+
+        return ['n' => 1];
+    }
+
+    /**
+     * A loop whose later pass may take back a key an earlier pass gave, leaving the other.
+     *
+     * @return array<string, mixed>
+     */
+    private function loopElseUnset(): array
+    {
+        if ($this->resource->flag) {
+            $m = [];
+
+            foreach ($this->resource->rows as $row) {
+                if (! $row['done']) {
+                    $m['k'] = 1;
+                    $m['j'] = 2;
+                } else {
+                    unset($m['k']);
+                }
+            }
+
+            return ['row' => $m];
+        }
+
+        return ['n' => 1];
+    }
+
+    /**
+     * The same in a `do` loop, whose body runs at least once.
+     *
+     * @return array<string, mixed>
+     */
+    private function doElseUnset(): array
+    {
+        if ($this->resource->flag) {
+            $m = [];
+            $i = 0;
+
+            do {
+                if (! ($this->resource->rows[$i]['done'] ?? true)) {
+                    $m['k'] = 1;
+                    $m['j'] = 2;
+                } else {
+                    unset($m['k']);
+                }
+
+                $i++;
+            } while ($i < count($this->resource->rows));
+
+            return ['row' => $m];
+        }
+
+        return ['n' => 1];
+    }
+
+    /**
+     * The empty branch, then a loop whose body always writes its key.
+     *
+     * @return array<string, mixed>
+     */
+    private function branchThenLoop(): array
+    {
+        if ($this->resource->flag) {
+            $m = [];
+
+            if ($this->resource->pick === 'x') {
+                $m['k'] = 1;
+            }
+
+            foreach ($this->resource->rows as $row) {
+                $m['k'] = $row['done'] ? 'y' : 'n';
             }
 
             return ['row' => $m];
