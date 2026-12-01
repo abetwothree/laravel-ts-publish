@@ -1413,6 +1413,20 @@ test('a key written from a local holding a key of the walked local declines a va
     ]);
 });
 
+// The value read of `$m` walks it, so another local's walk cannot read `$m['a']` again and holds what it builds from it
+// as `unknown`, keeping `a`; a copy's walk reads `$m` through a walk of its own and types it.
+test('a key written from another local built from the walked local holds unknown for a value read, not a copy', function () {
+    expect(exitingBlockReadMembers())->toMatchArray([
+        'nested_key_built' => '{ early?: { a: string; n: unknown }; late?: { a: number } }',
+        'nested_key_built_wrapped' => '{ early?: { a: string; o: { n: unknown } }; late?: { a: number } }',
+        'nested_key_built_copy' => '{ row?: { a: string; n: { c: number; b: string }; c: number }; late?: { a: number } }',
+    ])->and(exitingBlockReadSent(true))->toMatchArray([
+        'nested_key_built' => ['early' => ['a' => 'str', 'n' => ['c' => 1, 'b' => 'str']]],
+        'nested_key_built_wrapped' => ['early' => ['a' => 'str', 'o' => ['n' => ['c' => 1, 'b' => 'str']]]],
+        'nested_key_built_copy' => ['row' => ['a' => 'str', 'n' => ['c' => 1, 'b' => 'str'], 'c' => 3]],
+    ]);
+});
+
 // The block replaces `a` with a value of no known type, so `unknown` is its true type there (ratified for B5).
 test('a key a block that always exits overwrites with an untyped value reads unknown there', function () {
     expect(exitingBlockReadMembers())->toMatchArray([

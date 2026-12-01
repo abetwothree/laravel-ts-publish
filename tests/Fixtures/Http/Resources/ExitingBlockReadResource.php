@@ -57,6 +57,9 @@ class ExitingBlockReadResource extends JsonResource
             'rebound_alias_copy' => [...$this->reboundAliasCopy()],
             'own_alias_key_write' => [...$this->ownAliasKeyWrite()],
             'own_alias_then_copy' => [...$this->ownAliasThenCopy()],
+            'nested_key_built' => [...$this->nestedKeyBuilt()],
+            'nested_key_built_wrapped' => [...$this->nestedKeyBuiltWrapped()],
+            'nested_key_built_copy' => [...$this->nestedKeyBuiltCopy()],
         ];
     }
 
@@ -802,6 +805,72 @@ class ExitingBlockReadResource extends JsonResource
             $m['a'] = 'str';
             $a = $m['a'];
             $m['b'] = $a;
+            $copy = $m;
+            $copy['c'] = 3;
+
+            return ['row' => $copy];
+        }
+
+        return ['late' => $m];
+    }
+
+    /**
+     * A key written in the block from another key-built local, built there from a key of the local past its write.
+     *
+     * @return array<string, mixed>
+     */
+    private function nestedKeyBuilt(): array
+    {
+        $m = ['a' => 1];
+
+        if ($this->resource->flag) {
+            $m['a'] = 'str';
+            $meta = ['c' => 1];
+            $meta['b'] = $m['a'];
+            $m['n'] = $meta;
+
+            return ['early' => $m];
+        }
+
+        return ['late' => $m];
+    }
+
+    /**
+     * The same, through a third local wrapping the other.
+     *
+     * @return array<string, mixed>
+     */
+    private function nestedKeyBuiltWrapped(): array
+    {
+        $m = ['a' => 1];
+
+        if ($this->resource->flag) {
+            $m['a'] = 'str';
+            $meta = ['c' => 1];
+            $meta['b'] = $m['a'];
+            $wrap = ['n' => $meta];
+            $m['o'] = $wrap;
+
+            return ['early' => $m];
+        }
+
+        return ['late' => $m];
+    }
+
+    /**
+     * The same as nestedKeyBuilt(), the local then copied.
+     *
+     * @return array<string, mixed>
+     */
+    private function nestedKeyBuiltCopy(): array
+    {
+        $m = ['a' => 1];
+
+        if ($this->resource->flag) {
+            $m['a'] = 'str';
+            $meta = ['c' => 1];
+            $meta['b'] = $m['a'];
+            $m['n'] = $meta;
             $copy = $m;
             $copy['c'] = 3;
 

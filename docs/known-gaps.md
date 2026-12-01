@@ -232,8 +232,9 @@ the local, where a loop body or case reaches the read with no whole write of its
 block holds it. In a block that always exits, past a write the walk cannot read, such as a key written from another
 local holding a key of it, a value read of the local, or of a local written from it, keeps the value from before the
 block, without that write, while a copy or a key written there
-from any value naming the local, directly or through a local written from it, reads `unknown` or holds that value as
-`unknown`. Where that walk holds a value the engine cannot type, the read keeps the reading it had too,
+from any value naming the local, directly or through another local written or built from it, reads `unknown` or holds
+that value as `unknown`, or as the declared type of a helper it passes through. Where that walk holds a value the
+engine cannot type, the read keeps the reading it had too,
 `unknown`
 or no keys, except as a returned literal's keyed value no other return of its body names, a whole `return` whose keys
 and types match the whole-body walk's, or a render's props whose untyped values are whole keys the page's other renders

@@ -603,9 +603,9 @@ statement holding it, a key-built local's value read and render props walk first
 and take the join's value only where the walk declines. A walk to a read in a block takes a base there, or a value
 naming it in any form (a key read, literal, `??`, ternary, `match`, cast or call) or through a local an earlier write
 spells from one, as a copy or a key written from it, only as the walk reads that local, declining with it, as for a
-local a call the engine cannot name or an `&` item may write first (`ReadsArrayBases::carriesUnreadBase()`). A value
-walk's own write declines too where a local it names was spelled from the walked local's read in the block, which
-cannot walk again while that walk is under way. Any other write leaves the name unbound until its
+local a call the engine cannot name or an `&` item may write first (`ReadsArrayBases::carriesUnreadBase()`). While a
+value walk is under way, any read of its local but the walk's own direct read, through an alias or inside another
+local's walk, cannot walk again, so a write reading it declines too. Any other write leaves the name unbound until its
 next top-level `$x = …;`, and a name a reference can write
 through is never joined. A parameter
 takes the same walk from its own binding, for values only, and walks each block a statement holds too, so a read there

@@ -130,8 +130,9 @@ trait ReadsArrayBases
     }
 
     /**
-     * Whether a value mentions a local whose read the walk declines where walksBase() admits it, or one missesWrite()
-     * finds, itself or through a local the value reads that an earlier write spells from such a read.
+     * Whether a value mentions a local whose read the walk declines where walksBase() admits it, or missesWrite()
+     * finds, or whose value walk is under way, but that walk's own direct read: itself, or through a local an earlier
+     * write spells from such a read.
      *
      * @param  array<Node\Stmt>  $body  the body holding the read
      * @param  string|null  $own  the local whose walk reads the value, which reads its own reads against that walk
@@ -176,7 +177,8 @@ trait ReadsArrayBases
 
     /**
      * Reads carriesUnreadBase(): any form around a variable may carry its type, so every variable the value names
-     * counts, and an alias is followed through the writes each read of it spells, since those differ by position.
+     * counts, an alias is followed through the writes each read of it spells, which differ by position, and a read of
+     * a local whose value walk is under way cannot walk again, but the walk's own direct read, readAgainstWalk()'s.
      *
      * @param  array<Node\Stmt>  $body  the body holding the read
      * @param  array<int, true>  $seen  the reads already followed, by node id
@@ -193,9 +195,10 @@ trait ReadsArrayBases
 
             $scope = $this->analysisScope();
 
-            // A read an alias spells of a local whose value walk is under way cannot walk again, so it takes the
-            // value from before the block's writes.
-            if ($followed && isset($scope->resolvingLocalVars[$node->name]) && $scope->walksFirst($node)) {
+            // A read of a local whose value walk is under way, but that walk's own direct read, which readAgainstWalk()
+            // renames, cannot walk again, so it takes the value from before the block's writes.
+            if (($followed || $node->name !== $own) && isset($scope->resolvingLocalVars[$node->name])
+                && $scope->walksFirst($node)) {
                 return true;
             }
 
