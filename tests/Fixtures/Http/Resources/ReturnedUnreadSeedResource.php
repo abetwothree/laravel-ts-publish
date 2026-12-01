@@ -19,6 +19,7 @@ class ReturnedUnreadSeedResource extends JsonResource
         return [
             'seeded' => $this->seeded(),
             'picked' => $this->picked(),
+            'pickedK' => $this->pickedK(),
             'mapped' => $this->mapped(),
             'got' => $this->got(),
             'dynamic' => $this->dynamic(),
@@ -50,6 +51,20 @@ class ReturnedUnreadSeedResource extends JsonResource
         $this->resource !== null && ($d['k'] = 5);
 
         return ['h' => $this->onlyA($d)];
+    }
+
+    /**
+     * An array a condition writes a typed key of, passed to a helper that reads that key.
+     *
+     * @return array<string, mixed>
+     */
+    private function pickedK(): array
+    {
+        $d = ['a' => 1];
+        $d['k'] = 'z';
+        $this->resource !== null && ($d['k'] = 5);
+
+        return ['x' => $this->keyK($d)];
     }
 
     /**
@@ -134,5 +149,15 @@ class ReturnedUnreadSeedResource extends JsonResource
     private function onlyA(array $d): array
     {
         return ['a' => $d['a']];
+    }
+
+    /**
+     * One key of an array.
+     *
+     * @param  array<string, mixed>  $d
+     */
+    private function keyK(array $d): mixed
+    {
+        return $d['k'];
     }
 }

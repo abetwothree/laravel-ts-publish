@@ -1429,12 +1429,14 @@ test('a write the walk read past warns where a helper, a map or a key read publi
         .'statement of its own, or declare the array\'s shape with a `@var` or `@return` docblock.';
 
     expect(returnedVariableMembers(ReturnedUnreadSeedResource::class))->toBe(
-        'seeded: { h: { a: number; n: number } }; picked: { h: { a: number } }; mapped: { row: { a: string; k: string } }; '
+        'seeded: { h: { a: number; n: number } }; picked: { h: { a: number } }; pickedK: { x: string }; '
+        .'mapped: { row: { a: string; k: string } }; '
         .'got: { x: unknown }; dynamic: { x: string }; labels: { m: { b: string; c: string } }',
     )
         ->and(array_column(AnalysisWarnings::all(), 'message'))->toBe([
-            $reached(37, "\$d['k'] = 5"),
-            $reached(92, "\$d[\$this->resource === 'x' ? 'k' : 'm'] = 5"),
+            $reached(38, "\$d['k'] = 5"),
+            $reached(65, "\$d['k'] = 5"),
+            $reached(107, "\$d[\$this->resource === 'x' ? 'k' : 'm'] = 5"),
         ]);
 });
 

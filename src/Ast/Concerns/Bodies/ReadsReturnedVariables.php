@@ -255,7 +255,7 @@ trait ReadsReturnedVariables
             return null;
         }
 
-        $seeds = $this->seedsHelper($read, $stmts);
+        $seeds = $this->seedsHelper($read, $stmts) && $this->readKeys($read, $stmts) === null;
         $walked = fn (): ?array => $this->walkedValue($before, $name, $this->parameterSeed($name), readsAfter: true, seeds: $seeds);
 
         return DroppedUnionArms::unreadStanding($walked, fn (?array $value, array $reach): bool => $this->publishes($read, $stmts, $reach, $value));
@@ -2481,8 +2481,11 @@ trait ReadsReturnedVariables
         ) : null;
         $step = $chained?->name instanceof Identifier ? $chained->name->toLowerString() : null;
 
+        $picked = $call === null ? null : $this->readKeys($read, $stmts);
+
         return match (true) {
             $parent instanceof Isset_, $parent instanceof Empty_ => false,
+            $picked !== null => $reach['keys'] === null || array_intersect($reach['keys'], $picked) !== [],
             $key !== null && $reach['keys'] === null => $reach['arms'] === null || $member === null || ! self::admitsAll($member, $reach['arms']),
             $key !== null => in_array($key, $reach['keys'], true),
             $function === 'array_values', $function === 'array_map', $step === 'map' => ! $reach['listed'],
@@ -2527,6 +2530,45 @@ trait ReadsReturnedVariables
         $method = $call === null ? null : $this->ownMethod($call);
 
         return $method !== null && ! FrameworkFamily::ResourceHelpers->declares($method) && ! FrameworkFamily::Eloquent->declares($method);
+    }
+
+    /**
+     * The keys a method of the class a read is passed to reads of its parameter, where its body only reads it by literal
+     * key or counts it, so the call publishes those keys of the read; null where it writes it or reads it whole.
+     *
+     * @param  array<Node\Stmt>  $stmts  the body holding the read
+     * @return list<string>|null
+     */
+    private function readKeys(Variable $read, array $stmts): ?array
+    {
+        [$arg, $call] = $this->readSite($read, $stmts);
+        $at = $call === null ? false : array_search($arg, $call->getArgs(), true);
+        $method = $call === null || ! is_int($at) ? null : $this->ownMethod($call);
+        $parameter = $method?->getParameters()[$at] ?? null;
+        $body = $method === null ? null : resolve(MethodLocator::class)->locate($method->getDeclaringClass()->getName(), $method->getName())?->method->stmts;
+
+        if ($body === null || $parameter === null || $parameter->isPassedByReference()) {
+            return null;
+        }
+
+        $name = $parameter->getName();
+        $finder = new NodeFinder;
+        $uses = $finder->find($body, static fn (Node $node): bool => $node instanceof Variable && $node->name === $name);
+        $keyed = $finder->find($body, static fn (Node $node): bool => $node instanceof ArrayDimFetch && $node->var instanceof Variable
+            && $node->var->name === $name && ($node->dim instanceof String_ || $node->dim instanceof Int_));
+        $counted = $finder->find($body, static fn (Node $node): bool => $node instanceof FuncCall && $node->name instanceof Name
+            && in_array($node->name->toLowerString(), self::READS_NO_VALUE, true)
+            && array_any($node->getArgs(), static fn (Arg $passed): bool => $passed->value instanceof Variable && $passed->value->name === $name));
+        $written = $finder->findFirst($body, static fn (Node $node): bool => ($node instanceof Assign || $node instanceof AssignOp
+            || $node instanceof AssignRef || $node instanceof Unset_) && VariableWrites::rootVariable($node instanceof Unset_ ? $node->vars[0] : $node->var) === $name);
+
+        $keys = [];
+
+        foreach ($keyed as $fetch) {
+            $keys[] = $fetch instanceof ArrayDimFetch && ($fetch->dim instanceof String_ || $fetch->dim instanceof Int_) ? (string) $fetch->dim->value : '';
+        }
+
+        return $written === null && count($uses) === count($keyed) + count($counted) ? array_values(array_unique($keys)) : null;
     }
 
     /**
