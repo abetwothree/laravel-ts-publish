@@ -467,7 +467,8 @@ the call argument holding it. An untyped one binds nothing, since no call is rea
 (`ParameterBinder::elementBinding()`) reads the same declaration: a `@param` model binds where the element names none
 and gives way to any the element names, so one naming the element's model clears the guard as a native one does. A
 closure's native `self` and `parent` name the classes `relativeClass()` names, there and in that model, and mark the
-name in `relativeParameters`, so its receiver reads members as a spelled inline `@var`'s does.
+name in `relativeParameters`, so its receiver reads members as a spelled inline `@var`'s does. A by-reference
+parameter, a method's or a closure's, is marked in `referenceParameters`: a reference its caller holds may write it.
 `CollectsLocalVarBindings::seedBody()` then seeds the body's own bindings, ends and guards from one `VariableWrites`
 scan, in every body reader, a closure's included.
 
@@ -680,12 +681,17 @@ These shapes stay unbound on purpose, so they resolve as `unknown` rather than a
 - **A local past a write the join cannot read**: a `foreach`, `unset($x)`, `.=` or a by-reference call other than a
   keeping one leaves it unbound until its next top-level `$x = …;`. A key write, such as `$data['k'] = …`,
   `unset($data['k'])` or `+=`, does too; a returned variable's walk reads one, and so does a value read of a local the
-  body assigns whole (`AnalysisScope::$keyBuiltLocals`), over the statements before the one holding the read, unless
-  that one writes it too. A local a reference can write through, made by `=&`, `use (&$x)`, `global`, `static` or
-  `foreach (… as &$x)`, stays unbound past every write. A member or key write on a local holding only models, such as
-  `$p->title = 'x'`, is no write of it, since Laravel stores the value in that model, where the scan shows the column
-  holds it (a constant, `.=`, `+=` or `++`) and no key write lands on a local that may be `null`. Neither is the key a
-  variable reads, `$k` in `$a[$k] = …`, nor a variable variable's write.
+  body assigns whole (`AnalysisScope::$keyBuiltLocals`), over the statements before the one holding the read, or, where
+  that one writes it too, over those on the read's path into it (`StatementBlocks::pathTo()`), which may leave it `[]`
+  (`| never[]`), unless the body writes it in a way the walk does not read (`VariableWrites::walkReadsEvery()`). Where
+  that walk holds `unknown`, a join may lay it beside another return's typed value, so such a read keeps its reading
+  only as a returned literal's keyed value no other return names, or as a whole `return` whose walk holds only the
+  whole-body walk's keys, typed alike; a render's props keep a key whose whole value is `unknown`, which the render join
+  leaves out beside a typed one. A local a reference can write through, made by `=&`, `use (&$x)`, `global`,
+  `static` or `foreach (… as &$x)`, stays unbound past every write. A member or key write on a local holding only
+  models, such as `$p->title = 'x'`, is no write of it, since Laravel stores the value in that model, where the scan
+  shows the column holds it (a constant, `.=`, `+=` or `++`) and no key write lands on a local that may be `null`.
+  Neither is the key a variable reads, `$k` in `$a[$k] = …`, nor a variable variable's write.
 - **A first-class callable**, such as `->map(...)`: there is no closure body to bind a parameter into.
 - **A `map()` whose argument is no callable form**, such as a variable holding a closure: the same reason.
 - **A parameter past a write that names another class**: its binding ends there. A write whose value names no class,

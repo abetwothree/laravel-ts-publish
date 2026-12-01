@@ -25,6 +25,45 @@ class PropsLocalController
         return Inertia::render('PropsLocal/Grown', $props);
     }
 
+    /** Renders a local a block gives a key no reading types, beside a render that types the key. */
+    public function untypedInBlock(Request $request): Response
+    {
+        if ($request->boolean('x')) {
+            $props = ['heading' => 'x'];
+            $props['n'] = $request->input('u');
+
+            return Inertia::render('PropsLocal/UntypedInBlock', $props);
+        }
+
+        return Inertia::render('PropsLocal/UntypedInBlock', ['heading' => 'y', 'n' => 1]);
+    }
+
+    /** Renders a local spread through a ternary in a block that gives it a key no reading types. */
+    public function conditionalSpreadInBlock(Request $request): Response
+    {
+        if ($request->boolean('x')) {
+            $props = ['heading' => 'x'];
+            $props['n'] = $request->input('u');
+
+            return Inertia::render('PropsLocal/ConditionalSpreadInBlock', ['heading' => 'x', ...($request->boolean('y') ? $props : [])]);
+        }
+
+        return Inertia::render('PropsLocal/ConditionalSpreadInBlock', ['heading' => 'y', 'n' => 1]);
+    }
+
+    /** Renders a local whose filters a block builds from the request, beside a render that types them. */
+    public function filtersInBlock(Request $request): Response
+    {
+        if ($request->boolean('x')) {
+            $props = ['heading' => 'x'];
+            $props['filters'] = ['search' => $request->input('search'), 'page' => 1];
+
+            return Inertia::render('PropsLocal/FiltersInBlock', $props);
+        }
+
+        return Inertia::render('PropsLocal/FiltersInBlock', ['heading' => 'y', 'filters' => ['search' => 'a', 'page' => 2]]);
+    }
+
     /** Renders a local assigned only in a block whose other branch throws. */
     public function inBlock(Request $request): Response
     {

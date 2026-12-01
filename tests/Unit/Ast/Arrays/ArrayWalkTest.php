@@ -294,6 +294,33 @@ it('joins exclusive bodies, the keys held before them one more branch where none
         ->and($recorded)->toBe([['a', 'b'], 2, 2]);
 });
 
+// Each key is optional past the join, so only the proof the join keeps says the walk is never empty.
+it('proves it holds a key past a join of bodies that each hold one, until an unset(), a whole write or a loosening', function (?Closure $after, bool $proven) {
+    $walk = arrayWalk();
+    $bodies = [clone $walk, clone $walk];
+    $bodies[0]->write('a', ['type' => 'number', 'optional' => false], false);
+    $bodies[1]->write('b', ['type' => 'number', 'optional' => false], false);
+    $walk->branches($bodies, false, static function (): void {});
+    $after?->__invoke($walk);
+
+    expect($walk->shape()->nonEmpty()->yes())->toBe($proven);
+})->with([
+    'the join' => [null, true],
+    'a key write' => [static fn (ArrayWalk $walk) => $walk->write('c', ['type' => 'number', 'optional' => false], true), true],
+    'an unset()' => [static fn (ArrayWalk $walk) => $walk->unset('z', true), false],
+    'a whole write' => [static fn (ArrayWalk $walk) => $walk->assign(ArrayShapes::ofAnalysis(new MethodAnalysis), true, new Array_), false],
+    'a loosening' => [static fn (ArrayWalk $walk) => $walk->loosen(null), false],
+]);
+
+it('proves no key past a join where a body may hold none', function () {
+    $walk = arrayWalk();
+    $body = clone $walk;
+    $body->write('a', ['type' => 'number', 'optional' => false], false);
+    $walk->branches([$body], true, static function (): void {});
+
+    expect($walk->shape()->nonEmpty()->yes())->toBeFalse();
+});
+
 it('records the value a join leaves out, naming the body\'s untyped write', function () {
     $walk = arrayWalk();
     $typed = clone $walk;

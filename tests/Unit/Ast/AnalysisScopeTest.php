@@ -148,6 +148,7 @@ function analysisScopeWithEveryTableBound(): AnalysisScope
         $scope->keyBuiltLocals[$name] = [new Return_(new Variable('outer'))];
         $scope->passedValues[$name] = $expr;
         $scope->relativeParameters[$name] = true;
+        $scope->referenceParameters[$name] = true;
         $scope->guardedParameters[$name] = 'guarded';
         $scope->leftOutParameters[$name] = [['name' => 'outer', 'value' => $expr]];
         $scope->declaredParameters[$name] = ['type' => 'string', 'optional' => false];
@@ -200,15 +201,17 @@ it('releases an unclaimed closure parameter and leaves a claimed closure paramet
 });
 
 // A proof spells the read it proves, `$item` here, so it never holds for a read of another name; a binding's end is an
-// offset in the caller's body, which the parameter's body never reaches, and a key-built local walks the caller's body.
-it('copies every entry a variable held in a capture onto a parameter, in every name-keyed table but the proofs, ends, gaps and key-built locals', function () {
+// offset in the caller's body, which the parameter's body never reaches, a key-built local walks the caller's body, and
+// a by-reference mark is the parameter's own declaration's.
+it('copies every entry a variable held in a capture onto a parameter, in every name-keyed table but the proofs, ends, gaps, key-built locals and reference marks', function () {
     $captured = analysisScopeWithEveryTableBound()->nameBindings();
     $scope = new AnalysisScope(new ReflectionClass(stdClass::class));
 
     $scope->copyBindings(new Variable('item'), 'param', $captured);
 
-    expect(array_map(array_keys(...), array_diff_key($scope->nameBindings(), ['claimedClosures' => true, 'nonNullReads' => true, 'bindingEnds' => true, 'bindingGaps' => true, 'keyBuiltLocals' => true])))->each->toBe(['param'])
+    expect(array_map(array_keys(...), array_diff_key($scope->nameBindings(), ['claimedClosures' => true, 'nonNullReads' => true, 'bindingEnds' => true, 'bindingGaps' => true, 'keyBuiltLocals' => true, 'referenceParameters' => true])))->each->toBe(['param'])
         ->and($scope->nonNullReads)->toBe([])
+        ->and($scope->referenceParameters)->toBe([])
         ->and($scope->bindingEnds)->toBe([])
         ->and($scope->bindingGaps)->toBe([])
         ->and($scope->keyBuiltLocals)->toBe([])

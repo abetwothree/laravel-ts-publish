@@ -86,7 +86,7 @@ final class ShapeJoin
             $presence = KeyPresence::join($presences[$name] ?? [], count($holders[$name]) === count($branches));
             $joined = self::besideExtras($keyValues, $holders[$name], $branches);
             $value = self::joinedValue($joined, $options, count($joined) === count($keyValues) ? $name : null);
-            $entries[] = new ShapeKey($name, $value, $presence);
+            $entries[] = new ShapeKey($name, $value->withPresence($presence), $presence);
         }
 
         return new ArrayShape(

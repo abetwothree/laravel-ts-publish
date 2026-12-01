@@ -101,6 +101,7 @@ use Workbench\App\Http\Controllers\InertiaNamedCollectionsController;
 use Workbench\App\Http\Controllers\InertiaPaginationsController;
 use Workbench\App\Http\Controllers\InertiaPaginatorKindsController;
 use Workbench\App\Http\Controllers\InertiaPreserveKeysController;
+use Workbench\App\Http\Controllers\InertiaPropsWalkController;
 use Workbench\App\Http\Controllers\InertiaRedundantArmsController;
 use Workbench\App\Http\Controllers\InertiaResourceSharedTemplate;
 use Workbench\App\Http\Controllers\InertiaSingleResourceController;
@@ -236,6 +237,22 @@ it('reads a props local through its writes', function (string $action, string $t
 })->with([
     'grown' => ['grown', '{ heading: string, total: number }', [[]], [['heading' => 'x', 'total' => 5]]],
     'in a block' => ['inBlock', '{ heading: string, n: number }', [['x' => 1]], [['heading' => 'x', 'n' => 1]]],
+    'in a block giving a key no reading types, spread through a ternary' => [
+        'conditionalSpreadInBlock',
+        '{ heading: string, n?: number }',
+        [['x' => 1, 'y' => 1, 'u' => 'w'], ['x' => 1], []],
+        [['heading' => 'x', 'n' => 'w'], ['heading' => 'x'], ['heading' => 'y', 'n' => 1]],
+    ],
+    'in a block giving a nested key no reading types, beside a render that types it' => [
+        'filtersInBlock',
+        '{ heading?: string, filters?: { search: string; page: number } }',
+        [['x' => 1, 'search' => 's'], ['x' => 1], []],
+        [
+            ['heading' => 'x', 'filters' => (object) ['search' => 's', 'page' => 1]],
+            ['heading' => 'x', 'filters' => (object) ['search' => null, 'page' => 1]],
+            ['heading' => 'y', 'filters' => (object) ['search' => 'a', 'page' => 2]],
+        ],
+    ],
     'joined' => [
         'joined',
         '{ heading: string, n?: number }',
@@ -443,6 +460,39 @@ it('reads a props local through its writes', function (string $action, string $t
         [['heading' => 'x', 'k1' => 1, 'k2' => 2]],
     ],
 ]);
+
+// The render call inside the block reads the writes on its path there, so the key every render sends is required.
+it('reads a props local a block builds and renders there', function () {
+    $sent = function (array $query): array {
+        $request = Request::create('/', 'GET', $query);
+
+        return (array) inertiaProps(new InertiaPropsWalkController()->blockBuilt($request), $request);
+    };
+
+    expect(pageData(InertiaPropsWalkController::class.'@blockBuilt')['pageType'])
+        ->toBe('Inertia.SharedData & { heading: string, total?: number }')
+        ->and($sent(['x' => 1]))->toEqual(['heading' => 'x', 'total' => 5])
+        ->and($sent([]))->toEqual(['heading' => 'y']);
+});
+
+// The block's render sends a key no reading types; the join leaves it out beside the other render's typed one and warns.
+it('reads a props local a block gives an untyped key, beside a render that types it', function () {
+    AnalysisWarnings::reset();
+    $type = pageData(PropsLocalController::class.'@untypedInBlock')['pageType'];
+    $warnings = implode("\n", array_column(AnalysisWarnings::all(), 'message'));
+    $sent = function (array $query): array {
+        $request = Request::create('/', 'GET', $query);
+
+        return (array) inertiaProps(new PropsLocalController()->untypedInBlock($request), $request);
+    };
+
+    expect($type)->toBe('Inertia.SharedData & { heading: string, n: number }')
+        ->and($warnings)->toContain("leaves out `\$request->input('u')`, which could not be typed")
+        ->and($sent(['x' => 1, 'u' => 'w']))->toEqual(['heading' => 'x', 'n' => 'w'])
+        ->and($sent([]))->toEqual(['heading' => 'y', 'n' => 1]);
+
+    AnalysisWarnings::reset();
+});
 
 it('throws for the request the in-block props local is never assigned on', function () {
     expect(fn () => new PropsLocalController()->inBlock(Request::create('/')))->toThrow(NotFoundHttpException::class);

@@ -22552,72 +22552,72 @@
             "properties": [
                 {
                     "name": "one_return_after_block",
-                    "type": "{ n?: number; by?: { name: string | null; email: string | null } }",
+                    "type": "{ n?: number; by?: { name: string | null; email: string | null } | string }",
                     "optional": false
                 },
                 {
                     "name": "unconditional_write_in_block",
-                    "type": "{ by?: { name: string | null; email: string | null }; n?: number }",
+                    "type": "{ by?: string; n?: number }",
                     "optional": false
                 },
                 {
                     "name": "nested_read_in_block",
-                    "type": "{ row?: { by: { name: string | null; email: string | null } }; n?: number }",
+                    "type": "{ row?: { by: { name: string | null; email: string | null } | string }; n?: number }",
                     "optional": false
                 },
                 {
                     "name": "read_in_else",
-                    "type": "{ n?: number; by?: { name: string | null; email: string | null } }",
+                    "type": "{ n?: number; by?: { name: string | null; email: string | null } | string }",
                     "optional": false
                 },
                 {
                     "name": "read_in_elseif",
-                    "type": "{ n?: number; by?: { name: string | null; email: string | null } }",
+                    "type": "{ n?: number; by?: { name: string | null; email: string | null } | string }",
                     "optional": false
                 },
                 {
                     "name": "read_in_switch_case",
-                    "type": "{ by?: { name: string | null; email: string | null }; n?: number }",
+                    "type": "{ by?: { name: string | null; email: string | null } | string; n?: number }",
                     "optional": false
                 },
                 {
                     "name": "read_in_try",
-                    "type": "{ by?: { name: string | null; email: string | null }; n?: number }",
+                    "type": "{ by?: { name: string | null; email: string | null } | string; n?: number }",
                     "optional": false
                 },
                 {
                     "name": "read_two_deep",
-                    "type": "{ by?: { name: string | null; email: string | null }; n?: number }",
+                    "type": "{ by?: string; n?: number }",
                     "optional": false
                 },
                 {
                     "name": "read_in_when_closure",
-                    "type": "{ by: { name: string | null; email: string | null } }",
+                    "type": "{ by: string } | { by: { name: string | null; email: string | null } }",
                     "optional": true
                 },
                 {
                     "name": "read_in_loop_return",
-                    "type": "{ by?: { name: string | null; email: string | null }; n?: number }",
+                    "type": "{ by?: { name: string | null; email: string | null } | string; n?: number }",
                     "optional": false
                 },
                 {
                     "name": "read_in_switch_one_path",
-                    "type": "{ by: { name: string | null; email: string | null } }",
+                    "type": "{ by: { name: string | null; email: string | null } | string }",
                     "optional": false
                 },
                 {
                     "name": "read_in_try_rethrow",
-                    "type": "{ by: { name: string | null; email: string | null } }",
+                    "type": "{ by: { name: string | null; email: string | null } | string }",
                     "optional": false
                 },
                 {
                     "name": "value_read_in_writing_block",
-                    "type": "{ early?: unknown; n?: number }",
+                    "type": "{ early?: { a: number; b: number }; n?: number }",
                     "optional": false
                 },
                 {
                     "name": "maybe_local_value_in_block",
-                    "type": "{ row?: unknown; n?: number }",
+                    "type": "{ row?: { by?: string } | never[]; n?: number }",
                     "optional": false
                 },
                 {
@@ -22637,7 +22637,7 @@
                 },
                 {
                     "name": "conditional_unset_in_block",
-                    "type": "{ row?: unknown; n?: number }",
+                    "type": "{ row?: { id: number; secret?: string }; n?: number }",
                     "optional": false
                 },
                 {
@@ -22672,7 +22672,7 @@
             "properties": [
                 {
                     "name": "by",
-                    "type": "{ name: string | null; email: string | null }",
+                    "type": "{ name: string | null; email: string | null } | string",
                     "optional": true
                 },
                 {

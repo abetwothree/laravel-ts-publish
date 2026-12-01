@@ -244,18 +244,20 @@ final class VariableWrites
     }
 
     /**
-     * Whether the returned-variable walk reads every write a body may make to a local, failing closed on anything it
-     * does not know it reads: unreadWrites() finds none, and a parameter the walk starts from holds no key its
-     * argument leaves unnamed (ObjectMembers::isOpen()). A read the walk adds stands on this one rule.
+     * Whether the returned-variable walk reads every write a body may make to a local, failing closed: unreadWrites()
+     * finds no plain write among the statements the walk reads ($walked, else the body) and no reference or unseen one
+     * in the body, the local is no by-reference parameter, and no parameter it starts from is open (ObjectMembers).
      *
      * @param  array<Node>  $body
+     * @param  array<Node>|null  $walked  the statements the walk reads, where it reads fewer than the body's
      */
-    public static function walkReadsEvery(array $body, string $var, AnalysisScope $scope): bool
+    public static function walkReadsEvery(array $body, string $var, AnalysisScope $scope, ?array $walked = null): bool
     {
         $unread = self::unreadWrites($body, $var, $scope);
+        $plain = $walked === null ? $unread['plain'] : self::unreadWrites($walked, $var, $scope)['plain'];
 
-        return $unread['plain'] === [] && $unread['references'] === [] && $unread['unseen'] === []
-            && ! self::startsOpen($body, $var, $scope);
+        return $plain === [] && $unread['references'] === [] && $unread['unseen'] === []
+            && ! isset($scope->referenceParameters[$var]) && ! self::startsOpen($walked ?? $body, $var, $scope);
     }
 
     /**

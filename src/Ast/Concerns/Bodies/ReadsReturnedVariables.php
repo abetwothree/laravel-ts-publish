@@ -12,6 +12,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Analysis\VariableWrites;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Build\ArrayWalk;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Ops\ArrayUnion;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\ArrayShapes;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\Certainty;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyPresence;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\OpaqueKind;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\OpaquePart;
@@ -34,6 +35,7 @@ use Closure;
 use Illuminate\Support\Arr;
 use PhpParser\Node;
 use PhpParser\Node\Arg;
+use PhpParser\Node\ArrayItem;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\Array_;
 use PhpParser\Node\Expr\ArrayDimFetch;
@@ -113,6 +115,9 @@ trait ReadsReturnedVariables
 
     /** @var WeakMap<MethodAnalysis, list<UntypedKeyWrite>>|null each walked or literal branch's untyped key writes */
     private ?WeakMap $branchNotes = null;
+
+    /** @var WeakMap<MethodAnalysis, bool>|null whether each walk holds a key, as its join proves and no row says */
+    private ?WeakMap $heldKeyProofs = null;
 
     /** How many values written to a variable read it where the walk could not spell its keys, which a page declines. */
     private int $selfReadsMissed = 0;
@@ -209,9 +214,12 @@ trait ReadsReturnedVariables
     }
 
     /**
-     * The array a local holds where it is read, walked over the body's statements that end before the read. Null for a
-     * variable variable, where none does, where the one holding the read writes the local too, as a loop can before the
-     * read runs again, or where the walk reads the writes only partly or finds no key.
+     * The array a local holds where it is read, walked over the body's statements that end before the read, or, where
+     * the one holding the read writes the local too, over those on the read's path into it (blockPath()). Null for a
+     * variable variable, where no statement runs first, where the path declines, or where the walk reads the writes
+     * only partly or finds no key. A read on a path into a block may find the local holding no key, sent as `[]`, and
+     * declines where its walk holds `unknown` (untypedOnPath()) unless no join can set it beside a typed value
+     * (readsApart()).
      *
      * ResolvesReturnedValues entry point for a value read of a local built by key writes.
      *
@@ -227,12 +235,19 @@ trait ReadsReturnedVariables
         }
 
         $before = $this->statementsBefore($read, $name, $stmts);
+        $path = $before ?? $this->blockPath($read, $name, $stmts);
 
-        if ($before === null) {
+        if ($path === null) {
             return null;
         }
 
-        return $this->walkedValue($before, $name, $this->parameterSeed($name), readsAfter: true);
+        $branch = $this->readFrom($path, $name, false, $this->parameterSeed($name), readsAfter: true);
+
+        if ($before === null && $branch !== null && $this->untypedOnPath($branch) && ! $this->readsApart($read, $branch, $stmts)) {
+            return null;
+        }
+
+        return $this->inlineValue($branch, mayBeEmpty: $before === null);
     }
 
     /**
@@ -263,7 +278,8 @@ trait ReadsReturnedVariables
      *
      * A function or class nested in the body may bind the name itself, so a read inside one is declined too, and so is
      * one past a write whose value the walk may lose (writesPastTheWalk()), or past a value written to the variable
-     * that the walk could not read against its keys.
+     * that the walk could not read against its keys. A read inside a block that writes the local walks its path there,
+     * and declines where that walk holds `unknown` other than as a key's whole value, which a render join leaves out.
      *
      * @param  array<Node\Stmt>  $stmts  the body holding the read
      * @return TAnalysis|null
@@ -278,7 +294,8 @@ trait ReadsReturnedVariables
             return null;
         }
 
-        $before = $this->statementsBefore($read, $name, $stmts);
+        $plain = $this->statementsBefore($read, $name, $stmts);
+        $before = $plain ?? $this->blockPath($read, $name, $stmts);
 
         if ($before === null || $this->writesPastTheWalk($before, $name)) {
             return null;
@@ -286,6 +303,10 @@ trait ReadsReturnedVariables
 
         $missed = $this->selfReadsMissed;
         $branch = $this->variableBranch($before, $name, readsAfter: true);
+
+        if ($plain === null && $this->untypedOnPath($branch, belowKeys: true)) {
+            return null;
+        }
 
         // Such a value is read as the body's other reads read it, which can leave out the type of a key that is sent.
         if ($branch === null || $this->selfReadsMissed !== $missed) {
@@ -709,15 +730,27 @@ trait ReadsReturnedVariables
      */
     private function walkedValue(array $stmts, string $varName, ?MethodAnalysis $bound, bool $readsAfter = false): ?array
     {
-        $branch = $this->readFrom($stmts, $varName, false, $bound, $readsAfter);
+        return $this->inlineValue($this->readFrom($stmts, $varName, false, $bound, $readsAfter));
+    }
 
+    /**
+     * The inline object a variable's walk reads; null where the walk reads it only partly, or reads no key. Where it
+     * may be read empty, `never[]` stands beside it unless the walk holds a key on every path.
+     *
+     * @return ValueExpressionResult|null
+     */
+    private function inlineValue(?MethodAnalysis $branch, bool $mayBeEmpty = false): ?array
+    {
         if ($branch === null || ! $branch->readsCompletely || $branch->properties === []) {
             return null;
         }
 
+        $empty = $mayBeEmpty && ! ($this->heldKeyProofs[$branch] ?? false)
+            && ArrayShapes::ofAnalysis($branch)->nonEmpty() !== Certainty::Yes;
         resolve(IndexSignatureReconciler::class)->reconcile($branch);
+        $value = new InlineObjectResult()->of($branch);
 
-        return new InlineObjectResult()->of($branch);
+        return $empty ? ValueResult::unionResults([$value, ['type' => 'never[]', 'optional' => false]]) : $value;
     }
 
     /**
@@ -734,6 +767,103 @@ trait ReadsReturnedVariables
         $holding = $stmts[count($before)] ?? null;
 
         return $before === [] || ($holding !== null && $this->writesVariable([$holding], $varName)) ? null : $before;
+    }
+
+    /**
+     * The statements before a read on its path into the block holding it, which writes the local, as
+     * StatementBlocks::pathTo() finds them; null where the path declines, or where the body may write the local in a
+     * way the walk over that path does not read (VariableWrites::walkReadsEvery()).
+     *
+     * @param  array<Node\Stmt>  $stmts  the body holding the read
+     * @return list<Node\Stmt>|null
+     */
+    private function blockPath(Variable $read, string $varName, array $stmts): ?array
+    {
+        $path = StatementBlocks::pathTo(
+            $read,
+            $varName,
+            $stmts,
+            fn (array $nodes): bool => $this->writesVariable($nodes, $varName),
+            fn (Node\Stmt $stmt): bool => ($value = $this->replacingValue($stmt, $varName)) !== null
+                && ! $this->readsVariableIn($value, $varName),
+        );
+
+        if ($path === null || $path === []) {
+            return null;
+        }
+
+        $walked = $this->fromLastReplacement($path, $varName, readsBefore: true);
+
+        return VariableWrites::walkReadsEvery($stmts, $varName, $this->analysisScope(), $walked) ? $path : null;
+    }
+
+    /**
+     * Whether a walk on a read's path into a block holds `unknown` in a key's type; where $belowKeys, only inside a key's
+     * value or beside its other arms, not as the whole value.
+     */
+    private function untypedOnPath(?MethodAnalysis $branch, bool $belowKeys = false): bool
+    {
+        return $branch !== null && array_any(
+            $branch->properties,
+            static fn (array $property): bool => ! ($belowKeys && $property['type'] === 'unknown')
+                && ShadowedArms::namesUnknown($property['type']),
+        );
+    }
+
+    /**
+     * Whether an in-block read whose walk holds `unknown` stands where no join lays it beside a typed value of its key:
+     * a keyed value of a returned literal no other return names (keyedAlone()), or a whole `return` its walk reads as
+     * the whole-body walk does, but for each key's presence (asWholeWalk()).
+     *
+     * @param  array<Node\Stmt>  $stmts  the body holding the read
+     */
+    private function readsApart(Variable $read, MethodAnalysis $branch, array $stmts): bool
+    {
+        $returns = $this->collectReturnExpressions($stmts);
+
+        if (in_array($read, $returns, true)) {
+            return $this->asWholeWalk($read, $branch, $stmts);
+        }
+
+        $holding = array_find($returns, static fn (Expr $returned): bool => $returned instanceof Array_
+            && array_any($returned->items, static fn (ArrayItem $item): bool => $item->value === $read));
+
+        return $holding instanceof Array_ && $this->keyedAlone($read, $holding, $returns);
+    }
+
+    /**
+     * Whether a read is a returned literal's keyed value, and neither that literal nor any other return can write the
+     * key beside it: each return is a literal with no spread whose keys are all named, and none other names that key.
+     *
+     * @param  list<Expr>  $returns  the body's own returns
+     */
+    private function keyedAlone(Variable $read, Array_ $holding, array $returns): bool
+    {
+        $item = array_find($holding->items, static fn (ArrayItem $item): bool => $item->value === $read);
+        $key = $item?->key === null || $item->unpack ? null : $this->namedKey($item->key);
+
+        return $key !== null && array_all($returns, fn (Expr $returned): bool => $returned instanceof Array_
+            && array_all($returned->items, fn (ArrayItem $other): bool => ! $other->unpack && $other->key !== null
+                && ($name = $this->namedKey($other->key)) !== null && ($name !== $key || $other === $item)));
+    }
+
+    /**
+     * Whether a returned read's walk holds only keys the whole-body walk, which reads that return otherwise, holds with
+     * the same type, so a join that leaves out or keeps the whole-body walk's value does as much with it.
+     *
+     * @param  array<Node\Stmt>  $stmts  the body holding the read
+     */
+    private function asWholeWalk(Variable $read, MethodAnalysis $branch, array $stmts): bool
+    {
+        $whole = is_string($read->name) ? $this->readFrom($stmts, $read->name, false, $this->parameterSeed($read->name)) : null;
+
+        if ($whole === null || ! $whole->readsCompletely) {
+            return false;
+        }
+
+        $types = array_column($whole->properties, 'type', 'name');
+
+        return array_all($branch->properties, static fn (array $property): bool => ($types[$property['name']] ?? null) === $property['type']);
     }
 
     /**
@@ -761,9 +891,10 @@ trait ReadsReturnedVariables
     }
 
     /**
-     * Whether statements write the named variable anywhere within them, as VariableWrites::of() counts a write.
+     * Whether statements, or expressions, write the named variable anywhere within them, as VariableWrites::of() counts
+     * a write.
      *
-     * @param  array<Node\Stmt>  $stmts
+     * @param  array<Node>  $stmts
      */
     private function writesVariable(array $stmts, string $varName): bool
     {
@@ -855,6 +986,8 @@ trait ReadsReturnedVariables
         $analysis = $walk->state();
         $this->branchNotes ??= new WeakMap;
         $this->branchNotes[$analysis] = $walk->untypedWrites();
+        $this->heldKeyProofs ??= new WeakMap;
+        $this->heldKeyProofs[$analysis] = $walk->shape()->nonEmpty()->yes();
         resolve(ShapeObserver::class)->observed($analysis);
 
         return $analysis;

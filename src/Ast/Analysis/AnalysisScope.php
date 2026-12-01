@@ -121,6 +121,7 @@ use ReflectionMethod;
  *      keyBuiltLocals: KeyBuiltLocalsMap,
  *      passedValues: ClosureParamExprBindingsMap,
  *      relativeParameters: array<string, true>,
+ *      referenceParameters: array<string, true>,
  *      guardedParameters: array<string, ParameterGuard>,
  *      leftOutParameters: LeftOutParametersMap,
  *      declaredParameters: VarValueBindingsMap
@@ -172,6 +173,7 @@ final class AnalysisScope
         'keyBuiltLocals' => [],
         'passedValues' => [],
         'relativeParameters' => [],
+        'referenceParameters' => [],
         'guardedParameters' => [],
         'leftOutParameters' => [],
         'declaredParameters' => [],
@@ -362,6 +364,14 @@ final class AnalysisScope
      * @var array<string, true>
      */
     public array $relativeParameters = [];
+
+    /**
+     * The parameters the body takes by reference: a reference its caller holds may write one where the body never
+     * looks, so a read past a call cannot be sure what it holds.
+     *
+     * @var array<string, true>
+     */
+    public array $referenceParameters = [];
 
     /**
      * The parameters bound from a guarded receiver (ReceiverType::$guarded): `element` where only what the parameter's
@@ -1437,6 +1447,7 @@ final class AnalysisScope
             'keyBuiltLocals' => $this->keyBuiltLocals,
             'passedValues' => $this->passedValues,
             'relativeParameters' => $this->relativeParameters,
+            'referenceParameters' => $this->referenceParameters,
             'guardedParameters' => $this->guardedParameters,
             'leftOutParameters' => $this->leftOutParameters,
             'declaredParameters' => $this->declaredParameters,
@@ -1468,6 +1479,7 @@ final class AnalysisScope
         $this->keyBuiltLocals = $snapshot['keyBuiltLocals'];
         $this->passedValues = $snapshot['passedValues'];
         $this->relativeParameters = $snapshot['relativeParameters'];
+        $this->referenceParameters = $snapshot['referenceParameters'];
         $this->guardedParameters = $snapshot['guardedParameters'];
         $this->leftOutParameters = $snapshot['leftOutParameters'];
         $this->declaredParameters = $snapshot['declaredParameters'];
@@ -1998,6 +2010,7 @@ final class AnalysisScope
                 $this->keyBuiltLocals[$name],
                 $this->passedValues[$name],
                 $this->relativeParameters[$name],
+                $this->referenceParameters[$name],
                 $this->guardedParameters[$name],
                 $this->leftOutParameters[$name],
                 $this->declaredParameters[$name],

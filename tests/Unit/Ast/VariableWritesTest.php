@@ -141,6 +141,26 @@ test('a seed whose literal holds a keyless or computed item is not complete', fu
     'spread into its own replacement' => [['unnamedKeys' => true], '$d = [...$d, \'a\' => 1];', false],
 ]);
 
+// A plain write off the statements the walk reads cannot reach the read; a reference anywhere in the body can.
+test('the walk reads every write among the statements it walks, and no reference anywhere in the body', function () {
+    $parsed = resolve(AstParser::class)->parseSource('<?php $d = []; $d[\'k\'] .= \'x\'; $d = [\'a\' => 1]; $d[\'b\'] = 2;');
+    $reference = resolve(AstParser::class)->parseSource('<?php $r = &$d; $d = [\'a\' => 1]; $d[\'b\'] = 2;');
+
+    expect(VariableWrites::walkReadsEvery($parsed, 'd', walkReadsScope(), array_slice($parsed, 2)))->toBeTrue()
+        ->and(VariableWrites::walkReadsEvery($parsed, 'd', walkReadsScope()))->toBeFalse()
+        ->and(VariableWrites::walkReadsEvery($reference, 'd', walkReadsScope(), array_slice($reference, 1)))->toBeFalse();
+});
+
+// The caller's reference may write a by-reference parameter where the body never looks, as a callback holding it does.
+test('the walk reads no write of a by-reference parameter, whatever the body writes', function () {
+    $body = resolve(AstParser::class)->parseSource('<?php $d[\'n\'] = 1;');
+    $scope = walkReadsScope();
+    $scope->referenceParameters['d'] = true;
+
+    expect(VariableWrites::walkReadsEvery($body, 'd', $scope))->toBeFalse()
+        ->and(VariableWrites::walkReadsEvery($body, 'd', walkReadsScope()))->toBeTrue();
+});
+
 test('each write the walk does not read is plain, a reference, or unseen', function () {
     expect(unreadWritesOf('$d = []; $d[\'k\'] = 0; $d[\'k\'] .= \'x\'; $r = &$d; $refs = [&$d]; extract([]); sort($d); $this->fillK($d);'))
         ->toBe([

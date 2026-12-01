@@ -224,7 +224,15 @@ A method that builds an array in a variable and returns it publishes the keys it
 An `Inertia::render()` props local is read by the same walk, from its writes before the render call, unless every
 write the render call sees assigns it a literal whole. It publishes no props where the walk declines, where a `+=`, a
 `try`, a `switch` or a loop with a `continue` or `break` writes it first, where a value written to it reads a key of it
-the engine cannot type, or where a callback holds the render call or the statement holding it writes the local.
+the engine cannot type, or where a callback holds the render call.
+
+A local read inside the block that writes it, as `if (…) { $m['k'] = …; return ['row' => $m]; }`, reads the writes on
+its path into that block. It keeps the reading it had where a condition, loop head or case evaluated first may write
+the local, where a loop body or case reaches the read with no whole write of its own, or a `catch`, `finally` or bare
+block holds it. Where that walk holds a value the engine cannot type, the read keeps the reading it had too,
+`unknown` or no keys, except as a returned literal's keyed value no other return names, a whole `return` whose keys and
+types match the whole-body walk's, or a render's props whose untyped values are whole keys: a spread or a copy of it
+leaves out the keys the block writes, since a join could lay its `unknown` over another return's typed key.
 
 Return a literal on each path, or state the keys in `#[TsCasts]`.
 

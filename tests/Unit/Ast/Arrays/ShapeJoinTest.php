@@ -84,6 +84,23 @@ it('joins a key\'s presence as its entry states it, over the presence its value 
         ->and(joinedKeys($joined))->toBe(['?a' => 'string']);
 });
 
+// KeyValue::joined() compares rows, presence included, so a joined value that read otherwise would join apart.
+it('states each joined key\'s presence on its value\'s row as well', function () {
+    $missing = new ArrayShape([new ShapeKey('m', joinTypeValue('string'), KeyPresence::missing())]);
+    $joined = ShapeJoin::exclusive([joinShape(['a' => 'string', 'b' => 'number']), joinShape(['a' => 'string'])], new JoinOptions);
+    $entries = [...$joined->entries, ...ShapeJoin::exclusive([$missing, $missing], new JoinOptions)->entries];
+
+    $facts = static fn (KeyPresence $presence): array => [$presence->optional, $presence->absent, $presence->removed];
+
+    expect(array_map(
+        static fn (ShapeKey|ShapeSignature $entry): array => [
+            $entry->writtenName(),
+            $entry instanceof ShapeKey ? $facts($entry->value->presence()) === $facts($entry->presence) : null,
+        ],
+        $entries,
+    ))->toBe([['a', true], ['b', true], ['m', true]]);
+});
+
 it('makes a key a sealed branch lacks optional and absent there', function () {
     $joined = ShapeJoin::exclusive([joinShape(['a' => 'string', 'b' => 'number']), joinShape(['a' => 'string'])], new JoinOptions);
     $b = $joined->entries[1];

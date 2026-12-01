@@ -11,8 +11,8 @@ and each channel map's order). See the [ADR](../decisions/2026-11-22-one-array-m
   the `ShapeWide` flags, which unseal the shape as an opaque part does.
 - **Presence.** `KeyPresence` splits a key's `?` into absent and removed, beside the printed `?` a cast may set alone.
   Each derivation keeps its own default for a bare `?`: `fromRow()` reads it as absent, `fromValue()` as removed. A
-  `ShapeKey`'s own presence is the key's and wins where the two differ; its value's row keeps the one it was read with,
-  which `KeyValue::joined()` joins and compares rows by.
+  `ShapeKey`'s own presence is the key's and wins where the two differ; `ShapeJoin::exclusive()` states it on the
+  joined value's row too, since `KeyValue::joined()` joins and compares rows by it.
 - **Who builds it.** [`ArrayShapes::ofAnalysis()`](../../src/Ast/Arrays/Read/ArrayShapes.php) lifts a
   `MethodAnalysis`, `ShapeJoin` joins shapes, [`ShapeWrites`](../../src/Ast/Arrays/Ops/ShapeWrites.php) writes into
   one, and `ArrayWalk::shape()` gives the walk's.
@@ -24,6 +24,9 @@ and each channel map's order). See the [ADR](../decisions/2026-11-22-one-array-m
   walk meets itself records an `OpaquePart` with its site; an unnamed `unset()` records none. A compound write or an
   increment of a key it holds lands the operator's result, an array's `+=` through `ArrayUnion::plus()`. A write it
   does not read and an unnamed item of a literal it lands stay noted (`miss()`) until a write it reads replaces them.
+  A join of bodies that each hold a key proves the walk holds one until an `unset()`, a whole write or a loosening;
+  the lowering drops that proof, so `ReadsReturnedVariables` keeps it beside the walk's analysis for an in-block
+  read's `| never[]`.
 - **What the walk reads.** [`VariableWrites::walkReadsEvery()`](../../src/Ast/Analysis/VariableWrites.php) is the one
   fail-closed allowlist of the writes the walk reads, over the same scan; `unreadWrites()` sorts the rest into plain,
   reference and unseen writes. A read the walk adds gates on it. A write it does not read keeps develop's reading with

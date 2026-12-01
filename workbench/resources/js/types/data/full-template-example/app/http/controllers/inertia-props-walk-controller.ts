@@ -2,7 +2,7 @@ import { defineRoute, annotatePageProps } from '@tolki/ts';
 
 import type { WhenKeySpreadResource } from '../resources/spreads';
 
-export type BlockBuiltPageProps = Inertia.SharedData & { heading?: string };
+export type BlockBuiltPageProps = Inertia.SharedData & { heading: string, total?: number };
 
 /** A props local built and rendered inside one `if`. */
 export const blockBuilt = /* @__PURE__ */ annotatePageProps<BlockBuiltPageProps>()(/* @__PURE__ */ defineRoute({
