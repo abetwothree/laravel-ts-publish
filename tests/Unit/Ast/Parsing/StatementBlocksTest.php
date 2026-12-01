@@ -122,7 +122,8 @@ it('declines a block kind it does not enter, or a statement on the path it does 
     'a read inside the statement that writes the local' => ['if ($f) { $m = ["a" => 1]; $m["b"] = ["row" => $m]; }'],
 ]);
 
-// A call of `f()` and the read of `$m` an item `'row' => $m` makes: only two branches of one `if` never both run.
+// A call of `f()` and the read of `$m` an item `'row' => $m` makes: two branches of one `if` never both run, and a block
+// that always exits, counted as the guard pass counts one, never runs before a read past it.
 it('finds whether a node may run before a read', function (string $body, bool $before) {
     /** @var list<Stmt> $stmts */
     $stmts = new AstParser()->parseSource('<?php '.$body);
@@ -149,4 +150,10 @@ it('finds whether a node may run before a read', function (string $body, bool $b
     'a case a case falls through from' => ['switch ($c) { case 1: f($m); case 2: $x = [\'row\' => $m]; }', true],
     'a try whose catch reads' => ['try { f($m); } catch (\Exception) { $x = [\'row\' => $m]; }', true],
     'a loop body past the read' => ['foreach ($l as $i) { $x = [\'row\' => $m]; f($m); }', true],
+    'a branch that returns before the read' => ['if ($c) { f($m); return 1; } $x = [\'row\' => $m];', false],
+    'a branch that throws before the read' => ['if ($c) { f($m); throw new \Exception; } $x = [\'row\' => $m];', false],
+    'a case that returns before the read' => ['switch ($c) { case 1: f($m); return 1; case 2: $x = [\'row\' => $m]; }', false],
+    'a branch that returns holding the read' => ['if ($c) { f($m); $x = [\'row\' => $m]; return 1; }', true],
+    'a branch that returns past a break' => ['if ($c) { foreach ($l as $i) { break; } f($m); return 1; } $x = [\'row\' => $m];', true],
+    'a branch that returns in a try with a catch' => ['try { if ($c) { f($m); return 1; } } catch (\Exception) {} $x = [\'row\' => $m];', true],
 ]);

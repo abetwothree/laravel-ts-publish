@@ -19,8 +19,11 @@ use PhpParser\Node;
 use PhpParser\Node\ArrayItem;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\Array_;
+use PhpParser\Node\Expr\ArrayDimFetch;
+use PhpParser\Node\Expr\BinaryOp\Coalesce;
 use PhpParser\Node\Expr\BinaryOp\Plus;
 use PhpParser\Node\Expr\FuncCall;
+use PhpParser\Node\Expr\Ternary;
 use PhpParser\Node\Expr\Variable;
 
 /**
@@ -77,7 +80,7 @@ trait ReadsArrayBases
     ): ?MethodAnalysis;
 
     /**
-     * The body of the walk under way to one read inside a block, a road develop never read, where it holds a node.
+     * The body of the walk under way to one read inside a block, which only the walk may type, where it holds a node.
      *
      * @return array<Node\Stmt>|null
      */
@@ -95,9 +98,9 @@ trait ReadsArrayBases
         $walked = $walks ? $this->walkedBase($expr) : null;
         $body = $this->blockReadBody($expr);
 
-        // The write a base's read spells can miss a write before it, so a block read, which develop never typed, takes
-        // such a base, or a literal holding one whole, only as the walk reads it.
-        if ($body !== null && ($walks || $this->missesWrite($expr, $body) || $this->holdsUnreadBase($expr, $body))) {
+        // The write a base's read spells can miss a write before it, so a block read, which only the walk may type,
+        // takes such a base, or one carrying it, only as the walk reads it.
+        if ($body !== null && ($walks || $this->carriesUnreadBase($expr, $body))) {
             return $walked;
         }
 
@@ -129,6 +132,36 @@ trait ReadsArrayBases
     }
 
     /**
+     * Whether a value carries a local's read the walk declines where walksBase() admits it, or one missesWrite() finds:
+     * the local, a key read of it, or a literal, `??` or ternary holding one, whose type the stale write would give.
+     *
+     * @param  array<Node\Stmt>  $body  the body holding the read
+     * @param  string|null  $own  the local whose walk reads the value, which reads its own reads against that walk
+     */
+    protected function carriesUnreadBase(Expr $expr, array $body, ?string $own = null): bool
+    {
+        $root = $expr;
+
+        while ($root instanceof ArrayDimFetch) {
+            $root = $root->var;
+        }
+
+        return match (true) {
+            $root instanceof Variable => $root->name !== $own
+                && (($this->walksBase($root) && $this->walkedBase($root) === null) || $this->missesWrite($root, $body)),
+            $expr instanceof Array_ => array_any(
+                $expr->items,
+                fn (ArrayItem $item): bool => $this->carriesUnreadBase($item->value, $body, $own),
+            ),
+            $expr instanceof Coalesce => $this->carriesUnreadBase($expr->left, $body, $own)
+                || $this->carriesUnreadBase($expr->right, $body, $own),
+            $expr instanceof Ternary => $this->carriesUnreadBase($expr->if ?? $expr->cond, $body, $own)
+                || $this->carriesUnreadBase($expr->else, $body, $own),
+            default => false,
+        };
+    }
+
+    /**
      * Whether a base is a key-built local read past its write in a block that always exits, which only the walk reads.
      */
     private function walksBase(Expr $expr): bool
@@ -140,31 +173,22 @@ trait ReadsArrayBases
     }
 
     /**
-     * Whether a write no scan records, such as a call the engine cannot name passing the local, may run before a read.
+     * Whether a write no scan records, such as a call the engine cannot name passing the local, or one through a
+     * reference to it, such as an `&` array item, may run before a read.
      *
      * @param  array<Node\Stmt>  $body  the body holding the read
      */
     private function missesWrite(Expr $expr, array $body): bool
     {
-        return $expr instanceof Variable && is_string($expr->name) && array_any(
-            VariableWrites::unreadWrites($body, $expr->name, $this->analysisScope())['unseen'],
-            static fn (Node $write): bool => StatementBlocks::mayRunBefore($body, $write, $expr),
-        );
-    }
+        if (! $expr instanceof Variable || ! is_string($expr->name)) {
+            return false;
+        }
 
-    /**
-     * Whether a literal, or one nested in it, holds whole a local the walk declines where walksBase() admits it, or one
-     * missesWrite() finds, as a spread or a key's value.
-     *
-     * @param  array<Node\Stmt>  $body  the body holding the read
-     */
-    private function holdsUnreadBase(Expr $expr, array $body): bool
-    {
-        return $expr instanceof Array_ && array_any(
-            $expr->items,
-            fn (ArrayItem $item): bool => $this->holdsUnreadBase($item->value, $body)
-                || ($this->walksBase($item->value) && $this->walkedBase($item->value) === null)
-                || $this->missesWrite($item->value, $body),
+        $unread = VariableWrites::unreadWrites($body, $expr->name, $this->analysisScope());
+
+        return array_any(
+            [...$unread['unseen'], ...$unread['references']],
+            static fn (Node $write): bool => StatementBlocks::mayRunBefore($body, $write, $expr),
         );
     }
 

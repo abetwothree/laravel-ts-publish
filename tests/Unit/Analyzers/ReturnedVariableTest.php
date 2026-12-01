@@ -1285,13 +1285,14 @@ function exitingBlockReadSent(bool $flag, string $pick = '', array $rows = []): 
 
 // Past a block that always exits the local holds what it held before the block; inside it, past the block's own write,
 // the walk reads the writes on the read's path, a copy's included. Where the walk does not read that path, as in a
-// loop, a value read keeps the value from before the block, as develop reads it.
+// loop, a value read keeps the value from before the block.
 test('a local written in a block that always exits is read there with that write, and past it without', function () {
     $members = exitingBlockReadMembers();
     $sent = exitingBlockReadSent(...);
 
     expect($members)->toMatchArray([
         'key_write' => '{ early?: { a: number; b: number }; late?: { a: number } }',
+        'self_read_key_write' => '{ early?: { a: number; b: number }; late?: { a: number } }',
         'key_spread' => '{ by?: string; n?: number }',
         'unset_key' => '{ early?: { b: number }; late?: { a: number; b: number } }',
         'whole_then_key' => '{ early?: { z: number; b: number }; late?: { a: number } }',
@@ -1304,6 +1305,7 @@ test('a local written in a block that always exits is read there with that write
         'loop_exit' => '{ early?: { a: number }; late?: { a: number } }',
     ])->and($sent(true, 'x'))->toMatchArray([
         'key_write' => ['early' => ['a' => 1, 'b' => 2]],
+        'self_read_key_write' => ['early' => ['a' => 1, 'b' => 1]],
         'key_spread' => ['by' => 'hi'],
         'unset_key' => ['early' => ['b' => 2]],
         'whole_then_key' => ['early' => ['z' => 2, 'b' => 3]],
@@ -1334,9 +1336,9 @@ test('a local written in a block that always exits is read there with that write
         ->and($sent(false, 's')['two_exiting_blocks'])->toBe(['late' => ['a' => 1]]);
 });
 
-// A copy built in the block takes its base only as the walk reads it: past a key the walk cannot name, a fill by
-// reference or a callee the engine cannot name, the write its base spells misses the block's, so it reads `unknown`,
-// as develop does. A whole return of it keeps develop's whole-body reading, and a fill in another branch is no write.
+// A copy, or a key written from the local, takes it only as the walk reads it: past a key the walk cannot name, a fill
+// by reference, through an `&` item or a callee the engine cannot name, it reads `unknown`. A whole return keeps the
+// whole-body walk's reading, and a fill in another branch, or one that returns first, writes nothing before the copy.
 test('a copy built in a block that always exits past a write the walk cannot read declines to unknown', function () {
     expect(exitingBlockReadMembers())->toMatchArray([
         'unnamed_key_copy' => '{ row?: unknown; late?: { a: number } }',
@@ -1346,6 +1348,12 @@ test('a copy built in a block that always exits past a write the walk cannot rea
         'unresolved_filled_copy' => '{ row?: unknown; late?: { a: number } }',
         'whole_return_copy' => '{ a?: number; c?: number } | { late: number }',
         'other_branch_fill_copy' => '{ row?: { a: number; c: number }; filled?: number; late?: { a: number } }',
+        'exiting_branch_fill_copy' => '{ filled?: number; row?: { a: number; c: number }; late?: { a: number } }',
+        'key_read_copy' => '{ row?: unknown; late?: { a: number } }',
+        'key_write_value' => '{ row?: unknown; late?: { a: number } }',
+        'coalesced_key_read_copy' => '{ row?: unknown; late?: { a: number } }',
+        'ternary_key_read_copy' => '{ row?: unknown; late?: { a: number } }',
+        'reference_item_copy' => '{ row?: unknown; late?: { a: number } }',
     ])->and(exitingBlockReadSent(true, 'x'))->toMatchArray([
         'unnamed_key_copy' => ['row' => ['a' => 1, 'x' => 2, 'c' => 3]],
         'spread_copy' => ['row' => ['a' => 1, 'x' => 2, 'c' => 3]],
@@ -1354,11 +1362,19 @@ test('a copy built in a block that always exits past a write the walk cannot rea
         'unresolved_filled_copy' => ['row' => ['a' => 1, 'k' => 3, 'c' => 3]],
         'whole_return_copy' => ['a' => 1, 'x' => 2, 'c' => 3],
         'other_branch_fill_copy' => ['filled' => 1],
+        'exiting_branch_fill_copy' => ['filled' => 1],
+        'reference_item_copy' => ['row' => ['a' => 1, 'k' => 3, 'c' => 3]],
+    ])->and(exitingBlockReadSent(true, 'a'))->toMatchArray([
+        'exiting_branch_fill_copy' => ['row' => ['a' => 1, 'c' => 3]],
+        'key_read_copy' => ['row' => ['k' => 'str', 'c' => 3]],
+        'key_write_value' => ['row' => ['z' => 0, 'k' => 'str']],
+        'coalesced_key_read_copy' => ['row' => ['k' => 'str', 'c' => 3]],
+        'ternary_key_read_copy' => ['row' => ['k' => 'str', 'c' => 3]],
     ])->and(exitingBlockReadSent(true, 's')['other_branch_fill_copy'])->toBe(['row' => ['a' => 1, 'c' => 3]])
         ->and(exitingBlockReadSent(false))->toMatchArray([
-        'filled_copy' => ['late' => ['a' => 1]],
-        'whole_return_copy' => ['late' => 1],
-    ]);
+            'filled_copy' => ['late' => ['a' => 1]],
+            'whole_return_copy' => ['late' => 1],
+        ]);
 });
 
 // The block replaces `a` with a value of no known type, so `unknown` is its true type there (ratified for B5).

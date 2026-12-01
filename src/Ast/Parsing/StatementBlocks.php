@@ -7,12 +7,16 @@ namespace AbeTwoThree\LaravelTsPublish\Ast\Parsing;
 use Closure;
 use PhpParser\Node;
 use PhpParser\Node\Expr;
+use PhpParser\Node\Expr\Exit_;
+use PhpParser\Node\Expr\Throw_;
 use PhpParser\Node\Expr\Variable;
+use PhpParser\Node\FunctionLike;
 use PhpParser\Node\Stmt;
 use PhpParser\Node\Stmt\Block;
 use PhpParser\Node\Stmt\Break_;
 use PhpParser\Node\Stmt\Case_;
 use PhpParser\Node\Stmt\Catch_;
+use PhpParser\Node\Stmt\ClassLike;
 use PhpParser\Node\Stmt\Continue_;
 use PhpParser\Node\Stmt\Do_;
 use PhpParser\Node\Stmt\Echo_;
@@ -83,36 +87,14 @@ final class StatementBlocks
 
     /**
      * Whether a node may run before a read in a body: it sits in a statement before the read's, or both share one
-     * whose head may run first, a loop body run again, or blocks other than two branches of one `if`.
+     * whose head may run first, a loop body run again, or blocks other than two branches of one `if`, and no block
+     * that always exits holds the node but not the read.
      *
      * @param  array<Stmt>  $stmts  the body holding both
      */
     public static function mayRunBefore(array $stmts, Node $node, Node $read): bool
     {
-        $holder = array_find($stmts, static fn (Stmt $stmt): bool => self::encloses($stmt, $node));
-        $reading = array_find($stmts, static fn (Stmt $stmt): bool => self::encloses($stmt, $read));
-
-        if ($holder === null || $reading === null || $holder !== $reading) {
-            return $holder !== null && $reading !== null && $holder->getStartFilePos() < $reading->getStartFilePos();
-        }
-
-        $blocks = self::inner($holder);
-        $blockOf = static fn (Node $inner): int|string|null => array_find_key(
-            $blocks,
-            static fn (array $block): bool => array_any(
-                $block,
-                static fn (Stmt $stmt): bool => self::encloses($stmt, $inner),
-            ),
-        );
-        $inNode = $blockOf($node);
-        $inRead = $blockOf($read);
-
-        return match (true) {
-            $inNode === null || $inRead === null => true,
-            $inNode !== $inRead => ! $holder instanceof If_,
-            default => $holder instanceof Foreach_ || $holder instanceof For_ || $holder instanceof While_
-                || $holder instanceof Do_ || self::mayRunBefore($blocks[$inNode], $node, $read),
-        };
+        return ! self::exitsBefore($stmts, $node, $read) && self::runsBefore($stmts, $node, $read);
     }
 
     /**
@@ -222,13 +204,13 @@ final class StatementBlocks
     }
 
     /**
-     * Whether one of a block's statements holds a read.
+     * Whether one of a block's statements holds a node.
      *
      * @param  array<Stmt>  $block
      */
-    private static function holds(array $block, Variable $read): bool
+    private static function holds(array $block, Node $node): bool
     {
-        return array_any($block, static fn (Stmt $stmt): bool => self::encloses($stmt, $read));
+        return array_any($block, static fn (Stmt $stmt): bool => self::encloses($stmt, $node));
     }
 
     /**
@@ -250,5 +232,78 @@ final class StatementBlocks
     {
         return new NodeFinder()->findFirst($stmts, static fn (Node $node): bool => $node instanceof Stmt
             && ! in_array($node::class, self::PATH_STATEMENTS, true)) === null;
+    }
+
+    /**
+     * Whether a node may run before a read by where the two sit, as mayRunBefore() reads it without exits.
+     *
+     * @param  array<Stmt>  $stmts  the body holding both
+     */
+    private static function runsBefore(array $stmts, Node $node, Node $read): bool
+    {
+        $holder = array_find($stmts, static fn (Stmt $stmt): bool => self::encloses($stmt, $node));
+        $reading = array_find($stmts, static fn (Stmt $stmt): bool => self::encloses($stmt, $read));
+
+        if ($holder === null || $reading === null || $holder !== $reading) {
+            return $holder !== null && $reading !== null && $holder->getStartFilePos() < $reading->getStartFilePos();
+        }
+
+        $blocks = self::inner($holder);
+        $blockOf = static fn (Node $inner): int|string|null => array_find_key(
+            $blocks,
+            static fn (array $block): bool => array_any(
+                $block,
+                static fn (Stmt $stmt): bool => self::encloses($stmt, $inner),
+            ),
+        );
+        $inNode = $blockOf($node);
+        $inRead = $blockOf($read);
+
+        return match (true) {
+            $inNode === null || $inRead === null => true,
+            $inNode !== $inRead => ! $holder instanceof If_,
+            default => $holder instanceof Foreach_ || $holder instanceof For_ || $holder instanceof While_
+                || $holder instanceof Do_ || self::runsBefore($blocks[$inNode], $node, $read),
+        };
+    }
+
+    /**
+     * Whether an `if`, `elseif`, `else` or `case` block that always exits holds the node and not the read, counted as
+     * the guard and binding passes count one: it ends in a `return`, `throw` or `exit`, holds no `break` or
+     * `continue`, and sits in no nested function and no `try` with a `catch` or `finally`.
+     *
+     * @param  array<Stmt>  $stmts  the body holding both
+     */
+    private static function exitsBefore(array $stmts, Node $node, Node $read): bool
+    {
+        $finder = new NodeFinder;
+        $around = $finder->find($stmts, static fn (Node $outer): bool => $outer instanceof FunctionLike
+            || $outer instanceof ClassLike
+            || ($outer instanceof TryCatch && ($outer->catches !== [] || $outer->finally !== null)));
+        $owners = $finder->find($stmts, static fn (Node $owner): bool => $owner instanceof If_
+            || $owner instanceof ElseIf_ || $owner instanceof Else_ || $owner instanceof Case_);
+
+        return array_any($owners, static function (Node $owner) use ($finder, $around, $node, $read): bool {
+            /** @var If_|ElseIf_|Else_|Case_ $owner */
+            $block = array_values($owner->stmts);
+
+            return self::endsInExit($block) && self::holds($block, $node) && ! self::holds($block, $read)
+                && ! array_any($around, static fn (Node $outer): bool => self::encloses($outer, $owner))
+                && $finder->findFirst($block, static fn (Node $inner): bool => $inner instanceof Break_
+                    || $inner instanceof Continue_) === null;
+        });
+    }
+
+    /**
+     * Whether a block's last statement is a `return`, a `throw` or an `exit`.
+     *
+     * @param  list<Stmt>  $block
+     */
+    private static function endsInExit(array $block): bool
+    {
+        $last = $block === [] ? null : $block[array_key_last($block)];
+
+        return $last instanceof Return_
+            || ($last instanceof Expression && ($last->expr instanceof Throw_ || $last->expr instanceof Exit_));
     }
 }

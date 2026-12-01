@@ -22,6 +22,7 @@ class ExitingBlockReadResource extends JsonResource
     {
         return [
             'key_write' => [...$this->keyWrite()],
+            'self_read_key_write' => [...$this->selfReadKeyWrite()],
             'key_spread' => [...$this->keySpread()],
             'unset_key' => [...$this->unsetKey()],
             'whole_then_key' => [...$this->wholeThenKey()],
@@ -39,6 +40,12 @@ class ExitingBlockReadResource extends JsonResource
             'unresolved_filled_copy' => [...$this->unresolvedFilledCopy()],
             'whole_return_copy' => $this->wholeReturnCopy(),
             'other_branch_fill_copy' => [...$this->otherBranchFillCopy()],
+            'exiting_branch_fill_copy' => [...$this->exitingBranchFillCopy()],
+            'key_read_copy' => [...$this->keyReadCopy()],
+            'key_write_value' => [...$this->keyWriteValue()],
+            'coalesced_key_read_copy' => [...$this->coalescedKeyReadCopy()],
+            'ternary_key_read_copy' => [...$this->ternaryKeyReadCopy()],
+            'reference_item_copy' => [...$this->referenceItemCopy()],
             'untyped_overwrite' => [...$this->untypedOverwrite()],
             'untyped_overwrite_beside' => [...$this->untypedOverwriteBeside()],
         ];
@@ -55,6 +62,24 @@ class ExitingBlockReadResource extends JsonResource
 
         if ($this->resource->flag) {
             $m['b'] = 2;
+
+            return ['early' => $m];
+        }
+
+        return ['late' => $m];
+    }
+
+    /**
+     * A key written in the block from another key of the same local.
+     *
+     * @return array<string, mixed>
+     */
+    private function selfReadKeyWrite(): array
+    {
+        $m = ['a' => 1];
+
+        if ($this->resource->flag) {
+            $m['b'] = $m['a'];
 
             return ['early' => $m];
         }
@@ -378,7 +403,7 @@ class ExitingBlockReadResource extends JsonResource
     }
 
     /**
-     * A copy built in the block past a key the walk cannot name and returned whole, which develop read by the whole body.
+     * A copy built in the block past a key the walk cannot name and returned whole, which the whole-body walk reads.
      *
      * @return array<string, mixed>
      */
@@ -418,6 +443,133 @@ class ExitingBlockReadResource extends JsonResource
             }
 
             return ['filled' => 1];
+        }
+
+        return ['late' => $m];
+    }
+
+    /**
+     * A copy built in the block past a fill through a callee the engine cannot name, in a branch that returns first.
+     *
+     * @return array<string, mixed>
+     */
+    private function exitingBranchFillCopy(): array
+    {
+        $m = ['a' => 1];
+
+        if ($this->resource->flag) {
+            if ($this->resource->pick === 'x') {
+                $fill = $this->filler();
+                $fill($m);
+
+                return ['filled' => 1];
+            }
+
+            $copy = $m;
+            $copy['c'] = 3;
+
+            return ['row' => $copy];
+        }
+
+        return ['late' => $m];
+    }
+
+    /**
+     * A copy built from a key of the local past a key write the walk cannot name, which may replace that key.
+     *
+     * @return array<string, mixed>
+     */
+    private function keyReadCopy(): array
+    {
+        $m = ['a' => 1];
+
+        if ($this->resource->flag) {
+            $m[$this->resource->pick] = 'str';
+            $copy = ['k' => $m['a']];
+            $copy['c'] = 3;
+
+            return ['row' => $copy];
+        }
+
+        return ['late' => $m];
+    }
+
+    /**
+     * The same, the key read written into another local's key.
+     *
+     * @return array<string, mixed>
+     */
+    private function keyWriteValue(): array
+    {
+        $m = ['a' => 1];
+
+        if ($this->resource->flag) {
+            $m[$this->resource->pick] = 'str';
+            $out = ['z' => 0];
+            $out['k'] = $m['a'];
+
+            return ['row' => $out];
+        }
+
+        return ['late' => $m];
+    }
+
+    /**
+     * A copy built from a key of the local behind `??`, past a key write the walk cannot name.
+     *
+     * @return array<string, mixed>
+     */
+    private function coalescedKeyReadCopy(): array
+    {
+        $m = ['a' => 1];
+
+        if ($this->resource->flag) {
+            $m[$this->resource->pick] = 'str';
+            $copy = ['k' => $m['a'] ?? 0];
+            $copy['c'] = 3;
+
+            return ['row' => $copy];
+        }
+
+        return ['late' => $m];
+    }
+
+    /**
+     * The same, the key read in a ternary arm.
+     *
+     * @return array<string, mixed>
+     */
+    private function ternaryKeyReadCopy(): array
+    {
+        $m = ['a' => 1];
+
+        if ($this->resource->flag) {
+            $m[$this->resource->pick] = 'str';
+            $copy = ['k' => $this->resource->rows === [] ? $m['a'] : 0];
+            $copy['c'] = 3;
+
+            return ['row' => $copy];
+        }
+
+        return ['late' => $m];
+    }
+
+    /**
+     * A copy built in the block past a write through an `&` array item holding the local.
+     *
+     * @return array<string, mixed>
+     */
+    private function referenceItemCopy(): array
+    {
+        $m = ['a' => 1];
+
+        if ($this->resource->flag) {
+            $refs = [&$m];
+            $refs[0]['k'] = 3;
+            $copy = $m;
+            $copy['c'] = 3;
+
+            return ['row' => $copy];
         }
 
         return ['late' => $m];

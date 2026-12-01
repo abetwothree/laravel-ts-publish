@@ -600,9 +600,10 @@ object reads apart. A member read leaves out a joined `null`, as it does a terna
 class beside a value that names one (`ReceiverClassResolver::fromGap()`), which warns where it publishes a type and no
 rule types the write. A write in a block that always exits reaches no read past it; inside that block, past the
 statement holding it, a key-built local's value read and render props walk first (`AnalysisScope::$walkFirstSpans`),
-and take the join's value only where the walk declines. A walk to a read in a block takes a base there, or a literal
-holding it whole, as the walk reads it alone, declining with it, as for a base a call the engine cannot name may write
-first. Any other write leaves the name unbound until its next top-level `$x = …;`, and a name a reference can write
+and take the join's value only where the walk declines. A walk to a read in a block takes a base there, a literal,
+`??` or key read carrying it, and a key written from one, only as the walk reads that local, declining with it, as for
+a local a call the engine cannot name or an `&` item may write first. Any other write leaves the name unbound until its
+next top-level `$x = …;`, and a name a reference can write
 through is never joined. A parameter
 takes the same walk from its own binding, for values only, and walks each block a statement holds too, so a read there
 past the block's own `$x = …;` takes that value: an `if` branch starts from what the name held before the statement, a

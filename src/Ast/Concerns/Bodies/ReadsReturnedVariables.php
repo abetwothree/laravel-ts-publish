@@ -140,6 +140,14 @@ trait ReadsReturnedVariables
     abstract protected function readsAsArray(Expr $expr): bool;
 
     /**
+     * Whether a value carries a local's read that only the walk may type there and that the walk declines.
+     *
+     * @param  array<Node\Stmt>  $body  the body holding the read
+     * @param  string|null  $own  the local whose walk reads the value, which reads its own reads against that walk
+     */
+    abstract protected function carriesUnreadBase(Expr $expr, array $body, ?string $own = null): bool;
+
+    /**
      * The type and optional status of the value a key write assigns.
      *
      * @return ValueExpressionResult
@@ -608,7 +616,7 @@ trait ReadsReturnedVariables
     }
 
     /**
-     * The body of the walk under way to one read inside a block, a road develop never read, where it holds a node.
+     * The body of the walk under way to one read inside a block, which only the walk may type, where it holds a node.
      *
      * @return array<Node\Stmt>|null
      */
@@ -848,6 +856,25 @@ trait ReadsReturnedVariables
         $walked = $this->fromLastReplacement($path, $varName, readsBefore: true);
 
         return VariableWrites::walkReadsEvery($stmts, $varName, $this->analysisScope(), $walked) ? $path : null;
+    }
+
+    /**
+     * Whether a walk to one read inside a block writes a key of the local, by `=` or `??=`, from a value carrying a
+     * read carriesUnreadBase() declines.
+     */
+    private function writesUnreadBase(Node\Stmt $stmt, string $varName): bool
+    {
+        $write = $stmt instanceof ExpressionStmt ? $stmt->expr : null;
+
+        if (! ($write instanceof Assign || $write instanceof CoalesceAssign) || ! $write->var instanceof ArrayDimFetch
+            || VariableWrites::rootVariable($write->var) !== $varName
+        ) {
+            return false;
+        }
+
+        $body = $this->blockReadBody($write->expr);
+
+        return $body !== null && $this->carriesUnreadBase($write->expr, $body, $varName);
     }
 
     /**
@@ -1327,6 +1354,14 @@ trait ReadsReturnedVariables
         // An unset() of the whole variable brings no key.
         if ($rewrites) {
             $walk->loosen($stmt instanceof Unset_ ? null : new OpaquePart($stmt, OpaqueKind::UnreadWholeWrite));
+        }
+
+        // The key would take the stale type that value's binding spells, so the walk holds the write unread, which
+        // declines the block read, as the value's own read declines.
+        if ($this->writesUnreadBase($stmt, $varName)) {
+            $walk->holdOpaque(new OpaquePart($stmt, OpaqueKind::UnreadWholeWrite));
+
+            return null;
         }
 
         $appendedValue = $this->appendedValue($stmt, $varName);

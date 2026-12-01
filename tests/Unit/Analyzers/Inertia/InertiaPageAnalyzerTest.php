@@ -522,8 +522,8 @@ it('reads a props local written in a block that renders it and exits', function 
     ]],
 ]);
 
-// A copy built past a key the walk cannot name declines with the walk, so its render publishes no props, as develop's.
-it('reads a props copy an exiting block builds past a key the walk cannot name as develop does', function () {
+// A copy built past a key the walk cannot name declines with the walk, so its render publishes no props of its own.
+it('reads no props for a copy an exiting block builds past a key the walk cannot name', function () {
     expect(pageData(PropsLocalController::class.'@exitingCopyRender')['pageType'])
         ->toBe('Inertia.SharedData & { heading?: string }');
 });
