@@ -12,6 +12,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Analysis\VariableWrites;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Build\ArrayWalk;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Ops\ArrayUnion;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\ArrayShapes;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ArrayShape;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\Certainty;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyPresence;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\OpaqueKind;
@@ -116,8 +117,8 @@ trait ReadsReturnedVariables
     /** @var WeakMap<MethodAnalysis, list<UntypedKeyWrite>>|null each walked or literal branch's untyped key writes */
     private ?WeakMap $branchNotes = null;
 
-    /** @var WeakMap<MethodAnalysis, bool>|null whether each walk holds a key, as its join proves and no row says */
-    private ?WeakMap $heldKeyProofs = null;
+    /** @var WeakMap<MethodAnalysis, ArrayShape>|null each walk's own shape, with the facts of its joins no row says */
+    private ?WeakMap $walkedShapes = null;
 
     /** How many values written to a variable read it where the walk could not spell its keys, which a page declines. */
     private int $selfReadsMissed = 0;
@@ -697,6 +698,22 @@ trait ReadsReturnedVariables
     }
 
     /**
+     * Make each named key of a walk's analysis required, as the walk sends it wherever it is not the `[]` a `never[]`
+     * beside it stands for.
+     *
+     * @param  list<string>  $present
+     */
+    private static function requireUnlessEmpty(MethodAnalysis $branch, array $present): void
+    {
+        $branch->properties = array_map(
+            static fn (array $property): array => in_array((string) $property['name'], $present, true)
+                ? new KeyPresence()->onRow($property)
+                : $property,
+            $branch->properties,
+        );
+    }
+
+    /**
      * A merged value's branch, or null when the host does not read it completely, as variableBranch() decides.
      *
      * @return TAnalysis|null
@@ -744,7 +761,8 @@ trait ReadsReturnedVariables
 
     /**
      * The inline object a variable's walk reads; null where the walk reads it only partly, or reads no key. Where it
-     * may be read empty, `never[]` stands beside it unless the walk holds a key on every path.
+     * may be read empty, `never[]` stands beside it unless the walk holds a key on every path, and each key the walk
+     * sends wherever it is not `[]` is required beside it.
      *
      * @return ValueExpressionResult|null
      */
@@ -754,8 +772,14 @@ trait ReadsReturnedVariables
             return null;
         }
 
-        $empty = $mayBeEmpty && ! ($this->heldKeyProofs[$branch] ?? false)
+        $walked = $this->walkedShapes[$branch] ?? null;
+        $empty = $mayBeEmpty && ! ($walked?->nonEmpty()->yes() ?? false)
             && ArrayShapes::ofAnalysis($branch)->nonEmpty() !== Certainty::Yes;
+
+        if ($empty && $walked !== null) {
+            self::requireUnlessEmpty($branch, $walked->presentUnlessEmpty);
+        }
+
         resolve(IndexSignatureReconciler::class)->reconcile($branch);
         $value = new InlineObjectResult()->of($branch);
 
@@ -1020,8 +1044,8 @@ trait ReadsReturnedVariables
         $analysis = $walk->state();
         $this->branchNotes ??= new WeakMap;
         $this->branchNotes[$analysis] = $walk->untypedWrites();
-        $this->heldKeyProofs ??= new WeakMap;
-        $this->heldKeyProofs[$analysis] = $walk->shape()->nonEmpty()->yes();
+        $this->walkedShapes ??= new WeakMap;
+        $this->walkedShapes[$analysis] = $walk->shape();
         resolve(ShapeObserver::class)->observed($analysis);
 
         return $analysis;
@@ -1479,6 +1503,7 @@ trait ReadsReturnedVariables
             return;
         }
 
+        $leavesEarly = array_any($bodies, fn (array $body): bool => array_any($body, $this->holdsBreakOrContinue(...)));
         $bodies = array_values(array_filter($bodies, fn (array $body): bool => ! $this->exitsElsewhere($body, $varName)));
 
         if ($bodies === []) {
@@ -1495,7 +1520,7 @@ trait ReadsReturnedVariables
 
         $walk->branches($walks, $mayRunNone, function (MethodAnalysis $joined, array $branches, array $notes): void {
             $this->recordJoinDrops($joined, $branches, $notes, fn (Expr $write): array => [$write, 'walk-branch-join']);
-        });
+        }, mayLeaveEarly: $leavesEarly);
     }
 
     /**

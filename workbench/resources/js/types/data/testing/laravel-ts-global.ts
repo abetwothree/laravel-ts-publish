@@ -6984,7 +6984,7 @@ declare global {
             read_in_switch_one_path: { by: { name: string | null; email: string | null } | string };
             read_in_try_rethrow: { by: { name: string | null; email: string | null } | string };
             value_read_in_writing_block: { early?: { a: number; b: number }; n?: number };
-            maybe_local_value_in_block: { row?: { by?: string } | never[]; n?: number };
+            maybe_local_value_in_block: { row?: { by: string } | never[]; n?: number };
             condition_rewrites_local: { v?: unknown; n?: number };
             emptiness_guard_throws: { row?: Record<string, number> | never[]; n?: number };
             emptiness_guard_returns: { n?: number; row?: Record<string, number> | never[] };

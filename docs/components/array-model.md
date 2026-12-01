@@ -7,8 +7,9 @@ keys (custom imports, carried classes, the read flags, the flat type alias, vari
 and each channel map's order). See the [ADR](../decisions/2026-11-22-one-array-model.md).
 
 - **Derived answers.** `certainty()`, `isSealed()`, `nonEmpty()` and `isList()` are computed from the entries, never
-  stored; only a proof that the array is never empty is stored. A lifted analysis keeps its unread and unnamed keys as
-  the `ShapeWide` flags, which unseal the shape as an opaque part does.
+  stored; only a proof that the array is never empty is stored, and the keys it sends wherever it is not `[]`
+  (`presentUnlessEmpty`). A lifted analysis keeps its unread and unnamed keys as the `ShapeWide` flags, which unseal the
+  shape as an opaque part does.
 - **Presence.** `KeyPresence` splits a key's `?` into absent and removed, beside the printed `?` a cast may set alone.
   Each derivation keeps its own default for a bare `?`: `fromRow()` reads it as absent, `fromValue()` as removed. A
   `ShapeKey`'s own presence is the key's and wins where the two differ; `ShapeJoin::exclusive()` states it on the
@@ -25,6 +26,9 @@ and each channel map's order). See the [ADR](../decisions/2026-11-22-one-array-m
   increment of a key it holds lands the operator's result, an array's `+=` through `ArrayUnion::plus()`. A join of
   bodies that each hold a key proves the walk holds one until an `unset()`, a whole write or a loosening; the lowering
   drops that proof, so `ReadsReturnedVariables` keeps it beside the walk's analysis for an in-block read's `| never[]`.
+  A join beside `[]` names each key every other path sends, its row still optional; every write lands a shape that names
+  none, as does a join of bodies a `break` or `continue` may leave. An in-block read prints them required beside the
+  `| never[]`, as PHPStan reads `array{}|array{k: 1}`.
 - **What the walk reads.** [`VariableWrites::walkReadsEvery()`](../../src/Ast/Analysis/VariableWrites.php) is the one
   fail-closed allowlist of the writes the walk reads, over the same scan; `unreadWrites()` sorts the rest into plain,
   reference and unseen writes. A read the walk adds gates on it. A write it does not read keeps develop's reading with
@@ -55,7 +59,8 @@ and each channel map's order). See the [ADR](../decisions/2026-11-22-one-array-m
   channel map in merge order.
 - **Print rules.** `Arrays/Print` is their home. `ShapeLowering` holds the top-level one: entries become rows, extras
   and the walk's opaque parts become `holdsUnreadKeys` (`folded()`), and the spread arms stay as the analysis held
-  them. An opaque kind no rule lowers yet throws rather than vanish, and no field holds the never-empty proof.
+  them. An opaque kind no rule lowers yet throws rather than vanish, and no field holds the never-empty proof or the
+  keys sent unless the array is `[]`.
 - **The guard.** `BranchJoin::joinInto()`, `LiteralWrites::applyTo()`, `ArrayUnion::plusAnalyses()` and the walk hand
   each analysis to the `ShapeObserver`. The package binds `NullShapeObserver`; `tests/Pest.php` binds
   `RoundTripShapeObserver`, which lifts, lowers and fails on any field that differs, for `tests/Unit/Analyzers`,

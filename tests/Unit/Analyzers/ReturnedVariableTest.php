@@ -10,6 +10,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\AstEngine;
 use AbeTwoThree\LaravelTsPublish\Ast\Members\MethodReturnTypeResolver;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\AstParser;
 use AbeTwoThree\LaravelTsPublish\Support\AnalysisWarnings;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\EmptyBranchBlockReadResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\KeyBuiltLocalBlockPathResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\KeyBuiltLocalGapResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\KeyBuiltLocalScopesResource;
@@ -1135,11 +1136,11 @@ test('a key-built local read inside the block that writes it reads the writes on
         'case_fall_through' => '{ row?: unknown; n?: number }',
         'loop_whole_write_sometimes' => '{ row?: unknown; n?: number }',
         'loop_carries_previous_pass' => '{ row?: unknown; n?: number }',
-        'maybe_empty' => '{ row?: { by?: string } | never[]; n?: number }',
+        'maybe_empty' => '{ row?: { by: string } | never[]; n?: number }',
         'each_branch_holds_a_key' => '{ row?: { a?: number; b?: number }; n?: number }',
         'nested_whole_write' => '{ early?: { a?: number; c?: number; z?: number }; late?: { a: number; c: number } }',
         'conditional_unset' => '{ row?: { id: number; secret?: string }; n?: number }',
-        'read_before_holding_write' => '{ row?: { a?: number } | never[]; n?: number }',
+        'read_before_holding_write' => '{ row?: { a: number } | never[]; n?: number }',
         'read_after_block' => '{ row: { a?: number } }',
         'reference_item' => '{ row?: unknown; n?: number }',
         'compound_write' => '{ row?: unknown; n?: number }',
@@ -1200,6 +1201,51 @@ test('a key-built local read inside the block that writes it reads the writes on
         ->and($warnings)->toContain('The value on line 603 leaves out `$m`, which could not be typed')
         ->and($warnings)->toContain('The value on line 648 leaves out `$m`, which could not be typed')
         ->and($warnings)->not->toContain('json_decode(\'"dropped"\')');
+});
+
+// PHPStan reads `$m = []; if ($c) { $m['k'] = 1; }` as `array{}|array{k: 1}`, so an in-block value read sends each key
+// beside `never[]`; a later write fills the empty path, and a `break` or `continue` may leave a body before its writes.
+test('an in-block read of a local a branch may leave empty sends each key every other path holds beside never[]', function () {
+    $members = collect((new ResourceTransformer(EmptyBranchBlockReadResource::class))->properties)
+        ->map(fn (array $p): string => $p['type'])
+        ->all();
+    $sent = function (string $pick, array $rows = []): array {
+        $line = new CreditLine(new MailRecipient('Ada', 'a@x'), 'hi', true, $pick);
+        $line->rows = $rows;
+
+        return new EmptyBranchBlockReadResource($line)->resolve(Request::create('/'));
+    };
+
+    expect($members)->toBe([
+        'empty_branch' => '{ row?: { k: number } | never[]; n?: number }',
+        'then_write' => '{ row?: { x?: number; y: number }; n?: number }',
+        'then_plus' => '{ row?: { x?: number; y: number }; n?: number }',
+        'then_coalesce' => '{ row?: { k: number | string }; n?: number }',
+        'then_unset' => '{ row?: { k?: number } | never[]; n?: number }',
+        'nested_branch' => '{ row?: { j: number; k?: number } | never[]; n?: number }',
+        'when_beside_sure' => '{ row?: { k: number; w?: number } | never[]; n?: number }',
+        'two_branches_one_key' => '{ row?: { k: number | string } | never[]; n?: number }',
+        'two_branches_two_keys' => '{ row?: { k?: number; j?: number } | never[]; n?: number }',
+        'loop_body' => '{ row?: { k: number } | never[]; n?: number }',
+        'loop_break' => '{ row?: { k?: number; j?: number } | never[]; n?: number }',
+        'loop_continue' => '{ row?: { k?: number; j?: number } | never[]; n?: number }',
+        'top_level' => '{ k?: number }',
+    ])->and($sent('s'))->toMatchArray([
+        'empty_branch' => ['row' => []],
+        'then_write' => ['row' => ['y' => 2]],
+        'then_plus' => ['row' => ['y' => 2]],
+        'then_coalesce' => ['row' => ['k' => 'z']],
+        'nested_branch' => ['row' => []],
+        'loop_body' => ['row' => []],
+        'top_level' => [],
+    ])->and($sent('x', [['done' => true]]))->toMatchArray([
+        'empty_branch' => ['row' => ['k' => 1]],
+        'nested_branch' => ['row' => ['j' => 0, 'k' => 1]],
+        'when_beside_sure' => ['row' => ['k' => 1, 'w' => 2]],
+        'loop_break' => ['row' => ['k' => 1]],
+        'loop_continue' => ['row' => ['k' => 1]],
+    ])->and($sent('x')['nested_branch'])->toBe(['row' => ['j' => 0]])
+        ->and($sent('s', [['done' => true]])['two_branches_two_keys'])->toBe(['row' => ['j' => 2]]);
 });
 
 // The join binds the read of `$m` to parent::toArray(), which a value read cannot type, so the walk reads that write.

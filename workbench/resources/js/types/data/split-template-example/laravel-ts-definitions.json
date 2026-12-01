@@ -22617,7 +22617,7 @@
                 },
                 {
                     "name": "maybe_local_value_in_block",
-                    "type": "{ row?: { by?: string } | never[]; n?: number }",
+                    "type": "{ row?: { by: string } | never[]; n?: number }",
                     "optional": false
                 },
                 {
