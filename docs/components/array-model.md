@@ -22,11 +22,9 @@ and each channel map's order). See the [ADR](../decisions/2026-11-22-one-array-m
   writes and reads the walk's lowered `state()` only where a written value reads the variable. A join is lowered for
   the observer and the host's drop recorder, which may retype a key, then read back. Every cause of unread keys the
   walk meets itself records an `OpaquePart` with its site; an unnamed `unset()` records none. A compound write or an
-  increment of a key it holds lands the operator's result, an array's `+=` through `ArrayUnion::plus()`. A write it
-  does not read and an unnamed item of a literal it lands stay noted (`miss()`) until a write it reads replaces them.
-  A join of bodies that each hold a key proves the walk holds one until an `unset()`, a whole write or a loosening;
-  the lowering drops that proof, so `ReadsReturnedVariables` keeps it beside the walk's analysis for an in-block
-  read's `| never[]`.
+  increment of a key it holds lands the operator's result, an array's `+=` through `ArrayUnion::plus()`. A join of
+  bodies that each hold a key proves the walk holds one until an `unset()`, a whole write or a loosening; the lowering
+  drops that proof, so `ReadsReturnedVariables` keeps it beside the walk's analysis for an in-block read's `| never[]`.
 - **What the walk reads.** [`VariableWrites::walkReadsEvery()`](../../src/Ast/Analysis/VariableWrites.php) is the one
   fail-closed allowlist of the writes the walk reads, over the same scan; `unreadWrites()` sorts the rest into plain,
   reference and unseen writes. A read the walk adds gates on it. A write it does not read keeps develop's reading with
