@@ -255,7 +255,7 @@ trait ReadsReturnedVariables
             return null;
         }
 
-        $seeds = $this->seedsHelper($read, $stmts) && $this->readKeys($read, $stmts) === null;
+        $seeds = fn (): bool => $this->seedsHelper($read, $stmts) && $this->readKeys($read, $stmts) === null;
         $walked = fn (): ?array => $this->walkedValue($before, $name, $this->parameterSeed($name), readsAfter: true, seeds: $seeds);
 
         return DroppedUnionArms::unreadStanding($walked, fn (?array $value, array $reach): bool => $this->publishes($read, $stmts, $reach, $value));
@@ -770,9 +770,10 @@ trait ReadsReturnedVariables
      * @param  array<Node\Stmt>  $stmts
      * @param  bool  $readsAfter  whether the statements all run before one read past them, so a `return` of the
      *                            variable among them ends another path, not one this read sees
+     * @param  (Closure(): bool)|null  $seeds  whether the read seeds a method's walk, which then warns of what it read past
      * @return ValueExpressionResult|null
      */
-    private function walkedValue(array $stmts, string $varName, ?MethodAnalysis $bound, bool $readsAfter = false, bool $seeds = false): ?array
+    private function walkedValue(array $stmts, string $varName, ?MethodAnalysis $bound, bool $readsAfter = false, ?Closure $seeds = null): ?array
     {
         $branch = $this->readFrom($stmts, $varName, false, $bound, $readsAfter);
 
@@ -780,9 +781,11 @@ trait ReadsReturnedVariables
             return null;
         }
 
-        $notes = $seeds ? $this->unreadNotes[$branch] ?? null : null;
+        $notes = $this->unreadNotes[$branch] ?? null;
+        // Only a walk that read past a write asks whether the read seeds a method's walk, which scans the body.
+        $notes = $notes !== null && ($notes[1] !== [] || $notes[2] !== []) && $seeds !== null && $seeds() ? $notes : null;
 
-        if (! $seeds) {
+        if ($notes === null) {
             $this->warnUnreadWrites($branch);
         }
 
