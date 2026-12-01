@@ -52,6 +52,7 @@ class KeyBuiltLocalBlockPathResource extends JsonResource
             'early_return_partly_read' => $this->earlyReturnPartlyRead(),
             'early_return_other_key_untyped' => $this->earlyReturnOtherKeyUntyped(),
             'keyed_beside_typed' => $this->keyedBesideTyped(),
+            'off_path_compound_write' => [...$this->offPathCompoundWrite()],
             'early_return_rows' => collect([1])->map(function (): array {
                 if ($this->resource->flag) {
                     $m = ['a' => 1];
@@ -602,6 +603,26 @@ class KeyBuiltLocalBlockPathResource extends JsonResource
         }
 
         return ['row' => ['k' => 1]];
+    }
+
+    /**
+     * A local read inside its block, beside a compound write of it that no path to the read runs.
+     *
+     * @return array<string, mixed>
+     */
+    private function offPathCompoundWrite(): array
+    {
+        if ($this->resource->flag) {
+            $m = ['a' => 0];
+            $m['b'] = $this->resource->title;
+
+            return ['row' => $m];
+        }
+
+        $m = ['a' => 'x'];
+        $m['a'] .= 'y';
+
+        return ['n' => 1, 'm' => $m];
     }
 
     /**
