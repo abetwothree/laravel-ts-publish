@@ -255,6 +255,18 @@ it('reads a props local through its writes', function (string $action, string $t
         [['search' => 'tea'], []],
         [['heading' => 'Results', 'search' => 'tea'], ['heading' => 'All', 'search' => null]],
     ],
+    'in a block giving two added locals keys no reading types, beside a render that sends one as null' => [
+        'plusUntypedBesideNull',
+        '{ heading?: string, n?: number, m?: number, m2?: null }',
+        [['x' => 1, 'u' => 'w', 'v' => 'z'], []],
+        [['heading' => 'x', 'n' => 'w', 'm' => 1, 'm2' => 'z'], ['heading' => 'y', 'n' => 1, 'm' => 2, 'm2' => null]],
+    ],
+    'in a block giving a dotted key no reading types, beside a render that sends it as null' => [
+        'dottedUntypedBesideNull',
+        '{ heading?: string, filters?: { search: null } }',
+        [['x' => 1, 'u' => 'w'], []],
+        [['heading' => 'x', 'filters' => (object) ['search' => 'w']], ['heading' => 'y', 'filters' => (object) ['search' => null]]],
+    ],
     'in a block giving a nested key no reading types, beside a render that types it' => [
         'filtersInBlock',
         '{ heading?: string, filters?: { search: string; page: number } }',

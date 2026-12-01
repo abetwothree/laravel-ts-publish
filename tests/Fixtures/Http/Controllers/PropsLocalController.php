@@ -64,6 +64,34 @@ class PropsLocalController
         return Inertia::render('PropsLocal/SearchInBlock', ['heading' => 'All', 'search' => null]);
     }
 
+    /** Renders the `+` of two locals a block gives keys no reading types, beside a render that sends one as `null`. */
+    public function plusUntypedBesideNull(Request $request): Response
+    {
+        if ($request->boolean('x')) {
+            $props = ['heading' => 'x'];
+            $props['n'] = $request->input('u');
+            $extra = ['m' => 1];
+            $extra['m2'] = $request->input('v');
+
+            return Inertia::render('PropsLocal/PlusUntypedBesideNull', $props + $extra);
+        }
+
+        return Inertia::render('PropsLocal/PlusUntypedBesideNull', ['heading' => 'y', 'n' => 1, 'm' => 2, 'm2' => null]);
+    }
+
+    /** Renders a dotted key a block reads from the request, beside a render that sends the filters it unpacks into. */
+    public function dottedUntypedBesideNull(Request $request): Response
+    {
+        if ($request->boolean('x')) {
+            $props = ['heading' => 'x'];
+            $props['filters.search'] = $request->input('u');
+
+            return Inertia::render('PropsLocal/DottedUntypedBesideNull', $props);
+        }
+
+        return Inertia::render('PropsLocal/DottedUntypedBesideNull', ['heading' => 'y', 'filters' => ['search' => null]]);
+    }
+
     /** Renders a local spread through a ternary in a block that gives it a key no reading types. */
     public function conditionalSpreadInBlock(Request $request): Response
     {

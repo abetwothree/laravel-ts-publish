@@ -638,7 +638,8 @@ class InertiaPageAnalyzer
 
     /**
      * Whether the analyses that name a key type it, together, with more than a placeholder, as the render join needs to
-     * leave a value it cannot type out; true where none names the key.
+     * leave a value it cannot type out; true where none names the key, false where a dotted name, which Inertia unpacks,
+     * holds the key or a key under it.
      *
      * @param  list<ResourceAnalysis>  $analyses
      */
@@ -648,7 +649,13 @@ class InertiaPageAnalyzer
 
         foreach ($analyses as $analysis) {
             foreach ($analysis->properties as $property) {
-                if ((string) $property['name'] === $key) {
+                $name = (string) $property['name'];
+
+                if ($name !== $key && (str_starts_with($name, $key.'.') || str_starts_with($key, $name.'.'))) {
+                    return false;
+                }
+
+                if ($name === $key) {
                     $types[] = $property['type'];
                 }
             }
@@ -661,8 +668,8 @@ class InertiaPageAnalyzer
 
     /**
      * One component's props, one analysis per props array a render call may send. A call reading a local in the block
-     * that writes it, whose walk holds keys `unknown` whole, keeps them only where the other calls type each or leave it
-     * out, as the render join leaves `unknown` out beside a typed value but keeps it beside only `null` or `[]`.
+     * that writes it, whose walk holds keys `unknown` whole, keeps them only where the other calls' first reads type
+     * each or leave it out, as the render join leaves `unknown` out beside a typed value, not beside a placeholder.
      *
      * @param  list<Expr|null>  $propsArgs  each render call's props argument
      * @return list<ResourceAnalysis>
@@ -685,12 +692,19 @@ class InertiaPageAnalyzer
             $reads[$index] = $this->analyzeProps($propsArg, $context, $analyzer, $scope, $asks);
         }
 
+        $first = $reads;
+
         /** @var array<int, list<string>> $untyped each call's keys its block read holds `unknown` whole */
         foreach ($untyped as $index => $keys) {
-            $others = array_merge(...array_values(array_diff_key($reads, [$index => true])));
+            $others = array_merge(...array_values(array_diff_key($first, [$index => true])));
+            $typed = static fn (string $key): bool => self::typedBeside($key, $others);
 
-            if (array_all($keys, static fn (string $key): bool => self::typedBeside($key, $others))) {
-                $keeps = static fn (array $keys): bool => true;
+            // The second read asks again for each key it reads, a `+` operand's the first read never reached included.
+            if (array_all($keys, $typed)) {
+                $keeps = static function (array $asked) use ($typed): bool {
+                    /** @var list<string> $asked */
+                    return array_all($asked, $typed);
+                };
                 $reads[$index] = $this->analyzeProps($propsArgs[$index], $context, $analyzer, $scope, $keeps);
             }
         }
