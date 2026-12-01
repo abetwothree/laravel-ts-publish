@@ -218,8 +218,8 @@ trait ReadsReturnedVariables
      * the one holding the read writes the local too, over those on the read's path into it (blockPath()). Null for a
      * variable variable, where no statement runs first, where the path declines, or where the walk reads the writes
      * only partly or finds no key. A read on a path into a block may find the local holding no key, sent as `[]`, and
-     * declines where its walk holds `unknown` (untypedOnPath()) unless no join can set it beside a typed value
-     * (readsApart()); a declined block read's warnings do not stand.
+     * declines where its walk holds `unknown` (untypedOnPath()) unless its own body's returns lay it beside no typed
+     * value (readsApart()); a declined block read's warnings do not stand.
      *
      * ResolvesReturnedValues entry point for a value read of a local built by key writes.
      *
@@ -807,8 +807,8 @@ trait ReadsReturnedVariables
     }
 
     /**
-     * Whether a walk on a read's path into a block holds `unknown` in a key's type; where $belowKeys, only inside a key's
-     * value or beside its other arms, not as the whole value.
+     * Whether a walk on a read's path into a block holds `unknown` in a key's type; where $belowKeys, only inside a
+     * key's value or beside its other arms, not as the whole value.
      */
     private function untypedOnPath(?MethodAnalysis $branch, bool $belowKeys = false): bool
     {
@@ -840,9 +840,9 @@ trait ReadsReturnedVariables
     }
 
     /**
-     * Whether an in-block read whose walk holds `unknown` stands where no join lays it beside a typed value of its key:
-     * a keyed value of a returned literal no other return names (keyedAlone()), or a whole `return` its walk reads as
-     * the whole-body walk does, but for each key's presence (asWholeWalk()).
+     * Whether an in-block read whose walk holds `unknown` stands where its own body's returns lay it beside no typed
+     * value of its key: a returned literal's keyed value no other return names (keyedAlone()), or a whole `return` read
+     * as the whole-body walk reads it, but for presence (asWholeWalk()). A caller's join is not seen.
      *
      * @param  array<Node\Stmt>  $stmts  the body holding the read
      */
