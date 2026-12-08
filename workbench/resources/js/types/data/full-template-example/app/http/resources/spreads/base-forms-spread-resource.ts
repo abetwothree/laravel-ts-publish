@@ -1,3 +1,9 @@
+import { type AsEnum } from '@tolki/ts';
+
+import { Role } from '../../../enums';
+import type { Profile } from '../../../models';
+import type { PostResource } from '..';
+
 /**
  * Walk bases over an earlier key, `??=` of a key the walk lacks, resource spreads in merges (GH-161 B2a, B2b, B3, B6).
  *
@@ -30,6 +36,13 @@ export interface BaseFormsSpreadResource
     literal_base_unheld_coalesce: { id: number; by: { name: string | null; email: string | null }; n: number };
     helper_base_unheld_coalesce: { id: number; by: { name: string | null; email: string | null }; n: number };
     unheld_coalesce: { a: number };
-    credited_title: number;
-    name: number;
+    credited_title: string;
+    credited_flag: boolean;
+    name: string | null;
+    email: string | null;
+    closure_merged: { name: string | null; email: string | null };
+    closure_variable_merged: { name: string | null; email: string | null };
+    local_merged: { name: string | null; email: string | null };
+    helper_merged: { name: string | null; email: string | null };
+    user_merged: { id: number; name: string; email: string; role: AsEnum<typeof Role> | null; profile?: Profile | null; posts?: PostResource[]; phone?: string | null; avatar?: string; posts_count?: number; comments_count?: number };
 }

@@ -76,7 +76,7 @@ return [
     ['subject' => 'Workbench\\App\\Http\\Resources\\DroppedArms\\WalkedArmDropResource', 'line' => 28, 'expression' => 'cache(\'u\')', 'site' => 'closure-union'],
     // Probe (GH-161): `$d['by'] ?? 'z'` reads a key of the local the walk builds, which it cannot type; the default
     // stands alone, and the title it drops is a string too, so `by: string` holds (YD1, a guard B1 and B2a keep).
-    ['subject' => 'Workbench\\App\\Http\\Resources\\Spreads\\BaseFormsSpreadResource', 'line' => 245, 'expression' => '$d[\'by\']', 'site' => 'coalesce-left'],
+    ['subject' => 'Workbench\\App\\Http\\Resources\\Spreads\\BaseFormsSpreadResource', 'line' => 269, 'expression' => '$d[\'by\']', 'site' => 'coalesce-left'],
     // The corpus beside the workbench (tests/Fixtures/DroppedArmsCorpus/), which no workbench key drops: the joins of
     // a helper's returns read as a value, a closure's returns and a method's own returns, each leaving out a value no
     // rule types, whole or one level down where a typed value covers it, beside a typed one.
