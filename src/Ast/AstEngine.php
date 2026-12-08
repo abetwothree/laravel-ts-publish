@@ -25,6 +25,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Members\SubjectPropertyTypeResolver;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\MethodContext;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\MethodLocator;
 use AbeTwoThree\LaravelTsPublish\Ast\Resources\ModelClassResolver;
+use AbeTwoThree\LaravelTsPublish\Ast\Values\ClassIdentity;
 use AbeTwoThree\LaravelTsPublish\Ast\Values\ValueResult;
 use AbeTwoThree\LaravelTsPublish\Facades\LaravelTsPublish;
 use AbeTwoThree\LaravelTsPublish\Facades\TsTypeString;
@@ -459,7 +460,10 @@ final class AstEngine
 
         // An outer declaration fills each `unknown` a return holds: under one nothing drops, and an `unknown` declines.
         $declared = resolve(AnalysisMemo::class)->readsUnderDeclaration();
-        $shadowed = $declared ? [] : ShadowedArms::of(array_column($results, 'type'));
+        // Two classes that print one name read as one in the text ShadowedArms compares, so neither covers the other.
+        $shadowed = $declared || ClassIdentity::spellsTwoClassesAlike($results)
+            ? []
+            : ShadowedArms::of(array_column($results, 'type'));
         $left = [];
 
         foreach ($results as $index => $result) {

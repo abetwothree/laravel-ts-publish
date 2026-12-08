@@ -9,6 +9,7 @@ use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\DroppedArmsCorpus\ClosureWritten
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\DroppedArmsCorpus\CoveredRowCaster;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\DroppedArmsCorpus\JoinDropResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\DroppedArmsCorpus\UnreachedSitesResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CoveredDropEdgesResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\HelperArmSelfReadResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\LeftOutNamesResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\MixedNoteJoinResource;
@@ -288,3 +289,33 @@ test('a top-level spread a drop leaves empty warns of the value it left out', fu
                 .'was left out of its union. Give what it reads a return type or a `@return` docblock.',
         ]);
 });
+
+// A year key PHP stores as an int names its path as the string it prints, so the warning reads down to the value.
+test('a covered drop under a numeric key warns, naming the value it left out', function () {
+    AnalysisWarnings::reset();
+    resolve(AnalysisMemo::class)->reset();
+
+    expect(analyzedKeyTypes(CoveredDropEdgesResource::class, 'yearKeys'))->toBe(['stats' => '{ "2024": number; "2025": number }'])
+        ->and(array_column(AnalysisWarnings::all(), 'message'))->toBe([
+            typedArmLeftOutMessage(35, '\\Workbench\\App\\Support\\Opaque::value($this->resource->pick)'),
+        ]);
+});
+
+// The app's and the CRM's `User` print one name, so the text cannot say a row of one covers a row of the other: the
+// returns, a closure's and a helper's, keep both classes. Rows of one class still narrow, warned.
+test('a row holding one of two classes that print one name covers no row holding the other', function (string $method, array $types, array $imports, array $warnings) {
+    AnalysisWarnings::reset();
+    resolve(AnalysisMemo::class)->reset();
+
+    expect(analyzedKeyTypes(CoveredDropEdgesResource::class, $method))->toBe($types)
+        ->and(analyzedImportNames(CoveredDropEdgesResource::class, $method))->toBe($imports)
+        ->and(array_column(AnalysisWarnings::all(), 'message'))->toBe($warnings);
+})->with([
+    'returns' => ['alikeRows', ['row' => '{ u: WorkbenchUser | null; k: unknown } | { u: CrmUser | null; k: number }'], ['User as CrmUser', 'User as WorkbenchUser'], []],
+    'a closure\'s returns' => ['alikeClosure', ['row?' => '{ u: WorkbenchUser | null; k: unknown } | { u: CrmUser | null; k: number }'], ['User as CrmUser', 'User as WorkbenchUser'], []],
+    'a helper\'s returns' => ['alikeHelper', ['row' => '{ u: WorkbenchUser | null; k: unknown } | { u: CrmUser | null; k: number }'], ['User as CrmUser', 'User as WorkbenchUser'], []],
+    'one class' => ['sameRows', ['row' => '{ u: User | null; k: number }'], ['User'], [
+        typedArmLeftOutMessage(81, '\\Workbench\\App\\Support\\Opaque::value($this->resource->pick)'),
+    ]],
+]);
+

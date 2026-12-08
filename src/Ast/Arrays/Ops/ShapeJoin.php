@@ -210,7 +210,8 @@ final class ShapeJoin
         $types = array_map(static fn (KeyValue $value): string => $value->type(), $values);
         $dropsArms = $ownName !== null && $options->dropsArmsAt !== null && ($options->dropsArmsAt)($ownName)
             && ! self::leavesPlaceholder($types);
-        $shadowed = $dropsArms ? ShadowedArms::of($types) : [];
+        // Two classes that print one name read as one in the text ShadowedArms compares, so neither covers the other.
+        $shadowed = $dropsArms && ! KeyValue::spellAlike($values) ? ShadowedArms::of($types) : [];
         $kept = array_values(array_diff_key($values, $shadowed));
         $joined = KeyValue::joined(
             $shadowed === [] || $kept === [] ? $values : $kept,

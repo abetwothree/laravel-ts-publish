@@ -16,6 +16,8 @@ test('of() finds each value a fully typed value covers, beside the first path it
     'an arm another value spells too' => [['{ k: unknown } | null', '{ k: number } | null'], [0 => ['k']]],
     'two values, one covered' => [['{ k: number }', '{ k: unknown }', 'string'], [1 => ['k']]],
     'a quoted key' => [['{ "a-b": unknown }', '{ "a-b": number }'], [0 => ['a-b']]],
+    // PHP stores a numeric key as an int, but a path names every key as the string it prints.
+    'a numeric key' => [['{ 2024: unknown; 2025: number }', '{ 2024: number; 2025: number }'], [0 => ['2024']]],
     'a typed leaf the covering arm admits' => [['{ a: string; k: unknown }', '{ a: string | number; k: number }'], [0 => ['k']]],
     'a typed key the covering arm keeps optional' => [['{ a?: number; k: unknown }', '{ a?: number; k: number }'], [0 => ['k']]],
     'an empty list beside a typed one' => [['{ rows: never[]; k: unknown }', '{ rows: string[]; k: number }'], [0 => ['k']]],

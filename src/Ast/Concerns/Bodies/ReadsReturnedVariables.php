@@ -15,6 +15,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\ArrayShapes;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ArrayShape;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\Certainty;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyPresence;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyValue;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\OpaqueKind;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\OpaquePart;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeObserver;
@@ -569,8 +570,14 @@ trait ReadsReturnedVariables
             );
             $holders = array_keys($held);
             $left = [];
+            $values = array_map(static function (int $index) use ($branches, $name): KeyValue {
+                $slice = $branches[$index]->sliceOf($name);
 
-            foreach (ShadowedArms::of(array_values($held)) as $position => $path) {
+                return KeyValue::of($slice, $slice->properties[0]);
+            }, $holders);
+
+            // As ShapeJoin::joinedValue() does, a join holding two classes that print one name finds no value covered.
+            foreach (KeyValue::spellAlike($values) ? [] : ShadowedArms::of(array_values($held)) as $position => $path) {
                 $index = $holders[$position];
                 $left[$index] = $this->droppedValue($branches[$index], $sources[$index], $name, $path);
             }

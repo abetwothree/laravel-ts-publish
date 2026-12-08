@@ -644,7 +644,10 @@ final class ValueResult
         // Paired with their expressions here because unionResults() receives results only, and by then
         // the Expr an audit has to name is gone. The arm is still dropped, never widened to `unknown`.
         $left = [];
-        $shadowed = $dropsCovered ? ShadowedArms::of(array_column($results, 'type')) : [];
+        // Two classes that print one name read as one in the text ShadowedArms compares, so neither covers the other.
+        $shadowed = $dropsCovered && ! ClassIdentity::spellsTwoClassesAlike($results)
+            ? ShadowedArms::of(array_column($results, 'type'))
+            : [];
 
         foreach ($results as $index => $result) {
             if (isset($shadowed[$index])) {

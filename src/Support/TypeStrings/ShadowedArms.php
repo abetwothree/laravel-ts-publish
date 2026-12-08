@@ -350,7 +350,8 @@ final class ShadowedArms
         }
 
         foreach ($members as $key => [$value]) {
-            if (! self::read($value, [...$path, $key], $unknown)) {
+            // PHP stores a numeric key as an int, but a path names each key as the string it prints.
+            if (! self::read($value, [...$path, (string) $key], $unknown)) {
                 return false;
             }
         }

@@ -1063,7 +1063,8 @@ anything, a key only the covered value names no bar, and a `Record<string, V>` o
 an object whose every member `V` admits. It reads only object literals, lists, parentheses and unions; any other type
 naming `unknown`, an index signature, a gap or the open marker keeps the value. `ShapeJoin` drops one for a named key's
 own values under `JoinOptions::$dropsArmsAt`, which reads no unalike fill as untyped, `AstEngine::returnsValue()` drops
-one among a helper's returns, and `analyzeClosureUnion()` among a closure's under `$dropsCovered`.
+one among a helper's returns, and `analyzeClosureUnion()` among a closure's under `$dropsCovered`. None drops where its
+values hold two classes that print one name (`ClassIdentity::spellsTwoClassesAlike()`), whose text reads as one class.
 
 Under an outer declaration (`AnalysisMemo::readsUnderDeclaration()`: a local's `@var`, a closure's `@return`, or a key
 `AnalysisScope::declaresKey()` names, whatever the gap gate's switch says) none of the four joins drops, and a helper
