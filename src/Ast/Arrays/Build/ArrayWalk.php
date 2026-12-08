@@ -56,7 +56,7 @@ final class ArrayWalk
     /** @var list<OpaquePart> each part that brings keys the walk holds unread, in the order the walk met them */
     private array $opaque = [];
 
-    /** Whether a join of bodies that each held a key proves the walk holds one, until unset(), assign() or loosen(). */
+    /** Whether a join of bodies that each held a key proves the walk holds one, until a write may leave one unsent. */
     private bool $nonEmptyProof = false;
 
     /** The keys the walk holds and what it holds beside them; its opaque parts are kept apart, in $opaque. */
@@ -226,6 +226,8 @@ final class ArrayWalk
         }
 
         $this->noteUntyped($key, $result, $written);
+        // A signature key may be any held key, so a value that may be left unsent ends a join's proof.
+        $this->nonEmptyProof = $this->nonEmptyProof && ! $result['optional'];
         $this->held = ShapeWrites::signatureWritten($this->held, $key, ($this->arrayValue)($result));
     }
 
@@ -757,6 +759,8 @@ final class ArrayWalk
 
         if ($result['optional']) {
             $this->vanishing[$key] = true;
+            // The held key may be the one a join proved the walk holds, and the value may leave it unsent.
+            $this->nonEmptyProof = $this->nonEmptyProof && $held === null;
         }
 
         $this->recordWrite($key, $conditional, $held?->value->type(), false, ValueResult::heldNullsOf($result), $result['type']);

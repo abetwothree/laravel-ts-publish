@@ -1205,7 +1205,8 @@ test('a key-built local read inside the block that writes it reads the writes on
 });
 
 // PHPStan reads `$m = []; if ($c) { $m['k'] = 1; }` as `array{}|array{k: 1}`, so an in-block value read sends each key
-// beside `never[]`. A later write fills the empty path; a `break`, `continue` or later loop pass may leave keys out.
+// beside `never[]`. A later write fills the empty path; a `break`, `continue`, later loop pass or `when()` written over
+// the key an `if`/`else` proved held may leave keys out.
 test('an in-block read of a local a branch may leave empty sends each key every other path holds beside never[]', function () {
     $members = collect((new ResourceTransformer(EmptyBranchBlockReadResource::class))->properties)
         ->map(fn (array $p): string => $p['type'])
@@ -1233,6 +1234,10 @@ test('an in-block read of a local a branch may leave empty sends each key every 
         'loop_else_unset' => '{ row?: { k?: number; j?: number } | never[]; n?: number }',
         'do_else_unset' => '{ row?: { k?: number; j?: number } | never[]; n?: number }',
         'branch_then_loop' => '{ row?: { k: number | string } | never[]; n?: number }',
+        'proof_then_when' => '{ row?: { a?: number; b?: number } | never[]; n?: number }',
+        'proof_then_one_when' => '{ row?: { a?: number } | never[]; n?: number }',
+        'proof_then_coalesce_when' => '{ row?: { a?: number } | never[]; n?: number }',
+        'proof_then_new_when' => '{ row?: { a?: number; b?: number; c?: number }; n?: number }',
         'top_level' => '{ k?: number }',
     ])->and($sent('s'))->toMatchArray([
         'empty_branch' => ['row' => []],
@@ -1242,6 +1247,10 @@ test('an in-block read of a local a branch may leave empty sends each key every 
         'nested_branch' => ['row' => []],
         'loop_body' => ['row' => []],
         'branch_then_loop' => ['row' => []],
+        'proof_then_when' => ['row' => []],
+        'proof_then_one_when' => ['row' => []],
+        'proof_then_coalesce_when' => ['row' => []],
+        'proof_then_new_when' => ['row' => ['b' => 2]],
         'top_level' => [],
     ])->and($sent('x', [['done' => true]]))->toMatchArray([
         'empty_branch' => ['row' => ['k' => 1]],

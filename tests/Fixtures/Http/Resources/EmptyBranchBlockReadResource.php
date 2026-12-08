@@ -10,7 +10,8 @@ use Workbench\App\ValueObjects\CreditLine;
 
 /**
  * A test-only resource whose helpers read, inside its block, a local an inner `if` may give keys after `$m = []`, then
- * each write that fills the empty path, one helper per write.
+ * each write that fills the empty path, one helper per write; and a local each branch of an `if`/`else` gives a key,
+ * whose keys a `when()` written after may each remove.
  *
  * @property-read CreditLine $resource
  */
@@ -35,6 +36,10 @@ class EmptyBranchBlockReadResource extends JsonResource
             'loop_else_unset' => [...$this->loopElseUnset()],
             'do_else_unset' => [...$this->doElseUnset()],
             'branch_then_loop' => [...$this->branchThenLoop()],
+            'proof_then_when' => [...$this->proofThenWhen()],
+            'proof_then_one_when' => [...$this->proofThenOneWhen()],
+            'proof_then_coalesce_when' => [...$this->proofThenCoalesceWhen()],
+            'proof_then_new_when' => [...$this->proofThenNewWhen()],
             'top_level' => $this->topLevel(),
         ];
     }
@@ -359,6 +364,103 @@ class EmptyBranchBlockReadResource extends JsonResource
 
                 $i++;
             } while ($i < count($this->resource->rows));
+
+            return ['row' => $m];
+        }
+
+        return ['n' => 1];
+    }
+
+    /**
+     * Each branch of an `if`/`else` gives a key, then a `when()` overwrites each key, so both may go unsent.
+     *
+     * @return array<string, mixed>
+     */
+    private function proofThenWhen(): array
+    {
+        if ($this->resource->flag) {
+            $m = [];
+
+            if ($this->resource->pick === 'x') {
+                $m['a'] = 1;
+            } else {
+                $m['b'] = 2;
+            }
+
+            $m['a'] = $this->when($this->resource->rows !== [], 1);
+            $m['b'] = $this->when($this->resource->rows !== [], 2);
+
+            return ['row' => $m];
+        }
+
+        return ['n' => 1];
+    }
+
+    /**
+     * Both branches give the one key, then a `when()` overwrites it.
+     *
+     * @return array<string, mixed>
+     */
+    private function proofThenOneWhen(): array
+    {
+        if ($this->resource->flag) {
+            $m = [];
+
+            if ($this->resource->pick === 'x') {
+                $m['a'] = 1;
+            } else {
+                $m['a'] = 2;
+            }
+
+            $m['a'] = $this->when($this->resource->rows !== [], 3);
+
+            return ['row' => $m];
+        }
+
+        return ['n' => 1];
+    }
+
+    /**
+     * Both branches give the one key `null`, then a `??=` fills it with a `when()`.
+     *
+     * @return array<string, mixed>
+     */
+    private function proofThenCoalesceWhen(): array
+    {
+        if ($this->resource->flag) {
+            $m = [];
+
+            if ($this->resource->pick === 'x') {
+                $m['a'] = null;
+            } else {
+                $m['a'] = null;
+            }
+
+            $m['a'] ??= $this->when($this->resource->rows !== [], 1);
+
+            return ['row' => $m];
+        }
+
+        return ['n' => 1];
+    }
+
+    /**
+     * Each branch gives a key, then a `when()` writes a new one, which leaves the branch's key sent.
+     *
+     * @return array<string, mixed>
+     */
+    private function proofThenNewWhen(): array
+    {
+        if ($this->resource->flag) {
+            $m = [];
+
+            if ($this->resource->pick === 'x') {
+                $m['a'] = 1;
+            } else {
+                $m['b'] = 2;
+            }
+
+            $m['c'] = $this->when($this->resource->rows !== [], 3);
 
             return ['row' => $m];
         }
