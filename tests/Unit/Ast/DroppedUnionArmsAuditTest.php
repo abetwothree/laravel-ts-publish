@@ -18,12 +18,67 @@ use PhpParser\Node\Expr\StaticCall;
 use PhpParser\Node\Identifier;
 use PhpParser\Node\Name;
 use PhpParser\Node\Scalar\String_;
+use PhpParser\Node\Stmt;
 use PhpParser\NodeFinder;
 use Symfony\Component\Finder\Finder;
 use Workbench\App\Http\Resources\ClassConstantResource;
 use Workbench\App\Http\Resources\StaticCallResource;
 use Workbench\App\Http\Resources\UnionHonestyResource;
 use Workbench\App\Models\Post;
+
+/**
+ * The recording sites one parsed source file names: each DroppedUnionArms::record() or leftBeside() call's site, and
+ * each `[$arm, '<site>']` pair or `[$arm, '<site>', $path]` part written in a file holding an entry call; the file's
+ * location where a site is no string literal, or its entries take no literal pair.
+ *
+ * @param  array<Stmt>  $stmts
+ * @return list<string>
+ */
+function droppedArmsRecordingSites(array $stmts, string $file): array
+{
+    $finder = new NodeFinder;
+    $sites = [];
+    $entries = false;
+
+    foreach ($finder->findInstanceOf($stmts, StaticCall::class) as $call) {
+        if (! $call->class instanceof Name || $call->class->toString() !== DroppedUnionArms::class
+            || ! $call->name instanceof Identifier) {
+            continue;
+        }
+
+        $entries = $entries
+            || in_array($call->name->toString(), ['leftOut', 'leftOutOfJoin', 'leftOutOfKey', 'leftOutOfKeys'], true);
+
+        // record() takes its site third, leftBeside() second.
+        $at = ['record' => 2, 'leftBeside' => 1][$call->name->toString()] ?? null;
+
+        if ($at === null) {
+            continue;
+        }
+
+        // A site that is not a string literal cannot be pinned, so its location stands in and fails below.
+        $arg = $call->args[$at] ?? null;
+        $sites[] = $arg instanceof Arg && $arg->value instanceof String_
+            ? $arg->value->value
+            : $file.':'.$call->getStartLine();
+    }
+
+    // An entry takes each arm beside the site that dropped it as an `[$arm, '<site>']` pair written in its file,
+    // or as an `[$arm, '<site>', $path]` part naming the path inside the arm that could not be typed.
+    $pairSites = [];
+
+    foreach ($entries ? $finder->findInstanceOf($stmts, Array_::class) : [] as $array) {
+        [$arm, $site] = in_array(count($array->items), [2, 3], true) ? $array->items : [null, null];
+
+        if ($arm !== null && $site !== null && $arm->key === null && $site->key === null && ! $arm->unpack
+            && ! $arm->value instanceof String_ && $site->value instanceof String_) {
+            $pairSites[] = $site->value->value;
+        }
+    }
+
+    // A file whose entries take no literal pair passes sites the scan cannot read, so its location fails below.
+    return [...$sites, ...($entries && $pairSites === [] ? [$file] : $pairSites)];
+}
 
 test('a union records the arm it leaves out, and its published type is unchanged', function () {
     DroppedUnionArms::start();
@@ -115,7 +170,6 @@ test('a new recording site cannot go unpinned', function () {
     /** @var list<array{site: string}> $baseline */
     $baseline = require __DIR__.'/Fixtures/dropped-union-arms-baseline.php';
     $parser = new AstParser;
-    $finder = new NodeFinder;
     $sites = [];
     $unparsed = [];
 
@@ -129,45 +183,7 @@ test('a new recording site cannot go unpinned', function () {
             continue;
         }
 
-        $entries = false;
-
-        foreach ($finder->findInstanceOf($stmts, StaticCall::class) as $call) {
-            if (! $call->class instanceof Name || $call->class->toString() !== DroppedUnionArms::class
-                || ! $call->name instanceof Identifier) {
-                continue;
-            }
-
-            $entries = $entries || in_array($call->name->toString(), ['leftOut', 'leftOutOfJoin', 'leftOutOfKey'], true);
-
-            // record() takes its site third, leftBeside() second.
-            $at = ['record' => 2, 'leftBeside' => 1][$call->name->toString()] ?? null;
-
-            if ($at === null) {
-                continue;
-            }
-
-            // A site that is not a string literal cannot be pinned, so its location stands in and fails below.
-            $arg = $call->args[$at] ?? null;
-            $sites[] = $arg instanceof Arg && $arg->value instanceof String_
-                ? $arg->value->value
-                : $file->getRelativePathname().':'.$call->getStartLine();
-        }
-
-        // An entry takes each arm beside the site that dropped it as an `[$arm, '<site>']` pair written in its file,
-        // or as an `[$arm, '<site>', $path]` part naming the path inside the arm that could not be typed.
-        $pairSites = [];
-
-        foreach ($entries ? $finder->findInstanceOf($stmts, Array_::class) : [] as $array) {
-            [$arm, $site] = in_array(count($array->items), [2, 3], true) ? $array->items : [null, null];
-
-            if ($arm !== null && $site !== null && $arm->key === null && $site->key === null && ! $arm->unpack
-                && ! $arm->value instanceof String_ && $site->value instanceof String_) {
-                $pairSites[] = $site->value->value;
-            }
-        }
-
-        // A file whose entries take no literal pair passes sites the scan cannot read, so its location fails below.
-        array_push($sites, ...($entries && $pairSites === [] ? [$file->getRelativePathname()] : $pairSites));
+        array_push($sites, ...droppedArmsRecordingSites($stmts, $file->getRelativePathname()));
     }
 
     $remedy = 'A DroppedUnionArms::record() or leftBeside() site, or an `[$arm, \'<site>\']` pair a leftOut() entry takes, '
@@ -180,4 +196,17 @@ test('a new recording site cannot go unpinned', function () {
         ->and(array_intersect(['merge-branch-join', 'unalike-fill'], $sites))->toBe(['merge-branch-join', 'unalike-fill'], 'The scan read no leftBeside() site.')
         ->and(in_array('return-join', $sites, true) && in_array('method-return', $sites, true))->toBeTrue('The scan read no `[$arm, \'<site>\', $path]` part.')
         ->and(array_values(array_diff($sites, array_column($baseline, 'site'))))->toBe([], $remedy);
+});
+
+// Each entry call marks its file for the pair scan, so a file calling only leftOutOfKeys() still has its parts read.
+test('the recording-site scan reads the parts of a file whose only entry is leftOutOfKeys()', function () {
+    $source = <<<'PHP'
+        <?php
+
+        use AbeTwoThree\LaravelTsPublish\Ast\Analysis\DroppedUnionArms;
+
+        DroppedUnionArms::leftOutOfKeys(['k' => [$union, [[$arm, 'keys-only-site', ['k']]]]], $scope);
+        PHP;
+
+    expect(droppedArmsRecordingSites(new AstParser()->parseSource($source), 'KeysOnly.php'))->toBe(['keys-only-site']);
 });

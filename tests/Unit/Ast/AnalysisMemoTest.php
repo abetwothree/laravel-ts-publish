@@ -391,9 +391,11 @@ test('replays the warning a gap raised before a merge in the same answer filled 
 
     DroppedUnionArms::replaceable($read, static fn (): bool => false);
     $withdrawn = AnalysisWarnings::all();
+    $computed = $memo->computations();
     DroppedUnionArms::extent($read);
 
     expect($withdrawn)->toBe([])
+        ->and($memo->computations())->toBe($computed)
         ->and(array_column(AnalysisWarnings::all(), 'message'))->toBe([
             'The value on line 7 leaves out `$arm`, which could not be typed, so its published type may not admit every '
                 .'value it sends. Give what it reads a return type or a `@return` docblock.',
@@ -416,9 +418,12 @@ test('replays the lone drops of a reused answer, though the read that computed i
 
     $thrownAway = DroppedUnionArms::provisional($read, static fn (): bool => false);
     $alone = DroppedUnionArms::droppedAlone();
+    $computed = $memo->computations();
     $reused = DroppedUnionArms::extent($read);
 
+    // The extent read reuses the answer, so its count and warning come from the replay, not from computing it again.
     expect($reused)->toBe($thrownAway)
+        ->and($memo->computations())->toBe($computed)
         ->and(DroppedUnionArms::droppedAlone() - $alone)->toBe(1)
         ->and(array_column(AnalysisWarnings::all(), 'message'))->toBe([
             'The value on line 7 publishes `null`, as if it were always null, because `$arm` could not be typed and was '
