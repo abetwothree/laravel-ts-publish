@@ -1436,6 +1436,21 @@ test('a key written from another local built from the walked local holds unknown
     ]);
 });
 
+// A callback's parameter is its own variable, so one named like the walked local reads nothing of it, and another
+// local's key written from that callback reads as the walk does; an arrow function that reads the local itself still
+// declines, as any read of it past the block's write would.
+test('a callback parameter named like a walked local is no read of it', function () {
+    expect(exitingBlockReadMembers())->toMatchArray([
+        'arrow_parameter_named_like_local' => '{ row?: { z: number; n: number[] }; m?: { a: number; b: number }; late?: { a: number } }',
+        'closure_parameter_named_like_local' => '{ row?: { z: number; n: number[] }; m?: { a: number; b: number }; late?: { a: number } }',
+        'arrow_capturing_local' => '{ row?: unknown; m?: { a: number; b: number }; late?: { a: number } }',
+    ])->and(exitingBlockReadSent(true))->toMatchArray([
+        'arrow_parameter_named_like_local' => ['row' => ['z' => 0, 'n' => [2, 4]], 'm' => ['a' => 1, 'b' => 2]],
+        'closure_parameter_named_like_local' => ['row' => ['z' => 0, 'n' => [2, 4]], 'm' => ['a' => 1, 'b' => 2]],
+        'arrow_capturing_local' => ['row' => ['z' => 0, 'n' => [2, 4]], 'm' => ['a' => 1, 'b' => 2]],
+    ]);
+});
+
 // The block replaces `a` with a value of no known type, so `unknown` is its true type there (ratified for B5).
 test('a key a block that always exits overwrites with an untyped value reads unknown there', function () {
     expect(exitingBlockReadMembers())->toMatchArray([

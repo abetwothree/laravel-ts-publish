@@ -17,12 +17,15 @@ use AbeTwoThree\LaravelTsPublish\Ast\Parsing\StatementBlocks;
 use Closure;
 use PhpParser\Node;
 use PhpParser\Node\ArrayItem;
+use PhpParser\Node\ClosureUse;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\Array_;
+use PhpParser\Node\Expr\ArrowFunction;
 use PhpParser\Node\Expr\BinaryOp\Plus;
+use PhpParser\Node\Expr\Closure as ClosureExpr;
 use PhpParser\Node\Expr\FuncCall;
 use PhpParser\Node\Expr\Variable;
-use PhpParser\NodeFinder;
+use PhpParser\Node\Stmt\ClassLike;
 
 /**
  * Reads a whole array a method returns or builds a variable from, and gates that read by syntax alone: a literal, a
@@ -145,6 +148,53 @@ trait ReadsArrayBases
     }
 
     /**
+     * Each variable a node reads from the body around it: a closure reads only the names it imports, an arrow function
+     * each name but its parameters, and a class declared inside reads none.
+     *
+     * @param  list<string>  $bound  the names an arrow function around the node binds as its parameters
+     * @return list<Variable>
+     */
+    private static function outerVariables(Node $node, array $bound = []): array
+    {
+        if ($node instanceof Variable) {
+            return in_array($node->name, $bound, true) ? [] : [$node];
+        }
+
+        if ($node instanceof ClosureExpr) {
+            return array_values(array_filter(
+                array_map(static fn (ClosureUse $use): Variable => $use->var, $node->uses),
+                static fn (Variable $var): bool => ! in_array($var->name, $bound, true),
+            ));
+        }
+
+        if ($node instanceof ArrowFunction) {
+            foreach ($node->params as $param) {
+                $bound[] = $param->var instanceof Variable && is_string($param->var->name) ? $param->var->name : '';
+            }
+
+            return self::outerVariables($node->expr, $bound);
+        }
+
+        if ($node instanceof ClassLike) {
+            return [];
+        }
+
+        $read = [];
+
+        foreach ($node->getSubNodeNames() as $name) {
+            $subs = $node->{$name};
+
+            foreach (is_array($subs) ? $subs : [$subs] as $sub) {
+                if ($sub instanceof Node) {
+                    array_push($read, ...self::outerVariables($sub, $bound));
+                }
+            }
+        }
+
+        return $read;
+    }
+
+    /**
      * Whether a base is a key-built local read past its write in a block that always exits, which only the walk reads.
      */
     private function walksBase(Expr $expr): bool
@@ -176,8 +226,8 @@ trait ReadsArrayBases
     }
 
     /**
-     * Reads carriesUnreadBase(): any form around a variable may carry its type, so every variable the value names
-     * counts, an alias is followed through the writes each read of it spells, which differ by position, and a read of
+     * Reads carriesUnreadBase(): any form around a variable may carry its type, so every variable the value reads from
+     * the body counts (outerVariables()), an alias is followed through the writes each read of it spells, and a read of
      * a local whose value walk is under way cannot walk again, but the walk's own direct read, readAgainstWalk()'s.
      *
      * @param  array<Node\Stmt>  $body  the body holding the read
@@ -186,8 +236,10 @@ trait ReadsArrayBases
      */
     private function mentionsUnreadBase(Expr $expr, array $body, ?string $own, array &$seen, bool $followed): bool
     {
-        return new NodeFinder()->findFirst($expr, function (Node $node) use ($body, $own, &$seen, $followed): bool {
-            if (! $node instanceof Variable || ! is_string($node->name) || isset($seen[spl_object_id($node)])) {
+        $reads = self::outerVariables($expr);
+
+        return array_any($reads, function (Variable $node) use ($body, $own, &$seen, $followed): bool {
+            if (! is_string($node->name) || isset($seen[spl_object_id($node)])) {
                 return false;
             }
 
@@ -217,7 +269,7 @@ trait ReadsArrayBases
             }
 
             return false;
-        }) !== null;
+        });
     }
 
     /**

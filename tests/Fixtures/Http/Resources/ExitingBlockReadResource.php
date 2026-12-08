@@ -60,6 +60,9 @@ class ExitingBlockReadResource extends JsonResource
             'nested_key_built' => [...$this->nestedKeyBuilt()],
             'nested_key_built_wrapped' => [...$this->nestedKeyBuiltWrapped()],
             'nested_key_built_copy' => [...$this->nestedKeyBuiltCopy()],
+            'arrow_parameter_named_like_local' => [...$this->arrowParameterNamedLikeLocal()],
+            'closure_parameter_named_like_local' => [...$this->closureParameterNamedLikeLocal()],
+            'arrow_capturing_local' => [...$this->arrowCapturingLocal()],
         ];
     }
 
@@ -875,6 +878,68 @@ class ExitingBlockReadResource extends JsonResource
             $copy['c'] = 3;
 
             return ['row' => $copy];
+        }
+
+        return ['late' => $m];
+    }
+
+    /**
+     * Another local's key written from a callback whose parameter is named like the walked local, which it never reads.
+     *
+     * @return array<string, mixed>
+     */
+    private function arrowParameterNamedLikeLocal(): array
+    {
+        $m = ['a' => 1];
+
+        if ($this->resource->flag) {
+            $m['b'] = 2;
+            $row = ['z' => 0];
+            $row['n'] = array_map(fn (int $m): int => $m * 2, [1, 2]);
+
+            return ['row' => $row, 'm' => $m];
+        }
+
+        return ['late' => $m];
+    }
+
+    /**
+     * The same, the callback a closure.
+     *
+     * @return array<string, mixed>
+     */
+    private function closureParameterNamedLikeLocal(): array
+    {
+        $m = ['a' => 1];
+
+        if ($this->resource->flag) {
+            $m['b'] = 2;
+            $row = ['z' => 0];
+            $row['n'] = array_map(function (int $m): int {
+                return $m * 2;
+            }, [1, 2]);
+
+            return ['row' => $row, 'm' => $m];
+        }
+
+        return ['late' => $m];
+    }
+
+    /**
+     * The same, the callback an arrow function that reads the walked local itself.
+     *
+     * @return array<string, mixed>
+     */
+    private function arrowCapturingLocal(): array
+    {
+        $m = ['a' => 1];
+
+        if ($this->resource->flag) {
+            $m['b'] = 2;
+            $row = ['z' => 0];
+            $row['n'] = array_map(fn (int $i): int => $i * count($m), [1, 2]);
+
+            return ['row' => $row, 'm' => $m];
         }
 
         return ['late' => $m];
