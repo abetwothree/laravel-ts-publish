@@ -1735,20 +1735,29 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
             // A spread whose keys and map go unread publishes none of its value, so none of its read's warnings stands.
             $spread = $item->key === null && $item->unpack ? DroppedUnionArms::provisional(
                 fn (): array => $this->scope->readingLevel(fn (): array => $this->analyzeValueExpression($item->value)),
-                fn (array $read): bool => InlineArrayHandler::spreadKeys($item->value, $read, $this->scope) !== null
-                    || InlineArrayHandler::spreadSignature($item->value, $read, $this->scope) !== null,
+                fn (array $read): bool => InlineArrayHandler::spreadShape($item->value, $read, $this->scope) !== null,
             ) : null;
 
             if ($spread !== null) {
+                $shape = InlineArrayHandler::spreadShape($item->value, $spread, $this->scope);
+                $keyed = $shape !== null && $shape->extras === null;
+
                 // A printed arm stands before every key, so a spread a later arm follows stays an arm, over the keys
                 // before it.
-                if ($arms !== null && InlineArrayHandler::spreadKeys($item->value, $spread, $this->scope) !== null
-                    && $arms->follows[$index]) {
-                    InlineArrayHandler::recordSpread($writes, $item->value, $spread, $this->scope, $index, printedArm: true);
-                } elseif (InlineArrayHandler::recordSpread($writes, $item->value, $spread, $this->scope, $index)) {
-                    continue;
-                } elseif ($arms !== null) {
-                    $this->yieldToNamedArm($writes, $item->value, $index, $arms);
+                if ($keyed && $arms !== null && $arms->follows[$index]) {
+                    ShapeSpread::onto($writes, $shape, $index, $item->value, printedArm: true);
+                } else {
+                    if ($shape !== null) {
+                        ShapeSpread::onto($writes, $shape, $index, $item->value);
+                    }
+
+                    if ($keyed) {
+                        continue;
+                    }
+
+                    if ($arms !== null) {
+                        $this->yieldToNamedArm($writes, $item->value, $index, $arms);
+                    }
                 }
             }
 
