@@ -106,7 +106,8 @@ answers; see [AST engine § Handler ordering](ast-engine.md#handler-ordering).
   method's of its name. A closure's returns and a method's read as a value share the walk through
   `ResolvesReturnedValues::resolveReturned()`, which walks a seeded parameter the body writes rather than reading its
   binding; a value read of a local built by keys shares it through `walkedLocal()`, and an Inertia props local its
-  literal writes do not spell, read from its writes before the render call, through `variableAnalysis()`.
+  literal writes do not spell, read from its writes before the render call, through `variableAnalysis()`, or inside
+  the block that writes it, through `walkedFirstAnalysis()`.
 - **A spread method sweeps every `return` too**: `analyzeThisMethodSpread()` merges array literals, arrays built in a
   variable and `[]` as branches, and falls back to `analyzeFirstReturn()` when any `return` is something else. It finds
   the method in its class, a trait or a parent through `MethodLocator::locate()`; `...self::m()`, `...static::m()` and

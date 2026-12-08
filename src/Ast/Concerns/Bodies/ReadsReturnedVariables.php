@@ -270,6 +270,24 @@ trait ReadsReturnedVariables
     }
 
     /**
+     * The keys a local holds where it is read past its write in a block that always exits, whose spelled writes miss
+     * that write, as walkedAnalysis() walks them; null for any other read, and where the walk declines.
+     *
+     * The entry point for an Inertia page's props local, read where the render call or a `+` operand passes it.
+     *
+     * @param  array<Node\Stmt>  $stmts  the body holding the read
+     * @param  (Closure(list<string>): bool)|null  $keepsUntypedKeys  whether a block read's keys that hold `unknown`
+     *                                                                whole may stand
+     * @return TAnalysis|null
+     */
+    public function walkedFirstAnalysis(Expr $read, array $stmts, ?Closure $keepsUntypedKeys = null): ?MethodAnalysis
+    {
+        return $read instanceof Variable && $this->analysisScope()->walksFirst($read)
+            ? $this->walkedAnalysis($read, $stmts, $keepsUntypedKeys)
+            : null;
+    }
+
+    /**
      * Resolve properties from a method that builds an array variable and returns it.
      *
      * Handles: $data = [...]; $data['key'] = expr; if (...) { $data['key'] = expr; } return $data;

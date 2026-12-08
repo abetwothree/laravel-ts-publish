@@ -260,7 +260,7 @@ class InertiaPageAnalyzer
         AnalysisScope $scope,
         ?Closure $keepsUntypedKeys = null,
     ): ?array {
-        $walked = $this->walkedFirst($propsArg, $context, $analyzer, $scope, $keepsUntypedKeys);
+        $walked = $analyzer->walkedFirstAnalysis($propsArg, $context->method->stmts ?? [], $keepsUntypedKeys);
 
         if ($walked !== null) {
             return $this->presenceArms($walked);
@@ -971,7 +971,7 @@ class InertiaPageAnalyzer
         AnalysisScope $scope,
         ?Closure $keepsUntypedKeys,
     ): ?ResourceAnalysis {
-        $walked = $this->walkedFirst($operand, $context, $analyzer, $scope, $keepsUntypedKeys);
+        $walked = $analyzer->walkedFirstAnalysis($operand, $context->method->stmts ?? [], $keepsUntypedKeys);
 
         if ($walked !== null) {
             return $walked;
@@ -986,24 +986,6 @@ class InertiaPageAnalyzer
         $analyses = $this->literalProps($literals, $analyzer);
 
         return count($analyses) === 1 ? $analyses[0] : $analyzer->droppingReturnJoin($analyses, $literals);
-    }
-
-    /**
-     * The walk's reading of a local read past its write in a block that always exits, whose spelled writes miss that
-     * write; null for any other read, and where the walk declines, which leaves the read to those writes.
-     *
-     * @param  (Closure(list<string>): bool)|null  $keepsUntypedKeys
-     */
-    private function walkedFirst(
-        Expr $read,
-        MethodContext $context,
-        ResourceAstAnalyzer $analyzer,
-        AnalysisScope $scope,
-        ?Closure $keepsUntypedKeys,
-    ): ?ResourceAnalysis {
-        return $read instanceof Variable && $scope->walksFirst($read)
-            ? $analyzer->variableAnalysis($read, $context->method->stmts ?? [], $keepsUntypedKeys)
-            : null;
     }
 
     /**
