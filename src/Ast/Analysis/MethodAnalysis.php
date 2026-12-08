@@ -535,6 +535,13 @@ class MethodAnalysis
      */
     public function setSpreadArms(array $arms): void
     {
+        // A print's carried shape rides its value alone, since an analysis may reach a transformer's cached state.
+        foreach ($arms as $index => $arm) {
+            if (isset($arm['result']['shape'])) {
+                unset($arms[$index]['result']['shape']);
+            }
+        }
+
         $this->spreadArms = $arms;
     }
 

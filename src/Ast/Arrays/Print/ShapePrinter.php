@@ -27,7 +27,8 @@ use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\VisibleGaps;
  * Prints an array shape as the inline object type it publishes, carrying the import channels of every class it names.
  * Its steps, in order: no key and no arm print as a `Record` (P1); the keys print as one object, open in the gap mode
  * where it may hold keys no name names (P2); each arm is `Omit<>`'d against what a later arm or key overwrites (P3); a
- * literal's maps join into one arm, kept only where its keys fit (P4); and each variant prints its own object (P10).
+ * literal's maps join into one arm, kept only where its keys fit (P4); each variant prints its own object (P10); and a
+ * print whose text loses a fact carries its shape (P11).
  *
  * @phpstan-import-type ValueExpressionResult from ExpressionHandler
  * @phpstan-import-type ObjectPrint from ExpressionHandler
@@ -143,9 +144,9 @@ final class ShapePrinter
             default => implode(' & ', [...$armPrints['types'], $object()]),
         };
         $result = ['type' => $type, 'optional' => false];
-        $presence = $arms === [] ? self::keyPresence($rows) : [];
+        $presence = self::keyPresence($rows);
 
-        if ($presence !== []) {
+        if ($presence !== [] && $arms === []) {
             $result['keyPresence'] = [VisibleGaps::stripped($type)[0] => $presence];
         }
 
@@ -223,7 +224,67 @@ final class ShapePrinter
             $result['carriedFqcns'] = $shape->wide->carried;
         }
 
+        $carried = self::carried($shape, $arms, $rows !== [], $presence !== []);
+
+        if ($carried !== null) {
+            $result['shape'] = ['of' => $type, 'shape' => $carried];
+        }
+
         return $result;
+    }
+
+    /**
+     * The shape a print carries where its text loses a fact (P11): a map arm or extras beside named keys, a list part,
+     * or a key's presence a `?` cannot say; null where the text says it all. A map arm becomes the shape's extras.
+     *
+     * @param  list<InlineSpreadArm|ObjectSpreadArm>  $arms
+     */
+    private static function carried(ArrayShape $shape, array $arms, bool $named, bool $presence): ?ArrayShape
+    {
+        $map = self::mapArm($arms);
+
+        if (! $presence && $shape->list === null && ! ($named && ($shape->extras !== null || $map !== null))) {
+            return null;
+        }
+
+        if ($map === null || $shape->extras !== null) {
+            return $shape;
+        }
+
+        [$index, $value] = $map;
+        $kept = $shape->arms;
+        unset($kept[$index]);
+
+        return new ArrayShape(
+            $shape->entries,
+            KeyValue::ofResult('value', [...$value, 'optional' => true, 'absent' => true]),
+            $shape->opaque,
+            $shape->nonEmptyProof,
+            $shape->wide,
+            $shape->presentUnlessEmpty,
+            array_values($kept),
+            $shape->list,
+        );
+    }
+
+    /**
+     * The first arm that prints a string-keyed map, by its index, with the value it holds under any key and the
+     * classes behind that value's tokens; null where no arm does.
+     *
+     * @param  list<InlineSpreadArm|ObjectSpreadArm>  $arms
+     * @return array{int, ValueExpressionResult}|null
+     */
+    private static function mapArm(array $arms): ?array
+    {
+        foreach ($arms as $index => $arm) {
+            $record = isset($arm['result']) ? TsTypeShape::recordArguments($arm['type']) : null;
+
+            if ($record !== null && $record[0] === 'string') {
+                return [$index, [...$arm['result'], 'type' => $record[1]]];
+            }
+        }
+
+        return null;
     }
 
     /**

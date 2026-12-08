@@ -6,14 +6,18 @@ namespace AbeTwoThree\LaravelTsPublish\Tests\Support;
 
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\DroppedUnionArms;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\MethodAnalysis;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ArrayShape;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeObserver;
+use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionHandler;
 use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\VisibleGaps;
 use ReflectionProperty;
 
 /**
  * Records, per test, each analysis the walk, the fold and a join hand on: its rows, the gap ids they spell, the gap
  * ledger with each id's subject, site and place, and every other field, so two runs of the suite compare join by join.
- * Bound by tests/Pest.php only while KEY_JOIN_PARITY names its directory; it hands each analysis on to $inner.
+ * Bound by tests/Pest.php only while KEY_JOIN_PARITY names its directory; it hands each analysis and read on to $inner.
+ *
+ * @phpstan-import-type ValueExpressionResult from ExpressionHandler
  */
 final class KeyJoinParityRecorder implements ShapeObserver
 {
@@ -53,6 +57,16 @@ final class KeyJoinParityRecorder implements ShapeObserver
         ], JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE);
         file_put_contents($this->file(), $line."\n", FILE_APPEND);
         $this->inner->observed($analysis);
+    }
+
+    /**
+     * Hand a carried shape on.
+     *
+     * @param  ValueExpressionResult  $value
+     */
+    public function channelRead(array $value, ArrayShape $carried): void
+    {
+        $this->inner->channelRead($value, $carried);
     }
 
     /**

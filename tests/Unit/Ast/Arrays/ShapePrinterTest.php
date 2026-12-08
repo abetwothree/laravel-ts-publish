@@ -164,12 +164,16 @@ it('says why a key may be left out where a body says only one of the two', funct
         new ShapeKey('gone', new KeyValue(['type' => 'string', 'optional' => true, 'description' => '', ...$removed->facts()]), $removed),
     ]);
 
-    expect(ShapePrinter::inline($shape, false))->toBe([
+    $printed = ShapePrinter::inline($shape, false);
+    $carried = $printed['shape'] ?? null;
+    unset($printed['shape']);
+
+    expect($printed)->toBe([
         'type' => '{ gone?: string }',
         'optional' => false,
         'keyPresence' => ['{ gone?: string }' => ['gone' => ['removed' => true]]],
         'keepsKeys' => true,
-    ]);
+    ])->and($carried)->toBe(['of' => '{ gone?: string }', 'shape' => $shape]);
 });
 
 it('prints one object per variant, carrying the object a reader takes the keys back from', function () {

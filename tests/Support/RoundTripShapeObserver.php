@@ -7,7 +7,9 @@ namespace AbeTwoThree\LaravelTsPublish\Tests\Support;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\MethodAnalysis;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Print\ShapeLowering;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\ArrayShapes;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ArrayShape;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeObserver;
+use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionHandler;
 use LogicException;
 use ReflectionClass;
 use ReflectionProperty;
@@ -16,6 +18,8 @@ use ReflectionProperty;
  * Lifts each analysis it sees into an ArrayShape, lowers it into a fresh analysis of the same class, and throws on the
  * first field that differs, so the test whose read made the analysis fails with it. It compares every instance field
  * the analysis holds, so a field the lift does not carry fails too.
+ *
+ * @phpstan-import-type ValueExpressionResult from ExpressionHandler
  */
 final class RoundTripShapeObserver implements ShapeObserver
 {
@@ -77,6 +81,13 @@ final class RoundTripShapeObserver implements ShapeObserver
             throw new LogicException($message);
         }
     }
+
+    /**
+     * Leave a carried shape to ChannelParityObserver, which checks it against its value's text.
+     *
+     * @param  ValueExpressionResult  $value
+     */
+    public function channelRead(array $value, ArrayShape $carried): void {}
 
     /**
      * Throw the first failure again where a read caught it, so the test that made the analysis still fails.

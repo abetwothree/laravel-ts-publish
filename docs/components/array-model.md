@@ -23,7 +23,8 @@ classes, the read flags, the flat type alias, variants and each channel map's or
 - **A spread into a literal.** [`ShapeSpread::onto()`](../../src/Ast/Arrays/Ops/ShapeSpread.php) records a spread's
   shape where it stands: its keys, or a map's extras under each key written before it, opening the literal at the
   spread where the value holds unnamed keys. A printed arm's keys stay the arm's, and its `ShapeArm` keeps them as
-  `members` where `ObjectMembers` read them.
+  `members` where `ObjectMembers` read them. Nothing reads `members` yet, and `recordShape()` folds no
+  `readsCompletely` into the literal, so the fallback's stand-in keys move no output; folding it would.
 - **A spread's openness.** Two questions, each a `Certainty`: whether the value holds unnamed keys
   (`ArrayShapes::holdsUnnamedKeys()`, the literal's, which also reads the `unnamedKeys` flag) and whether its text is
   one closed shape (`ObjectMembers::isClosed()`, the analyzer's). A union of objects is `Maybe` to both, and both
@@ -68,6 +69,13 @@ classes, the read flags, the flat type alias, variants and each channel map's or
   the `MethodAnalysis` publishers read; `BranchJoin::joinInto()` lifts its branches, joins and lowers them.
   [`ShapePrinter::inline()`](../../src/Ast/Arrays/Print/ShapePrinter.php) prints one as the inline object type it
   publishes, from the shapes `InlineObjectResult::of()` lifts, the gap mode read once.
+- **The channel.** A print whose text loses a fact (a map arm or extras beside named keys, a list part, a presence a
+  `?` cannot say) carries its shape as `ValueExpressionResult['shape']`, its map arm as the extras.
+  `ArrayShapes::carried()` trusts it while `of` is the value's type, as `unsplit` is, with the value's `keyPresence`,
+  `absentKeys` and `unnamedKeys` laid over it; `ArrayShapes::textShape()` reads what the text alone says,
+  `Omit<Record<string, V>, K> & { … }` included, and declines where `V` names a class. No reader takes the channel
+  yet: `ArrayShapes::of()` reads it only for the observer. No analysis copies it (`setSpreadArms()` drops it from an
+  arm's value), so none reaches a transformer snapshot or the cache.
 - **The per-key join.** [`KeyValue::joined()`](../../src/Ast/Arrays/Shape/KeyValue.php) joins one key's values across
   branches: their union and slots, the cast they agree on, their classes split or read by class, and their presence
   through `KeyPresence::join()`. `ShapeJoin::exclusive()` calls it per key, and `ShapeJoin::value()` for a literal's
@@ -81,14 +89,16 @@ classes, the read flags, the flat type alias, variants and each channel map's or
   and the walk's opaque parts become `holdsUnreadKeys` (`folded()`), a literal's opaque parts leave the flags its fold
   set, a list part becomes `holdsUnnamedKeys`, and the arms become the analysis's spread arms. No field holds the
   never-empty proof or the keys sent unless the array is `[]`. `ShapePrinter` holds the inline object's as ordered
-  private steps (P1–P3, P10), each arm's text and queue entries built in one pass; its `arms()` (P4) joins a literal's
-  maps into one arm and drops a map its keys do not fit, called from `LiteralWrites::build()`.
+  private steps (P1–P3, P10, P11), each arm's text and queue entries built in one pass; its `arms()` (P4) joins a
+  literal's maps into one arm and drops a map its keys do not fit, called from `LiteralWrites::build()`.
 - **The guard.** `BranchJoin::joinInto()`, `LiteralWrites::applyTo()`, `ArrayUnion::plusAnalyses()` and the walk hand
-  each analysis to the `ShapeObserver`. The package binds `NullShapeObserver`; `tests/Pest.php` binds
-  `RoundTripShapeObserver`, which lifts, lowers and fails on any field that differs, for `tests/Unit/Analyzers`,
-  `tests/Unit/Ast` and the publish command's tests except the one `publish-bench.sh` times. It fails a test whose read
-  caught the failure too. While `KEY_JOIN_PARITY` names a directory, `KeyJoinParityRecorder` wraps the observer and
-  records every analysis per test, so two runs compare join by join; CI never sets it.
+  each analysis to the `ShapeObserver`, and `ArrayShapes::carried()` each shape it reads back. The package binds
+  `NullShapeObserver`; `tests/Pest.php` binds `RoundTripShapeObserver`, which lifts, lowers and fails on any field that
+  differs, for `tests/Unit/Analyzers`, `tests/Unit/Ast` and the publish command's tests, and wraps every test's observer
+  in `ChannelParityObserver`, which fails where a carried shape says other keys, types, presence or extras than its
+  text, counting a text that cannot say as a miss. Neither runs in the one test `publish-bench.sh` times, and each fails
+  a test whose read caught the failure too. While `KEY_JOIN_PARITY` names a directory, `KeyJoinParityRecorder` wraps
+  the observer and records every analysis per test, so two runs compare join by join; CI never sets it.
 - **Layering.** `Arrays/Shape`, `Arrays/Ops` and `Arrays/Print` use no expression node, `Arrays/Print` reads nothing
   from `Arrays/Build` or `Arrays/Read`, and no file under `src/Ast` reads an environment variable
   (`tests/Architecture/ArraysLayeringTest.php`).

@@ -70,12 +70,15 @@ final readonly class ShapeWide
     /**
      * The same wide data with its read flags set where given.
      */
-    public function flagged(?bool $readsCompletely = null, ?bool $holdsUnreadKeys = null): self
-    {
+    public function flagged(
+        ?bool $readsCompletely = null,
+        ?bool $holdsUnreadKeys = null,
+        ?bool $holdsUnnamedKeys = null,
+    ): self {
         return new self(
             $this->customImports, $this->carried, $readsCompletely ?? $this->readsCompletely,
-            $holdsUnreadKeys ?? $this->holdsUnreadKeys, $this->holdsUnnamedKeys, $this->flatTypeAlias,
-            $this->flatTypeAliasFqcn, $this->variants, $this->order, $this->loose,
+            $holdsUnreadKeys ?? $this->holdsUnreadKeys, $holdsUnnamedKeys ?? $this->holdsUnnamedKeys,
+            $this->flatTypeAlias, $this->flatTypeAliasFqcn, $this->variants, $this->order, $this->loose,
         );
     }
 

@@ -16,6 +16,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\OpaqueKind;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\OpaquePart;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeArm;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeKey;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeObserver;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeSignature;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeWide;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionHandler;
@@ -29,8 +30,9 @@ use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\VisibleGaps;
 use PhpParser\Node\Expr;
 
 /**
- * Reads arrays as shapes: an analysis's rows, each with the channels it keeps under the key's name, and what a spread
- * value writes, read once from its text: an object's keys or a map's value under any key.
+ * Reads arrays as shapes: an analysis's rows, each with the channels it keeps under the key's name, what a spread value
+ * writes, read once from its text: an object's keys or a map's value under any key, and the shape a lossy print
+ * carries.
  *
  * @phpstan-import-type ValueExpressionResult from ExpressionHandler
  * @phpstan-import-type KeyedValues from ObjectMembers
@@ -87,6 +89,8 @@ final class ArrayShapes
     public static function of(array $value, Expr $at, AnalysisScope $scope): ?ArrayShape
     {
         $value = ValueResult::unsplit($value);
+        // No reader needs what the text loses yet, so the shape stays the text's; the channel is read for the observer.
+        self::carried($value);
         $keys = self::keys($value, $at, $scope);
 
         if ($keys !== null) {
@@ -109,6 +113,73 @@ final class ArrayShapes
             extras: KeyValue::ofResult('value', [...$mapValue, 'optional' => true, 'absent' => true]),
             wide: self::wideOf($value, false),
         );
+    }
+
+    /**
+     * The shape a value's print carried, while the value is still that print, with the facts the value records now laid
+     * over it (withFactsOf()), handed to the ShapeObserver; null where it carries none or is no longer that print. A
+     * split literal's one-object print carries it (ValueResult::unsplit()).
+     *
+     * @param  ValueExpressionResult  $value
+     */
+    public static function carried(array $value): ?ArrayShape
+    {
+        $value = ValueResult::unsplit($value);
+        $channel = $value['shape'] ?? null;
+
+        if ($channel === null || $channel['of'] !== $value['type']) {
+            return null;
+        }
+
+        $shape = self::withFactsOf($channel['shape'], $value);
+        resolve(ShapeObserver::class)->channelRead($value, $shape);
+
+        return $shape;
+    }
+
+    /**
+     * A value's keys read from its text alone, each with the type and presence its text and recorded facts say, beside
+     * the value a map arm holds under any other key: what a lossy print that carries no shape still says. Null for any
+     * text but an object or `Omit<Record<string, V>, K> & { … }`, and where V names a class, which text cannot place.
+     *
+     * @param  ValueExpressionResult  $value
+     */
+    public static function textShape(array $value): ?ArrayShape
+    {
+        $value = ValueResult::unsplit($value);
+        $parts = TsTypeShape::intersectedObjects($value['type'], withRecords: true)
+            ?? [[$value['type'], [], $value['type']]];
+        $entries = [];
+        $extras = null;
+
+        foreach ($parts as [$object, $dropped]) {
+            $record = TsTypeShape::recordArguments($object);
+
+            if ($record !== null) {
+                $named = TsTypeString::referencedTypeNames($record[1]) !== [];
+
+                if ($record[0] !== 'string' || $extras !== null || $named) {
+                    return null;
+                }
+
+                $extras = KeyValue::ofResult('value', ['type' => $record[1], 'optional' => true, 'absent' => true]);
+
+                continue;
+            }
+
+            // An object `Omit<>`'d against the keys is a spread's arm, whose keys are its own, not the print's.
+            $members = $dropped === [] ? ObjectMembers::writtenMembers([...$value, 'type' => $object]) : null;
+
+            if ($members === null) {
+                return null;
+            }
+
+            foreach ($members as [$name, $result]) {
+                $entries[] = new ShapeKey($name, KeyValue::ofResult($name, $result), KeyPresence::fromValue($result));
+            }
+        }
+
+        return new ArrayShape($entries, $extras);
     }
 
     /**
@@ -261,6 +332,52 @@ final class ArrayShapes
     }
 
     /**
+     * A carried shape with the facts its value records now laid over it, which writers set without the text: each
+     * optional key's presence as the value's `keyPresence` for the printed text records it, every one absent under
+     * `absentKeys`, and keys no name names under `unnamedKeys`.
+     *
+     * @param  ValueExpressionResult  $value
+     */
+    private static function withFactsOf(ArrayShape $shape, array $value): ArrayShape
+    {
+        $recorded = ObjectMembers::keyPresence($value, $value['type']);
+        $everyAbsent = $value['absentKeys'] ?? false;
+        $unnamed = ($value['unnamedKeys'] ?? false) && ! $shape->wide->holdsUnnamedKeys;
+
+        if ($recorded === [] && ! $everyAbsent && ! $unnamed) {
+            return $shape;
+        }
+
+        $entries = [];
+
+        foreach ($shape->entries as $entry) {
+            $facts = $everyAbsent ? ['absent' => true] : $recorded[$entry->writtenName()] ?? null;
+
+            if (! $entry instanceof ShapeKey || ! $entry->presence->optional || $facts === null) {
+                $entries[] = $entry;
+
+                continue;
+            }
+
+            // As ObjectMembers::writtenMembers() reads one: removed alone stays removed, absent beside removed is both.
+            $absent = isset($facts['absent']);
+            $presence = new KeyPresence(true, $absent, ! $absent || isset($facts['removed']));
+            $entries[] = new ShapeKey($entry->name, $entry->value->withPresence($presence), $presence, $entry->armOnly);
+        }
+
+        return new ArrayShape(
+            $entries,
+            $shape->extras,
+            $shape->opaque,
+            $shape->nonEmptyProof,
+            $unnamed ? $shape->wide->flagged(holdsUnnamedKeys: true) : $shape->wide,
+            $shape->presentUnlessEmpty,
+            $shape->arms,
+            $shape->list,
+        );
+    }
+
+    /**
      * The custom imports and carried classes a spread value spells, beside whether it holds keys no name names.
      *
      * @param  ValueExpressionResult  $value
@@ -275,8 +392,8 @@ final class ArrayShapes
     }
 
     /**
-     * The value a map type holds under any string key, `undefined` aside: a `Record<string, …>`'s, or a `[key: string]`
-     * signature's where that is the object's one member; null for any other type.
+     * The value a map type holds under any string key, `undefined` aside: a `Record<string, …>`'s, or a
+     * `[key: string]` signature's where that is the object's one member; null for any other type.
      */
     private static function mapValueType(string $type): ?string
     {
