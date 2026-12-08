@@ -9,6 +9,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Parsing\AstParser;
 use AbeTwoThree\LaravelTsPublish\Ast\Receivers\ReceiverType;
 use AbeTwoThree\LaravelTsPublish\Facades\TsTypeString;
 use AbeTwoThree\LaravelTsPublish\Support\AnalysisWarnings;
+use AbeTwoThree\LaravelTsPublish\Support\PhpArrayKey;
 use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\ShadowedArms;
 use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\VisibleGaps;
 use Closure;
@@ -793,8 +794,8 @@ final class DroppedUnionArms
     }
 
     /**
-     * The last item writing a key in an array literal, read through a spread of a literal, beside each spread after it
-     * that may write the key too.
+     * The last item writing a key in an array literal, read through a spread of a literal by its string keys, beside
+     * each spread after it that may write the key too.
      *
      * @param  Closure(Expr): ?string  $namedKey
      * @return array{ArrayItem|null, list<ArrayItem>}
@@ -805,7 +806,13 @@ final class DroppedUnionArms
 
         foreach ($array->items as $at) {
             if ($at->unpack && $at->value instanceof Array_) {
-                [$inner, $innerAfter] = self::lastWrite($at->value, $key, $namedKey);
+                // A spread appends each item PHP stores under an int key, so only its string keys write over an item.
+                $spreadKey = static function (Expr $expr) use ($namedKey): ?string {
+                    $name = $namedKey($expr);
+
+                    return $name === null || PhpArrayKey::storedInt($name) !== null ? null : $name;
+                };
+                [$inner, $innerAfter] = self::lastWrite($at->value, $key, $spreadKey);
                 [$item, $after] = $inner === null ? [$item, [...$after, ...$innerAfter]] : [$inner, $innerAfter];
             } elseif ($at->unpack) {
                 $after[] = $at;

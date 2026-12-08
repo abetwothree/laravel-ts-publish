@@ -19,6 +19,7 @@ use PhpParser\Node\Expr\FuncCall;
 use PhpParser\Node\Expr\MethodCall;
 use PhpParser\Node\Expr\Variable;
 use PhpParser\Node\Name;
+use PhpParser\Node\Scalar\Int_;
 use PhpParser\Node\Scalar\String_;
 use PhpParser\NodeFinder;
 use PhpParser\PrettyPrinter\Standard;
@@ -300,6 +301,25 @@ test('writingItem() names the item a drop holds for a key, past the spreads afte
     'a merge call after it' => ["['k' => 1, \$this->merge(\$a)]", '1'],
     'no key' => ['[...$this->more()]', null],
 ]);
+
+// A spread appends each item PHP stores under an int key, so only a spread's string keys write over an earlier item.
+test('writingItem() reads no int key of a literal spread as a write over the key', function () {
+    $array = new NodeFinder()->findFirstInstanceOf(
+        new AstParser()->parseSource("<?php [42 => \$a, ...[42 => \$b], ...['42' => \$c], 'k' => 1, ...['k' => \$d]];"),
+        Expr\Array_::class,
+    );
+    $key = static fn (Expr $key): ?string => $key instanceof String_ || $key instanceof Int_
+        ? (string) $key->value
+        : null;
+    $named = static function (string $name) use ($array, $key): ?string {
+        $item = $array instanceof Expr\Array_ ? DroppedUnionArms::writingItem($array, $name, $key) : null;
+
+        return $item === null ? null : new Standard()->prettyPrintExpr($item->value);
+    };
+
+    expect($named('42'))->toBe('$a')
+        ->and($named('k'))->toBe('$d');
+});
 
 test('leftOutOfKey() records and counts each value under its site, and warns once per site and value, whatever the key', function (bool $shows) {
     [$at, $other] = [droppedArm('m'), droppedArm('n')];
