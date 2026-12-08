@@ -16,9 +16,13 @@ classes, the read flags, the flat type alias, variants and each channel map's or
   `ShapeKey`'s own presence is the key's and wins where the two differ; `ShapeJoin::exclusive()` states it on the
   joined value's row too, since `KeyValue::joined()` joins and compares rows by it.
 - **Who builds it.** [`ArrayShapes::ofAnalysis()`](../../src/Ast/Arrays/Read/ArrayShapes.php) lifts a
-  `MethodAnalysis`, `ShapeJoin` joins shapes, [`ShapeWrites`](../../src/Ast/Arrays/Ops/ShapeWrites.php) writes into
-  one, `ArrayWalk::shape()` gives the walk's, and
+  `MethodAnalysis`, `ArrayShapes::of()` reads a spread value's keys from its text once, `ShapeJoin` joins shapes,
+  [`ShapeWrites`](../../src/Ast/Arrays/Ops/ShapeWrites.php) writes into one, `ArrayWalk::shape()` gives the walk's, and
   [`LiteralWrites::build()`](../../src/Ast/Analysis/Fold/LiteralWrites.php) a literal's fold, which `applyTo()` lowers.
+- **A spread's openness.** Two questions, each a `Certainty`: whether the value holds unnamed keys
+  (`ArrayShapes::holdsUnnamedKeys()`, the literal's, which also reads the `unnamedKeys` flag) and whether its text is
+  one closed shape (`ObjectMembers::isClosed()`, the analyzer's). A union of objects is `Maybe` to both, and both
+  callers read only `yes()`, so the literal holds no unnamed key for it while the analyzer treats it as open.
 - **The literal's fold.** Each key is one entry; a pattern's signature entries are laid through `addSignatureEntry()`
   and `merge()`, so each carries the channels the whole pattern shares, as a lift reads them. An unread source, an
   unread or open spread and an unnamed key each record an `OpaquePart` at their item, which warns nowhere yet; the fold

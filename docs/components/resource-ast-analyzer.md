@@ -688,8 +688,9 @@ kinds:
 - **Object arm**: any other value typed as one object, such as a `Record<string, string>` cast or a relation's
   `Pick<User, 'id'>`. It joins as that type, with the imports the value carries. So does a resolved resource whose keys
   Inertia sends restated, an intersection, which the top level flattens as a resource arm by its `resolvedFqcn`. The
-  item loop reads some in place instead (`InlineArrayHandler::spreadKeys()`): a value typed as one object or a union of
-  objects, maybe beside `[]`, writes its named keys where it stands, an open one's too, and a string map may write
+  item loop reads some in place instead (`ArrayShapes::of()`, behind `InlineArrayHandler`'s by-value gate): a value
+  typed as one object or a union of objects, maybe beside `[]`, writes its named keys where it stands, an open one's
+  too, and a string map may write
   each key before it. Only where a later arm follows does such a spread stay an arm, and a held key that a later
   resource, model or collection arm writes is that arm's, as [one fold per literal](#one-fold-per-literal) decides.
 
@@ -749,7 +750,7 @@ next one win there; the fold test replays what the real `resolve()` sent for 738
 `LiteralFold` reads positions and presence, never types, so a gap or an open marker rides its source's text into the
 key. In the [gap mode](#the-gap-mode), a key the join types without a later source's untyped value keeps a gap for it
 (`fold-join`), and a union of objects written in place gives a key one of its objects leaves untyped a gap
-(`union-spread-key`, `InlineArrayHandler`), so the `@return` types what those writes may send.
+(`union-spread-key`, `ArrayShapes`), so the `@return` types what those writes may send.
 
 Once `applyTo()` has written the fold, `VariantReader::read()` reads the same `LiteralWrites` for the keys that follow
 a sibling key's value, and sets `$analysis->variants`. It reads every literal, top level and nested, and leaves the

@@ -12,6 +12,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Ops\JoinOptions;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Ops\ShapeJoin;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Print\ShapeLowering;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Print\ShapePrinter;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\ArrayShapes;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ArrayShape;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyPresence;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyValue;
@@ -43,7 +44,7 @@ use PhpParser\Node;
  * @phpstan-import-type KeyedValues from ObjectMembers
  * @phpstan-import-type PrintedArm from LiteralArms
  *
- * @phpstan-type Source = array{analysis: MethodAnalysis}|array{value: ValueExpressionResult}
+ * @phpstan-type Source = array{analysis: MethodAnalysis}|array{value: ValueExpressionResult}|array{key: KeyValue}
  * @phpstan-type OrderEntry = array{key: string}|array{signature: int, name: string}
  * @phpstan-type ReplayedValues = array<array-key, ValueExpressionResult|null>
  *
@@ -160,21 +161,36 @@ final class LiteralWrites
     }
 
     /**
-     * Record the keys a spread of a value writes where it stands, each absent or removed as its value says, carrying
-     * the value's custom imports and carried classes once. With $printedArm, the spread stays an arm its literal
-     * prints before every key: a key only it sends is left to that print.
+     * Record the keys a spread of a value writes where it stands, each absent or removed as its value says, as
+     * recordShape() records them.
      *
      * @param  KeyedValues  $keys  each key and its value, no custom import on it
      * @param  ValueExpressionResult  $value  the spread's value
      */
     public function recordKeys(array $keys, array $value, int $position, bool $printedArm = false): void
     {
+        $this->recordShape(ArrayShapes::ofKeys($keys), $value, $position, $printedArm);
+    }
+
+    /**
+     * Record the keys a spread's shape writes where it stands, each absent or removed as its entry says, carrying the
+     * value's custom imports and carried classes once. With $printedArm, the spread stays an arm its literal prints
+     * before every key: a key only it sends is left to that print.
+     *
+     * @param  ValueExpressionResult  $value  the spread's value
+     */
+    public function recordShape(ArrayShape $spread, array $value, int $position, bool $printedArm = false): void
+    {
         $this->carryWide($value['customImports'] ?? [], $value['carriedFqcns'] ?? []);
 
-        foreach ($keys as [$name, $result]) {
-            $index = $this->addSource(['value' => $result]);
-            $presence = KeyPresence::fromValue($result);
-            $this->addWrite($name, $position, false, $presence->absent, $presence->removed, $index);
+        foreach ($spread->entries as $entry) {
+            if (! $entry instanceof ShapeKey) {
+                continue;
+            }
+
+            $index = $this->addSource(['key' => $entry->value]);
+            $presence = $entry->presence;
+            $this->addWrite($entry->name, $position, false, $presence->absent, $presence->removed, $index);
 
             if ($printedArm) {
                 $this->armSources[$index] = true;
@@ -467,6 +483,10 @@ final class LiteralWrites
 
         $source = $this->sources[$key->sources[0]];
 
+        if (isset($source['key'])) {
+            return $source['key'];
+        }
+
         if (isset($source['value'])) {
             return KeyValue::ofResult($name, self::withoutWide($source['value']));
         }
@@ -498,7 +518,10 @@ final class LiteralWrites
             if (isset($source['value'])) {
                 $signatures->addSignatureEntry($entry['name'], self::withoutWide($source['value']));
             } else {
-                $signatures->appendSlice($source['analysis']->sliceOf($entry['name']), keepsHeldObjects: false);
+                // A spread's shape records named keys only, so a signature stands in a keyed item or an analysis.
+                $analysis = $source['analysis']
+                    ?? throw new LogicException('A signature entry has no spread key source.');
+                $signatures->appendSlice($analysis->sliceOf($entry['name']), keepsHeldObjects: false);
             }
 
             $laid[$at] = count($signatures->properties) - $held;
@@ -521,7 +544,9 @@ final class LiteralWrites
         foreach ($sources as $index) {
             $source = $this->sources[$index];
 
-            if (isset($source['value'])) {
+            if (isset($source['key'])) {
+                $values[] = $source['key'];
+            } elseif (isset($source['value'])) {
                 $values[] = KeyValue::ofResult($name, self::withoutWide($source['value']));
             } else {
                 $slice = $source['analysis']->sliceOf($name);

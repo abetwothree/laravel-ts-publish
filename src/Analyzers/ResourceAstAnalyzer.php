@@ -73,9 +73,6 @@ use AbeTwoThree\LaravelTsPublish\Metadata\Contracts\ModelMetadataProvider;
 use AbeTwoThree\LaravelTsPublish\ModelAttributeResolver;
 use AbeTwoThree\LaravelTsPublish\Support\ResourceReindexing;
 use AbeTwoThree\LaravelTsPublish\Support\ResourceWrapping;
-use AbeTwoThree\LaravelTsPublish\Support\TsTypeShape;
-use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\IndexSignatureKey;
-use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\VisibleGaps;
 use Closure;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -1708,7 +1705,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
                     if (! InlineArrayHandler::recordSpread($writes, $item->value, $value, $this->scope, $index)) {
                         UnreadSpreads::record();
 
-                        if (! $this->spreadsClosedShape($value)) {
+                        if (! ObjectMembers::isClosed($value)->yes()) {
                             $writes->holdUnnamedKeys($item->value, OpaqueKind::UnreadSpread);
                         }
                     }
@@ -1764,7 +1761,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
                 $writes->record($mergeResult, $index, fromMerge: true, site: $item->value);
 
                 // A spread's keys stand where it does; only a merge call's are lifted over the keys after it.
-                if ($spread !== null && ! $this->spreadsClosedShape($spread)) {
+                if ($spread !== null && ! ObjectMembers::isClosed($spread)->yes()) {
                     $writes->holdUnnamedKeys($item->value, OpaqueKind::UnreadSpread);
                 }
 
@@ -1775,7 +1772,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
                 if ($spread !== null) {
                     UnreadSpreads::record();
 
-                    if (! $this->spreadsClosedShape($spread)) {
+                    if (! ObjectMembers::isClosed($spread)->yes()) {
                         $writes->holdUnnamedKeys($item->value, OpaqueKind::UnreadSpread);
                     }
                 }
@@ -1892,22 +1889,6 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
         $filtering = $this->nestedAnalyzer($this->scope->subjectReflection, $this->methodName, $model);
 
         return $filtering->analyzeThisAttributeFilter(new MethodCall(new Variable('this'), $call->name, $call->args));
-    }
-
-    /**
-     * Whether a spread's value reads as a closed shape, every key of which the engine names: an object type, its `null`
-     * and gap arms aside as spreading `null` sets no key and a gap names none, holding no index signature and no open
-     * marker.
-     *
-     * @param  ValueExpressionResult  $result  the spread's value
-     */
-    private function spreadsClosedShape(array $result): bool
-    {
-        $type = VisibleGaps::aside(ValueResult::unsplitType($result))[0];
-        $members = TsTypeShape::members(TsTypeString::withoutNullArm($type));
-
-        return $members !== null
-            && ! array_any($members, static fn (array $member): bool => IndexSignatureKey::is($member[0]) || VisibleGaps::isMarker($member[0]));
     }
 
     /**
