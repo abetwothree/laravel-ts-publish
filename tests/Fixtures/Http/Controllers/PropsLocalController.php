@@ -51,6 +51,32 @@ class PropsLocalController
         return Inertia::render('PropsLocal/UntypedBesideNull', ['heading' => 'y', 'n' => null]);
     }
 
+    /** Renders a local a block gives an int key no reading types, beside another render's int key holding `null`. */
+    public function intKeyBesideNull(Request $request): Response
+    {
+        if ($request->boolean('x')) {
+            $props = ['heading' => 'x'];
+            $props[42] = $request->input('u');
+
+            return Inertia::render('PropsLocal/IntKeyBesideNull', $props);
+        }
+
+        return Inertia::render('PropsLocal/IntKeyBesideNull', ['heading' => 'y', 7 => null]);
+    }
+
+    /** Renders a local a block gives an int key no reading types, beside another render's typed int key. */
+    public function intKeyBesideTyped(Request $request): Response
+    {
+        if ($request->boolean('x')) {
+            $props = ['heading' => 'x'];
+            $props[42] = $request->input('u');
+
+            return Inertia::render('PropsLocal/IntKeyBesideTyped', $props);
+        }
+
+        return Inertia::render('PropsLocal/IntKeyBesideTyped', ['heading' => 'y', 7 => 1]);
+    }
+
     /** Renders the search a block reads from the request, beside a render that sends no search. */
     public function searchInBlock(Request $request): Response
     {

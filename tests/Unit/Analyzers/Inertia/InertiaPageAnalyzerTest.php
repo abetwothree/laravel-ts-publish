@@ -249,6 +249,19 @@ it('reads a props local through its writes', function (string $action, string $t
         [['x' => 1, 'u' => 'w'], []],
         [['heading' => 'x', 'n' => 'w'], ['heading' => 'y', 'n' => null]],
     ],
+    // Laravel renumbers a page's int keys, so `42` and `7` are both sent as `0`.
+    'in a block giving an int key no reading types, beside a render that sends another int key as null' => [
+        'intKeyBesideNull',
+        '{ heading?: string, "0"?: null }',
+        [['x' => 1, 'u' => 'w'], []],
+        [['heading' => 'x', 0 => 'w'], ['heading' => 'y', 0 => null]],
+    ],
+    'in a block giving an int key no reading types, beside a render that types another int key' => [
+        'intKeyBesideTyped',
+        '{ heading: string, "0": number }',
+        [['x' => 1, 'u' => 'w'], []],
+        [['heading' => 'x', 0 => 'w'], ['heading' => 'y', 0 => 1]],
+    ],
     'in a block giving the search the request holds, beside a render that sends none' => [
         'searchInBlock',
         '{ heading?: string, search?: null }',

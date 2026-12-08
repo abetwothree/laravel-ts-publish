@@ -645,12 +645,14 @@ class InertiaPageAnalyzer
     /**
      * Whether the analyses that name a key type it, together, with more than a placeholder, as the render join needs to
      * leave a value it cannot type out; true where none names the key, false where a dotted name, which Inertia
-     * unpacks, holds the key or a key under it.
+     * unpacks, holds the key or a key under it. An int key reads every int key, each typed on its own.
      *
      * @param  list<ResourceAnalysis>  $analyses
      */
     private static function typedBeside(string $key, array $analyses): bool
     {
+        // Laravel renumbers a page's int keys from 0, so another render's int key may be sent under this one's number.
+        $int = PhpArrayKey::storedInt($key) !== null;
         $types = [];
 
         foreach ($analyses as $analysis) {
@@ -661,15 +663,18 @@ class InertiaPageAnalyzer
                     return false;
                 }
 
-                if ($name === $key) {
+                if ($name === $key || ($int && PhpArrayKey::storedInt($name) !== null)) {
                     $types[] = $property['type'];
                 }
             }
         }
 
         $typed = array_values(array_filter($types, static fn (string $type): bool => $type !== 'unknown'));
+        $placeholder = $int
+            ? array_any($typed, DroppedUnionArms::isPlaceholder(...))
+            : $typed !== [] && DroppedUnionArms::isPlaceholder(TsTypeString::union($typed));
 
-        return $types === [] || ($typed !== [] && ! DroppedUnionArms::isPlaceholder(TsTypeString::union($typed)));
+        return $types === [] || ($typed !== [] && ! $placeholder);
     }
 
     /**
