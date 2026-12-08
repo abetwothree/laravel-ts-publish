@@ -16,7 +16,9 @@ use PhpParser\Node;
 use PhpParser\Node\ArrayItem;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\Array_;
+use PhpParser\Node\Expr\ConstFetch;
 use PhpParser\Node\Expr\Variable;
+use PhpParser\Node\Scalar;
 use PhpParser\Node\Scalar\Int_;
 use PhpParser\Node\Scalar\String_;
 use PhpParser\NodeTraverser;
@@ -735,6 +737,23 @@ final class DroppedUnionArms
     }
 
     /**
+     * The item of an array literal a drop names for a key: the last item writing it, read through a spread of a
+     * literal, or the one spread after it where that item is a value no rule leaves untyped; null where none is, or
+     * where several spreads after such an item may write the key.
+     *
+     * @param  Closure(Expr): ?string  $namedKey  the key a literal's item names
+     */
+    public static function writingItem(Array_ $array, string $key, Closure $namedKey): ?ArrayItem
+    {
+        [$item, $after] = self::lastWrite($array, $key, $namedKey);
+
+        return match (true) {
+            $item === null, $after === [], ! self::typesAlways($item->value) => $item,
+            default => count($after) === 1 ? $after[0] : null,
+        };
+    }
+
+    /**
      * An arm left out for a path inside it, read down that path through an array literal's items written under a
      * literal key, or a list literal's one item, to the innermost value standing for the path, beside the rest of it.
      *
@@ -745,42 +764,71 @@ final class DroppedUnionArms
     {
         [$value, $site, $path] = $left;
 
+        $literalKey = static fn (Expr $key): ?string => $key instanceof String_ || $key instanceof Int_
+            ? (string) $key->value
+            : null;
+
         while ($path !== [] && $value instanceof Array_) {
-            $item = self::itemAt($value, $path[0]);
+            $item = $path[0] === null ? self::listItem($value) : self::writingItem($value, $path[0], $literalKey);
 
             if ($item === null) {
                 break;
             }
 
-            [$value, $path] = [$item->value, array_slice($path, 1)];
+            // A spread holds the key inside its value, so the path still names it there.
+            [$value, $path] = [$item->value, $item->unpack ? $path : array_slice($path, 1)];
         }
 
         return [$value, $site, $path];
     }
 
     /**
-     * The last item of an array literal written under a literal key, not spread, or for a list's element (`null`) its
-     * one keyless item; null where none is.
+     * A list literal's one keyless item, which stands for its element; null where it has another.
      */
-    private static function itemAt(Array_ $array, ?string $key): ?ArrayItem
+    private static function listItem(Array_ $array): ?ArrayItem
     {
-        if ($key === null) {
-            $item = count($array->items) === 1 ? $array->items[0] : null;
+        $item = count($array->items) === 1 ? $array->items[0] : null;
 
-            return $item !== null && $item->key === null && ! $item->unpack ? $item : null;
-        }
+        return $item !== null && $item->key === null && ! $item->unpack ? $item : null;
+    }
 
-        $found = null;
+    /**
+     * The last item writing a key in an array literal, read through a spread of a literal, beside each spread after it
+     * that may write the key too.
+     *
+     * @param  Closure(Expr): ?string  $namedKey
+     * @return array{ArrayItem|null, list<ArrayItem>}
+     */
+    private static function lastWrite(Array_ $array, string $key, Closure $namedKey): array
+    {
+        [$item, $after] = [null, []];
 
-        foreach ($array->items as $item) {
-            $written = $item->key instanceof String_ || $item->key instanceof Int_ ? (string) $item->key->value : null;
-
-            if (! $item->unpack && $written === $key) {
-                $found = $item;
+        foreach ($array->items as $at) {
+            if ($at->unpack && $at->value instanceof Array_) {
+                [$inner, $innerAfter] = self::lastWrite($at->value, $key, $namedKey);
+                [$item, $after] = $inner === null ? [$item, [...$after, ...$innerAfter]] : [$inner, $innerAfter];
+            } elseif ($at->unpack) {
+                $after[] = $at;
+            } elseif ($at->key !== null && $namedKey($at->key) === $key) {
+                [$item, $after] = [$at, []];
             }
         }
 
-        return $found;
+        return [$item, $after];
+    }
+
+    /**
+     * Whether no rule can leave a value untyped: a scalar, `true`, `false` or `null`, or an array literal of them.
+     */
+    private static function typesAlways(Expr $value): bool
+    {
+        return match (true) {
+            $value instanceof Scalar => true,
+            $value instanceof ConstFetch => in_array($value->name->toLowerString(), ['true', 'false', 'null'], true),
+            $value instanceof Array_ => array_all($value->items, static fn (ArrayItem $item): bool => ! $item->unpack
+                && ($item->key === null || self::typesAlways($item->key)) && self::typesAlways($item->value)),
+            default => false,
+        };
     }
 
     /** How the warning words what a type made only of `null` and/or `never[]` publishes; null for any other type. */

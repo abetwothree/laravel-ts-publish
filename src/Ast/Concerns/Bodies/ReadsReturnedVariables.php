@@ -1662,8 +1662,8 @@ trait ReadsReturnedVariables
 
     /**
      * The value a join's drop names for a branch's key and the path inside it that could not be typed: the untyped
-     * write the branch saw for a key left `unknown` whole, else the item writing the key in a returned literal, or its
-     * one keyless item, a spread or a merge call, that brings it, else the returned value itself.
+     * write the branch saw for a key left `unknown` whole, else the item DroppedUnionArms::writingItem() finds in a
+     * returned literal, or its one keyless item, a spread or a merge call, that brings it, else the returned value.
      *
      * @param  TypePath  $path  the path inside the key's value that could not be typed
      * @return LeftOutPart
@@ -1671,17 +1671,14 @@ trait ReadsReturnedVariables
     private function droppedValue(MethodAnalysis $branch, Expr $source, string $key, array $path): array
     {
         $write = $path === [] ? $this->lastUntypedWrite($key, $this->branchNotes[$branch] ?? []) : null;
-        $item = null;
-        $keyless = [];
-
-        foreach ($source instanceof Array_ ? $source->items : [] as $at) {
-            $item = ! $at->unpack && $at->key !== null && $this->namedKey($at->key) === $key ? $at : $item;
-            $keyless = $at->key === null ? [...$keyless, $at] : $keyless;
-        }
+        $item = $source instanceof Array_ ? DroppedUnionArms::writingItem($source, $key, $this->namedKey(...)) : null;
+        $keyless = $source instanceof Array_
+            ? array_values(array_filter($source->items, static fn (ArrayItem $at): bool => $at->key === null))
+            : [];
 
         return match (true) {
             $write !== null => [$write, 'return-join', []],
-            $item !== null => [$item->value, 'return-join', $path],
+            $item !== null => [$item->value, 'return-join', $item->unpack ? [$key, ...$path] : $path],
             count($keyless) === 1 => [$keyless[0]->value, 'return-join', [$key, ...$path]],
             default => [$source, 'return-join', [$key, ...$path]],
         };

@@ -21,6 +21,7 @@ use PhpParser\Node\Expr\Variable;
 use PhpParser\Node\Name;
 use PhpParser\Node\Scalar\String_;
 use PhpParser\NodeFinder;
+use PhpParser\PrettyPrinter\Standard;
 
 /**
  * A scope analysing stdClass, the subject every warning below names.
@@ -281,6 +282,24 @@ test('leftOut() names the path inside an arm it left out for one, read down the 
             .'left out of its union. Give what it reads a return type or a `@return` docblock.',
     ]);
 });
+
+// A spread after the last key writing it may write over it: a literal one is read through, and one no literal spells is
+// named in place of a value no rule leaves untyped, which could not be the one dropped.
+test('writingItem() names the item a drop holds for a key, past the spreads after it', function (string $literal, ?string $named) {
+    $array = new NodeFinder()->findFirstInstanceOf(new AstParser()->parseSource("<?php {$literal};"), Expr\Array_::class);
+    $key = static fn (Expr $key): ?string => $key instanceof String_ ? $key->value : null;
+    $item = $array instanceof Expr\Array_ ? DroppedUnionArms::writingItem($array, 'k', $key) : null;
+
+    expect($item === null ? null : new Standard()->prettyPrintExpr($item->value))->toBe($named);
+})->with([
+    'the last key' => ["['k' => \$a, 'k' => \$b]", '$b'],
+    'a literal spread' => ["['k' => 1, ...['k' => \$a]]", '$a'],
+    'a spread after a typed value' => ["['k' => 1, ...\$this->more()]", '$this->more()'],
+    'a spread after a value it may not type' => ["['k' => \$a, ...\$this->more()]", '$a'],
+    'two spreads after a typed value' => ["['k' => 1, ...\$this->more(), ...\$this->rest()]", null],
+    'a merge call after it' => ["['k' => 1, \$this->merge(\$a)]", '1'],
+    'no key' => ['[...$this->more()]', null],
+]);
 
 test('leftOutOfKey() records and counts each value under its site, and warns once per site and value, whatever the key', function (bool $shows) {
     [$at, $other] = [droppedArm('m'), droppedArm('n')];

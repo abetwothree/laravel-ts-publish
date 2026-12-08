@@ -1009,7 +1009,8 @@ leaves the union only `null` and/or `never[]`, of that placeholder, and beside a
 not admit every value the read sends. A union left `unknown` admits every value, so it warns of nothing. The three join
 sites call `leftOutOfJoin()` instead, which words a typed union's warning the same way. An arm left out for a path
 inside it names that path ("leaves out `$m`, whose `k` could not be typed"), read down the arm's literal items to the
-innermost value standing for it. `return-join` warns through `leftOutOfKeys()`: once per site and value, as
+innermost value standing for it, past a later spread that may write the key (`DroppedUnionArms::writingItem()`).
+`return-join` warns through `leftOutOfKeys()`: once per site and value, as
 `leftBeside()` does, naming every key the value leaves out ("whose `a` and `b` could not be typed"). In the gap mode
 each key's drop holds on a gap of its own and names only its own key, since a fill may withdraw it. Every drop message
 names a walk

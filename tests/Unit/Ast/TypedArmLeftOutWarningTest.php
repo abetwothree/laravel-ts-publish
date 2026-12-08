@@ -319,3 +319,16 @@ test('a row holding one of two classes that print one name covers no row holding
     ]],
 ]);
 
+// A spread after a key writes over it, so a drop names the value the spread brings, not the typed one before it.
+test('a drop names the value a later spread writes over a key with', function (string $method, string $warning) {
+    AnalysisWarnings::reset();
+    resolve(AnalysisMemo::class)->reset();
+    analyzedKeyTypes(CoveredDropEdgesResource::class, $method);
+
+    expect(array_column(AnalysisWarnings::all(), 'message'))->toBe([$warning]);
+})->with([
+    'a literal spread' => ['literalSpreadWins', typedArmLeftOutMessage(93, '\\Workbench\\App\\Support\\Opaque::value($this->resource->pick)')],
+    'a helper spread' => ['helperSpreadWins', partLeftOutMessage(105, '$this->untypedK()', 'k')],
+    'a nested row\'s literal spread' => ['nestedSpreadWins', typedArmLeftOutMessage(129, '\\Workbench\\App\\Support\\Opaque::value($this->resource->pick)')],
+    'a key before a spread that does not write it' => ['keyBeforeSpread', typedArmLeftOutMessage(117, '\\Workbench\\App\\Support\\Opaque::value($this->resource->pick)')],
+]);
