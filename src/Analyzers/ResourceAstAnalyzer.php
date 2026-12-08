@@ -17,6 +17,8 @@ use AbeTwoThree\LaravelTsPublish\Ast\Analysis\ModelFills;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\Reading;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\RuntimeClass;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\UnreadSpreads;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Ops\ShapeSpread;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\ArrayShapes;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\OpaqueKind;
 use AbeTwoThree\LaravelTsPublish\Ast\AstEngine;
 use AbeTwoThree\LaravelTsPublish\Ast\Calls\CallableForms;
@@ -1587,7 +1589,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
             $printed = $arms?->printed[$index] ?? null;
 
             if ($printed !== null) {
-                $writes->recordArm($printed);
+                $writes->recordArm($printed, $index);
             }
 
             if ($readsAttributeNames && $item->key === null && ! $item->unpack && $item->value instanceof String_) {
@@ -1820,7 +1822,8 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
     /**
      * Record the keys a later spread of a resource, model or collection writes as its printed arm's, which it sends
      * over the keys before it: a resource writes its required keys always and its optional ones maybe, a model any
-     * attribute its toArray() serializes, and a collection none, as it renumbers its own.
+     * attribute its toArray() serializes, and a collection none, as it renumbers its own. The arm keeps them as its
+     * members where ObjectMembers reads them.
      */
     private function yieldToNamedArm(LiteralWrites $writes, Expr $value, int $index, LiteralArms $arms): void
     {
@@ -1838,8 +1841,9 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
         }
 
         $written = new InlineObjectResult()->of($armWrites);
+        $members = ObjectMembers::writtenMembers($written);
         // A member no queue can read, such as an enum wrap, still says which keys the arm always writes.
-        $keys = ObjectMembers::writtenMembers($written) ?? array_map(
+        $keys = $members ?? array_map(
             static fn (array $property): array => [$property['name'], [
                 'type' => 'unknown',
                 'optional' => $property['optional'],
@@ -1857,7 +1861,8 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
             )));
         }
 
-        $writes->recordKeys($keys, $written, $index, printedArm: true);
+        $shape = ArrayShapes::ofKeys($keys, $written, readsCompletely: $members !== null);
+        ShapeSpread::onto($writes, $shape, $index, $value, printedArm: true);
     }
 
     /**

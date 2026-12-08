@@ -89,17 +89,23 @@ final class ShapePrinter
      *
      * @param  array<int, PrintedArm>  $arms  the recorded arms, by item order
      * @param  array<array-key, string>  $types  each named key's type, by name
+     * @param  array<int, ArrayShape>  $members  an arm's members, by its index in $arms, where its spread read them
      * @return list<ShapeArm>
      */
-    public static function arms(array $arms, array $types): array
+    public static function arms(array $arms, array $types, array $members = []): array
     {
         $kept = array_filter(
             self::joinedArms($arms),
             static fn (array $arm): bool => $arm['map'] === null || ! $arm['map']['checksKeys']
                 || self::keysFitMapValue($types, $arm['map']['value']['type']),
         );
+        $printed = [];
 
-        return array_values(array_map(static fn (array $arm): ShapeArm => new ShapeArm($arm['arm'], $arm['map']), $kept));
+        foreach ($kept as $index => $arm) {
+            $printed[] = new ShapeArm($arm['arm'], $arm['map'], $members[$index] ?? null);
+        }
+
+        return $printed;
     }
 
     /**

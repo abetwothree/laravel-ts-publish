@@ -16,9 +16,14 @@ classes, the read flags, the flat type alias, variants and each channel map's or
   `ShapeKey`'s own presence is the key's and wins where the two differ; `ShapeJoin::exclusive()` states it on the
   joined value's row too, since `KeyValue::joined()` joins and compares rows by it.
 - **Who builds it.** [`ArrayShapes::ofAnalysis()`](../../src/Ast/Arrays/Read/ArrayShapes.php) lifts a
-  `MethodAnalysis`, `ArrayShapes::of()` reads a spread value's keys from its text once, `ShapeJoin` joins shapes,
-  [`ShapeWrites`](../../src/Ast/Arrays/Ops/ShapeWrites.php) writes into one, `ArrayWalk::shape()` gives the walk's, and
-  [`LiteralWrites::build()`](../../src/Ast/Analysis/Fold/LiteralWrites.php) a literal's fold, which `applyTo()` lowers.
+  `MethodAnalysis`, `ArrayShapes::of()` reads a spread value from its text once (an object's keys, or a map's value as
+  `extras`), `ShapeJoin` joins shapes, [`ShapeWrites`](../../src/Ast/Arrays/Ops/ShapeWrites.php) writes into one,
+  `ArrayWalk::shape()` gives the walk's, and [`LiteralWrites::build()`](../../src/Ast/Analysis/Fold/LiteralWrites.php)
+  a literal's fold, which `applyTo()` lowers.
+- **A spread into a literal.** [`ShapeSpread::onto()`](../../src/Ast/Arrays/Ops/ShapeSpread.php) records a spread's
+  shape where it stands: its keys, or a map's extras under each key written before it, opening the literal at the
+  spread where the value holds unnamed keys. A printed arm's keys stay the arm's, and its `ShapeArm` keeps them as
+  `members` where `ObjectMembers` read them.
 - **A spread's openness.** Two questions, each a `Certainty`: whether the value holds unnamed keys
   (`ArrayShapes::holdsUnnamedKeys()`, the literal's, which also reads the `unnamedKeys` flag) and whether its text is
   one closed shape (`ObjectMembers::isClosed()`, the analyzer's). A union of objects is `Maybe` to both, and both

@@ -189,7 +189,7 @@ function roundTripFolds(): array
         'a map spread over the keys before it' => [function (): LiteralWrites {
             $writes = new LiteralWrites;
             $writes->recordKey('a', ['type' => 'number', 'optional' => false], 0);
-            $writes->recordMapSpread(['type' => 'boolean', 'optional' => false], ['type' => 'Record<string, boolean>', 'optional' => false], 1);
+            $writes->recordShape(new ArrayShape(extras: KeyValue::ofResult('value', ['type' => 'boolean', 'optional' => true, 'absent' => true])), 1);
             $writes->recordKey('b', ['type' => 'number', 'optional' => false], 2);
 
             return $writes;
@@ -198,10 +198,10 @@ function roundTripFolds(): array
             $writes = new LiteralWrites;
             $writes->recordKey('nick', ['type' => 'number', 'optional' => false], 0);
             $writes->recordArm(['arm' => $resource, 'map' => null]);
-            $writes->recordKeys([
+            $writes->recordShape(ArrayShapes::ofKeys([
                 ['nick', ['type' => 'string', 'optional' => true, 'absent' => true]],
                 ['id', ['type' => 'number', 'optional' => false]],
-            ], ['type' => '{ nick?: string; id: number }', 'optional' => false], 1, printedArm: true);
+            ], ['type' => '{ nick?: string; id: number }', 'optional' => false]), 1, printedArm: true);
 
             return $writes;
         }, [['nick'], [$resource], []]],

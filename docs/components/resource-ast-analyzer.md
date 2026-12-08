@@ -688,11 +688,11 @@ kinds:
 - **Object arm**: any other value typed as one object, such as a `Record<string, string>` cast or a relation's
   `Pick<User, 'id'>`. It joins as that type, with the imports the value carries. So does a resolved resource whose keys
   Inertia sends restated, an intersection, which the top level flattens as a resource arm by its `resolvedFqcn`. The
-  item loop reads some in place instead (`ArrayShapes::of()`, behind `InlineArrayHandler`'s by-value gate): a value
-  typed as one object or a union of objects, maybe beside `[]`, writes its named keys where it stands, an open one's
-  too, and a string map may write
-  each key before it. Only where a later arm follows does such a spread stay an arm, and a held key that a later
-  resource, model or collection arm writes is that arm's, as [one fold per literal](#one-fold-per-literal) decides.
+  item loop reads some in place instead (`ArrayShapes::of()`, behind `InlineArrayHandler`'s by-value gate, recorded by
+  `ShapeSpread`): a value typed as one object or a union of objects, maybe beside `[]`, writes its named keys where it
+  stands, an open one's too, and a string map may write each key before it. Only where a later arm follows does such a
+  spread stay an arm, and a held key that a later resource, model or collection arm writes is that arm's, as
+  [one fold per literal](#one-fold-per-literal) decides.
 
 `InlineArrayHandler::planArms()` classifies each spread once, before the item loop, and decides which stay arms; the
 loop records them in the literal's fold, which hands the print its arm list (`MethodAnalysis::spreadArms()`).

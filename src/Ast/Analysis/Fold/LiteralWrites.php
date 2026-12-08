@@ -12,7 +12,6 @@ use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Ops\JoinOptions;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Ops\ShapeJoin;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Print\ShapeLowering;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Print\ShapePrinter;
-use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\ArrayShapes;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ArrayShape;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyPresence;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyValue;
@@ -23,7 +22,6 @@ use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeObserver;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeSignature;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeWide;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionHandler;
-use AbeTwoThree\LaravelTsPublish\Ast\Values\ObjectMembers;
 use AbeTwoThree\LaravelTsPublish\Ast\Values\ValueResult;
 use AbeTwoThree\LaravelTsPublish\Facades\JsEmitter;
 use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\VisibleGaps;
@@ -41,7 +39,6 @@ use PhpParser\Node;
  * keeps its place among the keys.
  *
  * @phpstan-import-type ValueExpressionResult from ExpressionHandler
- * @phpstan-import-type KeyedValues from ObjectMembers
  * @phpstan-import-type PrintedArm from LiteralArms
  *
  * @phpstan-type Source = array{analysis: MethodAnalysis}|array{value: ValueExpressionResult}|array{key: KeyValue}
@@ -63,6 +60,12 @@ final class LiteralWrites
 
     /** @var list<PrintedArm> the spreads the literal's print keeps as arms, in item order */
     private array $arms = [];
+
+    /** @var list<int|null> each arm's item position, where its recorder gave one */
+    private array $armPositions = [];
+
+    /** @var array<int, ArrayShape> the keys a printed arm's spread writes, by its item position */
+    private array $armMembers = [];
 
     /** @var list<OpaquePart> each item that brings keys no name names, in item order */
     private array $opaque = [];
@@ -161,27 +164,28 @@ final class LiteralWrites
     }
 
     /**
-     * Record the keys a spread of a value writes where it stands, each absent or removed as its value says, as
-     * recordShape() records them.
-     *
-     * @param  KeyedValues  $keys  each key and its value, no custom import on it
-     * @param  ValueExpressionResult  $value  the spread's value
+     * Record the keys a spread's shape writes where it stands, each absent or removed as its entry says, and a map's
+     * extras under each key written before it, carrying the shape's custom imports and carried classes once. With
+     * $printedArm, the spread stays an arm its literal prints before every key: a key only it sends is left to that
+     * print, and the arm at $position keeps the shape as its members where the shape reads completely.
      */
-    public function recordKeys(array $keys, array $value, int $position, bool $printedArm = false): void
+    public function recordShape(ArrayShape $spread, int $position, bool $printedArm = false): void
     {
-        $this->recordShape(ArrayShapes::ofKeys($keys), $value, $position, $printedArm);
-    }
+        if ($spread->extras !== null && $this->names === []) {
+            return;
+        }
 
-    /**
-     * Record the keys a spread's shape writes where it stands, each absent or removed as its entry says, carrying the
-     * value's custom imports and carried classes once. With $printedArm, the spread stays an arm its literal prints
-     * before every key: a key only it sends is left to that print.
-     *
-     * @param  ValueExpressionResult  $value  the spread's value
-     */
-    public function recordShape(ArrayShape $spread, array $value, int $position, bool $printedArm = false): void
-    {
-        $this->carryWide($value['customImports'] ?? [], $value['carriedFqcns'] ?? []);
+        $this->carryWide($spread->wide->customImports, $spread->wide->carried);
+
+        if ($printedArm && $spread->wide->readsCompletely) {
+            $this->armMembers[$position] = $spread;
+        }
+
+        if ($spread->extras !== null) {
+            foreach ($this->names as $name) {
+                $this->addWrite($name, $position, false, true, false, $this->addSource(['key' => $spread->extras]));
+            }
+        }
 
         foreach ($spread->entries as $entry) {
             if (! $entry instanceof ShapeKey) {
@@ -199,36 +203,17 @@ final class LiteralWrites
     }
 
     /**
-     * Record a spread of a map, which may write any key: each key written before it may hold the map's value instead.
-     *
-     * @param  ValueExpressionResult  $mapValue  the value the map holds under any key, no custom import on it
-     * @param  ValueExpressionResult  $value  the spread's value, whose custom imports and carried classes it spells
-     */
-    public function recordMapSpread(array $mapValue, array $value, int $position): void
-    {
-        if ($this->names === []) {
-            return;
-        }
-
-        $this->carryWide($value['customImports'] ?? [], $value['carriedFqcns'] ?? []);
-
-        foreach ($this->names as $name) {
-            $this->addWrite($name, $position, false, true, false, $this->addSource(['value' => [
-                ...$mapValue, 'optional' => true, 'absent' => true,
-            ]]));
-        }
-    }
-
-    /**
      * Record a spread the literal's print keeps as an arm, in item order: a map's after another item only where each
-     * key the fold writes fits its value, and every map's joined into the last map's.
+     * key the fold writes fits its value, and every map's joined into the last map's. The item at $position, where
+     * given, names the keys its spread records as the arm's members.
      *
      * @param  PrintedArm  $arm
      */
-    public function recordArm(array $arm): void
+    public function recordArm(array $arm, ?int $position = null): void
     {
         $this->writeAnyKey();
         $this->arms[] = $arm;
+        $this->armPositions[] = $position;
     }
 
     /**
@@ -367,7 +352,7 @@ final class LiteralWrites
             readsCompletely: $wide->readsCompletely,
             holdsUnreadKeys: $wide->holdsUnreadKeys,
             holdsUnnamedKeys: $wide->holdsUnnamedKeys,
-        ), arms: ShapePrinter::arms($this->arms, $types));
+        ), arms: ShapePrinter::arms($this->arms, $types, $this->armMembersByArm()));
     }
 
     /**
@@ -494,6 +479,24 @@ final class LiteralWrites
         $slice = $source['analysis']->sliceOf($name);
 
         return KeyValue::of($slice, $slice->properties[0])->withoutHeldObject();
+    }
+
+    /**
+     * Each printed arm's members, by the arm's index, where its spread recorded them.
+     *
+     * @return array<int, ArrayShape>
+     */
+    private function armMembersByArm(): array
+    {
+        $members = [];
+
+        foreach ($this->armPositions as $index => $position) {
+            if ($position !== null && isset($this->armMembers[$position])) {
+                $members[$index] = $this->armMembers[$position];
+            }
+        }
+
+        return $members;
     }
 
     /**

@@ -19,6 +19,7 @@ use PhpParser\Node\Expr\StaticCall;
 use PhpParser\Node\Expr\Variable;
 use PhpParser\Node\Name;
 use Workbench\App\Models\Post;
+use Workbench\App\Models\User;
 
 /**
  * The scope the spread readers read a value in: a resource's toArray() over a post.
@@ -73,9 +74,7 @@ function spreadValueKeys(string $type, array $extra = [], ?Expr $value = null): 
     );
 }
 
-// Each row is a spread value type the suite meets and what the readers ArrayShapes replaced answered at 2e84bfe8c:
-// InlineArrayHandler::spreadKeys(), holdsUnnamedKeys() and readsOpen() (asked only where keys were read), and
-// ResourceAstAnalyzer::spreadsClosedShape().
+// Each spread value type the suite meets, pinned to what the readers ArrayShapes replaced answered for it.
 it('reads each spread value the suite meets as the readers it replaced did', function (
     string $type,
     bool $unnamedKeys,
@@ -83,15 +82,20 @@ it('reads each spread value the suite meets as the readers it replaced did', fun
     bool $closed,
     bool $holdsUnnamed,
     ?bool $readsOpen,
+    ?string $extras = null,
 ) {
     $value = spreadReaderValue($type, $unnamedKeys ? ['unnamedKeys' => true] : []);
     $shape = ArrayShapes::of($value, new Variable('extra'), spreadReaderScope());
+    $keyed = $shape?->extras === null ? $shape : null;
 
-    expect(spreadShapeKeys($shape))->toBe($keys)
+    expect(spreadShapeKeys($keyed))->toBe($keys)
+        ->and($shape?->extras?->type())->toBe($extras)
+        ->and($shape?->extras === null ? null : [$shape->entries, $shape->opaque, $shape->wide->holdsUnnamedKeys])
+        ->toBe($extras === null ? null : [[], [], false])
         ->and(ObjectMembers::isClosed($value)->yes())->toBe($closed)
         ->and(ArrayShapes::holdsUnnamedKeys($value)->yes())->toBe($holdsUnnamed)
-        ->and($shape?->wide->holdsUnnamedKeys)->toBe($shape === null ? null : $holdsUnnamed)
-        ->and($shape === null ? null : $shape->opaque !== [])->toBe($readsOpen);
+        ->and($keyed?->wide->holdsUnnamedKeys)->toBe($keyed === null ? null : $holdsUnnamed)
+        ->and($keyed === null ? null : $keyed->opaque !== [])->toBe($readsOpen);
 })->with([
     ['Comment[]', false, null, false, false, null],
     ['CreditArmResource', false, null, false, false, null],
@@ -105,18 +109,21 @@ it('reads each spread value the suite meets as the readers it replaced did', fun
     ['Pick<User, \'id\'>', false, null, false, false, null],
     ['PostPriorityResource', false, null, false, false, null],
     ['ProfileResource', false, null, false, false, null],
-    ['Record<string, Comment>', false, null, false, false, null],
-    ['Record<string, User>', false, null, false, false, null],
-    ['Record<string, boolean>', false, null, false, false, null],
-    ['Record<string, boolean> | never[]', false, null, false, false, null],
-    ['Record<string, number>', false, null, false, false, null],
-    ['Record<string, number> | $gap9', false, null, false, false, null],
-    ['Record<string, number> | never[]', false, null, false, false, null],
-    ['Record<string, string>', false, null, false, false, null],
-    ['Record<string, string>', true, null, false, true, null],
-    ['Record<string, string> | never[]', false, null, false, false, null],
-    ['Record<string, string> | null', false, null, false, false, null],
-    ['Record<string, unknown>', false, null, false, false, null],
+    ['Record<number, string>', false, null, false, false, null],
+    ['Record<string, Comment>', false, null, false, false, null, 'Comment'],
+    ['Record<string, User>', false, null, false, false, null, 'User'],
+    ['Record<string, boolean>', false, null, false, false, null, 'boolean'],
+    ['Record<string, boolean> | never[]', false, null, false, false, null, 'boolean'],
+    ['Record<string, boolean> | never[] | null', false, null, false, false, null, 'boolean'],
+    ['Record<string, number>', false, null, false, false, null, 'number'],
+    ['Record<string, number> | $gap9', false, null, false, false, null, 'number'],
+    ['Record<string, number> | never[]', false, null, false, false, null, 'number'],
+    ['Record<string, string>', false, null, false, false, null, 'string'],
+    ['Record<string, string>', true, null, false, true, null, 'string'],
+    ['Record<string, string> | $gap1', false, null, false, false, null, 'string'],
+    ['Record<string, string> | never[]', false, null, false, false, null, 'string'],
+    ['Record<string, string> | null', false, null, false, false, null, 'string'],
+    ['Record<string, unknown>', false, null, false, false, null, 'unknown'],
     ['Record<string, unknown>[]', false, null, false, false, null],
     ['StatusWrapArmResource', false, null, false, false, null],
     ['TagSignatureArmResource', false, null, false, false, null],
@@ -130,11 +137,14 @@ it('reads each spread value the suite meets as the readers it replaced did', fun
     ['unknown', false, null, false, false, null],
     ['unknown[]', false, null, false, false, null],
     ['{ 0: string; a: number }', false, null, true, false, null],
-    ['{ [key: string]: number }', false, null, false, false, null],
-    ['{ [key: string]: number; #$open: unknown }', false, null, false, true, null],
-    ['{ [key: string]: string }', false, null, false, false, null],
+    ['{ [key: string]: number | undefined }', false, null, false, false, null, 'number'],
+    ['{ [key: string]: number }', false, null, false, false, null, 'number'],
+    ['{ [key: string]: number; #$open: unknown }', false, null, false, true, null, 'number'],
+    ['{ [key: string]: string }', false, null, false, false, null, 'string'],
+    ['{ [key: string]: string; #$open: unknown }', false, null, false, true, null, 'string'],
     ['{ [key: string]: string; a: string }', false, ['a: string'], false, true, true],
     ['{ a: number }', false, ['a: number'], true, false, false],
+    ['{ a: number } | never[]', false, ['a?: number absent'], false, false, false],
     ['{ a: number } | { a: string }', false, ['a: number | string'], false, false, false],
     ['{ a: number } | { a: string; c: boolean }', false, ['a: number | string', 'c?: boolean absent'], false, false, false],
     ['{ a: number; b: number }', false, ['a: number', 'b: number'], true, false, false],
@@ -296,6 +306,8 @@ it('reads the keys a PHP function\'s array writes, as any value\'s', function ()
 
 it('reads the value a spread of a map may write under any key', function (string $type, ?string $value) {
     expect(InlineArrayHandler::spreadSignature(new Variable('labels'), spreadReaderValue($type), spreadReaderScope())['type'] ?? null)
+        ->toBe($value)
+        ->and(ArrayShapes::of(spreadReaderValue($type), new Variable('labels'), spreadReaderScope())?->extras?->type())
         ->toBe($value);
 })->with([
     'a string-keyed Record' => ['Record<string, string>', 'string'],
@@ -305,3 +317,24 @@ it('reads the value a spread of a map may write under any key', function (string
     'a signature beside a key' => ['{ [key: string]: string; a: string }', null],
     'a closed object' => ['{ a: string }', null],
 ]);
+
+// A map may write any key, so each key the literal holds before it may hold the map's value or keep its own.
+it('reads a map spread\'s value as extras it may write under any key, with the value\'s imports and classes', function () {
+    $carried = ['models' => [User::class]];
+    $value = spreadReaderValue('Record<string, number> | never[]', ['customImports' => ['@/labels' => ['Label']], 'carriedFqcns' => $carried]);
+    $shape = ArrayShapes::of($value, new Variable('labels'), spreadReaderScope());
+
+    expect($shape?->extras?->row)->toBe(['type' => 'number', 'optional' => true, 'description' => '', 'absent' => true])
+        ->and($shape?->wide->customImports)->toBe(['@/labels' => ['Label']])
+        ->and($shape?->wide->carried)->toBe($carried);
+});
+
+it('hands on a writer\'s keys with their value\'s imports and classes, read completely unless stood in for', function (bool $read) {
+    $carried = ['models' => [User::class]];
+    $value = spreadReaderValue('{ a: string }', ['customImports' => ['@/labels' => ['Label']], 'carriedFqcns' => $carried]);
+    $shape = ArrayShapes::ofKeys([['a', ['type' => 'string', 'optional' => false]]], $value, $read);
+
+    expect(spreadShapeKeys($shape))->toBe(['a: string'])
+        ->and([$shape->wide->customImports, $shape->wide->carried, $shape->wide->readsCompletely])
+        ->toBe([['@/labels' => ['Label']], $carried, $read]);
+})->with(['read' => [true], 'stood in for' => [false]]);

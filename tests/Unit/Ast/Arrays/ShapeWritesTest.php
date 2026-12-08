@@ -365,8 +365,9 @@ it('reads a literal\'s opaque part as the read flags its fold set, as the loweri
         ->and([$merged->wide->holdsUnreadKeys, $merged->wide->readsCompletely])->toBe([false, true]);
 });
 
-it('keeps a shape\'s arms and list part through each write that rebuilds it, and a seed none', function () {
-    $arm = new ShapeArm(['fqcn' => User::class, 'isModel' => true, 'isCollection' => false]);
+it('keeps a shape\'s arms, their members, and list part through each write that rebuilds it, and a seed none', function () {
+    $members = ArrayShapes::ofAnalysis(shapeWriteAnalysis(['id' => 'plain']));
+    $arm = new ShapeArm(['fqcn' => User::class, 'isModel' => true, 'isCollection' => false], members: $members);
     $list = new ListPart(new KeyValue(['type' => 'number', 'optional' => false, 'description' => '']), [1]);
     $lifted = ArrayShapes::ofAnalysis(shapeWriteAnalysis(['a' => 'plain', 'b' => 'enum']));
     $shape = new ArrayShape($lifted->entries, wide: $lifted->wide, arms: [$arm], list: $list);
@@ -379,7 +380,7 @@ it('keeps a shape\'s arms and list part through each write that rebuilds it, and
     ];
 
     foreach ($written as $each) {
-        expect($each->arms)->toBe([$arm])->and($each->list)->toBe($list);
+        expect($each->arms)->toBe([$arm])->and($each->arms[0]->members)->toBe($members)->and($each->list)->toBe($list);
     }
 
     expect(ShapeWrites::merged($shape, new ArrayShape, false)->arms)->toBe([$arm])

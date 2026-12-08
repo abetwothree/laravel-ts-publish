@@ -23,13 +23,14 @@ use AbeTwoThree\LaravelTsPublish\Ast\Values\ObjectMembers;
 use AbeTwoThree\LaravelTsPublish\Ast\Values\ValueResult;
 use AbeTwoThree\LaravelTsPublish\Facades\TsTypeString;
 use AbeTwoThree\LaravelTsPublish\Support\PhpArrayKey;
+use AbeTwoThree\LaravelTsPublish\Support\TsTypeShape;
 use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\IndexSignatureKey;
 use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\VisibleGaps;
 use PhpParser\Node\Expr;
 
 /**
- * Reads arrays as shapes: an analysis's rows, each with the channels it keeps under the key's name, and the keys a
- * spread value writes, read once from its text.
+ * Reads arrays as shapes: an analysis's rows, each with the channels it keeps under the key's name, and what a spread
+ * value writes, read once from its text: an object's keys or a map's value under any key.
  *
  * @phpstan-import-type ValueExpressionResult from ExpressionHandler
  * @phpstan-import-type KeyedValues from ObjectMembers
@@ -74,9 +75,10 @@ final class ArrayShapes
     }
 
     /**
-     * A spread value's keys as a shape, read once from its text (keys()). Beside them, whether the value holds keys no
-     * name names (holdsUnnamedKeys()'s Yes), and an opaque part at the spread where it reads open. Null where keys()
-     * reads none.
+     * A spread value as a shape, read once from its text: the keys keys() reads, beside whether the value holds keys no
+     * name names (holdsUnnamedKeys()'s Yes) and an opaque part at the spread where it reads open; else a map's value as
+     * the extras it may write under any key (mapValue()). Its custom imports and carried classes are the shape's. Null
+     * for any other value.
      *
      * The item loops read only a spread whose whole value they take (InlineArrayHandler::readsSpreadByValue()).
      *
@@ -87,31 +89,46 @@ final class ArrayShapes
         $value = ValueResult::unsplit($value);
         $keys = self::keys($value, $at, $scope);
 
-        if ($keys === null) {
+        if ($keys !== null) {
+            return new ArrayShape(
+                self::ofKeys($keys)->entries,
+                opaque: self::readsOpen($value)->yes() ? [new OpaquePart($at, OpaqueKind::OpenValue)] : [],
+                wide: self::wideOf($value, self::holdsUnnamedKeys($value)->yes()),
+            );
+        }
+
+        $mapValue = self::mapValue($value, $scope->carriesImports);
+
+        if ($mapValue === null) {
             return null;
         }
 
+        unset($mapValue['customImports'], $mapValue['carriedFqcns']);
+
         return new ArrayShape(
-            self::ofKeys($keys)->entries,
-            opaque: self::readsOpen($value)->yes() ? [new OpaquePart($at, OpaqueKind::OpenValue)] : [],
-            wide: new ShapeWide(holdsUnnamedKeys: self::holdsUnnamedKeys($value)->yes()),
+            extras: KeyValue::ofResult('value', [...$mapValue, 'optional' => true, 'absent' => true]),
+            wide: self::wideOf($value, false),
         );
     }
 
     /**
      * Keys a writer hands on, each with its value, as a shape's entries: each value as an analysis records it, present
-     * as the value says.
+     * as the value says, beside the custom imports and carried classes of the value they come from.
      *
      * @param  KeyedValues  $keys
+     * @param  ValueExpressionResult|null  $value  the value the keys come from
+     * @param  bool  $readsCompletely  whether each value was read, not stood in for by `unknown`
      */
-    public static function ofKeys(array $keys): ArrayShape
+    public static function ofKeys(array $keys, ?array $value = null, bool $readsCompletely = true): ArrayShape
     {
+        $wide = $value === null ? new ShapeWide : self::wideOf($value, false);
+
         return new ArrayShape(array_map(static function (array $key): ShapeKey {
             [$name, $result] = $key;
             unset($result['customImports'], $result['carriedFqcns']);
 
             return new ShapeKey($name, KeyValue::ofResult($name, $result), KeyPresence::fromValue($key[1]));
-        }, $keys));
+        }, $keys), wide: $readsCompletely ? $wide : $wide->flagged(readsCompletely: false));
     }
 
     /**
@@ -158,6 +175,27 @@ final class ArrayShapes
     }
 
     /**
+     * The value a spread of a map may write under any key, where its value reads as one map, maybe beside `[]`: a
+     * `Record<string, …>`, or an object holding only a `[key: string]` signature; null for any other value.
+     *
+     * @param  ValueExpressionResult  $value
+     * @return ValueExpressionResult|null the map's value, with the classes behind its tokens but no custom import
+     */
+    public static function mapValue(array $value, bool $carriesImports): ?array
+    {
+        $value = ValueResult::unsplit($value);
+        $map = self::spreadObject($value);
+        $mapValue = $map === null ? null : self::mapValueType($map);
+
+        // Read as a one-key object's member, the value takes the classes behind its own tokens.
+        $members = $mapValue === null
+            ? null
+            : ObjectMembers::seededMembers([...$value, 'type' => '{ value: '.$mapValue.' }'], $carriesImports);
+
+        return $members === null ? null : $members[0][1];
+    }
+
+    /**
      * Whether a spread value holds keys no name names, which PHP writes into the literal it is spread into: yes where
      * it reads open or the marker opens its one object, no where that object names every key, and maybe where it holds
      * no one object, such as a union of objects, or only a signature. A gap arm beside the object opens nothing.
@@ -179,19 +217,29 @@ final class ArrayShapes
     }
 
     /**
-     * The one arm of a spread's value that writes keys, `[]`, `null` and gap arms aside, which write none a rule
-     * names; null where the value holds two or none.
+     * The one arm of a spread's value that writes keys (spreadObjects()); null where the value holds two or none.
      *
      * @param  ValueExpressionResult  $value
      */
     public static function spreadObject(array $value): ?string
     {
-        $arms = array_values(array_diff(
+        $objects = self::spreadObjects($value);
+
+        return count($objects) === 1 ? $objects[0] : null;
+    }
+
+    /**
+     * The arms of a spread's value that may write keys: `[]`, `null` and gap arms aside, which write none a rule names.
+     *
+     * @param  ValueExpressionResult  $value
+     * @return list<string>
+     */
+    public static function spreadObjects(array $value): array
+    {
+        return array_values(array_diff(
             TsTypeString::splitTopLevelUnion(TsTypeString::withoutNullArm(VisibleGaps::aside($value['type'])[0])),
             ['never[]'],
         ));
-
-        return count($arms) === 1 ? $arms[0] : null;
     }
 
     /**
@@ -210,6 +258,39 @@ final class ArrayShapes
             $object === null => Certainty::Maybe,
             default => Certainty::No,
         };
+    }
+
+    /**
+     * The custom imports and carried classes a spread value spells, beside whether it holds keys no name names.
+     *
+     * @param  ValueExpressionResult  $value
+     */
+    private static function wideOf(array $value, bool $holdsUnnamedKeys): ShapeWide
+    {
+        return new ShapeWide(
+            customImports: $value['customImports'] ?? [],
+            carried: $value['carriedFqcns'] ?? [],
+            holdsUnnamedKeys: $holdsUnnamedKeys,
+        );
+    }
+
+    /**
+     * The value a map type holds under any string key, `undefined` aside: a `Record<string, …>`'s, or a `[key: string]`
+     * signature's where that is the object's one member; null for any other type.
+     */
+    private static function mapValueType(string $type): ?string
+    {
+        $record = TsTypeShape::recordArguments($type);
+        $members = $record === null ? VisibleGaps::members($type)[0] ?? null : null;
+        $value = match (true) {
+            $record !== null => $record[0] === 'string' ? $record[1] : null,
+            $members !== null && count($members) === 1 => IndexSignatureKey::is($members[0][0])
+                && str_ends_with($members[0][0], ': string]') ? $members[0][1] : null,
+            default => null,
+        };
+        $arms = $value === null ? [] : array_diff(TsTypeString::splitTopLevelUnion($value), ['undefined']);
+
+        return $arms === [] ? null : TsTypeString::hoistNull(array_values($arms));
     }
 
     /**
