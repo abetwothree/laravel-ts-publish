@@ -1022,8 +1022,7 @@ trait CollectsLocalVarBindings
             return;
         }
 
-        $from = null;
-        $to = null;
+        $span = null;
 
         foreach ($held as [, $node]) {
             $block = $exitingBlock($node);
@@ -1032,13 +1031,15 @@ trait CollectsLocalVarBindings
                 : array_find($block, fn (Node\Stmt $stmt): bool => StatementBlocks::encloses($stmt, $node));
 
             if ($block !== null && $holder !== null) {
-                $from = min($from ?? PHP_INT_MAX, $holder->getStartFilePos() - 1);
-                $to = max($to ?? PHP_INT_MIN, $block[array_key_last($block)]->getEndFilePos());
+                $span = [
+                    min($span[0] ?? PHP_INT_MAX, $holder->getStartFilePos() - 1),
+                    max($span[1] ?? PHP_INT_MIN, $block[array_key_last($block)]->getEndFilePos()),
+                ];
             }
         }
 
-        if ($from !== null && $to !== null) {
-            $scope->walkFirstSpans[$name][] = [$from, $to];
+        if ($span !== null) {
+            $scope->walkFirstSpans[$name][] = $span;
         }
     }
 
