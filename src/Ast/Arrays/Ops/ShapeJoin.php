@@ -8,6 +8,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisMemo;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\DroppedUnionArms;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\MethodAnalysis;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ArrayShape;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\Certainty;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyPresence;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyValue;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeKey;
@@ -15,6 +16,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeSignature;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeWide;
 use AbeTwoThree\LaravelTsPublish\Ast\Composition\BranchJoin;
 use AbeTwoThree\LaravelTsPublish\Ast\Composition\TokenSlots;
+use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\ShadowedArms;
 use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\VisibleGaps;
 
 /**
@@ -83,9 +85,9 @@ final class ShapeJoin
             }
 
             $presence = KeyPresence::join($presences[$name] ?? [], count($holders[$name]) === count($branches));
-            $entries[] = new ShapeKey(
-                $name, self::joinedValue(self::besideExtras($keyValues, $holders[$name], $branches), $options), $presence,
-            );
+            $joined = self::besideExtras($keyValues, $holders[$name], $branches);
+            $value = self::joinedValue($joined, $options, count($joined) === count($keyValues) ? $name : null);
+            $entries[] = new ShapeKey($name, $value->withPresence($presence), $presence);
         }
 
         return new ArrayShape(
@@ -94,6 +96,7 @@ final class ShapeJoin
             array_merge(...array_map(static fn (ArrayShape $branch): array => $branch->opaque, $branches)),
             $branches !== [] && array_all($branches, static fn (ArrayShape $branch): bool => $branch->nonEmpty()->yes()),
             self::joinedWide($branches, $values),
+            self::presentUnlessEmpty($branches, $entries),
         );
     }
 
@@ -116,6 +119,52 @@ final class ShapeJoin
         }
 
         return self::joinedValue($values, $options);
+    }
+
+    /**
+     * The keys sent wherever the join is not `[]`, where a branch is `[]` or names its own: each key every other branch
+     * sends on its every path or names so itself. None where no branch may be `[]`, as each key's presence says it.
+     *
+     * @param  list<ArrayShape>  $branches
+     * @param  list<ShapeKey|ShapeSignature>  $entries  the joined entries
+     * @return list<string>
+     */
+    private static function presentUnlessEmpty(array $branches, array $entries): array
+    {
+        $filled = array_values(array_filter(
+            $branches,
+            static fn (ArrayShape $branch): bool => $branch->nonEmpty() !== Certainty::No,
+        ));
+        $mayBeEmpty = count($filled) < count($branches)
+            || array_any($filled, static fn (ArrayShape $branch): bool => $branch->presentUnlessEmpty !== []);
+
+        if (! $mayBeEmpty || $filled === []) {
+            return [];
+        }
+
+        $present = [];
+
+        foreach ($entries as $entry) {
+            if (! $entry instanceof ShapeKey) {
+                continue;
+            }
+
+            $name = $entry->name;
+
+            if (array_all($filled, static fn (ArrayShape $branch): bool => self::sendsUnlessEmpty($branch, $name))) {
+                $present[] = $name;
+            }
+        }
+
+        return $present;
+    }
+
+    /**
+     * Whether a branch sends a key wherever it is not `[]`: on its every path, or as a key it names so itself.
+     */
+    private static function sendsUnlessEmpty(ArrayShape $branch, string $name): bool
+    {
+        return $branch->certainty($name) === Certainty::Yes || in_array($name, $branch->presentUnlessEmpty, true);
     }
 
     /**
@@ -149,13 +198,43 @@ final class ShapeJoin
     }
 
     /**
-     * A key's values joined by KeyValue::joined() under the options' flags.
+     * A key's values joined by KeyValue::joined() under the options' flags. The own values of a named key the options
+     * drop untyped arms at join without each value ShadowedArms finds covered, at the presence all of them join to; a
+     * drop that would leave only a placeholder joins strictly, so the key stays as untyped as the value it leaves out.
      *
      * @param  non-empty-list<KeyValue>  $values
+     * @param  string|null  $ownName  the named key the values are each branch's own value of
      */
-    private static function joinedValue(array $values, JoinOptions $options): KeyValue
+    private static function joinedValue(array $values, JoinOptions $options, ?string $ownName = null): KeyValue
     {
-        return KeyValue::joined($values, $options->dropsUntypedBranches, $options->keepsLoneNull, $options->keepsFirstUntyped);
+        $types = array_map(static fn (KeyValue $value): string => $value->type(), $values);
+        $dropsArms = $ownName !== null && $options->dropsArmsAt !== null && ($options->dropsArmsAt)($ownName)
+            && ! self::leavesPlaceholder($types);
+        // Two classes that print one name read as one in the text ShadowedArms compares, so neither covers the other.
+        $shadowed = $dropsArms && ! KeyValue::spellAlike($values) ? ShadowedArms::of($types) : [];
+        $kept = array_values(array_diff_key($values, $shadowed));
+        $joined = KeyValue::joined(
+            $shadowed === [] || $kept === [] ? $values : $kept,
+            $options->dropsUntypedBranches || $dropsArms,
+            $options->keepsLoneNull,
+            $options->keepsFirstUntyped,
+        );
+
+        return $shadowed === [] ? $joined : $joined->withPresence(
+            KeyPresence::join(array_map(static fn (KeyValue $value): KeyPresence => $value->presence(), $values), true),
+        );
+    }
+
+    /**
+     * Whether dropping a key's untyped values would leave only a placeholder, `null` and/or `never[]`, beside them.
+     *
+     * @param  list<string>  $types
+     */
+    private static function leavesPlaceholder(array $types): bool
+    {
+        $typed = array_diff($types, ['unknown']);
+
+        return $typed !== $types && $typed !== [] && array_all($typed, DroppedUnionArms::isPlaceholder(...));
     }
 
     /**
@@ -393,7 +472,12 @@ final class ShapeJoin
         $imports = TokenSlots::keptImports($branch->wide->customImports, $spelled, $others);
 
         return new ArrayShape(
-            $entries, $branch->extras, $branch->opaque, $branch->nonEmptyProof, $branch->wide->retyping($name, $imports),
+            $entries,
+            $branch->extras,
+            $branch->opaque,
+            $branch->nonEmptyProof,
+            $branch->wide->retyping($name, $imports),
+            $branch->presentUnlessEmpty,
         );
     }
 }

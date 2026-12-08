@@ -464,13 +464,13 @@ final class ThisPathWrites
 
         $arguments = CallArguments::for($call, $helper);
         $callbacks = ReadOnlyCalls::callbacks($arguments);
-        [$handedTo, $member] = $this->handedMember($helper, $arguments) ?? [null, null];
+        $handed = $this->handedMember($helper, $arguments);
 
         return ! $arguments->hasUnpack() && array_all($arguments->bound(), fn (Node\Arg $arg): bool => match (true) {
             in_array($arg->value, $callbacks, true) && ReadOnlyCalls::namesCallable($arg->value) => false,
-            $arg->value !== $handedTo || $member === null => $this->safeValue($arg->value, $path, $parameters),
-            $arg->value instanceof ClosureExpr || $arg->value instanceof ArrowFunction => $this->safeClosure($arg->value, $path, $parameters, $member),
-            default => (($member !== false && ! self::strictPrefix($member, $path)) || ! self::mayBeClosure($arg->value))
+            $handed === null || $arg->value !== $handed[0] => $this->safeValue($arg->value, $path, $parameters),
+            $arg->value instanceof ClosureExpr || $arg->value instanceof ArrowFunction => $this->safeClosure($arg->value, $path, $parameters, $handed[1]),
+            default => (($handed[1] !== false && ! self::strictPrefix($handed[1], $path)) || ! self::mayBeClosure($arg->value))
                 && $this->safeValue($arg->value, $path, $parameters),
         });
     }

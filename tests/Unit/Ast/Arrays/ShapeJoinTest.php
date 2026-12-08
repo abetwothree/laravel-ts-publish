@@ -84,6 +84,23 @@ it('joins a key\'s presence as its entry states it, over the presence its value 
         ->and(joinedKeys($joined))->toBe(['?a' => 'string']);
 });
 
+// KeyValue::joined() compares rows, presence included, so a joined value that read otherwise would join apart.
+it('states each joined key\'s presence on its value\'s row as well', function () {
+    $missing = new ArrayShape([new ShapeKey('m', joinTypeValue('string'), KeyPresence::missing())]);
+    $joined = ShapeJoin::exclusive([joinShape(['a' => 'string', 'b' => 'number']), joinShape(['a' => 'string'])], new JoinOptions);
+    $entries = [...$joined->entries, ...ShapeJoin::exclusive([$missing, $missing], new JoinOptions)->entries];
+
+    $facts = static fn (KeyPresence $presence): array => [$presence->optional, $presence->absent, $presence->removed];
+
+    expect(array_map(
+        static fn (ShapeKey|ShapeSignature $entry): array => [
+            $entry->writtenName(),
+            $entry instanceof ShapeKey ? $facts($entry->value->presence()) === $facts($entry->presence) : null,
+        ],
+        $entries,
+    ))->toBe([['a', true], ['b', true], ['m', true]]);
+});
+
 it('makes a key a sealed branch lacks optional and absent there', function () {
     $joined = ShapeJoin::exclusive([joinShape(['a' => 'string', 'b' => 'number']), joinShape(['a' => 'string'])], new JoinOptions);
     $b = $joined->entries[1];
@@ -151,6 +168,75 @@ it('reads each branch\'s derived non-emptiness, proving it only where every bran
     'one branch may be empty' => [fn () => [joinShape(['a' => 'number']), joinShape([])], Certainty::Maybe],
     'every branch is empty' => [fn () => [joinShape([]), joinShape([])], Certainty::No],
 ]);
+
+// PHPStan joins `array{}` and `array{k: 1}` as two arrays, so `k` is sent wherever the joined array is not empty.
+it('keeps a `[]` branch as its own path, naming each key every other path sends, its row still optional', function (Closure $branches, array $keys, array $present) {
+    $joined = ShapeJoin::exclusive($branches(), new JoinOptions);
+
+    expect(joinedKeys($joined))->toBe($keys)
+        ->and($joined->presentUnlessEmpty)->toBe($present);
+})->with([
+    'beside one branch' => [fn () => [joinShape([]), joinShape(['k' => 'number'])], ['?k' => 'number'], ['k']],
+    'a key that branch may lack' => [
+        fn () => [joinShape([]), joinShape(['k' => 'number', '?j' => 'number'])],
+        ['?k' => 'number', '?j' => 'number'],
+        ['k'],
+    ],
+    'a key every other branch sends' => [
+        fn () => [joinShape([]), joinShape(['k' => 'number']), joinShape(['k' => 'string', 'j' => 'number'])],
+        ['?k' => 'number | string', '?j' => 'number'],
+        ['k'],
+    ],
+    'no key every other branch sends' => [
+        fn () => [joinShape([]), joinShape(['k' => 'number']), joinShape(['j' => 'number'])],
+        ['?k' => 'number', '?j' => 'number'],
+        [],
+    ],
+    'a branch itself empty or holding its key' => [
+        fn () => [joinShape(['?k' => 'number'])->withPresentUnlessEmpty(['k']), joinShape(['k' => 'string'])],
+        ['?k' => 'number | string'],
+        ['k'],
+    ],
+    'a branch itself empty or holding another key' => [
+        fn () => [joinShape(['?k' => 'number'])->withPresentUnlessEmpty(['k']), joinShape(['j' => 'string'])],
+        ['?k' => 'number', '?j' => 'string'],
+        [],
+    ],
+    'no branch that may be empty' => [
+        fn () => [joinShape(['k' => 'number']), joinShape(['k' => 'string', '?j' => 'number'])],
+        ['k' => 'number | string', '?j' => 'number'],
+        [],
+    ],
+    'only empty branches' => [fn () => [joinShape([]), joinShape([])], [], []],
+    'an empty branch holding unread keys' => [
+        fn () => [new ArrayShape(wide: new ShapeWide(holdsUnreadKeys: true)), joinShape(['k' => 'number'])],
+        ['?k' => 'number'],
+        [],
+    ],
+    'a value that may be removed' => [
+        fn () => [joinShape([]), new ArrayShape([
+            new ShapeKey('k', joinTypeValue('number', $removed = new KeyPresence(true, false, true)), $removed),
+        ])],
+        ['?k' => 'number'],
+        [],
+    ],
+]);
+
+it('keeps each branch\'s empty path through the untyped fill a dropping join reads', function () {
+    $fill = new KeyValue(
+        ['type' => 'User | User', 'optional' => true, 'description' => '', 'absent' => true],
+        ['inlineModelFqcns' => [User::class], 'declaredTokenFqcns' => [null, User::class]],
+    );
+    $model = new KeyValue(['type' => 'User', 'optional' => false, 'description' => ''], ['modelFqcns' => User::class]);
+    $maybe = new ArrayShape([new ShapeKey('k', $fill, KeyPresence::missing())]);
+    $joined = ShapeJoin::exclusive(
+        [$maybe->withPresentUnlessEmpty(['k']), new ArrayShape([new ShapeKey('k', $model, new KeyPresence)])],
+        new JoinOptions(dropsUntypedBranches: true),
+    );
+
+    expect(joinedKeys($joined))->toBe(['?k' => 'User'])
+        ->and($joined->presentUnlessEmpty)->toBe(['k']);
+});
 
 it('carries no arm and keeps a lone branch\'s wide data', function () {
     $wide = new ShapeWide(

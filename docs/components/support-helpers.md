@@ -96,6 +96,10 @@ The helpers and the test that pins them live in these files:
   `never[]` beside a list or `[]`, and a case literal beside an enum alias the caller's map says holds it. It drops no
   other arm, except one spelled like an earlier arm where the caller asks. Static and `@internal`;
   [AST engine § Redundant arms](ast-engine.md#redundant-arms) says who calls it and with which map.
+- [`Support\TypeStrings\ShadowedArms`](../../src/Support/TypeStrings/ShadowedArms.php): which values of a join hold
+  `unknown` one level down where a value holding none covers them, so a join drops them with no key lost, and the path
+  each holds `unknown` at, as a warning names it. Static and `@internal`;
+  [AST engine § Covered values](ast-engine.md#covered-values) says who drops them.
 - [`Support\TypeStrings\LiteralArm`](../../src/Support/TypeStrings/LiteralArm.php): the scalar a literal union arm
   spells, a quoted string, a JSON number, `true` or `false`, or null for any other arm. Static and `@internal`.
 - [`Support\TypeStrings\AsEnumSpelling`](../../src/Support/TypeStrings/AsEnumSpelling.php): the tolki package's

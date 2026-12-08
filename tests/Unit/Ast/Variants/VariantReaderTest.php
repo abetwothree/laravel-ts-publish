@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use AbeTwoThree\LaravelTsPublish\Analyzers\ResourceAstAnalyzer;
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisMemo;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\DroppedUnionArms;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\Fold\LiteralWrites;
@@ -16,6 +17,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Variants\DiscriminantValue;
 use AbeTwoThree\LaravelTsPublish\Ast\Variants\LiteralVariants;
 use AbeTwoThree\LaravelTsPublish\Ast\Variants\Variant;
 use AbeTwoThree\LaravelTsPublish\Ast\Variants\VariantReader;
+use AbeTwoThree\LaravelTsPublish\Support\AnalysisWarnings;
 use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\VisibleGaps;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Variants\Fixtures\VariantFormsResource;
 use AbeTwoThree\LaravelTsPublish\Transformers\ResourceTransformer;
@@ -216,6 +218,53 @@ it('keeps a group past a writing call in the arm of the last key that reads the 
         ['2', ['v' => 'number']],
     ]]],
 ]);
+
+// A helper's or a closure's join leaves an arm out beside a typed one and warns, as the flat rows read it, so the group
+// stands with the narrowed arm.
+it('keeps a group whose arm reads a join that leaves a covered value out beside a typed one', function (string $cell, array $variants) {
+    expect(variantsOf($cell))->toBe($variants);
+})->with([
+    'a helper\'s returns' => ['covered_helper_arm', ['pinned' => [['true', ['v' => '{ k: number }']], ['false', ['v' => '{ z: number }']]]]],
+    'a closure\'s returns' => ['covered_closure_arm', ['pinned' => [['true', ['v' => '{ k: number }[]']], ['false', ['v' => 'never[]']]]]],
+]);
+
+// A `@return` that fills the gap an arm read as gone types the dropped value, which the arm would reject; with no
+// `@return` the group stands, and the warning names what it leaves out.
+it('makes no group where the `@return` fills a gap an arm read as gone', function (string $cell, array $variants, string $flat) {
+    $analysis = variantFormsAnalysis($cell);
+
+    expect(variantRows($analysis))->toBe($variants)
+        ->and(array_column($analysis->properties, 'type', 'name')['v'])->toBe($flat);
+})->with([
+    'a nullable int' => ['gap_filled_null', [], 'number | null'],
+    'an int or a string' => ['gap_filled_string', [], 'number | string'],
+    'no `@return`' => ['gap_left_warned', ['pinned' => [['true', ['v' => 'number']], ['false', ['v' => 'string']]]], 'number | string'],
+]);
+
+// A nested literal prints before the fill, so its arm would reject the `null` its key's `@return` declares.
+it('makes no group in a nested literal under a key the `@return` types', function () {
+    AnalysisWarnings::reset();
+    resolve(AnalysisMemo::class)->reset();
+    $analysis = variantFormsAnalysis('nested_gap_declared');
+
+    expect(array_column($analysis->properties, 'type', 'name')['row'])->toBe('{ on: boolean; v: number | null }')
+        ->and(AnalysisWarnings::all())->toBe([]);
+});
+
+// Under a local's `@var` a nested literal's arm would reject the `null` the tag declares, so any drop declines it; the
+// ternary still warns of the value it left out.
+it('makes no group in a nested literal under a local\'s `@var`', function () {
+    AnalysisWarnings::reset();
+    resolve(AnalysisMemo::class)->reset();
+    $analysis = variantFormsAnalysis('nested_var_declared');
+
+    expect(array_column($analysis->properties, 'type', 'name')['row'])->toBe('{ on: boolean; v: number | null }')
+        ->and(variantRows($analysis))->toBe([])
+        ->and(array_column(AnalysisWarnings::all(), 'message'))->toBe([
+            'The value on line 1193 leaves out `json_decode($this->title)`, which could not be typed, so its published type '
+                .'may not admit every value it sends. Give what it reads a return type or a `@return` docblock.',
+        ]);
+});
 
 // Eight levels deep the true arm keeps its own union, the ninth ternary's, rather than select its `title` arm.
 it('selects a value through eight levels of arms at most', function () {

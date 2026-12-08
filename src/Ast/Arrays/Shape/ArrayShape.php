@@ -9,18 +9,20 @@ use AbeTwoThree\LaravelTsPublish\Support\PhpArrayKey;
 /**
  * One array as the engine reads it, after PHPStan's constant array: named keys and index signatures in first-write
  * order, the typed string keys beside them (`extras`), the parts that bring keys no name names, a proof that it is
- * never empty where its keys give none, and what it holds beside its keys.
+ * never empty where its keys give none, what it holds beside its keys, and the keys it sends wherever it is not `[]`.
  *
  * @internal
  */
 final readonly class ArrayShape
 {
     /**
-     * Hold an array's entries, extras, opaque parts, never-empty proof and wide data.
+     * Hold an array's entries, extras, opaque parts, never-empty proof, wide data and the keys sent unless it is `[]`.
      *
      * @param  list<ShapeKey|ShapeSignature>  $entries  in first-write order
      * @param  list<OpaquePart>  $opaque
      * @param  bool  $nonEmptyProof  whether a guard or a join proves a key is held where no entry is sure
+     * @param  list<string>  $presentUnlessEmpty  the keys a join beside `[]` sends on every other path, each optional
+     *                                            in its entry, as no row can hold the `[]` path apart
      */
     public function __construct(
         public array $entries = [],
@@ -28,7 +30,18 @@ final readonly class ArrayShape
         public array $opaque = [],
         public bool $nonEmptyProof = false,
         public ShapeWide $wide = new ShapeWide,
+        public array $presentUnlessEmpty = [],
     ) {}
+
+    /**
+     * The same array, sending the given keys wherever it is not `[]`.
+     *
+     * @param  list<string>  $keys
+     */
+    public function withPresentUnlessEmpty(array $keys): self
+    {
+        return new self($this->entries, $this->extras, $this->opaque, $this->nonEmptyProof, $this->wide, $keys);
+    }
 
     /**
      * Whether the array holds a key: yes where the last entry of its name, the one MethodAnalysis::sliceOf() reads,

@@ -486,8 +486,10 @@ it('releases an unclaimed parameter from every name-keyed table, then restores e
         $scope->bindingEnds[$name] = 0;
         $scope->bindingGaps[$name] = [[5, 9, null, false, false]];
         $scope->keyBuiltLocals[$name] = [new Return_($outer)];
+        $scope->walkFirstSpans[$name] = [[5, 9]];
         $scope->passedValues[$name] = $outer;
         $scope->relativeParameters[$name] = true;
+        $scope->referenceParameters[$name] = true;
         $scope->guardedParameters[$name] = 'guarded';
         $scope->leftOutParameters[$name] = [['name' => 'outerSource', 'value' => $outer]];
         $scope->declaredParameters[$name] = ['type' => 'string', 'optional' => false];

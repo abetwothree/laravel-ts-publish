@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace AbeTwoThree\LaravelTsPublish\Ast\Handlers\Values;
 
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisMemo;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\DeclaredArms;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\ModelFills;
@@ -102,9 +103,10 @@ final class ClosureHandler implements ExpressionHandler, KeepsHeldObjects
     private function resolveBody(ArrowFunction|ClosureExpr $closure, array $closureReturns, AnalysisScope $scope, ExpressionEngine $engine): array
     {
         $resolve = $this->returnResolver($closure, $engine);
+        // An outer declaration fills a covered arm's `unknown` leaf, so under one the union keeps the arm.
         $read = static fn (): array => count($closureReturns) === 1
             ? $resolve($closureReturns[0])
-            : ValueResult::analyzeClosureUnion($closureReturns, $engine, $scope, resolve: $resolve);
+            : ValueResult::analyzeClosureUnion($closureReturns, $engine, $scope, resolve: $resolve, dropsCovered: ! resolve(AnalysisMemo::class)->readsUnderDeclaration());
         $documented = $closure->getDocComment() === null ? null : $this->documentedReturnType($closure, $scope);
 
         if ($documented === null) {

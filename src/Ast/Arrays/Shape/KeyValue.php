@@ -246,6 +246,18 @@ final readonly class KeyValue
     }
 
     /**
+     * Whether one name spells two different classes across the values, so their printed text cannot tell them apart.
+     *
+     * @param  list<self>  $values
+     */
+    public static function spellAlike(array $values): bool
+    {
+        $classed = array_map(static fn (self $value): array => $value->classed(), $values);
+
+        return ClassIdentity::spellsTwoClassesAlike($classed);
+    }
+
+    /**
      * The value's printed type.
      */
     public function type(): string

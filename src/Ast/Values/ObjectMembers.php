@@ -64,6 +64,8 @@ final class ObjectMembers
 
         $analysis->customImports = $value['customImports'] ?? [];
         $analysis->carry($value['carriedFqcns'] ?? []);
+        // A literal holding a key no name names reads as no closed object, which a seed must not start from as one.
+        $analysis->holdsUnnamedKeys = $value['unnamedKeys'] ?? false;
 
         return $analysis;
     }

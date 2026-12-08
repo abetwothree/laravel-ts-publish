@@ -8,6 +8,7 @@ use AbeTwoThree\LaravelTsPublish\Analyzers\Concerns\PrintsTopLevelMembers;
 use AbeTwoThree\LaravelTsPublish\Analyzers\ResourceAnalysis;
 use AbeTwoThree\LaravelTsPublish\Analyzers\ResourceAstAnalyzer;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\DroppedUnionArms;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\MethodAnalysis;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\Reading;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\RuntimeClass;
@@ -37,6 +38,7 @@ use AbeTwoThree\LaravelTsPublish\Support\DottedTopLevelKeys;
 use AbeTwoThree\LaravelTsPublish\Support\ImportMaps;
 use AbeTwoThree\LaravelTsPublish\Support\PhpArrayKey;
 use AbeTwoThree\LaravelTsPublish\Support\TopLevelRenumbering;
+use Closure;
 use Illuminate\Support\Str;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\Array_;
@@ -51,6 +53,7 @@ use PhpParser\Node\Name;
 use PhpParser\Node\Scalar\String_;
 use ReflectionClass;
 use Throwable;
+use WeakMap;
 
 /**
  * Detects Inertia::render() calls in controller actions and types their page props with the AST engine.
@@ -86,6 +89,9 @@ class InertiaPageAnalyzer
 
     /** TypeScript's own generic heads a rendered type spells without a PHP class; not ImportNameRegistry's list. */
     private const UTILITY_TYPES = ['Record', 'Omit', 'Pick', 'Partial', 'Required', 'Readonly', 'Exclude', 'Extract', 'NonNullable'];
+
+    /** @var WeakMap<ResourceAnalysis, Expr>|null the props value each page analysis was read from, a drop's name */
+    private ?WeakMap $propsSources = null;
 
     /**
      * Analyze a controller action and extract Inertia page data.
@@ -200,25 +206,22 @@ class InertiaPageAnalyzer
         ResourceAstAnalyzer $analyzer,
         AnalysisScope $scope,
     ): array {
-        $branches = [];
+        $calls = [];
 
         foreach (resolve(InertiaRenderLocator::class)->findRenderCalls($context->method) as $call) {
-            if (! $call->nameArg instanceof String_) {
-                continue;
+            if ($call->nameArg instanceof String_) {
+                $calls[$call->nameArg->value][] = $call->propsArg;
             }
-
-            $branches[$call->nameArg->value] = [
-                ...$branches[$call->nameArg->value] ?? [],
-                ...$this->analyzeProps($call->propsArg, $context, $analyzer, $scope),
-            ];
         }
 
-        return $branches;
+        return array_map(fn (array $propsArgs): array => $this->componentProps($propsArgs, $context, $analyzer, $scope), $calls);
     }
 
     /**
      * Analyze one render call's props argument into each props array it may send, with properties and FQCN channels.
      *
+     * @param  (Closure(list<string>): bool)|null  $keepsUntypedKeys  whether a block read's keys that hold `unknown`
+     *                                                                whole may stand
      * @return non-empty-list<ResourceAnalysis>
      */
     protected function analyzeProps(
@@ -226,18 +229,28 @@ class InertiaPageAnalyzer
         MethodContext $context,
         ResourceAstAnalyzer $analyzer,
         AnalysisScope $scope,
+        ?Closure $keepsUntypedKeys = null,
     ): array {
         if ($propsArg === null) {
             return [new ResourceAnalysis];
         }
 
-        return $this->readProps($propsArg, $context, $analyzer, $scope)
+        $analyses = $this->readProps($propsArg, $context, $analyzer, $scope, $keepsUntypedKeys)
             ?? [$this->analyzeDelegatedProps($propsArg, $context)];
+        $this->propsSources ??= new WeakMap;
+
+        foreach ($analyses as $analysis) {
+            $this->propsSources[$analysis] ??= $propsArg;
+        }
+
+        return $analyses;
     }
 
     /**
      * Each props array an argument may hold: one per literal, else one per path of a walked local or a `+`.
      *
+     * @param  (Closure(list<string>): bool)|null  $keepsUntypedKeys  whether a block read's keys that hold `unknown`
+     *                                                                whole may stand
      * @return non-empty-list<ResourceAnalysis>|null
      */
     protected function readProps(
@@ -245,14 +258,21 @@ class InertiaPageAnalyzer
         MethodContext $context,
         ResourceAstAnalyzer $analyzer,
         AnalysisScope $scope,
+        ?Closure $keepsUntypedKeys = null,
     ): ?array {
+        $walked = $analyzer->walkedFirstAnalysis($propsArg, $context->method->stmts ?? [], $keepsUntypedKeys);
+
+        if ($walked !== null) {
+            return $this->presenceArms($walked);
+        }
+
         $literals = $this->propsArrayLiterals($propsArg, $scope);
 
         if ($literals !== []) {
             return $this->literalProps($literals, $analyzer);
         }
 
-        $read = $this->pathProps($propsArg, $context, $analyzer, $scope);
+        $read = $this->pathProps($propsArg, $context, $analyzer, $scope, $keepsUntypedKeys);
 
         return $read === null ? null : $this->presenceArms($read);
     }
@@ -386,8 +406,9 @@ class InertiaPageAnalyzer
         $externalImports = [];
 
         foreach ($branches as $analyses) {
+            $sources = array_map(fn (ResourceAnalysis $page): ?Expr => $this->propsSources[$page] ?? null, $analyses);
             [$analyses, $sent] = $this->renumberEach($analyses, $subject);
-            $analysis = count($analyses) === 1 ? $analyses[0] : $analyzer->mergeReturnBranches($analyses);
+            $analysis = count($analyses) === 1 ? $analyses[0] : $analyzer->droppingReturnJoin($analyses, $sources);
             $keys = array_column($analysis->properties, 'name');
             $castKeys = $this->castKeysAsSent(array_keys($overrides), $sent, $keys, $subject);
             $sentOverrides = TopLevelRenumbering::rekey(array_intersect_key($overrides, $castKeys), $castKeys);
@@ -622,6 +643,97 @@ class InertiaPageAnalyzer
     }
 
     /**
+     * Whether the analyses that name a key type it, together, with more than a placeholder, as the render join needs to
+     * leave a value it cannot type out; true where none names the key, false where a dotted name, which Inertia
+     * unpacks, holds the key or a key under it. An int key reads every int key, each typed on its own.
+     *
+     * @param  list<ResourceAnalysis>  $analyses
+     */
+    private static function typedBeside(string $key, array $analyses): bool
+    {
+        // Laravel renumbers a page's int keys from 0, so another render's int key may be sent under this one's number.
+        $int = PhpArrayKey::storedInt($key) !== null;
+        $types = [];
+
+        foreach ($analyses as $analysis) {
+            foreach ($analysis->properties as $property) {
+                $name = (string) $property['name'];
+
+                if ($name !== $key && (str_starts_with($name, $key.'.') || str_starts_with($key, $name.'.'))) {
+                    return false;
+                }
+
+                if ($name === $key || ($int && PhpArrayKey::storedInt($name) !== null)) {
+                    $types[] = $property['type'];
+                }
+            }
+        }
+
+        $typed = array_values(array_filter($types, static fn (string $type): bool => $type !== 'unknown'));
+        $placeholder = $int
+            ? array_any($typed, DroppedUnionArms::isPlaceholder(...))
+            : $typed !== [] && DroppedUnionArms::isPlaceholder(TsTypeString::union($typed));
+
+        return $types === [] || ($typed !== [] && ! $placeholder);
+    }
+
+    /**
+     * One component's props, one analysis per props array a render call may send. A call reading a local in the block
+     * that writes it, whose walk holds keys `unknown` whole, keeps them only where the other calls' first reads type
+     * each or leave it out, as the render join leaves `unknown` out beside a typed value, not beside a placeholder.
+     *
+     * @param  list<Expr|null>  $propsArgs  each render call's props argument
+     * @return list<ResourceAnalysis>
+     */
+    private function componentProps(
+        array $propsArgs,
+        MethodContext $context,
+        ResourceAstAnalyzer $analyzer,
+        AnalysisScope $scope,
+    ): array {
+        $reads = [];
+        $untyped = [];
+
+        foreach ($propsArgs as $index => $propsArg) {
+            $asks = static function (array $keys) use (&$untyped, $index): bool {
+                $untyped[$index] = [...$untyped[$index] ?? [], ...$keys];
+
+                return false;
+            };
+            $reads[$index] = $this->analyzeProps($propsArg, $context, $analyzer, $scope, $asks);
+        }
+
+        $first = $reads;
+
+        /** @var array<int, list<string>> $untyped each call's keys its block read holds `unknown` whole */
+        foreach ($untyped as $index => $keys) {
+            $others = array_merge(...array_values(array_diff_key($first, [$index => true])));
+            $typed = static fn (string $key): bool => self::typedBeside($key, $others);
+
+            // The second read asks again for each key it reads, a `+` operand's the first read never reached included.
+            if (array_all($keys, $typed)) {
+                $declined = false;
+                $keeps = static function (array $asked) use ($typed, &$declined): bool {
+                    /** @var list<string> $asked */
+                    $kept = array_all($asked, $typed);
+                    $declined = $declined || ! $kept;
+
+                    return $kept;
+                };
+                // A read declined on a later `+` operand publishes nothing, so its kept operands' warnings go too.
+                $reads[$index] = DroppedUnionArms::provisional(
+                    fn (): array => $this->analyzeProps($propsArgs[$index], $context, $analyzer, $scope, $keeps),
+                    static function () use (&$declined): bool {
+                        return ! $declined;
+                    },
+                );
+            }
+        }
+
+        return array_merge(...$reads);
+    }
+
+    /**
      * Each props array with its int keys renumbered as Laravel sends them, beside the names each sent key holds.
      *
      * Laravel's top-level `array_merge()` renumbers each array's int keys from 0; each key it moves warns.
@@ -800,25 +912,32 @@ class InertiaPageAnalyzer
      */
     private function literalProps(array $literals, ResourceAstAnalyzer $analyzer): array
     {
+        $sources = $this->propsSources ??= new WeakMap;
+
         // This literal IS the render call's whole props shape, not an array embedded inside it —
         // top-level, so a top-level resolve()/toArray() spread inside it flattens instead of vanishing.
-        return array_map(
-            fn (Array_ $array): ResourceAnalysis => $analyzer->returnArrayAnalysis($array, topLevel: true),
-            $literals,
-        );
+        return array_map(static function (Array_ $array) use ($analyzer, $sources): ResourceAnalysis {
+            $analysis = $analyzer->returnArrayAnalysis($array, topLevel: true);
+            $sources[$analysis] ??= $array;
+
+            return $analysis;
+        }, $literals);
     }
 
     /**
      * The props a local walked from its writes before the render call, or a `+`, holds, its paths joined.
+     *
+     * @param  (Closure(list<string>): bool)|null  $keepsUntypedKeys
      */
     private function pathProps(
         Expr $propsArg,
         MethodContext $context,
         ResourceAstAnalyzer $analyzer,
         AnalysisScope $scope,
+        ?Closure $keepsUntypedKeys = null,
     ): ?ResourceAnalysis {
         if ($propsArg instanceof Variable) {
-            return $analyzer->variableAnalysis($propsArg, $context->method->stmts ?? []);
+            return $analyzer->variableAnalysis($propsArg, $context->method->stmts ?? [], $keepsUntypedKeys);
         }
 
         if (! $propsArg instanceof Plus) {
@@ -826,7 +945,7 @@ class InertiaPageAnalyzer
         }
 
         $unread = UnreadSpreads::count();
-        $left = $this->operandProps($propsArg->left, $context, $analyzer, $scope);
+        $left = $this->operandProps($propsArg->left, $context, $analyzer, $scope, $keepsUntypedKeys);
 
         // `+` keeps each key its left side holds, so a key the left may hold unread, or a signature may stand for, may
         // take the right's place.
@@ -835,29 +954,38 @@ class InertiaPageAnalyzer
             return null;
         }
 
-        $right = $this->operandProps($propsArg->right, $context, $analyzer, $scope);
+        $right = $this->operandProps($propsArg->right, $context, $analyzer, $scope, $keepsUntypedKeys);
 
         return $right === null ? null : ArrayUnion::plusAnalyses($left, $right, new ResourceAnalysis);
     }
 
     /**
      * An operand of `+` as one analysis: its literals joined, else the local or `+` it holds.
+     *
+     * @param  (Closure(list<string>): bool)|null  $keepsUntypedKeys
      */
     private function operandProps(
         Expr $operand,
         MethodContext $context,
         ResourceAstAnalyzer $analyzer,
         AnalysisScope $scope,
+        ?Closure $keepsUntypedKeys,
     ): ?ResourceAnalysis {
+        $walked = $analyzer->walkedFirstAnalysis($operand, $context->method->stmts ?? [], $keepsUntypedKeys);
+
+        if ($walked !== null) {
+            return $walked;
+        }
+
         $literals = $this->propsArrayLiterals($operand, $scope);
 
         if ($literals === []) {
-            return $this->pathProps($operand, $context, $analyzer, $scope);
+            return $this->pathProps($operand, $context, $analyzer, $scope, $keepsUntypedKeys);
         }
 
         $analyses = $this->literalProps($literals, $analyzer);
 
-        return count($analyses) === 1 ? $analyses[0] : $analyzer->mergeReturnBranches($analyses);
+        return count($analyses) === 1 ? $analyses[0] : $analyzer->droppingReturnJoin($analyses, $literals);
     }
 
     /**

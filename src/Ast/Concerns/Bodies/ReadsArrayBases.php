@@ -7,18 +7,25 @@ namespace AbeTwoThree\LaravelTsPublish\Ast\Concerns\Bodies;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\DroppedUnionArms;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\MethodAnalysis;
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\VariableWrites;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Ops\ArrayUnion;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Ops\JoinOptions;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\BaseForm;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\BaseForms;
 use AbeTwoThree\LaravelTsPublish\Ast\Concerns\InspectsAstNodes;
+use AbeTwoThree\LaravelTsPublish\Ast\Parsing\StatementBlocks;
 use Closure;
+use PhpParser\Node;
 use PhpParser\Node\ArrayItem;
+use PhpParser\Node\ClosureUse;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\Array_;
+use PhpParser\Node\Expr\ArrowFunction;
 use PhpParser\Node\Expr\BinaryOp\Plus;
+use PhpParser\Node\Expr\Closure as ClosureExpr;
 use PhpParser\Node\Expr\FuncCall;
 use PhpParser\Node\Expr\Variable;
+use PhpParser\Node\Stmt\ClassLike;
 
 /**
  * Reads a whole array a method returns or builds a variable from, and gates that read by syntax alone: a literal, a
@@ -62,6 +69,25 @@ trait ReadsArrayBases
     abstract protected function hostReadsArrayBase(Expr $expr): bool;
 
     /**
+     * The keys a local holds where it is read, walked as a returned variable's are; null where the walk declines.
+     *
+     * @param  array<Node\Stmt>  $stmts  the body holding the read
+     * @return TAnalysis|null
+     */
+    abstract protected function walkedAnalysis(
+        Variable $read,
+        array $stmts,
+        ?Closure $keepsUntypedKeys = null,
+    ): ?MethodAnalysis;
+
+    /**
+     * The body of the walk under way to one read inside a block, which only the walk may type, where it holds a node.
+     *
+     * @return array<Node\Stmt>|null
+     */
+    abstract protected function blockReadBody(Node $node): ?array;
+
+    /**
      * The analysis of a whole array a method returns or builds a variable from: a literal, a local whose read sees one
      * write of a base, a `+` of bases, or a base the host reads; null for any other expression.
      *
@@ -69,7 +95,17 @@ trait ReadsArrayBases
      */
     protected function analyzeArrayExpression(Expr $expr, bool $topLevel = true): ?MethodAnalysis
     {
-        return match ($this->baseForm($expr, $local)) {
+        $walks = $this->walksBase($expr);
+        $walked = $walks ? $this->walkedBase($expr) : null;
+        $body = $this->blockReadBody($expr);
+
+        // The write a base's read spells can miss a write before it, so a block read, which only the walk may type,
+        // takes such a base, or one carrying it, only as the walk reads it.
+        if ($body !== null && ($walks || $this->carriesUnreadBase($expr, $body))) {
+            return $walked;
+        }
+
+        return $walked ?? match ($this->baseForm($expr, $local)) {
             BaseForm::Literal => $expr instanceof Array_ ? $this->arrayLiteralAnalysis($expr, $topLevel) : null,
             BaseForm::Local => $local === null ? null : $this->analysisScope()->readingLocal(
                 $local[0],
@@ -94,6 +130,164 @@ trait ReadsArrayBases
             BaseForm::Literal, BaseForm::Merge, BaseForm::Host => true,
             null => false,
         };
+    }
+
+    /**
+     * Whether a value mentions a local whose read the walk declines where walksBase() admits it, or missesWrite()
+     * finds, or whose value walk is under way, but that walk's own direct read: itself, or through a local an earlier
+     * write spells from such a read.
+     *
+     * @param  array<Node\Stmt>  $body  the body holding the read
+     * @param  string|null  $own  the local whose walk reads the value, which reads its own reads against that walk
+     */
+    protected function carriesUnreadBase(Expr $expr, array $body, ?string $own = null): bool
+    {
+        $seen = [];
+
+        return $this->mentionsUnreadBase($expr, $body, $own, $seen, false);
+    }
+
+    /**
+     * Each variable a node reads from the body around it: a closure reads only the names it imports, an arrow function
+     * each name but its parameters, and a class declared inside reads none.
+     *
+     * @param  list<string>  $bound  the names an arrow function around the node binds as its parameters
+     * @return list<Variable>
+     */
+    private static function outerVariables(Node $node, array $bound = []): array
+    {
+        if ($node instanceof Variable) {
+            return in_array($node->name, $bound, true) ? [] : [$node];
+        }
+
+        if ($node instanceof ClosureExpr) {
+            return array_values(array_filter(
+                array_map(static fn (ClosureUse $use): Variable => $use->var, $node->uses),
+                static fn (Variable $var): bool => ! in_array($var->name, $bound, true),
+            ));
+        }
+
+        if ($node instanceof ArrowFunction) {
+            foreach ($node->params as $param) {
+                $bound[] = $param->var instanceof Variable && is_string($param->var->name) ? $param->var->name : '';
+            }
+
+            return self::outerVariables($node->expr, $bound);
+        }
+
+        if ($node instanceof ClassLike) {
+            return [];
+        }
+
+        $read = [];
+
+        foreach ($node->getSubNodeNames() as $name) {
+            $subs = $node->{$name};
+
+            foreach (is_array($subs) ? $subs : [$subs] as $sub) {
+                if ($sub instanceof Node) {
+                    array_push($read, ...self::outerVariables($sub, $bound));
+                }
+            }
+        }
+
+        return $read;
+    }
+
+    /**
+     * Whether a base is a key-built local read past its write in a block that always exits, which only the walk reads.
+     */
+    private function walksBase(Expr $expr): bool
+    {
+        $scope = $this->analysisScope();
+
+        return $expr instanceof Variable && is_string($expr->name) && ! isset($scope->readingLocals[$expr->name])
+            && $scope->walksFirst($expr) && isset($scope->keyBuiltLocals[$expr->name]);
+    }
+
+    /**
+     * Whether a write no scan records, such as a call the engine cannot name passing the local, or one through a
+     * reference to it, such as an `&` array item, may run before a read.
+     *
+     * @param  array<Node\Stmt>  $body  the body holding the read
+     */
+    private function missesWrite(Expr $expr, array $body): bool
+    {
+        if (! $expr instanceof Variable || ! is_string($expr->name)) {
+            return false;
+        }
+
+        $unread = VariableWrites::unreadWrites($body, $expr->name, $this->analysisScope());
+
+        return array_any(
+            [...$unread['unseen'], ...$unread['references']],
+            static fn (Node $write): bool => StatementBlocks::mayRunBefore($body, $write, $expr),
+        );
+    }
+
+    /**
+     * Reads carriesUnreadBase(): any form around a variable may carry its type, so every variable the value reads from
+     * the body counts (outerVariables()), an alias is followed through the writes each read of it spells, and a read of
+     * a local whose value walk is under way cannot walk again, but the walk's own direct read, readAgainstWalk()'s.
+     *
+     * @param  array<Node\Stmt>  $body  the body holding the read
+     * @param  array<int, true>  $seen  the reads already followed, by node id
+     * @param  bool  $followed  whether the value is a write an alias's read spells
+     */
+    private function mentionsUnreadBase(Expr $expr, array $body, ?string $own, array &$seen, bool $followed): bool
+    {
+        $reads = self::outerVariables($expr);
+
+        return array_any($reads, function (Variable $node) use ($body, $own, &$seen, $followed): bool {
+            if (! is_string($node->name) || isset($seen[spl_object_id($node)])) {
+                return false;
+            }
+
+            $seen[spl_object_id($node)] = true;
+
+            $scope = $this->analysisScope();
+
+            // A read of a local whose value walk is under way, but that walk's own direct read, which readAgainstWalk()
+            // renames, cannot walk again, so it takes the value from before the block's writes.
+            if (($followed || $node->name !== $own) && isset($scope->resolvingLocalVars[$node->name])
+                && $scope->walksFirst($node)) {
+                return true;
+            }
+
+            if ($node->name === $own || $node->name === 'this') {
+                return false;
+            }
+
+            if (($this->walksBase($node) && $this->walkedBase($node) === null) || $this->missesWrite($node, $body)) {
+                return true;
+            }
+
+            foreach ($this->spelledWrites($node, $scope) ?? [] as $write) {
+                if ($this->mentionsUnreadBase($write, $body, $own, $seen, true)) {
+                    return true;
+                }
+            }
+
+            return false;
+        });
+    }
+
+    /**
+     * The keys a local holds where walksBase() admits its read, as the walk reads them; null where the walk declines.
+     *
+     * @return TAnalysis|null
+     */
+    private function walkedBase(Expr $expr): ?MethodAnalysis
+    {
+        $scope = $this->analysisScope();
+
+        if (! $expr instanceof Variable || ! is_string($expr->name) || ! isset($scope->keyBuiltLocals[$expr->name])) {
+            return null;
+        }
+
+        $stmts = $scope->keyBuiltLocals[$expr->name];
+
+        return $scope->readingLocal($expr->name, fn (): ?MethodAnalysis => $this->walkedAnalysis($expr, $stmts));
     }
 
     /**

@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use AbeTwoThree\LaravelTsPublish\Analyzers\Inertia\InertiaPageAnalyzer;
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisMemo;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\MethodAnalysis;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\Reading;
@@ -38,6 +39,7 @@ use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Controllers\NullableEnumRes
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Controllers\PaginatorSourcesController;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Controllers\PropsLocalController;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Controllers\ReassignedRouteModelController;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Controllers\RenderJoinDropController;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Controllers\ResolvedApiCardController;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Controllers\ResolvedCardController;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Controllers\ResourceExtrasController;
@@ -45,6 +47,7 @@ use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Controllers\RouteBoundReads
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Controllers\SameNamedEnumPairController;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Controllers\SameNamedUntypedPropsController;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Controllers\SignedInUserController;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Controllers\SteppedStringPropsController;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Controllers\TopLevelKeysController;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Controllers\TypedActionParametersController;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Controllers\UnpublishedFinderController;
@@ -98,6 +101,7 @@ use Workbench\App\Http\Controllers\InertiaNamedCollectionsController;
 use Workbench\App\Http\Controllers\InertiaPaginationsController;
 use Workbench\App\Http\Controllers\InertiaPaginatorKindsController;
 use Workbench\App\Http\Controllers\InertiaPreserveKeysController;
+use Workbench\App\Http\Controllers\InertiaPropsWalkController;
 use Workbench\App\Http\Controllers\InertiaRedundantArmsController;
 use Workbench\App\Http\Controllers\InertiaResourceSharedTemplate;
 use Workbench\App\Http\Controllers\InertiaSingleResourceController;
@@ -233,6 +237,59 @@ it('reads a props local through its writes', function (string $action, string $t
 })->with([
     'grown' => ['grown', '{ heading: string, total: number }', [[]], [['heading' => 'x', 'total' => 5]]],
     'in a block' => ['inBlock', '{ heading: string, n: number }', [['x' => 1]], [['heading' => 'x', 'n' => 1]]],
+    'in a block giving a key no reading types, spread through a ternary' => [
+        'conditionalSpreadInBlock',
+        '{ heading: string, n?: number }',
+        [['x' => 1, 'y' => 1, 'u' => 'w'], ['x' => 1], []],
+        [['heading' => 'x', 'n' => 'w'], ['heading' => 'x'], ['heading' => 'y', 'n' => 1]],
+    ],
+    'in a block giving a key no reading types, beside a render that sends it as null' => [
+        'untypedBesideNull',
+        '{ heading?: string, n?: null }',
+        [['x' => 1, 'u' => 'w'], []],
+        [['heading' => 'x', 'n' => 'w'], ['heading' => 'y', 'n' => null]],
+    ],
+    // Laravel renumbers a page's int keys, so `42` and `7` are both sent as `0`.
+    'in a block giving an int key no reading types, beside a render that sends another int key as null' => [
+        'intKeyBesideNull',
+        '{ heading?: string, "0"?: null }',
+        [['x' => 1, 'u' => 'w'], []],
+        [['heading' => 'x', 0 => 'w'], ['heading' => 'y', 0 => null]],
+    ],
+    'in a block giving an int key no reading types, beside a render that types another int key' => [
+        'intKeyBesideTyped',
+        '{ heading: string, "0": number }',
+        [['x' => 1, 'u' => 'w'], []],
+        [['heading' => 'x', 0 => 'w'], ['heading' => 'y', 0 => 1]],
+    ],
+    'in a block giving the search the request holds, beside a render that sends none' => [
+        'searchInBlock',
+        '{ heading?: string, search?: null }',
+        [['search' => 'tea'], []],
+        [['heading' => 'Results', 'search' => 'tea'], ['heading' => 'All', 'search' => null]],
+    ],
+    'in a block giving two added locals keys no reading types, beside a render that sends one as null' => [
+        'plusUntypedBesideNull',
+        '{ heading?: string, n?: number, m?: number, m2?: null }',
+        [['x' => 1, 'u' => 'w', 'v' => 'z'], []],
+        [['heading' => 'x', 'n' => 'w', 'm' => 1, 'm2' => 'z'], ['heading' => 'y', 'n' => 1, 'm' => 2, 'm2' => null]],
+    ],
+    'in a block giving a dotted key no reading types, beside a render that sends it as null' => [
+        'dottedUntypedBesideNull',
+        '{ heading?: string, filters?: { search: null } }',
+        [['x' => 1, 'u' => 'w'], []],
+        [['heading' => 'x', 'filters' => (object) ['search' => 'w']], ['heading' => 'y', 'filters' => (object) ['search' => null]]],
+    ],
+    'in a block giving a nested key no reading types, beside a render that types it' => [
+        'filtersInBlock',
+        '{ heading?: string, filters?: { search: string; page: number } }',
+        [['x' => 1, 'search' => 's'], ['x' => 1], []],
+        [
+            ['heading' => 'x', 'filters' => (object) ['search' => 's', 'page' => 1]],
+            ['heading' => 'x', 'filters' => (object) ['search' => null, 'page' => 1]],
+            ['heading' => 'y', 'filters' => (object) ['search' => 'a', 'page' => 2]],
+        ],
+    ],
     'joined' => [
         'joined',
         '{ heading: string, n?: number }',
@@ -441,6 +498,101 @@ it('reads a props local through its writes', function (string $action, string $t
     ],
 ]);
 
+// The render call inside the block reads the writes on its path there, so the key every render sends is required.
+it('reads a props local a block builds and renders there', function () {
+    $sent = function (array $query): array {
+        $request = Request::create('/', 'GET', $query);
+
+        return (array) inertiaProps(new InertiaPropsWalkController()->blockBuilt($request), $request);
+    };
+
+    expect(pageData(InertiaPropsWalkController::class.'@blockBuilt')['pageType'])
+        ->toBe('Inertia.SharedData & { heading: string, total?: number }')
+        ->and($sent(['x' => 1]))->toEqual(['heading' => 'x', 'total' => 5])
+        ->and($sent([]))->toEqual(['heading' => 'y']);
+});
+
+// A block that exits renders the local with its own write; past the block a render reads the local as it was. A whole
+// write nested in the block may replace the key the other render sends.
+it('reads a props local written in a block that renders it and exits', function (string $action, string $type, array $paths) {
+    $sent = function (array $query) use ($action): array {
+        $request = Request::create('/', 'GET', $query);
+
+        return (array) inertiaProps(new InertiaPropsWalkController()->{$action}($request), $request);
+    };
+
+    expect(pageData(InertiaPropsWalkController::class.'@'.$action)['pageType'])->toBe($type)
+        ->and(array_map($sent, array_column($paths, 0)))->toBe(array_column($paths, 1));
+})->with([
+    'a key write' => ['exitingKeyWrite', 'Inertia.SharedData & { heading: string, total?: number }', [
+        [['x' => 1], ['heading' => 'x', 'total' => 5]],
+        [[], ['heading' => 'x']],
+    ]],
+    'a whole write nested in the block' => ['exitingNestedWhole', 'Inertia.SharedData & { heading?: string, total?: number }', [
+        [['x' => 1, 'y' => 1], ['total' => 5]],
+        [['x' => 1], ['heading' => 'x']],
+        [[], ['heading' => 'x']],
+    ]],
+]);
+
+// A copy built past a key the walk cannot name declines with the walk, so its render publishes no props of its own.
+it('reads no props for a copy an exiting block builds past a key the walk cannot name', function () {
+    expect(pageData(PropsLocalController::class.'@exitingCopyRender')['pageType'])
+        ->toBe('Inertia.SharedData & { heading?: string }');
+});
+
+// The walk does not read a block in a loop body, so that render keeps the local's literal from before the block.
+it('reads a props local a loop\'s exiting block gives a key as the literal written before it', function () {
+    expect(pageData(PropsLocalController::class.'@exitingLoopRender')['pageType'])
+        ->toBe('Inertia.SharedData & { heading: string }');
+});
+
+// The block's render sends a key no reading types; the join leaves it out beside the other render's typed one, and
+// warns.
+it('reads a props local a block gives an untyped key, beside a render that types it', function () {
+    AnalysisWarnings::reset();
+    $type = pageData(PropsLocalController::class.'@untypedInBlock')['pageType'];
+    $warnings = implode("\n", array_column(AnalysisWarnings::all(), 'message'));
+    $sent = function (array $query): array {
+        $request = Request::create('/', 'GET', $query);
+
+        return (array) inertiaProps(new PropsLocalController()->untypedInBlock($request), $request);
+    };
+
+    expect($type)->toBe('Inertia.SharedData & { heading: string, n: number }')
+        ->and($warnings)->toContain("leaves out `\$request->input('u')`, which could not be typed")
+        ->and($sent(['x' => 1, 'u' => 'w']))->toEqual(['heading' => 'x', 'n' => 'w'])
+        ->and($sent([]))->toEqual(['heading' => 'y', 'n' => 1]);
+
+    AnalysisWarnings::reset();
+});
+
+// The `+` declines on its right operand, so the page publishes no props from this render, nor warns of its left one's.
+it('warns of nothing a block render declined on its later operand leaves out', function () {
+    AnalysisWarnings::reset();
+
+    expect(pageData(PropsLocalController::class.'@plusWarnedBesideNull')['pageType'])
+        ->toBe('Inertia.SharedData & { heading?: string, n?: number, g?: number, m?: number, m2?: null }')
+        ->and(AnalysisWarnings::all())->toBe([]);
+
+    AnalysisWarnings::reset();
+});
+
+// The loop body is walked once, from `[]`; a later pass that unsets `k` sends `j` alone, so neither key is required.
+it('reads a value prop a later loop pass takes a key from as sending neither key on every path', function () {
+    $sent = static function (array $query): string {
+        $request = Request::create('/', 'GET', $query);
+
+        return inertiaPropsJson(new PropsLocalController()->loopElseUnset($request), $request);
+    };
+
+    expect(pageData(PropsLocalController::class.'@loopElseUnset')['pageType'])
+        ->toBe('Inertia.SharedData & { heading: string, row?: { k?: number; j?: number } | never[] }')
+        ->and($sent(['x' => 1]))->toBe('{"heading":"x","row":{"j":2}}')
+        ->and($sent(['x' => 1, 'y' => 1]))->toBe('{"heading":"x","row":{"k":1,"j":2}}')
+        ->and($sent([]))->toBe('{"heading":"y"}');
+});
+
 it('throws for the request the in-block props local is never assigned on', function () {
     expect(fn () => new PropsLocalController()->inBlock(Request::create('/')))->toThrow(NotFoundHttpException::class);
 });
@@ -614,6 +766,15 @@ it('reads a route-bound parameter past its reassignment through what the action 
 it('types a list a key-keeping sort leaves out of order as an object of its elements', function () {
     expect(pageData(KeyKeepingSortController::class.'@show')['pageType'] ?? null)
         ->toBe('Inertia.SharedData & { tags: Record<number, string>, sorted: string[], member: { x: Record<number, string> } }');
+});
+
+// PHP steps a numeric string to a number, and a non-numeric one up to another string or, down, leaves it as it is.
+it('types a string key a page steps up or down as a number or a string', function () {
+    AnalysisWarnings::reset();
+
+    expect(pageData(SteppedStringPropsController::class.'@show')['pageType'] ?? null)
+        ->toBe('Inertia.SharedData & { a: number, k: number | string, m: number | string }')
+        ->and(AnalysisWarnings::all())->toBe([]);
 });
 
 // keyBy() keys the rows by id, so Inertia sends an object unless the ids run 0..n-1.
@@ -1521,21 +1682,56 @@ it('spells a wrapped enum\'s const after typeof beside the same-named model, whe
     ])->and([$sent->grade->subject, $sent->badge->name, $sent->badge->value])->toBe(['Math', 'Pass', 'pass']);
 });
 
-// GH-76: render branches holding the app's and the CRM's User keep both, each aliased, but an untyped render keeps the
-// prop unknown, as a strict join stands for the branch it cannot type.
-it('keeps two same-named models apart across render branches, and an untyped render\'s prop unknown', function () {
+// GH-76: render branches holding the app's and the CRM's User keep both, each aliased; an untyped render is left out
+// beside them and warned of.
+it('keeps two same-named models apart across render branches, and leaves an untyped render out with a warning', function () {
+    AnalysisWarnings::reset();
     app(Router::class)->get('/same-named/returns', [SameNamedUntypedPropsController::class, 'returns']);
     app(Router::class)->get('/same-named/literals', [SameNamedUntypedPropsController::class, 'literals']);
     $transformer = new RouteTransformer(SameNamedUntypedPropsController::class);
 
     expect(array_column($transformer->actions, 'pageType'))->toBe([
-        'Inertia.SharedData & { user: unknown }',
+        'Inertia.SharedData & { user: WorkbenchUser | CrmUser | null }',
         'Inertia.SharedData & { user: WorkbenchUser | CrmUser | null }',
     ])->and($transformer->typeImports)->toBe([
         '../../../../../../workbench/app/models' => ['User as WorkbenchUser'],
         '../../../../../../workbench/crm/models' => ['User as CrmUser'],
+    ])->and(array_column(AnalysisWarnings::all(), 'message'))->toBe([
+        "The value on line 28 leaves out `json_decode((string) \$request->input('x'))`, which could not be typed, so its "
+            .'published type may not admit every value it sends. Give what it reads a return type or a `@return` docblock.',
     ]);
 });
+
+// A render's prop no rule types is left out beside a typed render, whole or one level down where a typed value names
+// each of its keys and admits each typed leaf, and warned of by the value it reads; a lone `null` stays `unknown`, and
+// an empty list covers no element.
+it('leaves an untyped or covered render prop out beside a typed one and warns, naming the value', function (string $action, string $pageType, array $warnings) {
+    AnalysisWarnings::reset();
+    resolve(AnalysisMemo::class)->reset();
+
+    expect(pageData(RenderJoinDropController::class.'@'.$action)['pageType'] ?? null)->toBe($pageType)
+        ->and(array_column(AnalysisWarnings::all(), 'message'))->toBe($warnings);
+})->with([
+    'a walked local\'s key' => ['walked', 'Inertia.SharedData & { heading: string, n: number }', [
+        "The value on line 24 leaves out `\$request->input('u')`, which could not be typed, so its published type may not "
+            .'admit every value it sends. Give what it reads a return type or a `@return` docblock.',
+    ]],
+    'a covered row, and one no typed row covers' => ['nested', 'Inertia.SharedData & { row: { a: number; k: number }, kept: { a: number; k: unknown } | { k: number } }', [
+        'The value on line 42 leaves out `$row`, whose `k` could not be typed, so its published type may not admit every '
+            .'value it sends. Give what it reads a return type or a `@return` docblock.',
+    ]],
+    'a lone null' => ['lone', 'Inertia.SharedData & { n: unknown }', []],
+    'a typed leaf the other render types otherwise' => [
+        'nullableLeaf',
+        'Inertia.SharedData & { row: { a: number | null; k: unknown } | { a: number; k: number } }',
+        [],
+    ],
+    'a list beside an empty one' => ['emptyRows', 'Inertia.SharedData & { rows: unknown[] }', []],
+    'a local spread into itself beside a helper\'s covered row' => ['selfSpread', 'Inertia.SharedData & { heading: string, row: { k: number } }', [
+        'The value on line 101 leaves out `$row`, whose `k` could not be typed, so its published type may not admit every '
+            .'value it sends. Give what it reads a return type or a `@return` docblock.',
+    ]],
+]);
 
 // GH-76: a resource's `with()` keys join its response with the record of which `Address` token is the model's.
 it('keeps a model and a resource of one name apart in the keys a resource\'s with() sends', function () {

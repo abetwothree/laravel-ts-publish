@@ -25,6 +25,141 @@ class PropsLocalController
         return Inertia::render('PropsLocal/Grown', $props);
     }
 
+    /** Renders a local a block gives a key no reading types, beside a render that types the key. */
+    public function untypedInBlock(Request $request): Response
+    {
+        if ($request->boolean('x')) {
+            $props = ['heading' => 'x'];
+            $props['n'] = $request->input('u');
+
+            return Inertia::render('PropsLocal/UntypedInBlock', $props);
+        }
+
+        return Inertia::render('PropsLocal/UntypedInBlock', ['heading' => 'y', 'n' => 1]);
+    }
+
+    /** Renders a local a block gives a key no reading types, beside a render that sends that key as `null`. */
+    public function untypedBesideNull(Request $request): Response
+    {
+        if ($request->boolean('x')) {
+            $props = ['heading' => 'x'];
+            $props['n'] = $request->input('u');
+
+            return Inertia::render('PropsLocal/UntypedBesideNull', $props);
+        }
+
+        return Inertia::render('PropsLocal/UntypedBesideNull', ['heading' => 'y', 'n' => null]);
+    }
+
+    /** Renders a local a block gives an int key no reading types, beside another render's int key holding `null`. */
+    public function intKeyBesideNull(Request $request): Response
+    {
+        if ($request->boolean('x')) {
+            $props = ['heading' => 'x'];
+            $props[42] = $request->input('u');
+
+            return Inertia::render('PropsLocal/IntKeyBesideNull', $props);
+        }
+
+        return Inertia::render('PropsLocal/IntKeyBesideNull', ['heading' => 'y', 7 => null]);
+    }
+
+    /** Renders a local a block gives an int key no reading types, beside another render's typed int key. */
+    public function intKeyBesideTyped(Request $request): Response
+    {
+        if ($request->boolean('x')) {
+            $props = ['heading' => 'x'];
+            $props[42] = $request->input('u');
+
+            return Inertia::render('PropsLocal/IntKeyBesideTyped', $props);
+        }
+
+        return Inertia::render('PropsLocal/IntKeyBesideTyped', ['heading' => 'y', 7 => 1]);
+    }
+
+    /** Renders the search a block reads from the request, beside a render that sends no search. */
+    public function searchInBlock(Request $request): Response
+    {
+        if ($request->filled('search')) {
+            $props = ['heading' => 'Results'];
+            $props['search'] = $request->input('search');
+
+            return Inertia::render('PropsLocal/SearchInBlock', $props);
+        }
+
+        return Inertia::render('PropsLocal/SearchInBlock', ['heading' => 'All', 'search' => null]);
+    }
+
+    /** Renders the `+` of two locals a block gives keys no reading types, beside a render that sends one as `null`. */
+    public function plusUntypedBesideNull(Request $request): Response
+    {
+        if ($request->boolean('x')) {
+            $props = ['heading' => 'x'];
+            $props['n'] = $request->input('u');
+            $extra = ['m' => 1];
+            $extra['m2'] = $request->input('v');
+
+            return Inertia::render('PropsLocal/PlusUntypedBesideNull', $props + $extra);
+        }
+
+        return Inertia::render('PropsLocal/PlusUntypedBesideNull', ['heading' => 'y', 'n' => 1, 'm' => 2, 'm2' => null]);
+    }
+
+    /** Renders the `+` of a local holding a helper's value and one holding a key a render beside sends as `null`. */
+    public function plusWarnedBesideNull(Request $request): Response
+    {
+        if ($request->boolean('x')) {
+            $props = ['heading' => 'x'];
+            $props['g'] = $this->countOrInput($request);
+            $props['n'] = $request->input('u');
+            $extra = ['m' => 1];
+            $extra['m2'] = $request->input('v');
+
+            return Inertia::render('PropsLocal/PlusWarnedBesideNull', $props + $extra);
+        }
+
+        return Inertia::render('PropsLocal/PlusWarnedBesideNull', ['heading' => 'y', 'n' => 1, 'g' => 1, 'm' => 2, 'm2' => null]);
+    }
+
+    /** Renders a dotted key a block reads from the request, beside a render that sends the filters it unpacks into. */
+    public function dottedUntypedBesideNull(Request $request): Response
+    {
+        if ($request->boolean('x')) {
+            $props = ['heading' => 'x'];
+            $props['filters.search'] = $request->input('u');
+
+            return Inertia::render('PropsLocal/DottedUntypedBesideNull', $props);
+        }
+
+        return Inertia::render('PropsLocal/DottedUntypedBesideNull', ['heading' => 'y', 'filters' => ['search' => null]]);
+    }
+
+    /** Renders a local spread through a ternary in a block that gives it a key no reading types. */
+    public function conditionalSpreadInBlock(Request $request): Response
+    {
+        if ($request->boolean('x')) {
+            $props = ['heading' => 'x'];
+            $props['n'] = $request->input('u');
+
+            return Inertia::render('PropsLocal/ConditionalSpreadInBlock', ['heading' => 'x', ...($request->boolean('y') ? $props : [])]);
+        }
+
+        return Inertia::render('PropsLocal/ConditionalSpreadInBlock', ['heading' => 'y', 'n' => 1]);
+    }
+
+    /** Renders a local whose filters a block builds from the request, beside a render that types them. */
+    public function filtersInBlock(Request $request): Response
+    {
+        if ($request->boolean('x')) {
+            $props = ['heading' => 'x'];
+            $props['filters'] = ['search' => $request->input('search'), 'page' => 1];
+
+            return Inertia::render('PropsLocal/FiltersInBlock', $props);
+        }
+
+        return Inertia::render('PropsLocal/FiltersInBlock', ['heading' => 'y', 'filters' => ['search' => 'a', 'page' => 2]]);
+    }
+
     /** Renders a local assigned only in a block whose other branch throws. */
     public function inBlock(Request $request): Response
     {
@@ -563,9 +698,74 @@ class PropsLocalController
         ]);
     }
 
+    /** Renders a value prop a loop gives two keys on one pass and takes one of them from on a later pass. */
+    public function loopElseUnset(Request $request): Response
+    {
+        if ($request->boolean('x')) {
+            $d = [];
+
+            foreach ([true, $request->boolean('y')] as $on) {
+                if ($on) {
+                    $d['k'] = 1;
+                    $d['j'] = 2;
+                } else {
+                    unset($d['k']);
+                }
+            }
+
+            return Inertia::render('PropsLocal/LoopElseUnset', ['heading' => 'x', 'row' => $d]);
+        }
+
+        return Inertia::render('PropsLocal/LoopElseUnset', ['heading' => 'y']);
+    }
+
+    /** Renders a copy a block that exits builds past a key the walk cannot name. */
+    public function exitingCopyRender(Request $request): Response
+    {
+        $props = ['heading' => 'x'];
+
+        if ($request->boolean('x')) {
+            $props[$request->string('k')->toString()] = 1;
+            $copy = $props;
+            $copy['n'] = 1;
+
+            return Inertia::render('PropsLocal/ExitingCopyRender', $copy);
+        }
+
+        return Inertia::render('PropsLocal/ExitingCopyRender', $props);
+    }
+
+    /** Renders a local a loop's block gives a key and exits with, a path the walk does not read. */
+    public function exitingLoopRender(Request $request): Response
+    {
+        $props = ['heading' => 'x'];
+
+        foreach ([1, 2] as $id) {
+            if ($request->boolean('x')) {
+                $props['n'] = $id;
+
+                return Inertia::render('PropsLocal/ExitingLoopRender', $props);
+            }
+        }
+
+        return Inertia::render('PropsLocal/ExitingLoopRender', $props);
+    }
+
     /** A label that may be missing, which one action passes as a callable and another wraps in an always prop. */
     private function maybe(): ?string
     {
         return null;
+    }
+
+    /**
+     * The request's `w` where it asks for it, else 1; declared without a return type, so its body types it.
+     */
+    private function countOrInput(Request $request)
+    {
+        if ($request->boolean('z')) {
+            return $request->input('w');
+        }
+
+        return 1;
     }
 }

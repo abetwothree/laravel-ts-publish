@@ -8174,6 +8174,7 @@ it('strips a key its @return leaves untyped before the frame joins its returns, 
             bool $keepsLoneNull = false,
             array $returns = [],
             ?AnalysisScope $scope = null,
+            ?Closure $dropsArmsAt = null,
         ): ResourceAnalysis {
             foreach ($analyses as $branch) {
                 $this->joined[] = array_map(
@@ -8182,7 +8183,7 @@ it('strips a key its @return leaves untyped before the frame joins its returns, 
                 );
             }
 
-            return parent::mergeReturnBranches($analyses, $dropsUntypedBranches, $keepsLoneNull, $returns, $scope);
+            return parent::mergeReturnBranches($analyses, $dropsUntypedBranches, $keepsLoneNull, $returns, $scope, $dropsArmsAt);
         }
     };
 
@@ -8371,9 +8372,18 @@ test('keeps two classes of one name apart through a method\'s returns and a retu
     ])->and($overwrite->typeImports)->toBe($returns->typeImports);
 });
 
-// A strict join's `unknown` stands for the return it cannot type, whatever two classes of one name the others hold.
-test('keeps a key unknown where one return is untyped beside two classes of one name', function () {
-    expect(resourceProps(UntypedReturnBesideSameNamedResource::class))->toBe(['status' => 'unknown', 'user' => 'unknown']);
+// The join leaves out the return it cannot type, keeps two classes of one name apart, and warns.
+test('leaves an untyped return out beside two classes of one name, and warns naming each value', function () {
+    AnalysisWarnings::reset();
+
+    expect(resourceProps(UntypedReturnBesideSameNamedResource::class))->toBe([
+        'status' => 'WorkbenchStatusType | CrmStatusType',
+        'user' => 'WorkbenchUser | CrmUser | null',
+    ])->and(array_column(AnalysisWarnings::all(), 'message'))->toBe(array_map(
+        fn (string $value): string => "The value on line 29 leaves out `{$value}`, which could not be typed, so its "
+            .'published type may not admit every value it sends. Give what it reads a return type or a `@return` docblock.',
+        ["json_decode((string) \$request->input('x'))", "json_decode((string) \$request->input('y'))"],
+    ));
 });
 
 // GH-76: array_filter() and a keyed collection's all() spell each row twice, so the object arm keeps each row's

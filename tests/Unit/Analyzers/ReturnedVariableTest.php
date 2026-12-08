@@ -10,6 +10,9 @@ use AbeTwoThree\LaravelTsPublish\Ast\AstEngine;
 use AbeTwoThree\LaravelTsPublish\Ast\Members\MethodReturnTypeResolver;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\AstParser;
 use AbeTwoThree\LaravelTsPublish\Support\AnalysisWarnings;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\EmptyBranchBlockReadResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ExitingBlockReadResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\KeyBuiltLocalBlockPathResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\KeyBuiltLocalGapResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\KeyBuiltLocalScopesResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\KeyBuiltLocalValueResource;
@@ -97,6 +100,7 @@ use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ReturnedReference
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ReturnedRejectedHelperResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ReturnedReplacedVariableResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ReturnedRequiredResetResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ReturnedSeedItemsResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ReturnedSelfReadConfigResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ReturnedSelfReadHelperResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ReturnedSelfReadUnknownResource;
@@ -120,6 +124,7 @@ use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ReturnedUnsetWith
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ReturnedVanishingKeyResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ReturnedVanishingSpreadResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ReturnedWhileLoopResetResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\WalkReadsEveryResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Services\ReturnedVariableLinesService;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Analyzers\Inertia\Fixtures\MiddlewareWithReturnedVariable;
 use AbeTwoThree\LaravelTsPublish\Transformers\BroadcastEventTransformer;
@@ -141,6 +146,8 @@ use Workbench\App\Models\Post;
 use Workbench\App\Models\Tag;
 use Workbench\App\Models\User;
 use Workbench\App\Services\QuoteLinesService;
+use Workbench\App\ValueObjects\CreditLine;
+use Workbench\App\ValueObjects\MailRecipient;
 
 /**
  * The members a resource publishes, one `name: type` or `name?: type` per key, in order.
@@ -185,10 +192,12 @@ function sentPostBuiltValues(array $attributes, array $query = []): array
 
 /**
  * The walk of `$d` over a method body given as source, read on a resource over Post.
+ *
+ * @param  class-string  $subject  the resource whose methods the body calls
  */
-function walkedVariable(string $body): ResourceAnalysis
+function walkedVariable(string $body, string $subject = ReturnedHelperVariableResource::class): ResourceAnalysis
 {
-    $analyzer = new class(new ReflectionClass(ReturnedHelperVariableResource::class), Post::class) extends ResourceAstAnalyzer
+    $analyzer = new class(new ReflectionClass($subject), Post::class) extends ResourceAstAnalyzer
     {
         /**
          * The walk of `$d` over a body.
@@ -206,12 +215,14 @@ function walkedVariable(string $body): ResourceAnalysis
 
 /**
  * The members the walk of `$d` publishes over a method body given as source, one `name: type` per key, in order.
+ *
+ * @param  class-string  $subject  the resource whose methods the body calls
  */
-function walkedMembers(string $body): string
+function walkedMembers(string $body, string $subject = ReturnedHelperVariableResource::class): string
 {
     return implode('; ', array_map(
         fn (array $p): string => $p['name'].($p['optional'] ? '?' : '').': '.$p['type'],
-        walkedVariable($body)->properties,
+        walkedVariable($body, $subject)->properties,
     ));
 }
 
@@ -1076,15 +1087,16 @@ test('a value-position local built by key writes or += publishes the keys writte
     ]);
 });
 
-// A read inside a block that writes the local first may see a write the statements before the block do not hold.
-test('a key-built local reads the writes its own body makes before the read, and none from inside a block writing it', function () {
+// A read inside a block that writes the local sees the writes on its path there, which the statements before miss.
+test('a key-built local reads the writes its own body makes before the read, and those on its path inside a block writing it', function () {
     $tag = new Tag;
     $tag->forceFill(['id' => 9]);
     $sent = fn (string $x): array => new KeyBuiltLocalScopesResource($tag)->resolve(Request::create('/', 'GET', ['x' => $x]));
 
     expect(returnedVariableMembers(KeyBuiltLocalScopesResource::class))->toBe(
         'own?: { m: { inner: string; inner2: boolean } }; own_text?: { m: unknown }; early?: { m: { outer: number } }; '
-        .'helper: { m: { inner: string; inner2: boolean } }; outer: { outer: number; outer2: number }; nested: unknown',
+        .'helper: { m: { inner: string; inner2: boolean } }; outer: { outer: number; outer2: number }; '
+        .'nested: { a: number; b: string } | null',
     )->and($sent('0'))->toBe([
         'own' => ['m' => ['inner' => 'x', 'inner2' => true]],
         'own_text' => ['m' => 'xy'],
@@ -1093,6 +1105,364 @@ test('a key-built local reads the writes its own body makes before the read, and
         'outer' => ['outer' => 1, 'outer2' => 2],
         'nested' => null,
     ])->and($sent('1')['nested'])->toBe(['a' => 1, 'b' => 'x']);
+});
+
+// The path enters an `if` branch, a `try` body, a loop body or a `switch` case; it declines past an expression that may
+// write the local, into a loop body or case with no own whole write that does not read it, and, where its walk holds
+// `unknown`, wherever a join may lay that beside a typed value. A read outside such a block keeps its reading, no tail.
+test('a key-built local read inside the block that writes it reads the writes on the read\'s path', function () {
+    AnalysisWarnings::reset();
+    $members = collect((new ResourceTransformer(KeyBuiltLocalBlockPathResource::class))->properties)
+        ->map(fn (array $p): string => $p['type'])
+        ->all();
+    $warnings = implode("\n", array_column(AnalysisWarnings::all(), 'message'));
+    $sent = function (bool $flag, string $pick, array $rows = []): array {
+        $line = new CreditLine(new MailRecipient('Ada', 'a@x'), 'hi', $flag, $pick);
+        $line->rows = $rows;
+        $line->counts = ['c' => 1];
+
+        return new KeyBuiltLocalBlockPathResource($line)->resolve(Request::create('/'));
+    };
+
+    expect($members)->toMatchArray([
+        'in_if' => '{ row?: { a: number; b: string }; n?: number }',
+        'in_elseif' => '{ n?: number; row?: { a: number; b: string } }',
+        'in_else' => '{ n?: number; row?: { a: number; b: string } }',
+        'in_try_body' => '{ row?: { a: number; b: string }; n?: number }',
+        'in_loop_body' => '{ row?: { d: unknown; k: string }; n?: number }',
+        'in_switch_case' => '{ row?: { a: number; b: string }; n?: number }',
+        'in_nested_blocks' => '{ row?: { d: unknown; k: string }; n?: number }',
+        'elseif_past_writing_if' => '{ n?: number; row?: unknown }',
+        'while_head_writes' => '{ row?: unknown; n?: number }',
+        'case_fall_through' => '{ row?: unknown; n?: number }',
+        'loop_whole_write_sometimes' => '{ row?: unknown; n?: number }',
+        'loop_carries_previous_pass' => '{ row?: unknown; n?: number }',
+        'maybe_empty' => '{ row?: { by: string } | never[]; n?: number }',
+        'each_branch_holds_a_key' => '{ row?: { a?: number; b?: number }; n?: number }',
+        'nested_whole_write' => '{ early?: { a?: number; c?: number; z?: number }; late?: { a: number; c: number } }',
+        'conditional_unset' => '{ row?: { id: number; secret?: string }; n?: number }',
+        'read_before_holding_write' => '{ row?: { a: number } | never[]; n?: number }',
+        'read_after_block' => '{ row: { a?: number } }',
+        'reference_item' => '{ row?: unknown; n?: number }',
+        'compound_write' => '{ row?: unknown; n?: number }',
+        'by_reference_parameter' => '{ row?: unknown; n?: number }',
+        'spread_untyped_beside_typed' => '{ k?: number }',
+        'conditional_spread_untyped' => '{ k?: number }',
+        'nested_untyped_spread' => '{ k?: { q: number } }',
+        'whole_return_untyped' => '{ a: number; k: unknown } | { k: number }',
+        'key_named_unknown' => '{ a?: number; k: { unknown: number } }',
+        'early_return_then_rebuild' => '{ a: number; k: number }',
+        'early_return_partly_read' => '{ k: number }',
+        'early_return_other_key_untyped' => '{ a: number; k: number; z: unknown }',
+        'keyed_beside_typed' => '{ row: { k: number } }',
+        'off_path_compound_write' => '{ row?: { a: number; b: string }; n?: number; m?: { a: string } }',
+        'declined_read_drops_arm' => '{ row: { k: number } }',
+        'early_return_rows' => '{ a: number; k: number }[]',
+    ])->and($sent(true, 'x', [['done' => true]]))->toMatchArray([
+        'in_if' => ['row' => ['a' => 1, 'b' => 'hi']],
+        'in_elseif' => ['row' => ['a' => 1, 'b' => 'hi']],
+        'in_else' => ['row' => ['a' => 1, 'b' => 'hi']],
+        'in_try_body' => ['row' => ['a' => 1, 'b' => 'hi']],
+        'in_loop_body' => ['row' => ['d' => true, 'k' => 'hi']],
+        'in_switch_case' => ['row' => ['a' => 1, 'b' => 'hi']],
+        'in_nested_blocks' => ['row' => ['d' => true, 'k' => 'hi']],
+        'elseif_past_writing_if' => ['row' => ['b' => 2, 'c' => 3]],
+        'while_head_writes' => ['row' => ['c' => 1, 'k' => 'x']],
+        'case_fall_through' => ['row' => ['x' => 1, 'y' => 2]],
+        'loop_whole_write_sometimes' => ['row' => ['n' => 2, 'k' => 'x']],
+        'maybe_empty' => ['row' => ['by' => 'hi']],
+        'each_branch_holds_a_key' => ['row' => ['a' => 1]],
+        'nested_whole_write' => ['early' => ['z' => 1]],
+        'conditional_unset' => ['row' => ['id' => 1]],
+        'read_before_holding_write' => ['row' => ['a' => 1]],
+        'read_after_block' => ['row' => ['a' => 1]],
+        'reference_item' => ['row' => ['a' => 1, 'b' => 2, 'k' => 5]],
+        'compound_write' => ['row' => ['a' => '1x', 'b' => 2]],
+        'by_reference_parameter' => ['row' => ['a' => 1, 'b' => 2, 'c' => 3, 'k' => 5]],
+        'spread_untyped_beside_typed' => ['a' => 1, 'k' => 'x'],
+        'conditional_spread_untyped' => ['a' => 1, 'k' => 'x'],
+        'nested_untyped_spread' => ['a' => 1, 'k' => ['q' => 'x']],
+        'whole_return_untyped' => ['a' => 1, 'k' => 'x'],
+        'key_named_unknown' => ['a' => 1, 'k' => ['unknown' => 1]],
+        'early_return_then_rebuild' => ['a' => 1, 'k' => 'x'],
+        'early_return_partly_read' => ['a' => 1, 'k' => 'x'],
+        'early_return_other_key_untyped' => ['a' => 1, 'k' => 'x'],
+        'keyed_beside_typed' => ['row' => ['a' => 1, 'k' => 'x']],
+        'off_path_compound_write' => ['row' => ['a' => 0, 'b' => 'hi']],
+        'early_return_rows' => [['a' => 1, 'k' => 'x']],
+    ])->and($sent(true, 's'))->toMatchArray([
+        'maybe_empty' => ['row' => []],
+        'each_branch_holds_a_key' => ['row' => ['b' => 2]],
+        'nested_whole_write' => ['early' => ['a' => 1, 'c' => 2]],
+        'conditional_unset' => ['row' => ['id' => 1, 'secret' => 'hi']],
+        'read_before_holding_write' => ['row' => []],
+    ])->and($sent(true, 's', [['done' => true], ['done' => true]])['loop_carries_previous_pass'])
+        ->toBe(['row' => ['prev' => 'hi', 'k' => 'hi', 'i' => 1]])
+        ->and($warnings)->toContain('The value on line 563 leaves out `$m`, which could not be typed')
+        ->and($warnings)->toContain('The value on line 603 leaves out `$m`, which could not be typed')
+        ->and($warnings)->toContain('The value on line 648 leaves out `$m`, which could not be typed')
+        ->and($warnings)->not->toContain('json_decode(\'"dropped"\')');
+});
+
+// PHPStan reads `$m = []; if ($c) { $m['k'] = 1; }` as `array{}|array{k: 1}`, so an in-block value read sends each key
+// beside `never[]`. A later write fills the empty path; a `break`, `continue`, later loop pass or `when()` written over
+// the key an `if`/`else` proved held may leave keys out.
+test('an in-block read of a local a branch may leave empty sends each key every other path holds beside never[]', function () {
+    $members = collect((new ResourceTransformer(EmptyBranchBlockReadResource::class))->properties)
+        ->map(fn (array $p): string => $p['type'])
+        ->all();
+    $sent = function (string $pick, array $rows = []): array {
+        $line = new CreditLine(new MailRecipient('Ada', 'a@x'), 'hi', true, $pick);
+        $line->rows = $rows;
+
+        return new EmptyBranchBlockReadResource($line)->resolve(Request::create('/'));
+    };
+
+    expect($members)->toBe([
+        'empty_branch' => '{ row?: { k: number } | never[]; n?: number }',
+        'then_write' => '{ row?: { x?: number; y: number }; n?: number }',
+        'then_plus' => '{ row?: { x?: number; y: number }; n?: number }',
+        'then_coalesce' => '{ row?: { k: number | string }; n?: number }',
+        'then_unset' => '{ row?: { k?: number } | never[]; n?: number }',
+        'nested_branch' => '{ row?: { j: number; k?: number } | never[]; n?: number }',
+        'when_beside_sure' => '{ row?: { k: number; w?: number } | never[]; n?: number }',
+        'two_branches_one_key' => '{ row?: { k: number | string } | never[]; n?: number }',
+        'two_branches_two_keys' => '{ row?: { k?: number; j?: number } | never[]; n?: number }',
+        'loop_body' => '{ row?: { k: number } | never[]; n?: number }',
+        'loop_break' => '{ row?: { k?: number; j?: number } | never[]; n?: number }',
+        'loop_continue' => '{ row?: { k?: number; j?: number } | never[]; n?: number }',
+        'loop_else_unset' => '{ row?: { k?: number; j?: number } | never[]; n?: number }',
+        'do_else_unset' => '{ row?: { k?: number; j?: number } | never[]; n?: number }',
+        'branch_then_loop' => '{ row?: { k: number | string } | never[]; n?: number }',
+        'proof_then_when' => '{ row?: { a?: number; b?: number } | never[]; n?: number }',
+        'proof_then_one_when' => '{ row?: { a?: number } | never[]; n?: number }',
+        'proof_then_coalesce_when' => '{ row?: { a?: number } | never[]; n?: number }',
+        'proof_then_new_when' => '{ row?: { a?: number; b?: number; c?: number }; n?: number }',
+        'top_level' => '{ k?: number }',
+    ])->and($sent('s'))->toMatchArray([
+        'empty_branch' => ['row' => []],
+        'then_write' => ['row' => ['y' => 2]],
+        'then_plus' => ['row' => ['y' => 2]],
+        'then_coalesce' => ['row' => ['k' => 'z']],
+        'nested_branch' => ['row' => []],
+        'loop_body' => ['row' => []],
+        'branch_then_loop' => ['row' => []],
+        'proof_then_when' => ['row' => []],
+        'proof_then_one_when' => ['row' => []],
+        'proof_then_coalesce_when' => ['row' => []],
+        'proof_then_new_when' => ['row' => ['b' => 2]],
+        'top_level' => [],
+    ])->and($sent('x', [['done' => true]]))->toMatchArray([
+        'empty_branch' => ['row' => ['k' => 1]],
+        'nested_branch' => ['row' => ['j' => 0, 'k' => 1]],
+        'when_beside_sure' => ['row' => ['k' => 1, 'w' => 2]],
+        'loop_break' => ['row' => ['k' => 1]],
+        'loop_continue' => ['row' => ['k' => 1]],
+        'branch_then_loop' => ['row' => ['k' => 'y']],
+    ])->and($sent('x', [['done' => false], ['done' => true]]))->toMatchArray([
+        'loop_else_unset' => ['row' => ['j' => 2]],
+        'do_else_unset' => ['row' => ['j' => 2]],
+    ])->and($sent('x')['nested_branch'])->toBe(['row' => ['j' => 0]])
+        ->and($sent('s', [['done' => true]])['two_branches_two_keys'])->toBe(['row' => ['j' => 2]]);
+});
+
+/**
+ * The published type of each member of ExitingBlockReadResource.
+ *
+ * @return array<string, string>
+ */
+function exitingBlockReadMembers(): array
+{
+    return collect((new ResourceTransformer(ExitingBlockReadResource::class))->properties)
+        ->map(fn (array $p): string => $p['type'])
+        ->all();
+}
+
+/**
+ * What ExitingBlockReadResource sends for a line with the given flag, pick and rows.
+ *
+ * @param  list<array{done: bool}>  $rows
+ * @return array<string, mixed>
+ */
+function exitingBlockReadSent(bool $flag, string $pick = '', array $rows = []): array
+{
+    $line = new CreditLine(new MailRecipient('Ada', 'a@x'), 'hi', $flag, $pick);
+    $line->rows = $rows;
+
+    return new ExitingBlockReadResource($line)->resolve(Request::create('/'));
+}
+
+// Past a block that always exits the local holds what it held before the block; inside it, past the block's own write,
+// the walk reads the writes on the read's path, a copy's included. Where the walk does not read that path, as in a
+// loop, a value read keeps the value from before the block.
+test('a local written in a block that always exits is read there with that write, and past it without', function () {
+    $members = exitingBlockReadMembers();
+    $sent = exitingBlockReadSent(...);
+
+    expect($members)->toMatchArray([
+        'key_write' => '{ early?: { a: number; b: number }; late?: { a: number } }',
+        'self_read_key_write' => '{ early?: { a: number; b: number }; late?: { a: number } }',
+        'key_spread' => '{ by?: string; n?: number }',
+        'unset_key' => '{ early?: { b: number }; late?: { a: number; b: number } }',
+        'whole_then_key' => '{ early?: { z: number; b: number }; late?: { a: number } }',
+        'nested_whole' => '{ early?: { a?: number; z?: number }; late?: { a: number } }',
+        'throw_exit' => '{ early?: { a: number; b: number }; late?: { a: number } }',
+        'two_exiting_blocks' => '{ first?: { a: number; b: number }; second?: { a: number; c: number }; mid?: { a: number }; late?: { a: number } }',
+        'copy_built' => '{ row?: { a: number; b: number; c: number }; late?: { a: number } }',
+        'read_before_write' => '{ before?: { a: number } | { b: number }; after?: { a?: number; b?: number; k: number }; late?: { a: number } | { b: number } }',
+        'two_blocks_one_statement' => '{ first?: { a: number; b: number }; second?: { a: number; c: number }; third?: { a: number }; late?: { a: number } }',
+        'loop_exit' => '{ early?: { a: number }; late?: { a: number } }',
+    ])->and($sent(true, 'x'))->toMatchArray([
+        'key_write' => ['early' => ['a' => 1, 'b' => 2]],
+        'self_read_key_write' => ['early' => ['a' => 1, 'b' => 1]],
+        'key_spread' => ['by' => 'hi'],
+        'unset_key' => ['early' => ['b' => 2]],
+        'whole_then_key' => ['early' => ['z' => 2, 'b' => 3]],
+        'nested_whole' => ['early' => ['z' => 1]],
+        'throw_exit' => ['early' => ['a' => 1, 'b' => 2]],
+        'two_exiting_blocks' => ['first' => ['a' => 1, 'b' => 2]],
+        'copy_built' => ['row' => ['a' => 1, 'b' => 2, 'c' => 3]],
+        'read_before_write' => ['before' => ['b' => 2], 'after' => ['b' => 2, 'k' => 1]],
+        'two_blocks_one_statement' => ['first' => ['a' => 1, 'b' => 2]],
+        'loop_exit' => ['late' => ['a' => 1]],
+    ])->and($sent(false, 'x', [['done' => true]]))->toMatchArray([
+        'key_write' => ['late' => ['a' => 1]],
+        'key_spread' => ['n' => 1],
+        'unset_key' => ['late' => ['a' => 1, 'b' => 2]],
+        'whole_then_key' => ['late' => ['a' => 1]],
+        'nested_whole' => ['late' => ['a' => 1]],
+        'throw_exit' => ['late' => ['a' => 1]],
+        'two_exiting_blocks' => ['second' => ['a' => 1, 'c' => 3], 'mid' => ['a' => 1]],
+        'copy_built' => ['late' => ['a' => 1]],
+        'read_before_write' => ['late' => ['b' => 2]],
+        'two_blocks_one_statement' => ['late' => ['a' => 1]],
+        'loop_exit' => ['early' => ['a' => 1, 'b' => 2]],
+    ])->and($sent(true, 's'))->toMatchArray([
+        'nested_whole' => ['early' => ['a' => 1]],
+        'read_before_write' => ['before' => ['a' => 1], 'after' => ['a' => 1, 'k' => 1]],
+        'two_blocks_one_statement' => ['third' => ['a' => 1]],
+    ])->and($sent(true, 's', [['done' => false]])['two_blocks_one_statement'])->toBe(['second' => ['a' => 1, 'c' => 3]])
+        ->and($sent(false, 's')['two_exiting_blocks'])->toBe(['late' => ['a' => 1]]);
+});
+
+// A copy, or a key written from the local, takes it only as the walk reads it: past a key the walk cannot name, a fill
+// by reference, through an `&` item or a callee the engine cannot name, it reads `unknown`. A whole return keeps the
+// whole-body walk's reading, and a fill in another branch, or one that returns first, writes nothing before the copy.
+test('a copy built in a block that always exits past a write the walk cannot read declines to unknown', function () {
+    expect(exitingBlockReadMembers())->toMatchArray([
+        'unnamed_key_copy' => '{ row?: unknown; late?: { a: number } }',
+        'spread_copy' => '{ row?: unknown; late?: { a: number } }',
+        'nested_copy' => '{ row?: unknown; late?: { a: number } }',
+        'filled_copy' => '{ row?: unknown; late?: { a: number } }',
+        'unresolved_filled_copy' => '{ row?: unknown; late?: { a: number } }',
+        'whole_return_copy' => '{ a?: number; c?: number } | { late: number }',
+        'other_branch_fill_copy' => '{ row?: { a: number; c: number }; filled?: number; late?: { a: number } }',
+        'exiting_branch_fill_copy' => '{ filled?: number; row?: { a: number; c: number }; late?: { a: number } }',
+        'key_read_copy' => '{ row?: unknown; late?: { a: number } }',
+        'key_write_value' => '{ row?: unknown; late?: { a: number } }',
+        'coalesced_key_read_copy' => '{ row?: unknown; late?: { a: number } }',
+        'ternary_key_read_copy' => '{ row?: unknown; late?: { a: number } }',
+        'reference_item_copy' => '{ row?: unknown; late?: { a: number } }',
+    ])->and(exitingBlockReadSent(true, 'x'))->toMatchArray([
+        'unnamed_key_copy' => ['row' => ['a' => 1, 'x' => 2, 'c' => 3]],
+        'spread_copy' => ['row' => ['a' => 1, 'x' => 2, 'c' => 3]],
+        'nested_copy' => ['row' => ['k' => ['a' => 1, 'x' => 2], 'c' => 3]],
+        'filled_copy' => ['row' => ['a' => 1, 'k' => 3, 'c' => 3]],
+        'unresolved_filled_copy' => ['row' => ['a' => 1, 'k' => 3, 'c' => 3]],
+        'whole_return_copy' => ['a' => 1, 'x' => 2, 'c' => 3],
+        'other_branch_fill_copy' => ['filled' => 1],
+        'exiting_branch_fill_copy' => ['filled' => 1],
+        'reference_item_copy' => ['row' => ['a' => 1, 'k' => 3, 'c' => 3]],
+    ])->and(exitingBlockReadSent(true, 'a'))->toMatchArray([
+        'exiting_branch_fill_copy' => ['row' => ['a' => 1, 'c' => 3]],
+        'key_read_copy' => ['row' => ['k' => 'str', 'c' => 3]],
+        'key_write_value' => ['row' => ['z' => 0, 'k' => 'str']],
+        'coalesced_key_read_copy' => ['row' => ['k' => 'str', 'c' => 3]],
+        'ternary_key_read_copy' => ['row' => ['k' => 'str', 'c' => 3]],
+    ])->and(exitingBlockReadSent(true, 's')['other_branch_fill_copy'])->toBe(['row' => ['a' => 1, 'c' => 3]])
+        ->and(exitingBlockReadSent(false))->toMatchArray([
+            'filled_copy' => ['late' => ['a' => 1]],
+            'whole_return_copy' => ['late' => 1],
+        ]);
+});
+
+// The walk declines `$m` past the key write, so a value naming it in any form, or through a local written from it,
+// declines with it.
+test('a copy built from any value that mentions a local the walk declines reads unknown', function () {
+    $declined = '{ row?: unknown; late?: { a: number } }';
+
+    expect(exitingBlockReadMembers())->toMatchArray([
+        'match_key_read_copy' => $declined,
+        'cast_key_read_copy' => '{ row?: unknown; late?: { a: { q: number } } }',
+        'helper_copy' => $declined,
+        'alias_key_read_copy' => $declined,
+        'alias_whole_key_read_copy' => $declined,
+        'alias_key_write_value' => $declined,
+        'rebound_alias_copy' => $declined,
+    ])->and(exitingBlockReadSent(true, 'a'))->toMatchArray([
+        'match_key_read_copy' => ['row' => ['k' => 'str', 'c' => 3]],
+        'cast_key_read_copy' => ['row' => ['k' => ['q' => 'str'], 'c' => 3]],
+        'helper_copy' => ['row' => ['k' => 'str', 'c' => 3]],
+        'alias_key_read_copy' => ['row' => ['k' => 'str', 'c' => 3]],
+        'alias_whole_key_read_copy' => ['row' => ['k' => 'str', 'c' => 3]],
+        'alias_key_write_value' => ['row' => ['z' => 0, 'k' => 'str']],
+        'rebound_alias_copy' => ['row' => ['k' => [0, 'str'], 'c' => 3]],
+    ]);
+});
+
+// The value read of `$m` walks it, so the other local's read of `$m['a']` cannot walk again and takes the value from
+// before the block: the walk declines to the reading it had. A copy's walk reads that local through a walk of its own.
+test('a key written from a local holding a key of the walked local declines a value read, not a copy', function () {
+    expect(exitingBlockReadMembers())->toMatchArray([
+        'own_alias_key_write' => '{ early?: { a: number }; late?: { a: number } }',
+        'own_alias_then_copy' => '{ row?: { a: string; b: string; c: number }; late?: { a: number } }',
+    ])->and(exitingBlockReadSent(true))->toMatchArray([
+        'own_alias_key_write' => ['early' => ['a' => 'str', 'b' => 'str']],
+        'own_alias_then_copy' => ['row' => ['a' => 'str', 'b' => 'str', 'c' => 3]],
+    ]);
+});
+
+// The value read of `$m` walks it, so another local's walk cannot read `$m['a']` again and holds what it builds from it
+// as `unknown`, keeping `a`; a copy's walk reads `$m` through a walk of its own and types it.
+test('a key written from another local built from the walked local holds unknown for a value read, not a copy', function () {
+    expect(exitingBlockReadMembers())->toMatchArray([
+        'nested_key_built' => '{ early?: { a: string; n: unknown }; late?: { a: number } }',
+        'nested_key_built_wrapped' => '{ early?: { a: string; o: { n: unknown } }; late?: { a: number } }',
+        'nested_key_built_copy' => '{ row?: { a: string; n: { c: number; b: string }; c: number }; late?: { a: number } }',
+    ])->and(exitingBlockReadSent(true))->toMatchArray([
+        'nested_key_built' => ['early' => ['a' => 'str', 'n' => ['c' => 1, 'b' => 'str']]],
+        'nested_key_built_wrapped' => ['early' => ['a' => 'str', 'o' => ['n' => ['c' => 1, 'b' => 'str']]]],
+        'nested_key_built_copy' => ['row' => ['a' => 'str', 'n' => ['c' => 1, 'b' => 'str'], 'c' => 3]],
+    ]);
+});
+
+// A callback's parameter is its own variable, so one named like the walked local reads nothing of it, and another
+// local's key written from that callback reads as the walk does; an arrow function that reads the local itself still
+// declines, as any read of it past the block's write would.
+test('a callback parameter named like a walked local is no read of it', function () {
+    expect(exitingBlockReadMembers())->toMatchArray([
+        'arrow_parameter_named_like_local' => '{ row?: { z: number; n: number[] }; m?: { a: number; b: number }; late?: { a: number } }',
+        'closure_parameter_named_like_local' => '{ row?: { z: number; n: number[] }; m?: { a: number; b: number }; late?: { a: number } }',
+        'arrow_capturing_local' => '{ row?: unknown; m?: { a: number; b: number }; late?: { a: number } }',
+    ])->and(exitingBlockReadSent(true))->toMatchArray([
+        'arrow_parameter_named_like_local' => ['row' => ['z' => 0, 'n' => [2, 4]], 'm' => ['a' => 1, 'b' => 2]],
+        'closure_parameter_named_like_local' => ['row' => ['z' => 0, 'n' => [2, 4]], 'm' => ['a' => 1, 'b' => 2]],
+        'arrow_capturing_local' => ['row' => ['z' => 0, 'n' => [2, 4]], 'm' => ['a' => 1, 'b' => 2]],
+    ]);
+});
+
+// The block replaces `a` with a value of no known type, so `unknown` is its true type there (ratified for B5).
+test('a key a block that always exits overwrites with an untyped value reads unknown there', function () {
+    expect(exitingBlockReadMembers())->toMatchArray([
+        'untyped_overwrite' => '{ early?: { a: unknown }; late?: { a: number } }',
+        'untyped_overwrite_beside' => '{ early?: { a: unknown; z: string }; late?: { a: number; z: string } }',
+    ])->and(exitingBlockReadSent(true))->toMatchArray([
+        'untyped_overwrite' => ['early' => ['a' => null]],
+        'untyped_overwrite_beside' => ['early' => ['a' => null, 'z' => 'q']],
+    ])->and(exitingBlockReadSent(false))->toMatchArray([
+        'untyped_overwrite' => ['late' => ['a' => 1]],
+        'untyped_overwrite_beside' => ['late' => ['a' => 1, 'z' => 'q']],
+    ]);
 });
 
 // The join binds the read of `$m` to parent::toArray(), which a value read cannot type, so the walk reads that write.
@@ -1210,4 +1580,120 @@ test('a ??= or a write reading the variable itself publishes what Laravel sends'
             [['q' => 'w'], ['meta' => ['id' => 9, 'q' => 'w', 'v' => 'w'], 'rep' => ['x' => 9, 'y' => 'php']]],
         ],
     ],
+]);
+
+test('a compound write or an increment of a key the walk holds publishes what the operator leaves it', function (string $body, string $members) {
+    AnalysisWarnings::reset();
+
+    expect(walkedMembers($body))->toBe($members)
+        ->and(AnalysisWarnings::all())->toBe([]);
+})->with([
+    'a .= of a number (C02)' => ['$d = ["a" => 1]; $d["k"] = 0; $d["k"] .= "x";', 'a: number; k: string'],
+    'a ++ of null (C08)' => ['$d = ["a" => 1]; $d["k"] = null; $d["k"]++;', 'a: number; k: number'],
+    'a pre-increment of null' => ['$d = []; $d["k"] = null; ++$d["k"];', 'k: number'],
+    'a ++ of a number' => ['$d = []; $d["k"] = 0; $d["k"]++;', 'k: number'],
+    'a -- of null, which PHP leaves null' => ['$d = []; $d["k"] = null; $d["k"]--;', 'k: null'],
+    'a -- of a number or null' => ['$d = []; $d["k"] = $x ? 2 : null; --$d["k"];', 'k: number | null'],
+    'a ++ of a boolean, which PHP leaves as it is' => ['$d = []; $d["k"] = true; $d["k"]++;', 'k: boolean'],
+    'a ++ of a string, which PHP may step to a number (G1s)' => ['$d = ["a" => 1]; $d["k"] = "a"; $d["k"]++;', 'a: number; k: number | string'],
+    'a -- of a string, which PHP steps to a number or leaves as it is' => ['$d = []; $d["k"] = "a"; $d["k"]--;', 'k: number | string'],
+    'a ++ of a string or null' => ['$d = []; $d["k"] = $x ? "a" : null; ++$d["k"];', 'k: number | string'],
+    'a -- of a string or null, which PHP leaves null' => ['$d = []; $d["k"] = $x ? "a" : null; $d["k"]--;', 'k: number | string | null'],
+    'a ++ of a number or a string' => ['$d = []; $d["k"] = $x ? 0 : "a"; $d["k"]++;', 'k: number | string'],
+    'a -= of null' => ['$d = []; $d["k"] = null; $d["k"] -= 1;', 'k: number'],
+    'a += of a number to null' => ['$d = []; $d["k"] = null; $d["k"] += 1;', 'k: number'],
+    'a shift' => ['$d = []; $d["k"] = 1; $d["k"] <<= 2;', 'k: number'],
+    'a bitwise | of numbers' => ['$d = []; $d["k"] = 1; $d["k"] |= 2;', 'k: number'],
+    'a .= of a value no rule types' => ['$d = []; $d["k"] = $this->resource->nowhere; $d["k"] .= "x";', 'k: string'],
+    'a .= of a key its literal holds' => ['$d = ["a" => 1]; $d["a"] .= "x";', 'a: string'],
+    'a .= that reads the variable' => ['$d = ["a" => 1]; $d["k"] = 0; $d["k"] .= $d["a"];', 'a: number; k: string'],
+    'a += of an array to an object, as PHP\'s + lays it' => [
+        '$d = []; $d["k"] = ["x" => 1]; $d["k"] += ["x" => "no", "y" => 2];',
+        'k: { x: number; y: number }',
+    ],
+    'a .= in a branch' => ['$d = []; $d["k"] = 0; if ($x) { $d["k"] .= "x"; }', 'k: number | string'],
+    'a ++ in a loop that may not run' => ['$d = []; $d["k"] = null; foreach ($rows as $r) { $d["k"]++; }', 'k: number | null'],
+    'a ++ of a key a path leaves unset, read as null' => ['$d = []; if ($x) { $d["k"] = 2; } $d["k"]++;', 'k: number'],
+    'a ++ of a value no rule types, which it leaves unknown' => ['$d = []; $d["k"] = $this->resource->nowhere; $d["k"]++;', 'k: unknown'],
+]);
+
+test('a write the walk cannot read keeps the published type, with no warning', function (string $body, string $members) {
+    AnalysisWarnings::reset();
+
+    expect(walkedMembers($body, WalkReadsEveryResource::class))->toBe($members)
+        ->and(AnalysisWarnings::all())->toBe([]);
+})->with([
+    'a key write in a chain (E02)' => [
+        '$d = ["a" => 1]; $d["k"] = "z"; $d["m"] = $d["k"] = 5;',
+        'a: number; k: string; m: unknown',
+    ],
+    'a key write in a condition (E06)' => [
+        '$d = ["a" => 1]; $d["k"] = "z"; $x && ($d["k"] = 5);',
+        'a: number; k: string',
+    ],
+    'a ??= inside an expression' => ['$d = ["a" => 1]; $y = ($d["k"] ??= "z");', 'a: number'],
+    'a whole write in a condition' => ['$d = ["a" => 1]; $x && ($d = ["q" => 1]);', 'a: number'],
+    'a by-reference array_walk()' => [
+        '$d = ["a" => 1]; array_walk($d, function (&$v) { $v = "x"; });',
+        'a: number',
+    ],
+    'a reference a named callee keeps, before the last whole write (R07)' => [
+        '$this->bindRef($d); $d = ["a" => 1]; $d["k"] = "z"; $this->poke();',
+        'a: number; k: string',
+    ],
+    'an & item' => ['$d = ["a" => 1]; $refs = [&$d]; $refs[0]["a"] = "x";', 'a: number'],
+    'an =&' => ['$d = ["a" => 1]; $r = &$d; $r["a"] = "x";', 'a: number'],
+    'a by-reference foreach writing a value a key does not admit' => [
+        '$d = ["a" => 1]; foreach ($d as &$v) { $v = "x"; } unset($v);',
+        'a: number',
+    ],
+    'a keyless item beside named keys (K13)' => ['$d = ["b" => 1, 7]; $d["k"] = "z";', 'b: number; k: string'],
+    'a computed key' => ['$d = ["b" => 1, $x => 5]; $d["k"] = "z";', 'b: number; k: string'],
+]);
+
+test('a write the published type already admits warns of nothing', function (string $body, string $members) {
+    AnalysisWarnings::reset();
+
+    expect(walkedMembers($body, WalkReadsEveryResource::class))->toBe($members)
+        ->and(AnalysisWarnings::all())->toBe([]);
+})->with([
+    'a key write in a condition of the type the key holds' => ['$d = []; $d["k"] = 1; $x && ($d["k"] = 5);', 'k: number'],
+    'a key write in a condition a later write replaces' => ['$d = []; $d["k"] = "z"; $x && ($d["k"] = 5); $d["k"] = "w";', 'k: string'],
+    'a key write in a condition a later whole write replaces' => ['$d = ["a" => 1]; $x && ($d["k"] = 5); $d = ["b" => 2];', 'b: number'],
+    'a key write in a condition of a key typed unknown' => [
+        '$d = []; $d["k"] = $this->resource->nowhere; $x && ($d["k"] = 5);',
+        'k: unknown',
+    ],
+    'a key-keeping sort' => ['$d = ["a" => 1]; ksort($d);', 'a: number'],
+    'an array_walk() whose callback takes no element by reference' => ['$d = ["a" => 1]; array_walk($d, function ($v) {});', 'a: number'],
+    'a callee taking it by value' => ['$d = ["a" => 1]; $this->peek($d);', 'a: number'],
+    'a by-reference foreach writing a value every key admits' => [
+        '$d = ["a" => 1, "k" => 2]; foreach ($d as &$v) { $v = $v + 1; } unset($v);',
+        'a: number; k: number',
+    ],
+    'a keyless merge call' => ['$d = ["b" => 1, $this->merge(["m" => 1])];', 'b: number; m: number'],
+    'a list' => ['$d = [1, 2];', ''],
+    'a destructuring of a walk naming no key' => ['[$d] = [["a" => 1]];', ''],
+]);
+
+test('a seed whose literal holds an item its reader leaves out keeps its keys', function () {
+    AnalysisWarnings::reset();
+    $published = returnedVariableMembers(ReturnedSeedItemsResource::class);
+
+    expect($published)
+        ->toBe('merged: { b: number; n: number }; computed: { b: number; n: number }; read: { b: number; m: number; n: number }')
+        ->and(AnalysisWarnings::all())->toBe([]);
+});
+
+// A switch case, a try or a catch, or the statements past an early return, may be skipped on a path the walk reads.
+test('a compound write the walk reads in sequence publishes the operator\'s result beside the value held', function (string $body, string $members) {
+    expect(walkedMembers($body))->toBe($members);
+})->with([
+    'a .= in a switch case (F01)' => ['$d = ["a" => 1]; $d["k"] = 0; switch ($x) { case "x": $d["k"] .= "x"; break; }', 'a: number; k: number | string'],
+    'a ++ of null in a switch case (F03)' => ['$d = ["a" => 1]; $d["k"] = null; switch ($x) { case "x": $d["k"]++; break; }', 'a: number; k: number | null'],
+    'a ++ of a string in a switch case' => ['$d = []; $d["k"] = "a"; switch ($x) { case "x": $d["k"]++; break; }', 'k: string | number'],
+    'a .= in a try body (F05)' => ['$d = []; $d["k"] = 0; try { $d["k"] .= "x"; } catch (Exception $e) {}', 'k: number | string'],
+    'a ++ of null in a catch (F07)' => ['$d = []; $d["k"] = null; try { $y = 1; } catch (Exception $e) { $d["k"]++; }', 'k: number | null'],
+    'a ++ of null past an early return (F08)' => ['$d = []; $d["k"] = null; if ($x) { return $d; } $d["k"]++;', 'k: number | null'],
+    'a .= past an early return (Y10)' => ['$d = []; $d["k"] = 0; if ($x) { return $d; } $d["k"] .= "x";', 'k: number | string'],
 ]);

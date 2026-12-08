@@ -467,7 +467,8 @@ the call argument holding it. An untyped one binds nothing, since no call is rea
 (`ParameterBinder::elementBinding()`) reads the same declaration: a `@param` model binds where the element names none
 and gives way to any the element names, so one naming the element's model clears the guard as a native one does. A
 closure's native `self` and `parent` name the classes `relativeClass()` names, there and in that model, and mark the
-name in `relativeParameters`, so its receiver reads members as a spelled inline `@var`'s does.
+name in `relativeParameters`, so its receiver reads members as a spelled inline `@var`'s does. A by-reference
+parameter, a method's or a closure's, is marked in `referenceParameters`: a reference its caller holds may write it.
 `CollectsLocalVarBindings::seedBody()` then seeds the body's own bindings, ends and guards from one `VariableWrites`
 scan, in every body reader, a closure's included.
 
@@ -597,12 +598,19 @@ read takes only those branches' values, a local written once there included (`br
 callable (`HeldCallables::mayHold()`, a variable it cannot follow counted) leaves it unbound, since a returned Closure
 object reads apart. A member read leaves out a joined `null`, as it does a ternary's `null` arm, and a write naming no
 class beside a value that names one (`ReceiverClassResolver::fromGap()`), which warns where it publishes a type and no
-rule types the write. A write in a block that always exits reaches no read past it. Any other write leaves the name
-unbound until its next top-level `$x = …;`, and a name a reference can write through is never joined. A parameter takes
-the same walk from its own binding, for values only, and walks each block a statement holds too, so a read there past
-the block's own `$x = …;` takes that value: an `if` branch starts from what the name held before the statement, a loop
-body or a `switch` case also from every value the statement writes. Its own `$x = …;` replaces the value it binds, alone
-or beside a class, and a model's where the write is a typed value naming no class, so `$t = json_decode($t)` reads
+rule types the write. A write in a block that always exits reaches no read past it; inside that block, past the
+statement holding it, a key-built local's value read and render props walk first (`AnalysisScope::$walkFirstSpans`),
+and take the join's value only where the walk declines. A walk to a read in a block takes a base there, or a value
+naming it in any form (a key read, literal, `??`, ternary, `match`, cast or call) or through a local an earlier write
+spells from one, as a copy or a key written from it, only as the walk reads that local, declining with it, as for a
+local a call the engine cannot name or an `&` item may write first (`ReadsArrayBases::carriesUnreadBase()`). While a
+value walk is under way, any read of its local but the walk's own direct read, through an alias or inside another
+local's walk, cannot walk again, so a write reading it declines too. Any other write leaves the name unbound until its
+next top-level `$x = …;`, and a name a reference can write through is never joined. A parameter takes the same walk from
+its own binding, for values only, and walks each block a statement holds too, so a read there past the block's own `$x =
+…;` takes that value: an `if` branch starts from what the name held before the statement, a
+loop body or a `switch` case also from every value the statement writes. Its own `$x = …;` replaces the value it binds,
+alone or beside a class, and a model's where the write is a typed value naming no class, so `$t = json_decode($t)` reads
 `unknown` past it while a model's untyped write keeps the model (O11); any other class binding alone, or any other
 write, stops the walk, though in a block a write that leaves such a binding standing joins it, as past the block. An
 expression binding the receiver resolver names a class for, such as a relation read, holds that class beside its value.
@@ -680,12 +688,21 @@ These shapes stay unbound on purpose, so they resolve as `unknown` rather than a
 - **A local past a write the join cannot read**: a `foreach`, `unset($x)`, `.=` or a by-reference call other than a
   keeping one leaves it unbound until its next top-level `$x = …;`. A key write, such as `$data['k'] = …`,
   `unset($data['k'])` or `+=`, does too; a returned variable's walk reads one, and so does a value read of a local the
-  body assigns whole (`AnalysisScope::$keyBuiltLocals`), over the statements before the one holding the read, unless
-  that one writes it too. A local a reference can write through, made by `=&`, `use (&$x)`, `global`, `static` or
-  `foreach (… as &$x)`, stays unbound past every write. A member or key write on a local holding only models, such as
-  `$p->title = 'x'`, is no write of it, since Laravel stores the value in that model, where the scan shows the column
-  holds it (a constant, `.=`, `+=` or `++`) and no key write lands on a local that may be `null`. Neither is the key a
-  variable reads, `$k` in `$a[$k] = …`, nor a variable variable's write.
+  body assigns whole (`AnalysisScope::$keyBuiltLocals`), over the statements before the one holding the read, or, where
+  that one writes it too, over those on the read's path into it (`StatementBlocks::pathTo()`), which may leave it `[]`
+  (`| never[]`), unless the body writes it in a way the walk does not read (`VariableWrites::walkReadsEvery()`). Where
+  that walk holds `unknown`, a join may lay it beside another return's typed value, so such a read keeps its reading
+  only as a returned literal's keyed value no other return of its body names, or as a whole `return` whose walk holds
+  only the whole-body walk's keys, typed alike; a caller's join is not seen, and can keep the arm (#162). A render's
+  props keep a key whose whole value is `unknown` only where the component's other renders, as first read, type it
+  with more than a placeholder, beside which the render join leaves it out, or where no other render's first read
+  names it or a dotted key over or under it, so it stays `unknown` (`InertiaPageAnalyzer`); a declined block read's
+  warnings do not stand, a `+` render's second read declined on a later operand included. A local a reference can
+  write through, made by `=&`, `use (&$x)`, `global`, `static` or `foreach (… as &$x)`, stays unbound past every
+  write. A member or key write on a local holding only models, such as `$p->title = 'x'`, is no write of it, since
+  Laravel stores the value in that model, where the scan shows the column holds it (a constant, `.=`, `+=` or `++`) and
+  no key write lands on a local that may be `null`. Neither is the key a variable reads, `$k` in `$a[$k] = …`, nor a
+  variable variable's write.
 - **A first-class callable**, such as `->map(...)`: there is no closure body to bind a parameter into.
 - **A `map()` whose argument is no callable form**, such as a variable holding a closure: the same reason.
 - **A parameter past a write that names another class**: its binding ends there. A write whose value names no class,
@@ -931,8 +948,11 @@ A union arm the engine cannot type is left out, never widened to `unknown`, so `
 the gap instead with a return type, a `@return` docblock or `#[TsCasts]`. [Known gaps][gap-union-arm] records what users
 see. The exception is a key the method's own `@return` types: there the arm stays in the type as a
 [visible gap](#visible-gaps), which the docblock types in place, and only what the docblock leaves untyped is left out.
-Return-branch merges outside a spread helper or a merge call keep the strict rule, where one `unknown` branch makes the
-key `unknown`, as [ResourceAstAnalyzer § A spread helper drops an untypable branch][spread-branches] explains.
+A method's own returns, a page's renders, a helper's returns read as a value and a closure's returns drop an untyped
+branch too, and a value holding `unknown` one level down where a fully typed value covers it
+([§ Covered values](#covered-values)). A drop there that leaves only a placeholder, `null`, `never[]` or an object or
+list holding nothing else, keeps the key `unknown` and declines a helper's read, so a declaration still fills it, as
+[ResourceAstAnalyzer § A spread helper drops an untypable branch][spread-branches] explains.
 A list element is not a union arm, since every response carries it: an element no rule types makes the list `unknown[]`.
 An arm left out still makes the union optional when it can be a `MissingValue`. `ValueResult::unionResults()` leaves out
 an empty `[]`'s `never[]` beside a list or the empty tuple `[]`, since both already admit the empty array: `$rows ?? []`
@@ -950,9 +970,11 @@ a class, recorded once a read through it publishes a type), `ReceiverMemberReade
 `ReceiverMethodReturnResolver`'s read of each class (`binding-join` as well: the write of a `tagOnly` class that cannot
 answer), the walk's branch join (`walk-branch-join`, naming the last key write or array item the branch saw, never a
 sibling's, that it reads as `unknown`) and the join of a merge call's sides or a spread helper's returns
-(`merge-branch-join`, naming the same for each walked, literal or joined branch), and `ArrayUnion::plus()`'s join of a
-`+` or `+=` default (`plus-union`). `analyzeClosureUnion()` records because `unionResults()` receives only resolved
-results and cannot name the expression it drops. `CoalesceHandler`
+(`merge-branch-join`, naming the same for each walked, literal or joined branch), `ArrayUnion::plus()`'s join of a
+`+` or `+=` default (`plus-union`), the join of a method's own returns or a page's renders (`return-join`,
+`ReadsReturnedVariables::recordReturnJoinDrops()`) and the join of a helper's returns read as a value
+(`method-return`, `AstEngine::returnsValue()`). `analyzeClosureUnion()` records because `unionResults()` receives only
+resolved results and cannot name the expression it drops. `CoalesceHandler`
 strips its left operand's `null` with `TsTypeString::withoutNullArm()`, because `??` never returns that `null`, which
 the ternary union would keep. Under an Inertia reading a left with held-object flags is the exception: `??` returns a
 closure or prop object whole, so the `null` its call resolves to stays, and only a plain arm's `null` is replaced. In
@@ -968,15 +990,30 @@ left out: `$this->resource` read whole under its own `instanceof` proof, as the 
 leaves the ternary `unknown`.
 
 Recording is off until a test calls `start()`, but the count always runs. `AccessorBodyAnalyzer` and `VariableHandler`
-compare it around a read to tell a dropped arm's `null` from a literal one, `AnalysisMemo` replays it for a reused
-answer, and `VariantReader` declines a group whose arm reads grew it
-([Variants § Where a group declines](variants.md#where-a-group-declines)).
+compare it around a read to tell a dropped arm's `null` from a literal one, and `AnalysisMemo` replays it for a reused
+answer. Three narrower counts serve readers that decline on a drop. `droppedAlone()` leaves out each drop a typed union
+stands beside and warns of; `VariantReader` declines a group whose arm reads grew it
+([Variants § Where a group declines](variants.md#where-a-group-declines)). `droppedOutsideJoins()` leaves out each part
+one of the four joins left out beside a typed value; `ConditionableCallHandler`, `SubjectPropertyTypeResolver`'s
+closure-held write and the self-read of a walked local decline on the rest, keeping none of a declined read's warnings.
+`droppedUncovered()` leaves out each covered drop, which leaves out an `unknown` leaf, never a `null`, so a caster's
+undeclared `serialize()` keeps its `null` on the rest. `AnalysisMemo` replays each drop warning and audit entry a reused
+answer raised or held too, through logs `warningsSince()` and `auditSince()` read, so a read thrown away under
+`provisional()`, as `ValueResolver::resolveListLiteral()`'s read of a literal that is no list, an unread spread's read
+or the read that classifies a top-level spread no arm takes is, withdraws its warnings without silencing a later read
+that reuses its answers.
 
 Each site hands its union and each arm it left out, paired with its site, to `DroppedUnionArms::leftOut()`, which
-records each arm and adds one run-output warning per arm left out, naming its line and expression: where the drop leaves
-the union only `null` and/or `never[]`, of that placeholder, and beside a typed arm, that the published type may not
-admit every value the read sends. A union left `unknown` admits every value, so it warns of nothing. The three join
-sites call `leftOutOfJoin()` instead, which words a typed union's warning the same way. Every drop message names a walk
+records each arm and adds one run-output warning per arm left out, naming its line and expression: where the drop
+leaves the union only `null` and/or `never[]`, of that placeholder, and beside a typed arm, that the published type may
+not admit every value the read sends. A union left `unknown` admits every value, so it warns of nothing. The three join
+sites call `leftOutOfJoin()` instead, which words a typed union's warning the same way. An arm left out for a path
+inside it names that path ("leaves out `$m`, whose `k` could not be typed"), read down the arm's literal items to the
+innermost value standing for it, past a later spread that may write the key (`DroppedUnionArms::writingItem()`).
+`return-join` warns through `leftOutOfKeys()`: once per site and value, as
+`leftBeside()` does, naming every key the value leaves out ("whose `a` and `b` could not be typed"). In the gap mode
+each key's drop holds on a gap of its own and names only its own key, since a fill may withdraw it. Every drop message
+names a walk
 alias (`AnalysisScope::walkAlias()`) as the variable it stands for, so a local's key that defaults to itself, which the
 walk also reads under the alias, warns once; the audit keeps the alias. A read under the alias that drops an arm is
 thrown away for a read of the source, and raises no warning of its own (`replaceable()`); its count and audit entries
@@ -1000,13 +1037,42 @@ reading, and so the warning, as it is.
 
 `DroppedUnionArmsAuditTest` fails on a workbench arm missing from
 `tests/Unit/Ast/Fixtures/dropped-union-arms-baseline.php`, and on a baseline entry the corpus no longer drops. It also
-proves each recording site still fires. A `DroppedUnionArms::record()` call, or an `[$arm, '<site>']` pair an entry
-takes, or a `leftBeside()` call, whose site no baseline row names fails `a new recording site cannot go unpinned`, so a
-new site brings its own `UnionHonestyResource` key and row, or, where no workbench key reaches it, a class in
-`tests/Fixtures/DroppedArmsCorpus/`, which the audit reads beside the workbench. Apart from those rows, the baseline
-only shrinks: teach a rule to type the shape, then delete its entries. A recorded arm is a candidate known gap, not a
-proven loss, because `ClosureHandler` and `VariableHandler` fall back to a return-type annotation or to `null`. Read the
+proves each recording site still fires. A `DroppedUnionArms::record()` call, or an `[$arm, '<site>']` pair or
+`[$arm, '<site>', $path]` part an entry takes, or a `leftBeside()` call, whose site no baseline row names fails
+`a new recording site cannot go unpinned`, so a new site brings its own `UnionHonestyResource` key and row, or, where
+no workbench key reaches it, a class in `tests/Fixtures/DroppedArmsCorpus/`, which the audit reads beside the
+workbench. Apart from those rows, the baseline only shrinks: teach a rule to type the shape, then delete its entries. A
+recorded arm is a candidate known gap, not a proven loss, because `ClosureHandler` and `VariableHandler` fall back to a
+return-type annotation or to `null`. Read the
 published property before you call an entry a bug.
+
+### Covered values
+
+`ShadowedArms::of()` finds each value of a join that holds `unknown` below its top level where it is covered: every arm
+of it is either an arm of a value holding no `unknown`, or one an arm of such a value admits and reaches each `unknown`
+path of. Admission is structural, as tsc assigns with `unknown` read as `never`: a union arm by arm, a list by its
+element, an object key by key, where the covering arm requires no key the other lacks, names every key the other names,
+and keeps a key the other makes optional optional unless its value is `unknown` alone; any other type only where both
+spell it alike. So only an `unknown` leaf narrows, and the covering arm is never dropped in its place, which could lose
+a key only the other sends. An empty list's `never` element reaches no path, so `never[]` covers no list, and a leaf
+that is a placeholder reaches none either: `null`, `never[]`, or an object or list holding nothing else at any depth
+(`ShadowedArms::isPlaceholder()`) says nothing of the value there.
+
+A covered value that a value staying in the join admits whole stays, since dropping it would leave out nothing and its
+warning would name a value still published. The same walk reads that, with the staying value's `unknown` admitting
+anything, a key only the covered value names no bar, and a `Record<string, V>` or a string index signature admitting
+an object whose every member `V` admits. It reads only object literals, lists, parentheses and unions; any other type
+naming `unknown`, an index signature, a gap or the open marker keeps the value. `ShapeJoin` drops one for a named key's
+own values under `JoinOptions::$dropsArmsAt`, which reads no unalike fill as untyped, `AstEngine::returnsValue()` drops
+one among a helper's returns, and `analyzeClosureUnion()` among a closure's under `$dropsCovered`. None drops where its
+values hold two classes that print one name (`ClassIdentity::spellsTwoClassesAlike()`), whose text reads as one class.
+
+Under an outer declaration (`AnalysisMemo::readsUnderDeclaration()`: a local's `@var`, a closure's `@return`, or a key
+`AnalysisScope::declaresKey()` names, whatever the gap gate's switch says) none of the four joins drops, and a helper
+whose returns hold `unknown` declines, as before the joins dropped: the declaration fills the `unknown`. A helper whose
+keys land at the frame's level, spread or returned whole, takes the frame's declared keys beside its own; a value's own
+keys, a nested literal's in that helper included, are a level of their own that no declared key reaches. Under a
+declaration `VariantReader` declines a group on any drop, so a nested split literal stays flat for it to fill.
 
 ### Visible gaps
 
@@ -1178,7 +1244,7 @@ Each consumer enters the engine at the point that fits its subject:
 | --- | --- | --- |
 | `ResourceTransformer` | `ResourceAstAnalyzer::analyze()` on the resource profile | A resource's `toArray()` is that profile's own subject |
 | `BroadcastEventTransformer` | `analyzeMethod($event, 'broadcastWith')`, else `analyzePublicProperties()`, and `ReturnLiteralReader` for `broadcastAs()` | `hasMethod()` counts an inherited or trait `broadcastWith()`, as Laravel does |
-| `InertiaPageAnalyzer` | The Inertia profile over `bindingsFor()`'s scope, a props local read as the literals its read sees or walked from its writes before the render call (`variableAnalysis()`), and `analyzeMethod()` only for props delegated whole to a collaborator, which assumes its runtime class unless that class is final | Page props are expressions in an action, not a method's return; the container may inject a subclass |
+| `InertiaPageAnalyzer` | The Inertia profile over `bindingsFor()`'s scope, a props local read as the literals its read sees or walked from its writes before the render call (`variableAnalysis()`) or inside the block that writes it (`walkedFirstAnalysis()`), and `analyzeMethod()` only for props delegated whole to a collaborator, which assumes its runtime class unless that class is final | Page props are expressions in an action, not a method's return; the container may inject a subclass |
 | `InertiaSharedDataAnalyzer` | `analyzeMethod($middleware, 'share')` and `AnalysisImports::build()` | It rewrites channels before importing |
 | `ModelMetadataAnalyzer` | `bindingsFor()` on the provider's `provide()`, then `ResourceAstAnalyzer` on the non-resource profile | It locates `provide()` itself, and the analyzer reads the scope `bindingsFor()` seeded as it is. See [Model metadata][metadata-consumer]. |
 | `AccessorBodyAnalyzer` | `analyzeModelClosure()` on `forModelClosures()` | The model is the subject, so a trait's accessor reads `$this` as the model using it |

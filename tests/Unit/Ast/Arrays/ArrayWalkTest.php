@@ -294,6 +294,127 @@ it('joins exclusive bodies, the keys held before them one more branch where none
         ->and($recorded)->toBe([['a', 'b'], 2, 2]);
 });
 
+// Each key is optional past the join, so only the proof the join keeps says the walk is never empty.
+it('proves it holds a key past a join of bodies that each hold one, until an unset(), a whole write or a loosening', function (?Closure $after, bool $proven) {
+    $walk = arrayWalk();
+    $bodies = [clone $walk, clone $walk];
+    $bodies[0]->write('a', ['type' => 'number', 'optional' => false], false);
+    $bodies[1]->write('b', ['type' => 'number', 'optional' => false], false);
+    $walk->branches($bodies, false, static function (): void {});
+    $after?->__invoke($walk);
+
+    expect($walk->shape()->nonEmpty()->yes())->toBe($proven);
+})->with([
+    'the join' => [null, true],
+    'a key write' => [static fn (ArrayWalk $walk) => $walk->write('c', ['type' => 'number', 'optional' => false], true), true],
+    'an unset()' => [static fn (ArrayWalk $walk) => $walk->unset('z', true), false],
+    'a whole write' => [static fn (ArrayWalk $walk) => $walk->assign(ArrayShapes::ofAnalysis(new MethodAnalysis), true, new Array_), false],
+    'a loosening' => [static fn (ArrayWalk $walk) => $walk->loosen(null), false],
+]);
+
+it('proves no key past a join where a body may hold none', function () {
+    $walk = arrayWalk();
+    $body = clone $walk;
+    $body->write('a', ['type' => 'number', 'optional' => false], false);
+    $walk->branches([$body], true, static function (): void {});
+
+    expect($walk->shape()->nonEmpty()->yes())->toBeFalse();
+});
+
+// PHPStan reads `$d = []; if ($c) { $d['k'] = 1; }` as `array{}|array{k: 1}`, and a later `$d['y'] = 2` or `+=` as
+// `array{k?: 1, y: 2}`: each write fills the empty path, so only a body that writes nothing keeps it.
+it('keeps the empty path a join beside `[]` leaves until a write fills it', function (?Closure $after, array $keys, array $present) {
+    $walk = arrayWalk();
+    $body = clone $walk;
+    $body->write('k', ['type' => 'number', 'optional' => false], false);
+    $walk->branches([$body], true, static function (): void {});
+    $after?->__invoke($walk);
+
+    expect(walkedKeys($walk))->toBe($keys)
+        ->and($walk->shape()->presentUnlessEmpty)->toBe($present);
+})->with([
+    'the join' => [null, ['?k' => 'number'], ['k']],
+    'a key write' => [
+        static fn (ArrayWalk $walk) => $walk->write('y', ['type' => 'number', 'optional' => false], false),
+        ['?k' => 'number', 'y' => 'number'],
+        [],
+    ],
+    'a +=' => [
+        static fn (ArrayWalk $walk) => $walk->plus(
+            ArrayShapes::ofAnalysis(walkAnalysis(['y' => 'number'])), false, new Array_,
+        ),
+        ['?k' => 'number', 'y' => 'number'],
+        [],
+    ],
+    'a ??=' => [
+        static fn (ArrayWalk $walk) => $walk->coalesce(
+            'k', static fn (): array => ['type' => 'string', 'optional' => false], false,
+        ),
+        ['k' => 'number | string'],
+        [],
+    ],
+    'an unset()' => [static fn (ArrayWalk $walk) => $walk->unset('z', false), ['?k' => 'number'], []],
+    'an unset() naming no key' => [static fn (ArrayWalk $walk) => $walk->unset(null, false), ['?k' => 'number'], []],
+    'a whole write' => [
+        static fn (ArrayWalk $walk) => $walk->assign(
+            ArrayShapes::ofAnalysis(walkAnalysis(['k' => 'number'])), true, new Array_,
+        ),
+        ['?k' => 'number'],
+        [],
+    ],
+    'a loosening' => [static fn (ArrayWalk $walk) => $walk->loosen(null), ['?k' => 'number'], []],
+    'a part it holds unread' => [static fn (ArrayWalk $walk) => $walk->holdOpaque(walkPart()), ['?k' => 'number'], []],
+    'a body that repeats, as a `do` body does' => [static fn (ArrayWalk $walk) => $walk->repeated(), ['?k' => 'number'], []],
+    'a body writing nothing' => [
+        static fn (ArrayWalk $walk) => $walk->branches([clone $walk], true, static function (): void {}),
+        ['?k' => 'number'],
+        ['k'],
+    ],
+    'a body that may stop before its writes' => [
+        static function (ArrayWalk $walk): void {
+            $body = clone $walk;
+            $body->write('k', ['type' => 'number', 'optional' => false], false);
+            $walk->branches([$body], true, static function (): void {}, mayLeaveEarly: true);
+        },
+        ['?k' => 'number'],
+        [],
+    ],
+]);
+
+// A loop body is walked once, from the keys held before the loop, so a later pass may enter it holding a key its own
+// `[]` path never had: past a loop, only a key the body sends on every path is named.
+it('names past a loop only the keys its body sends on every path', function (bool $always, array $present) {
+    $walk = arrayWalk();
+    $body = clone $walk;
+    $inner = clone $body;
+    $inner->write('k', ['type' => 'number', 'optional' => false], false);
+    $body->branches([$inner], true, static function (): void {});
+
+    if ($always) {
+        $body->write('j', ['type' => 'number', 'optional' => false], false);
+    }
+
+    $walk->branches([$body], true, static function (): void {}, repeats: true);
+
+    expect($walk->shape()->presentUnlessEmpty)->toBe($present);
+})->with([
+    'a key the body names unless it is empty' => [false, []],
+    'a key the body always writes' => [true, ['j']],
+]);
+
+it('keeps a key named before a loop whose body always writes it', function () {
+    $walk = arrayWalk();
+    $branch = clone $walk;
+    $branch->write('k', ['type' => 'number', 'optional' => false], false);
+    $walk->branches([$branch], true, static function (): void {});
+    $body = clone $walk;
+    $body->write('k', ['type' => 'string', 'optional' => false], false);
+    $walk->branches([$body], true, static function (): void {}, repeats: true);
+
+    expect(walkedKeys($walk))->toBe(['?k' => 'number | string'])
+        ->and($walk->shape()->presentUnlessEmpty)->toBe(['k']);
+});
+
 it('records the value a join leaves out, naming the body\'s untyped write', function () {
     $walk = arrayWalk();
     $typed = clone $walk;

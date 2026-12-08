@@ -97,6 +97,7 @@ trait CollectsLocalVarBindings
                 $scope->varDocBindings[$name],
                 $scope->byReferenceForms[$name],
                 $scope->keyBuiltLocals[$name],
+                $scope->walkFirstSpans[$name],
             );
 
             // An outer block local's span may cover this body, as a closure in that block. A bound name's gap holds the
@@ -128,9 +129,10 @@ trait CollectsLocalVarBindings
         // After the locals: keepsBinding() reads the `@var` spans they record.
         $ended = $this->endBindingsAtWrites($stmts, $scope, $writes, $exitingBlock);
         $parameters = $closure === null ? [] : $this->parameterNames($closure);
+        // Before the join, which has a key-built local's reads past its write in a block that always exits walk first;
+        // elsewhere a read the join binds takes that value, and only the reads it leaves unbound walk the key writes.
+        $this->collectKeyBuiltLocals($stmts, $scope, $binding, $exitingBlock);
         $this->bindJoinedLocals($stmts, $scope, $binding, $ended, $parameters, $exitingBlock);
-        // After the join: a read it binds takes that value, and only the reads it leaves unbound walk the key writes.
-        $this->collectKeyBuiltLocals($stmts, $scope, $binding);
         // A call that keeps a value leaves it an array or a number, so it ends no guard's class or non-null proof; a
         // member write may null a member a guard proves.
         $this->collectInstanceofGuards($stmts, $scope, $replacing);
@@ -262,25 +264,51 @@ trait CollectsLocalVarBindings
     }
 
     /**
-     * Record each local the body assigns whole and builds through a key, an unset() of one or `+=`, with the body's
-     * statements, for a read no join binds to walk the writes before it. A name a binding holds, or a reference can
-     * write through, is left out.
+     * Record each local the body assigns whole and builds by key, unset() or `+=`, or assigns literals only, the first
+     * at its top level, then writes whole or by reference in a block that always exits, for a read no join binds to
+     * walk. A name a binding holds, or a reference can write through, is left out.
      *
      * @param  array<Node\Stmt>  $stmts
      * @param  NamedWrites  $writes  the body's writes that replace a variable
+     * @param  ExitingBlockLookup|null  $exitingBlock  the body's lookup, when the caller has made one
      */
-    protected function collectKeyBuiltLocals(array $stmts, AnalysisScope $scope, array $writes): void
-    {
+    protected function collectKeyBuiltLocals(
+        array $stmts,
+        AnalysisScope $scope,
+        array $writes,
+        ?Closure $exitingBlock = null,
+    ): void {
         $assigned = [];
         $keyed = [];
         $referenced = [];
+        $literal = [];
+        $topLevel = [];
+        $exiting = [];
 
         foreach ($writes as [$name, $node, $target, $kind]) {
             if ($kind->makesReference()) {
                 $referenced[$name] = true;
             } elseif ($kind === VariableWrite::Replaces) {
                 $assigned[$name] = true;
+                $literal[$name] = ($literal[$name] ?? true) && $node instanceof Assign && $node->expr instanceof Array_;
             } elseif ($target instanceof ArrayDimFetch || $node instanceof AssignOp\Plus) {
+                $keyed[$name] = true;
+            }
+
+            $offset = $node->getStartFilePos();
+
+            if ($kind === VariableWrite::Replaces && $this->isStatementOf($stmts, $node)) {
+                $topLevel[$name] = min($topLevel[$name] ?? PHP_INT_MAX, $offset);
+            } elseif (($kind === VariableWrite::Replaces || $kind === VariableWrite::ByReference)
+                && $exitingBlock !== null && $exitingBlock($node) !== null
+            ) {
+                $exiting[$name] = min($exiting[$name] ?? PHP_INT_MAX, $offset);
+            }
+        }
+
+        // Before its first top-level write a local may be unset, which the walk would read as `[]`.
+        foreach ($exiting as $name => $offset) {
+            if (($literal[$name] ?? false) && ($topLevel[$name] ?? PHP_INT_MAX) < $offset) {
                 $keyed[$name] = true;
             }
         }
@@ -941,6 +969,7 @@ trait CollectsLocalVarBindings
             }
 
             if ($own === []) {
+                $this->walkPastExitingWrites($scope, $name, $held, $exitingBlock, $state);
                 $this->joinBlocks($name, $stmt, $held, $exitingBlock, $writes, $ender, $state, $state, $scope);
 
                 continue;
@@ -971,6 +1000,47 @@ trait CollectsLocalVarBindings
         }
 
         return $state;
+    }
+
+    /**
+     * Record where a key-built local's reads walk first past a statement whose writes of it all lie in blocks that
+     * always exit: from the first such block's statement holding a write to the end of the last such block, where the
+     * joined gap's values miss those writes. A parameter's walk records none.
+     *
+     * @param  NamedWrites  $held  the statement's writes of the name
+     * @param  ExitingBlockLookup  $exitingBlock
+     * @param  JoinedState  $state
+     */
+    private function walkPastExitingWrites(
+        AnalysisScope $scope,
+        string $name,
+        array $held,
+        Closure $exitingBlock,
+        array $state,
+    ): void {
+        if ($state[3] !== null || ! isset($scope->keyBuiltLocals[$name])) {
+            return;
+        }
+
+        $span = null;
+
+        foreach ($held as [, $node]) {
+            $block = $exitingBlock($node);
+            $holder = $block === null
+                ? null
+                : array_find($block, fn (Node\Stmt $stmt): bool => StatementBlocks::encloses($stmt, $node));
+
+            if ($block !== null && $holder !== null) {
+                $span = [
+                    min($span[0] ?? PHP_INT_MAX, $holder->getStartFilePos() - 1),
+                    max($span[1] ?? PHP_INT_MIN, $block[array_key_last($block)]->getEndFilePos()),
+                ];
+            }
+        }
+
+        if ($span !== null) {
+            $scope->walkFirstSpans[$name][] = $span;
+        }
     }
 
     /**

@@ -12,14 +12,17 @@ use AbeTwoThree\LaravelTsPublish\Support\AnalysisWarnings;
 use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\VisibleGaps;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\GapModeKeysResource;
 use PhpParser\Node\Arg;
+use PhpParser\Node\ArrayItem;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\ArrayDimFetch;
 use PhpParser\Node\Expr\FuncCall;
 use PhpParser\Node\Expr\MethodCall;
 use PhpParser\Node\Expr\Variable;
 use PhpParser\Node\Name;
+use PhpParser\Node\Scalar\Int_;
 use PhpParser\Node\Scalar\String_;
 use PhpParser\NodeFinder;
+use PhpParser\PrettyPrinter\Standard;
 
 /**
  * A scope analysing stdClass, the subject every warning below names.
@@ -63,6 +66,19 @@ function droppedArmLeftOutMessage(string $arm): string
 {
     return "The value on line 7 leaves out `{$arm}`, which could not be typed, so its published type may not admit every "
         .'value it sends. Give what it reads a return type or a `@return` docblock.';
+}
+
+/**
+ * The run-output message for an arm on line 7 a join left out beside typed ones for paths inside it.
+ */
+function droppedArmPartLeftOutMessage(string $arm, string ...$paths): string
+{
+    $named = array_map(static fn (string $path): string => "`{$path}`", $paths);
+    $last = array_pop($named);
+    $named = $named === [] ? $last : implode(', ', $named).' and '.$last;
+
+    return "The value on line 7 leaves out `{$arm}`, whose {$named} could not be typed, so its published type may not admit "
+        .'every value it sends. Give what it reads a return type or a `@return` docblock.';
 }
 
 /**
@@ -247,6 +263,198 @@ test('a warning names a walk alias as the variable it reads, so the walk\'s read
         droppedArmLeftBesideMessage('$d', 'k'),
         droppedArmLeftOutMessage("cache('\$@o')"),
     ])->and(AnalysisScope::isWalkAlias($alias->var))->toBeTrue();
+});
+
+test('leftOut() names the path inside an arm it left out for one, read down the arm\'s literal items', function () {
+    $scope = droppedArmsScope();
+    $inner = droppedArm('m');
+    $literal = new Expr\Array_([new ArrayItem(new Expr\Array_([new ArrayItem($inner, new String_('k'))]), new String_('row'))], ['startLine' => 7]);
+
+    DroppedUnionArms::leftOut(droppedArmsUnion('{ a: number }'), [[droppedArm('row'), 'method-return', ['k']]], $scope);
+    DroppedUnionArms::leftOut(droppedArmsUnion('{ row: number }'), [[$literal, 'closure-union', ['row', 'k']]], $scope);
+    DroppedUnionArms::leftOut(droppedArmsUnion('{ row: number }[]'), [[droppedArm('rows'), 'closure-union', [null, 'row']]], $scope);
+    DroppedUnionArms::leftOut(droppedArmsUnion('null'), [[droppedArm('n'), 'method-return', ['k']]], $scope);
+
+    expect(droppedArmsRunMessages())->toBe([
+        droppedArmPartLeftOutMessage('$row', 'k'),
+        droppedArmLeftOutMessage('$m'),
+        droppedArmPartLeftOutMessage('$rows', '[].row'),
+        'The value on line 7 publishes `null`, as if it were always null, because `$n`, whose `k` could not be typed, was '
+            .'left out of its union. Give what it reads a return type or a `@return` docblock.',
+    ]);
+});
+
+// A spread after the last key writing it may write over it: a literal one is read through, and one no literal spells is
+// named in place of a value no rule leaves untyped, which could not be the one dropped.
+test('writingItem() names the item a drop holds for a key, past the spreads after it', function (string $literal, ?string $named) {
+    $array = new NodeFinder()->findFirstInstanceOf(new AstParser()->parseSource("<?php {$literal};"), Expr\Array_::class);
+    $key = static fn (Expr $key): ?string => $key instanceof String_ ? $key->value : null;
+    $item = $array instanceof Expr\Array_ ? DroppedUnionArms::writingItem($array, 'k', $key) : null;
+
+    expect($item === null ? null : new Standard()->prettyPrintExpr($item->value))->toBe($named);
+})->with([
+    'the last key' => ["['k' => \$a, 'k' => \$b]", '$b'],
+    'a literal spread' => ["['k' => 1, ...['k' => \$a]]", '$a'],
+    'a spread after a typed value' => ["['k' => 1, ...\$this->more()]", '$this->more()'],
+    'a spread after a value it may not type' => ["['k' => \$a, ...\$this->more()]", '$a'],
+    'two spreads after a typed value' => ["['k' => 1, ...\$this->more(), ...\$this->rest()]", null],
+    'a merge call after it' => ["['k' => 1, \$this->merge(\$a)]", '1'],
+    'no key' => ['[...$this->more()]', null],
+]);
+
+// A spread appends each item PHP stores under an int key, so only a spread's string keys write over an earlier item.
+test('writingItem() reads no int key of a literal spread as a write over the key', function () {
+    $array = new NodeFinder()->findFirstInstanceOf(
+        new AstParser()->parseSource("<?php [42 => \$a, ...[42 => \$b], ...['42' => \$c], 'k' => 1, ...['k' => \$d]];"),
+        Expr\Array_::class,
+    );
+    $key = static fn (Expr $key): ?string => $key instanceof String_ || $key instanceof Int_
+        ? (string) $key->value
+        : null;
+    $named = static function (string $name) use ($array, $key): ?string {
+        $item = $array instanceof Expr\Array_ ? DroppedUnionArms::writingItem($array, $name, $key) : null;
+
+        return $item === null ? null : new Standard()->prettyPrintExpr($item->value);
+    };
+
+    expect($named('42'))->toBe('$a')
+        ->and($named('k'))->toBe('$d');
+});
+
+test('leftOutOfKey() records and counts each value under its site, and warns once per site and value, whatever the key', function (bool $shows) {
+    [$at, $other] = [droppedArm('m'), droppedArm('n')];
+    $scope = droppedArmsScope();
+    $dropped = DroppedUnionArms::dropped();
+    DroppedUnionArms::start();
+
+    try {
+        $types = inGapMode($shows, fn (): array => [
+            DroppedUnionArms::leftOutOfKey(droppedArmsUnion('number'), [[$at, 'return-join', ['k']]], $scope, 'k')['type'],
+            DroppedUnionArms::leftOutOfKey(droppedArmsUnion('number'), [[$at, 'return-join', ['z']]], $scope, 'z')['type'],
+            DroppedUnionArms::leftOutOfKey(droppedArmsUnion('number'), [[$other, 'return-join', []]], $scope, 'n')['type'],
+        ]);
+    } finally {
+        $audit = DroppedUnionArms::stop();
+    }
+
+    DroppedUnionArms::stripped(array_merge(...array_map(VisibleGaps::ids(...), $types)));
+
+    expect(DroppedUnionArms::dropped())->toBe($dropped + 3)
+        ->and(array_column($audit, 'site'))->toBe(['return-join', 'return-join'])
+        ->and(array_map(fn (string $type): int => count(VisibleGaps::ids($type)), $types))->toBe($shows ? [1, 1, 1] : [0, 0, 0])
+        ->and($shows ? count(array_unique(array_merge(...array_map(VisibleGaps::ids(...), $types)))) : 3)->toBe(3)
+        ->and(droppedArmsRunMessages())->toBe([droppedArmPartLeftOutMessage('$m', 'k'), droppedArmLeftOutMessage('$n')]);
+})->with('gap modes');
+
+test('leftOutOfKey() leaves a gap per key at one value, so a merge that fills one key leaves the other warned of', function () {
+    $at = droppedArm('m');
+    $scope = droppedArmsScope();
+    [$first, $second] = resolve(AnalysisMemo::class)->showingGaps(fn (): array => [
+        DroppedUnionArms::leftOutOfKey(droppedArmsUnion('number'), [[$at, 'return-join', ['a']]], $scope, 'a')['type'],
+        DroppedUnionArms::leftOutOfKey(droppedArmsUnion('number'), [[$at, 'return-join', ['b']]], $scope, 'b')['type'],
+    ]);
+    DroppedUnionArms::filled(VisibleGaps::ids($first));
+    DroppedUnionArms::stripped(VisibleGaps::ids($second));
+
+    expect(VisibleGaps::ids($first))->not->toBe(VisibleGaps::ids($second))
+        ->and(droppedArmsRunMessages())->toBe([droppedArmPartLeftOutMessage('$m', 'b')]);
+});
+
+// One value left out under several keys warns once, naming each; in the gap mode a fill may withdraw one key's part,
+// so each key names its own and the one left warned of names only itself.
+test('leftOutOfKeys() warns once per value naming every key it leaves out, and in the gap mode each key alone', function (bool $shows) {
+    [$at, $other] = [droppedArm('m'), droppedArm('n')];
+    $scope = droppedArmsScope();
+    $joined = inGapMode($shows, fn (): array => DroppedUnionArms::leftOutOfKeys([
+        'a' => [droppedArmsUnion('number'), [[$at, 'return-join', ['a']]]],
+        'b' => [droppedArmsUnion('number'), [[$at, 'return-join', ['b']]]],
+        'c' => [droppedArmsUnion('string'), [[$at, 'return-join', ['c', 'k']]]],
+        'n' => [droppedArmsUnion('number'), [[$other, 'return-join', []]]],
+    ], $scope));
+    $ids = array_map(static fn (array $value): array => VisibleGaps::ids($value['type']), $joined);
+    DroppedUnionArms::filled($ids['a']);
+    DroppedUnionArms::stripped(array_merge($ids['b'], $ids['c'], $ids['n']));
+
+    expect(array_keys($joined))->toBe(['a', 'b', 'c', 'n'])
+        ->and(droppedArmsRunMessages())->toBe($shows
+            ? [droppedArmPartLeftOutMessage('$m', 'b'), droppedArmLeftOutMessage('$n')]
+            : [droppedArmPartLeftOutMessage('$m', 'a', 'b', 'c.k'), droppedArmLeftOutMessage('$n')]);
+})->with('gap modes');
+
+// A variant group declines on a drop with no typed arm beside it, not on one a typed union warns of.
+test('droppedAlone() counts every drop but one a typed union stands beside, and a thrown-away read keeps none', function () {
+    $scope = droppedArmsScope();
+    [$dropped, $alone] = [DroppedUnionArms::dropped(), DroppedUnionArms::droppedAlone()];
+
+    DroppedUnionArms::leftOut(droppedArmsUnion('string'), [[droppedArm('typed'), 'closure-union']], $scope);
+    DroppedUnionArms::leftOutOfKey(droppedArmsUnion('number'), [[droppedArm('key'), 'return-join', ['k']]], $scope, 'k');
+    $besideTyped = [DroppedUnionArms::dropped() - $dropped, DroppedUnionArms::droppedAlone() - $alone];
+
+    DroppedUnionArms::leftOut(droppedArmsUnion('null'), [[droppedArm('placeholder'), 'match-arm']], $scope);
+    DroppedUnionArms::leftOutOfJoin(droppedArmsUnion('never[]'), [[droppedArm('empty'), 'walk-branch-join']], $scope);
+    DroppedUnionArms::record(droppedArm('direct'), $scope, 'data-get-default');
+    $placeheld = [DroppedUnionArms::dropped() - $dropped, DroppedUnionArms::droppedAlone() - $alone];
+
+    DroppedUnionArms::provisional(
+        static fn (): array => DroppedUnionArms::leftOut(droppedArmsUnion('null'), [[droppedArm('gone'), 'match-arm']], $scope),
+        static fn (): bool => false,
+    );
+    DroppedUnionArms::replay(2, droppedAlone: 1);
+
+    expect($besideTyped)->toBe([2, 0])
+        ->and($placeheld)->toBe([5, 3])
+        ->and([DroppedUnionArms::dropped() - $dropped, DroppedUnionArms::droppedAlone() - $alone])->toBe([7, 4]);
+});
+
+// A caster's `null` reads past a covered drop, and a declining reader past a join's drop.
+test('droppedUncovered() and droppedOutsideJoins() leave out a join\'s covered and whole drops beside a typed value', function () {
+    $scope = droppedArmsScope();
+    $counts = static fn (): array => [DroppedUnionArms::droppedUncovered(), DroppedUnionArms::droppedOutsideJoins()];
+    $before = $counts();
+
+    DroppedUnionArms::leftOut(droppedArmsUnion('string'), [[droppedArm('covered'), 'method-return', ['k']]], $scope);
+    DroppedUnionArms::leftOut(droppedArmsUnion('string'), [[droppedArm('whole'), 'method-return', []]], $scope);
+    DroppedUnionArms::leftOutOfKey(droppedArmsUnion('number'), [[droppedArm('key'), 'return-join', ['k']]], $scope, 'k');
+    $joined = $counts();
+
+    DroppedUnionArms::leftOut(droppedArmsUnion('string'), [[droppedArm('typed'), 'closure-union']], $scope);
+    DroppedUnionArms::leftOut(droppedArmsUnion('null'), [[droppedArm('placeholder'), 'method-return', []]], $scope);
+    $outside = $counts();
+
+    DroppedUnionArms::provisional(
+        static fn (): array => DroppedUnionArms::leftOut(droppedArmsUnion('string'), [[droppedArm('gone'), 'method-return', ['k']]], $scope),
+        static fn (): bool => false,
+    );
+    DroppedUnionArms::replay(3, joined: ['atJoins' => 2, 'covered' => 1]);
+
+    expect([$joined[0] - $before[0], $joined[1] - $before[1]])->toBe([1, 0])
+        ->and([$outside[0] - $before[0], $outside[1] - $before[1]])->toBe([3, 2])
+        ->and([$counts()[0] - $before[0], $counts()[1] - $before[1]])->toBe([5, 3]);
+});
+
+// A variant group voids itself on a fill, and a reused answer adds back its audit entries.
+test('besideTypedGaps() names the gaps a strip reads as gone, filledAny() a fill of one, and replay() its audit', function () {
+    $scope = droppedArmsScope();
+    $union = resolve(AnalysisMemo::class)->showingGaps(
+        static fn (): array => DroppedUnionArms::leftOut(droppedArmsUnion('string'), [[droppedArm('drop'), 'closure-union']], $scope),
+    );
+    $ids = DroppedUnionArms::besideTypedGaps($union['type']);
+    $unfilled = DroppedUnionArms::filledAny($ids);
+    DroppedUnionArms::filled($ids);
+
+    DroppedUnionArms::start();
+    $mark = DroppedUnionArms::auditMark();
+    DroppedUnionArms::record(droppedArm('audited'), $scope, 'match-arm');
+    $audit = DroppedUnionArms::auditSince($mark);
+    DroppedUnionArms::replay(1, audit: $audit);
+    $replayed = DroppedUnionArms::auditSince($mark);
+    DroppedUnionArms::stop();
+
+    expect($ids)->toBe(VisibleGaps::ids($union['type']))->not->toBe([])
+        ->and(DroppedUnionArms::besideTypedGaps('string'))->toBe([])
+        ->and([$unfilled, DroppedUnionArms::filledAny($ids)])->toBe([false, true])
+        ->and(array_column($audit, 'expression'))->toBe(['$audited'])
+        ->and(array_column($replayed, 'expression'))->toBe(['$audited', '$audited']);
 });
 
 test('leftBeside() names the value alone where it is given no key', function () {

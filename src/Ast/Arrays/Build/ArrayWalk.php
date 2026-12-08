@@ -56,6 +56,9 @@ final class ArrayWalk
     /** @var list<OpaquePart> each part that brings keys the walk holds unread, in the order the walk met them */
     private array $opaque = [];
 
+    /** Whether a join of bodies that each held a key proves the walk holds one, until a write may leave one unsent. */
+    private bool $nonEmptyProof = false;
+
     /** The keys the walk holds and what it holds beside them; its opaque parts are kept apart, in $opaque. */
     private ArrayShape $held;
 
@@ -140,13 +143,21 @@ final class ArrayWalk
     }
 
     /**
-     * The keys the walk holds, as a shape naming the site of each part it holds unread.
+     * The keys the walk holds, as a shape naming the site of each part it holds unread, with any proof a join gave that
+     * it holds a key, and each key a join beside `[]` left sent wherever the walk holds one.
      */
     public function shape(): ArrayShape
     {
         $held = $this->held;
 
-        return new ArrayShape($held->entries, $held->extras, [...$held->opaque, ...$this->opaque], false, $held->wide);
+        return new ArrayShape(
+            $held->entries,
+            $held->extras,
+            [...$held->opaque, ...$this->opaque],
+            $this->nonEmptyProof,
+            $held->wide,
+            $held->presentUnlessEmpty,
+        );
     }
 
     /**
@@ -173,6 +184,8 @@ final class ArrayWalk
      */
     public function assign(ArrayShape $whole, bool $conditional, Expr $value): void
     {
+        $this->nonEmptyProof = false;
+
         if (! $conditional && ! self::spreadsVariable($value, $this->varName)) {
             $this->held = new ArrayShape;
             $this->opaque = [];
@@ -213,6 +226,8 @@ final class ArrayWalk
         }
 
         $this->noteUntyped($key, $result, $written);
+        // A signature key may be any held key, so a value that may be left unsent ends a join's proof.
+        $this->nonEmptyProof = $this->nonEmptyProof && ! $result['optional'];
         $this->held = ShapeWrites::signatureWritten($this->held, $key, ($this->arrayValue)($result));
     }
 
@@ -312,6 +327,14 @@ final class ArrayWalk
     }
 
     /**
+     * Forget the keys a join named as sent unless the walk is `[]`, read on a loop body's first pass only.
+     */
+    public function repeated(): void
+    {
+        $this->held = $this->held->withPresentUnlessEmpty([]);
+    }
+
+    /**
      * Hold the keys a part brings that no name the walk reads names, so the walk is not read completely.
      */
     public function holdOpaque(OpaquePart $part): void
@@ -326,6 +349,8 @@ final class ArrayWalk
      */
     public function unset(?string $key, bool $conditional): void
     {
+        $this->nonEmptyProof = false;
+
         if ($key === null) {
             $this->held = ShapeWrites::withFlags($this->held, readsCompletely: false);
 
@@ -353,6 +378,7 @@ final class ArrayWalk
      */
     public function loosen(?OpaquePart $brought): void
     {
+        $this->nonEmptyProof = false;
         $this->held = ShapeWrites::mapped($this->held, null, self::mayLose(...));
 
         foreach ($this->held->entries as $entry) {
@@ -365,17 +391,29 @@ final class ArrayWalk
     }
 
     /**
-     * Join the walks of exclusive bodies, each a copy of this walk that wrote one body, where one runs, or none where
-     * $mayRunNone, this walk's keys then one more branch leading each union. A key takes each body's own value, and
-     * $recordDrops records each value the join leaves out, beside each body's own untyped writes, and may retype a key.
+     * Join the walks of exclusive bodies, copies of this walk that each wrote one, where one runs or none ($mayRunNone,
+     * this walk's keys then leading each union). A key takes each body's value, a key in every branch proves one held,
+     * and $recordDrops records, and may retype, each value left out beside the bodies' own untyped writes.
      *
      * @param  non-empty-list<self<TAnalysis>>  $bodies
      * @param  Closure(TAnalysis, non-empty-list<TAnalysis>, list<list<UntypedKeyWrite>>): void  $recordDrops
+     * @param  bool  $mayLeaveEarly  whether a body may stop before its end, as at a `break`, so the join names no key
+     * @param  bool  $repeats  whether the bodies may run again, as a loop's do, so each body's named keys are dropped
      */
-    public function branches(array $bodies, bool $mayRunNone, Closure $recordDrops): void
-    {
+    public function branches(
+        array $bodies,
+        bool $mayRunNone,
+        Closure $recordDrops,
+        bool $mayLeaveEarly = false,
+        bool $repeats = false,
+    ): void {
         $walks = $mayRunNone ? [$this, ...$bodies] : $bodies;
-        $shapes = array_map(static fn (self $walk): ArrayShape => $walk->held, $walks);
+        $shapes = array_map(
+            fn (self $walk): ArrayShape => $repeats && $walk !== $this
+                ? $walk->held->withPresentUnlessEmpty([])
+                : $walk->held,
+            $walks,
+        );
         $added = [];
         $opaque = [];
 
@@ -395,13 +433,16 @@ final class ArrayWalk
         $paths = $this->pathsPast($shapes, array_map(static fn (self $walk): array => $walk->paths, $walks));
         $notes = array_map(static fn (self $walk): array => $walk->untyped, $walks);
         $branches = array_map(static fn (self $walk): MethodAnalysis => $walk->state(), $walks);
-        $this->held = $this->joined(
+        $proven = array_all($walks, static fn (self $walk): bool => $walk->shape()->nonEmpty()->yes());
+        $held = $this->joined(
             $shapes,
             static fn (MethodAnalysis $joined) => $recordDrops($joined, $branches, $notes),
         );
+        $this->held = $mayLeaveEarly ? $held->withPresentUnlessEmpty([]) : $held;
         $this->untyped = [...$this->untyped, ...$added];
         $this->paths = $paths;
         $this->opaque = $opaque;
+        $this->nonEmptyProof = $proven;
     }
 
     /**
@@ -477,21 +518,23 @@ final class ArrayWalk
 
     /**
      * Exclusive branches joined as a ternary's arms join: an untypable value drops out beside a typed one, and a lone
-     * `null` stays. The join is lowered for the observer and $recorded, which may retype a key, then read back.
+     * `null` stays. The join is lowered for the observer and $recorded, which may retype a key, then read back with
+     * the keys it sends wherever it is not `[]`, which no row holds.
      *
      * @param  non-empty-list<ArrayShape>  $branches
      * @param  (Closure(TAnalysis): void)|null  $recorded
      */
     private function joined(array $branches, ?Closure $recorded = null): ArrayShape
     {
-        $joined = $this->lowered(ShapeJoin::exclusive($branches, self::joinOptions()));
+        $shape = ShapeJoin::exclusive($branches, self::joinOptions());
+        $joined = $this->lowered($shape);
         resolve(ShapeObserver::class)->observed($joined);
 
         if ($recorded !== null) {
             $recorded($joined);
         }
 
-        return ArrayShapes::ofAnalysis($joined);
+        return ArrayShapes::ofAnalysis($joined)->withPresentUnlessEmpty($shape->presentUnlessEmpty);
     }
 
     /**
@@ -716,6 +759,8 @@ final class ArrayWalk
 
         if ($result['optional']) {
             $this->vanishing[$key] = true;
+            // The held key may be the one a join proved the walk holds, and the value may leave it unsent.
+            $this->nonEmptyProof = $this->nonEmptyProof && $held === null;
         }
 
         $this->recordWrite($key, $conditional, $held?->value->type(), false, ValueResult::heldNullsOf($result), $result['type']);

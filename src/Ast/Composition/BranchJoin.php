@@ -14,6 +14,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeObserver;
 use AbeTwoThree\LaravelTsPublish\Facades\TsTypeString;
 use AbeTwoThree\LaravelTsPublish\Support\TsTypeShape;
 use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\VisibleGaps;
+use Closure;
 use PhpParser\Node;
 
 /**
@@ -32,10 +33,12 @@ final class BranchJoin
      * Join branch analyses into an empty target, as ShapeJoin::exclusive() joins their shapes.
      *
      * A spread helper's returns, a merge call and a returned variable's branches drop an untyped branch
-     * ($dropsUntypedBranches); the last two keep the `null` left alone ($keepsLoneNull).
+     * ($dropsUntypedBranches); the last two keep the `null` left alone ($keepsLoneNull). A method's own returns and a
+     * page's renders drop an untyped or covered value of each named key $dropsArmsAt names, and warn of it themselves.
      *
      * @param  list<MethodAnalysis>  $analyses
      * @param  list<Node>  $returns  each branch's returned value, where the branches are a method's returns
+     * @param  (Closure(string): bool)|null  $dropsArmsAt
      */
     public static function joinInto(
         MethodAnalysis $target,
@@ -44,10 +47,11 @@ final class BranchJoin
         bool $keepsLoneNull = false,
         array $returns = [],
         ?AnalysisScope $scope = null,
+        ?Closure $dropsArmsAt = null,
     ): void {
         ShapeLowering::into($target, ShapeJoin::exclusive(
             array_map(ArrayShapes::ofAnalysis(...), $analyses),
-            new JoinOptions($dropsUntypedBranches, $keepsLoneNull, returns: $returns, scope: $scope),
+            new JoinOptions($dropsUntypedBranches, $keepsLoneNull, false, $returns, $scope, $dropsArmsAt),
         ));
 
         resolve(ShapeObserver::class)->observed($target);

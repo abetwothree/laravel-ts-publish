@@ -474,10 +474,15 @@ final class ParameterBinder
 
     /**
      * Bind one closure parameter by what it declares, natively or by the `@param` $docComment gives it: the class
-     * bindClosureClass() binds, the element a collection generic names, and its value.
+     * bindClosureClass() binds, the element a collection generic names, and its value. A by-reference one is marked in
+     * referenceParameters.
      */
     public function bindClosureParameter(Param $param, string $name, string $docComment, AnalysisScope $scope): void
     {
+        if ($param->byRef) {
+            $scope->referenceParameters[$name] = true;
+        }
+
         if (self::bindClosureClass($param, $name, $scope, $docComment)) {
             return;
         }
@@ -1095,12 +1100,10 @@ final class ParameterBinder
     }
 
     /**
-     * Bind each parameter by its declaration: one concrete, non-null model in varModelBindings, a collection whose
-     * `@param` generic names its element in varCollectionBindings, any other class-only type in varDeclaredBindings,
-     * and its value, from the native type, else a `@param` where that is too vague.
+     * Bind each parameter by its declaration: a model, a collection, any other class-only type, and its value from the
+     * native type, else a `@param` where that is too vague.
      *
-     * A Request parameter binds as a request, except in an API resource, whose output was inferred without the request
-     * rules; a name the scope already binds is left as it is.
+     * A Request parameter binds as a request, except in an API resource; a by-reference one is marked.
      */
     private function bindDeclared(ReflectionMethod $method, AnalysisScope $scope): void
     {
@@ -1116,6 +1119,10 @@ final class ParameterBinder
 
         foreach ($parameters as $parameter) {
             $name = $parameter->getName();
+
+            if ($parameter->isPassedByReference()) {
+                $scope->referenceParameters[$name] = true;
+            }
 
             if ($scope->bindsName($name)) {
                 continue;

@@ -3795,14 +3795,15 @@ class LaravelTsPublish
         // The body's reading only decides the null, so whatever it reads publishes nothing and leaves no trace.
         $read = $this->readCasterBody($caster, 'get', function () use ($caster): ?bool {
             $memo = resolve(AnalysisMemo::class);
-            [$cuts, $dropped] = [$memo->cuts(self::CASTER_BODY_GUARD), DroppedUnionArms::dropped()];
+            [$cuts, $dropped] = [$memo->cuts(self::CASTER_BODY_GUARD), DroppedUnionArms::droppedUncovered()];
             $result = resolve(AstEngine::class)->analyzeMethodValue($caster, 'get');
 
             if ($result === null || $memo->cuts(self::CASTER_BODY_GUARD) !== $cuts) {
                 return null;
             }
 
-            return TsTypeString::hasNullArm($result['type']) ?: (DroppedUnionArms::dropped() === $dropped ? false : null);
+            // A value left out may be null; a covered arm's drop leaves out only an `unknown` leaf, never the value.
+            return TsTypeString::hasNullArm($result['type']) ?: (DroppedUnionArms::droppedUncovered() === $dropped ? false : null);
         }, static fn (): bool => false);
 
         // Another member's null may be one its column allows on a path get() never takes, so only a literal one proves.

@@ -48,15 +48,19 @@ final readonly class GuardCase
 
     /**
      * The members the union must publish, in order: one per distinct arm, first written first, and `null` last, where
-     * every union hoists it, an untyped arm left out; or `unknown` alone where returns write one. A filtered list's
-     * members come first, last written first and with no null. Each member is the classes its tokens name.
+     * every union hoists it, an untyped arm left out; or `unknown` alone where returns write one beside no arm but
+     * `null`. A filtered list's members come first, last written first and with no null. Each member is the classes
+     * its tokens name.
      *
      * @return list<list<class-string>>
      */
     public function expected(): array
     {
-        // A strict join of returns cannot say what the untyped branch sends, and a dropping join leaves it out.
-        if ($this->shape === BodyShape::Returns && in_array(ArmKind::Untyped, $this->arms, true)) {
+        // Returns leave the untyped branch out beside a typed one, but a lone `null` says nothing of what it sends.
+        $typed = array_filter($this->arms, static fn (ArmKind $arm): bool => $arm !== ArmKind::Untyped);
+
+        if ($this->shape === BodyShape::Returns && in_array(ArmKind::Untyped, $this->arms, true)
+            && array_all($typed, static fn (ArmKind $arm): bool => $arm === ArmKind::Null)) {
             return [[]];
         }
 

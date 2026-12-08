@@ -122,6 +122,8 @@ use ReflectionMethod;
  * @phpstan-import-type InlineSpreadArm from InlineObjectResult
  * @phpstan-import-type ObjectSpreadArm from InlineObjectResult
  *
+ * @phpstan-type ClassifiedSpreadArm = array{analysis: MethodAnalysis|null, placeholder: bool}
+ *
  * @internal
  */
 class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
@@ -317,10 +319,12 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
      * Public for `Inertia::render()`, which copies its props argument where it runs.
      *
      * @param  array<Node\Stmt>  $stmts  the body holding the read
+     * @param  (Closure(list<string>): bool)|null  $keepsUntypedKeys  whether a block read's keys that hold `unknown`
+     *                                                                whole may stand
      */
-    public function variableAnalysis(Variable $read, array $stmts): ?ResourceAnalysis
+    public function variableAnalysis(Variable $read, array $stmts, ?Closure $keepsUntypedKeys = null): ?ResourceAnalysis
     {
-        return $this->walkedAnalysis($read, $stmts);
+        return $this->walkedAnalysis($read, $stmts, $keepsUntypedKeys);
     }
 
     /**
@@ -357,6 +361,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
      *
      * @param  list<ResourceAnalysis>  $analyses
      * @param  list<Node>  $returns  each branch's returned value, where the branches are a method's returns
+     * @param  (Closure(string): bool)|null  $dropsArmsAt  the named keys whose untyped or covered value drops
      */
     public function mergeReturnBranches(
         array $analyses,
@@ -364,9 +369,34 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
         bool $keepsLoneNull = false,
         array $returns = [],
         ?AnalysisScope $scope = null,
+        ?Closure $dropsArmsAt = null,
     ): ResourceAnalysis {
         $merged = new ResourceAnalysis;
-        BranchJoin::joinInto($merged, $analyses, $dropsUntypedBranches, $keepsLoneNull, returns: $returns, scope: $scope);
+        BranchJoin::joinInto($merged, $analyses, $dropsUntypedBranches, $keepsLoneNull, $returns, $scope, $dropsArmsAt);
+
+        return $merged;
+    }
+
+    /**
+     * A method's returns or a page's renders merged leaving an untypable value out beside a typed one, each warned of.
+     * A key the method's `@return` types joins strictly, so the declaration fills what the join leaves vague. Public
+     * for `Inertia::render()`.
+     *
+     * @param  list<ResourceAnalysis>  $analyses
+     * @param  list<Expr|null>  $sources  each branch's returned or rendered value
+     */
+    public function droppingReturnJoin(array $analyses, array $sources): ResourceAnalysis
+    {
+        $named = array_values(array_filter($sources, static fn (?Expr $source): bool => $source !== null));
+        $declared = $this->ownReturnMembers()?->declaredKeys() ?? [];
+
+        if (count($named) !== count($analyses) || $declared === true || resolve(AnalysisMemo::class)->readsUnderDeclaration()) {
+            return $this->mergeReturnBranches($analyses);
+        }
+
+        $dropsAt = static fn (string $key): bool => ! in_array($key, $declared, true);
+        $merged = $this->mergeReturnBranches($analyses, dropsArmsAt: $dropsAt);
+        $this->recordReturnJoinDrops($merged, $analyses, $named, $dropsAt);
 
         return $merged;
     }
@@ -765,9 +795,12 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
             ) : [];
             $proofs = $this->proofsAcrossCall($this->scope, $call);
             $rewritten = $this->rewrittenThisPaths($stmts, $this->scope);
-            $analysis = $this->scope->within(function (AnalysisScope $scope) use ($method, $members, $proofs, $rewritten, $stmts, $passed): void {
+            // The helper's keys land at this level, so a key this frame's `@return` declares is declared there too.
+            $declared = AnalysisScope::keysJoined($members->declaredKeys(), $this->scope->declaredKeys);
+            $analysis = $this->scope->within(function (AnalysisScope $scope) use ($method, $members, $proofs, $rewritten, $stmts, $passed, $declared): void {
                 $scope->enterMethod($method, $proofs, $rewritten);
                 $scope->typedKeys = $members->typedKeys();
+                $scope->declaredKeys = $declared;
                 // The helper's body is seeded with its own locals, whatever local read the caller is in.
                 $scope->readingLocals = [];
                 $this->seedVarBindings($method, $stmts, $passed);
@@ -898,6 +931,8 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
 
         /** @var list<Array_|ResourceAnalysis> $branches */
         $branches = [];
+        /** @var list<Expr> $sources each branch's first returned value */
+        $sources = [];
         $taken = 0;
 
         foreach ($candidates as $return) {
@@ -916,6 +951,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
 
             if (! in_array($branch, $branches, true)) {
                 $branches[] = $branch;
+                $sources[] = $expr;
             }
         }
 
@@ -933,7 +969,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
             default => $this->analyzeReturnArray($branch),
         }), $branches);
 
-        $merged = count($analyses) === 1 ? $analyses[0] : $this->mergeReturnBranches($analyses);
+        $merged = count($analyses) === 1 ? $analyses[0] : $this->droppingReturnJoin($analyses, $sources);
 
         // A return no branch stands for is unread: the published shape stays, but a child that builds on it cannot
         // trust its key set.
@@ -1131,9 +1167,11 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
 
         return $this->inGapExtent(function () use ($members, $stmts, $passesKeys): ResourceAnalysis {
             // share() and provide() lay their own `@return` over every key, so no key of theirs reads in the gap mode.
+            $typesKeys = $members !== null && ! $this->docblockOutranksBody();
             $analysis = $this->scope->typingKeys(
-                $members === null || $this->docblockOutranksBody() ? [] : $members->typedKeys(),
+                $typesKeys ? $members->typedKeys() : [],
                 fn (): ?ResourceAnalysis => $this->analyzeAllReturnBranches($stmts) ?? $this->ownFirstReturnAnalysis($stmts),
+                $typesKeys ? $members->declaredKeys() : [],
             );
 
             if ($analysis === null) {
@@ -1194,8 +1232,8 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
     {
         $read = fn (): array => $this->dispatcher()->dispatch($expr, $this->scope, $this) ?? ValueResult::unknown();
 
-        // A value's own keys are a level of their own, which no `@return` around the value types.
-        return $this->scope->typedKeys === []
+        // A value's own keys are a level of their own, which no `@return` around the value types or declares.
+        return $this->scope->typedKeys === [] && $this->scope->declaredKeys === []
             ? $this->atValueSite($read)
             : $this->scope->typingKeys([], fn (): array => $this->atValueSite($read));
     }
@@ -1674,9 +1712,14 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
                 continue;
             }
 
-            // Handle a top-level resolve()/toArray() spread — flatten it into this resource's own properties.
+            // Flatten a top-level resolve()/toArray() spread into this resource's own properties. A value no arm reads
+            // publishes none of it, so the classifying read's warnings stand only where a drop left the value a
+            // placeholder, which then adds no key because of that drop.
             if ($topLevel && $item->key === null && $item->unpack) {
-                $armAnalysis = $this->scope->readingLevel(fn (): ?MethodAnalysis => $this->analyzeSpreadArm($item->value));
+                $armAnalysis = DroppedUnionArms::provisional(
+                    fn (): array => $this->scope->readingLevel(fn (): array => $this->analyzeSpreadArm($item->value)),
+                    static fn (array $read): bool => $read['analysis'] !== null || $read['placeholder'],
+                )['analysis'];
 
                 if ($armAnalysis !== null) {
                     $writes->record($armAnalysis, $index);
@@ -1685,9 +1728,12 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
                 }
             }
 
-            $spread = $item->key === null && $item->unpack
-                ? $this->scope->readingLevel(fn (): array => $this->analyzeValueExpression($item->value))
-                : null;
+            // A spread whose keys and map go unread publishes none of its value, so none of its read's warnings stands.
+            $spread = $item->key === null && $item->unpack ? DroppedUnionArms::provisional(
+                fn (): array => $this->scope->readingLevel(fn (): array => $this->analyzeValueExpression($item->value)),
+                fn (array $read): bool => InlineArrayHandler::spreadKeys($item->value, $read, $this->scope) !== null
+                    || InlineArrayHandler::spreadSignature($item->value, $read, $this->scope) !== null,
+            ) : null;
 
             if ($spread !== null) {
                 // A printed arm stands before every key, so a spread a later arm follows stays an arm, over the keys
@@ -1860,15 +1906,20 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
     }
 
     /**
-     * Classify a top-level spread's value via InlineArrayHandler::classifySpreadArm() and flatten its shape into this
-     * resource's own properties. Null for anything the classifier declines, or takes only by its type other than a
-     * JSON:API instance or a resolved resource, so the caller falls through to $this->merge()'s own handling.
+     * Classify a top-level spread's value via InlineArrayHandler::classifiedSpread() and flatten its shape into this
+     * resource's own properties, beside whether the value read is a placeholder. No analysis for anything the
+     * classifier declines, or takes only by its type other than a JSON:API instance or a resolved resource.
+     *
+     * @return ClassifiedSpreadArm
      */
-    private function analyzeSpreadArm(Expr $expr): ?MethodAnalysis
+    private function analyzeSpreadArm(Expr $expr): array
     {
-        $arm = InlineArrayHandler::classifySpreadArm($expr, $this->scope, $this);
+        ['arm' => $arm, 'value' => $value] = InlineArrayHandler::classifiedSpread($expr, $this->scope, $this);
 
-        return $arm === null ? null : $this->spreadArmAnalysis($arm);
+        return [
+            'analysis' => $arm === null ? null : $this->spreadArmAnalysis($arm),
+            'placeholder' => $value !== null && DroppedUnionArms::isPlaceholder($value['type']),
+        ];
     }
 
     /**

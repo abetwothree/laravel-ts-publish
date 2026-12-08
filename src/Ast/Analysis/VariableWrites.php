@@ -7,7 +7,9 @@ namespace AbeTwoThree\LaravelTsPublish\Ast\Analysis;
 use AbeTwoThree\LaravelTsPublish\Ast\Calls\ByReferenceArguments;
 use AbeTwoThree\LaravelTsPublish\Ast\Calls\ByReferenceEffect;
 use AbeTwoThree\LaravelTsPublish\Ast\Calls\CallArguments;
+use AbeTwoThree\LaravelTsPublish\Ast\Calls\NamedFunction;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\StatementBlocks;
+use AbeTwoThree\LaravelTsPublish\Ast\Values\ObjectMembers;
 use PhpParser\Node;
 use PhpParser\Node\Arg;
 use PhpParser\Node\ArrayItem;
@@ -23,7 +25,9 @@ use PhpParser\Node\Expr\AssignRef;
 use PhpParser\Node\Expr\BinaryOp;
 use PhpParser\Node\Expr\CallLike;
 use PhpParser\Node\Expr\Closure as ClosureExpr;
+use PhpParser\Node\Expr\Eval_;
 use PhpParser\Node\Expr\FuncCall;
+use PhpParser\Node\Expr\Include_;
 use PhpParser\Node\Expr\List_;
 use PhpParser\Node\Expr\MethodCall;
 use PhpParser\Node\Expr\NullsafeMethodCall;
@@ -33,7 +37,10 @@ use PhpParser\Node\Expr\PostInc;
 use PhpParser\Node\Expr\PreDec;
 use PhpParser\Node\Expr\PreInc;
 use PhpParser\Node\Expr\PropertyFetch;
+use PhpParser\Node\Expr\StaticCall;
 use PhpParser\Node\Expr\Variable;
+use PhpParser\Node\FunctionLike;
+use PhpParser\Node\Identifier;
 use PhpParser\Node\Name;
 use PhpParser\Node\Scalar\Int_;
 use PhpParser\Node\Scalar\String_;
@@ -41,10 +48,12 @@ use PhpParser\Node\StaticVar;
 use PhpParser\Node\Stmt\Catch_;
 use PhpParser\Node\Stmt\ClassLike;
 use PhpParser\Node\Stmt\Do_;
+use PhpParser\Node\Stmt\Expression as ExpressionStmt;
 use PhpParser\Node\Stmt\For_;
 use PhpParser\Node\Stmt\Foreach_;
 use PhpParser\Node\Stmt\Function_;
 use PhpParser\Node\Stmt\Global_;
+use PhpParser\Node\Stmt\Goto_;
 use PhpParser\Node\Stmt\Static_;
 use PhpParser\Node\Stmt\Unset_;
 use PhpParser\Node\Stmt\While_;
@@ -59,6 +68,7 @@ use ReflectionClass;
  * @phpstan-type NamedWrite = array{string, Node, Expr, VariableWrite}
  * @phpstan-type NamedWrites = list<NamedWrite>
  * @phpstan-type FormedWrites = list<array{NamedWrite, ByReferenceForm}>
+ * @phpstan-type UnreadWrites = array{plain: list<array{Node, Expr}>, references: list<Node>, unseen: list<Node>}
  *
  * @phpstan-import-type ByReferenceForm from AnalysisScope
  *
@@ -234,6 +244,63 @@ final class VariableWrites
     }
 
     /**
+     * Whether the returned-variable walk reads every write a body may make to a local, failing closed: unreadWrites()
+     * finds no plain write among the statements the walk reads ($walked, else the body) and no reference or unseen one
+     * in the body, the local is no by-reference parameter, and no parameter it starts from is open (ObjectMembers).
+     *
+     * @param  array<Node>  $body
+     * @param  array<Node>|null  $walked  the statements the walk reads, where it reads fewer than the body's
+     */
+    public static function walkReadsEvery(array $body, string $var, AnalysisScope $scope, ?array $walked = null): bool
+    {
+        $unread = self::unreadWrites($body, $var, $scope);
+        $plain = $walked === null ? $unread['plain'] : self::unreadWrites($walked, $var, $scope)['plain'];
+
+        return $plain === [] && $unread['references'] === [] && $unread['unseen'] === []
+            && ! isset($scope->referenceParameters[$var]) && ! self::startsOpen($walked ?? $body, $var, $scope);
+    }
+
+    /**
+     * Each place a body may write a local that the walk does not read, sorted into plain, reference and unseen writes.
+     * The walk reads only the statement forms walkReadsEvery() allows.
+     *
+     * @param  array<Node>  $body
+     * @return UnreadWrites
+     */
+    public static function unreadWrites(array $body, string $var, AnalysisScope $scope): array
+    {
+        $own = [];
+        $links = [];
+        self::ownWrites($body, $var, $own, $links);
+        $plain = [];
+        $references = [];
+
+        foreach (self::of($body, $scope) as [$name, $node, $target, $kind]) {
+            if ($name !== $var || self::readByWalk($node, $target, $kind, $var, $own, $links)) {
+                continue;
+            }
+
+            if (self::makesReference($node, $kind)) {
+                $references[spl_object_id($node)] = $node;
+            } else {
+                $plain[spl_object_id($node).':'.spl_object_id($target)] = [$node, $target];
+            }
+        }
+
+        $unseen = [];
+
+        foreach (self::unseenWrites($body, $var, $scope) as $node) {
+            if (self::bindsReference($node)) {
+                $references[spl_object_id($node)] = $node;
+            } else {
+                $unseen[spl_object_id($node)] = $node;
+            }
+        }
+
+        return ['plain' => array_values($plain), 'references' => array_values($references), 'unseen' => array_values($unseen)];
+    }
+
+    /**
      * What a write node does to the variable a target of it names, read once as the scan records the write; the one
      * place writes are told apart.
      */
@@ -253,6 +320,210 @@ final class VariableWrites
             $node instanceof Assign => VariableWrite::Replaces,
             default => VariableWrite::Compounds,
         };
+    }
+
+    /**
+     * Mark each statement's own write the walk may read: by id, every statement's own expression and `unset()`, and
+     * each link of an assignment chain that writes the local once. A nested function's statements run elsewhere.
+     *
+     * @param  array<Node>  $stmts
+     * @param  array<int, true>  $own
+     * @param  array<int, true>  $links
+     */
+    private static function ownWrites(array $stmts, string $var, array &$own, array &$links): void
+    {
+        foreach ($stmts as $stmt) {
+            if ($stmt instanceof Unset_) {
+                $own[spl_object_id($stmt)] = true;
+            }
+
+            if ($stmt instanceof ExpressionStmt) {
+                $own[spl_object_id($stmt->expr)] = true;
+                $chain = [];
+
+                for ($link = $stmt->expr; $link instanceof Assign; $link = $link->expr) {
+                    $chain[] = $link;
+                }
+
+                $writers = array_filter($chain, static fn (Assign $link): bool => self::rootVariable($link->var) === $var);
+
+                if (count($writers) === 1) {
+                    $links[spl_object_id(array_values($writers)[0])] = true;
+                }
+            }
+
+            if ($stmt instanceof Node\Stmt) {
+                foreach (StatementBlocks::inner($stmt) as $block) {
+                    self::ownWrites($block, $var, $own, $links);
+                }
+            }
+        }
+    }
+
+    /**
+     * Whether the walk reads a write the scan recorded: a statement's own whole `=` or `+=` of the local, its own `=`
+     * or `??=` of a literal key of the local, or `[] =`, or an unset() of a literal key, as ownWrites() marks them.
+     *
+     * @param  array<int, true>  $own
+     * @param  array<int, true>  $links
+     */
+    private static function readByWalk(Node $node, Expr $target, VariableWrite $kind, string $var, array $own, array $links): bool
+    {
+        $id = spl_object_id($node);
+
+        return match ($kind) {
+            VariableWrite::Replaces => isset($links[$id]) && $target instanceof Variable,
+            VariableWrite::Compounds => $node instanceof AssignOp\Plus && isset($own[$id]) && $target instanceof Variable,
+            VariableWrite::MemberOrOffset => isset($own[$id])
+                && ($node instanceof CoalesceAssign || ($node instanceof Assign && isset($links[$id])))
+                && self::namesOwnKey($target, $var, $node instanceof Assign),
+            VariableWrite::Unsets => isset($own[$id]) && self::namesOwnKey($target, $var, false),
+            default => false,
+        };
+    }
+
+    /**
+     * Whether a target is a key of the local itself a string or int literal names, or, where $appends, an append.
+     */
+    private static function namesOwnKey(Expr $target, string $var, bool $appends): bool
+    {
+        return $target instanceof ArrayDimFetch && $target->var instanceof Variable && $target->var->name === $var
+            && ($target->dim === null ? $appends : $target->dim instanceof String_ || $target->dim instanceof Int_);
+    }
+
+    /**
+     * Whether a recorded write leaves the local a reference another name or a callee may write through later, as a
+     * function PHP itself implements never does.
+     */
+    private static function makesReference(Node $node, VariableWrite $kind): bool
+    {
+        if ($kind->makesReference()) {
+            return true;
+        }
+
+        if ($kind !== VariableWrite::ByReference) {
+            return false;
+        }
+
+        $function = $node instanceof FuncCall && $node->name instanceof Name ? NamedFunction::resolve($node->name) : null;
+
+        return $function === null || ! $function->isInternal();
+    }
+
+    /**
+     * Whether an unseen write takes a reference into the local, an `&` item or a destructuring that takes references.
+     */
+    private static function bindsReference(Node $node): bool
+    {
+        return $node instanceof ArrayItem || $node instanceof Assign || $node instanceof Foreach_;
+    }
+
+    /**
+     * The nodes of a body that may write a local where the scan cannot see them: an `&` item holding it or a key of
+     * it, a destructuring of it that takes references, a call passing it to a callee the engine cannot name,
+     * extract(), eval, include, a variable variable and a `goto`. A nested function or class has a scope of its own.
+     *
+     * @param  array<mixed>|Node  $nodes
+     * @return list<Node>
+     */
+    private static function unseenWrites(array|Node $nodes, string $var, AnalysisScope $scope): array
+    {
+        $found = [];
+
+        foreach (is_array($nodes) ? $nodes : [$nodes] as $node) {
+            if (is_array($node)) {
+                array_push($found, ...self::unseenWrites($node, $var, $scope));
+
+                continue;
+            }
+
+            if (! $node instanceof Node || $node instanceof FunctionLike || $node instanceof ClassLike) {
+                continue;
+            }
+
+            $unseen = match (true) {
+                $node instanceof ArrayItem => $node->byRef && self::rootVariable($node->value) === $var,
+                $node instanceof Assign => ($node->var instanceof Array_ || $node->var instanceof List_)
+                    && self::holdsReferenceItem($node->var) && self::rootVariable($node->expr) === $var,
+                $node instanceof Foreach_ => ($node->valueVar instanceof Array_ || $node->valueVar instanceof List_)
+                    && self::holdsReferenceItem($node->valueVar) && self::rootVariable($node->expr) === $var,
+                $node instanceof FuncCall && $node->name instanceof Name && $node->name->toLowerString() === 'extract' => true,
+                $node instanceof CallLike => self::passesToUnnamedCallee($node, $var, $scope),
+                $node instanceof Variable => ! is_string($node->name),
+                default => $node instanceof Eval_ || $node instanceof Include_ || $node instanceof Goto_,
+            };
+
+            if ($unseen) {
+                $found[] = $node;
+            }
+
+            foreach ($node->getSubNodeNames() as $subNode) {
+                $child = $node->{$subNode};
+
+                if ($child instanceof Node || is_array($child)) {
+                    array_push($found, ...self::unseenWrites($child, $var, $scope));
+                }
+            }
+        }
+
+        return $found;
+    }
+
+    /**
+     * Whether a destructuring list holds an `&` item at any depth.
+     */
+    private static function holdsReferenceItem(Array_|List_ $list): bool
+    {
+        return array_any($list->items, static fn (?ArrayItem $item): bool => $item !== null && ($item->byRef
+            || (($item->value instanceof Array_ || $item->value instanceof List_) && self::holdsReferenceItem($item->value))));
+    }
+
+    /**
+     * Whether a call passes the local, or a key of it, to a callee the engine cannot name, which may take it by
+     * reference. PHP sends a method a named class lacks to `__call()` or `__callStatic()`, which take it by value.
+     */
+    private static function passesToUnnamedCallee(CallLike $call, string $var, AnalysisScope $scope): bool
+    {
+        if ($call->isFirstClassCallable()
+            || ! array_any($call->getArgs(), static fn (Arg $arg): bool => self::rootVariable($arg->value) === $var)) {
+            return false;
+        }
+
+        $declaring = $scope->declaringClass;
+        $runtime = $scope->runtime->class;
+
+        if (resolve(ByReferenceArguments::class)->bind($call, $declaring, $runtime) !== null) {
+            return false;
+        }
+
+        return ! match (true) {
+            $call instanceof MethodCall, $call instanceof NullsafeMethodCall => $call->var instanceof Variable
+                && $call->var->name === 'this' && $call->name instanceof Identifier,
+            $call instanceof StaticCall => $call->name instanceof Identifier && $call->class instanceof Name
+                && ($call->class->isSpecialClassName()
+                    ? AnalysisScope::relativeClassOf($call->class, $declaring, $runtime) !== null
+                    : class_exists($call->class->toString())),
+            default => false,
+        };
+    }
+
+    /**
+     * Whether the walk starts from a parameter's binding that may hold a key no name names: the scope binds the local
+     * a value ObjectMembers::isOpen() reads open, and no top-level `$var = v` whose value does not read it replaces it.
+     *
+     * @param  array<Node>  $body
+     */
+    private static function startsOpen(array $body, string $var, AnalysisScope $scope): bool
+    {
+        $bound = $scope->varValueBindings[$var] ?? null;
+        $replaces = static fn (Node $stmt): bool => $stmt instanceof ExpressionStmt && $stmt->expr instanceof Assign
+            && $stmt->expr->var instanceof Variable && $stmt->expr->var->name === $var
+            && new NodeFinder()->findFirst(
+                $stmt->expr->expr,
+                static fn (Node $node): bool => $node instanceof Variable && $node->name === $var,
+            ) === null;
+
+        return $bound !== null && ! array_any($body, $replaces) && ObjectMembers::isOpen($bound);
     }
 
     /**

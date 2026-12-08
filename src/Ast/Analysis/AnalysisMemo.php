@@ -13,10 +13,12 @@ use LogicException;
 
 /**
  * Cycle guards and a memo for one publish run, with the read modes that key its answers apart: enum cases read as
- * enums, the gap mode and the declaration mode. An answer is reused only where computing it again could not differ, and
- * a reuse replays the dependencies, dropped arms, gaps, fills, drop warnings and unread spreads it recorded.
+ * enums, the gap mode, the declaration mode and an outer declaration's fill. An answer is reused only where it could
+ * not differ, and a reuse replays the dependencies, drops, gaps, fills, drop warnings, audit rows and unread spreads.
  *
  * @phpstan-import-type EmittedWarning from DroppedUnionArms
+ * @phpstan-import-type DroppedUnionArm from DroppedUnionArms
+ * @phpstan-import-type JoinedDrops from DroppedUnionArms
  *
  * @phpstan-type MemoFrame = array{
  *     footprint: array<string, true>,
@@ -24,7 +26,11 @@ use LogicException;
  *     pathMark: int,
  *     recording: bool,
  *     dropped: int,
+ *     droppedAlone: int,
+ *     droppedOutsideJoins: int,
+ *     droppedUncovered: int,
  *     warningMark: int,
+ *     auditMark: int,
  *     gapMark: int,
  *     unreadSpreads: int,
  *     reentries: int,
@@ -40,7 +46,10 @@ use LogicException;
  *     paths: list<string>,
  *     recording: bool,
  *     dropped: int,
+ *     droppedAlone: int,
+ *     joined: JoinedDrops,
  *     warnings: list<EmittedWarning>,
+ *     audit: list<DroppedUnionArm>,
  *     gaps: list<int>,
  *     fills: list<int>,
  *     unreadSpreads: int,
@@ -85,6 +94,9 @@ final class AnalysisMemo
 
     /** Whether the read under way marks each arm only a declaration produced: markingDeclared(). */
     private bool $marksDeclared = false;
+
+    /** How many reads under way an outer declaration will fill: markingDeclared(), never the gap mode alone. */
+    private int $declarations = 0;
 
     /** @var ValueSite|null the reading and scope of the value the innermost read under way types */
     private ?array $valueSite = null;
@@ -321,11 +333,13 @@ final class AnalysisMemo
     public function markingDeclared(Closure $read): mixed
     {
         [$around, $this->marksDeclared] = [$this->marksDeclared, true];
+        $this->declarations++;
 
         try {
             return $read();
         } finally {
             $this->marksDeclared = $around;
+            $this->declarations--;
         }
     }
 
@@ -335,6 +349,15 @@ final class AnalysisMemo
     public function marksDeclared(): bool
     {
         return $this->marksDeclared;
+    }
+
+    /**
+     * Whether an outer declaration will fill the read under way: a local's `@var`, a closure's `@return`, or a key the
+     * frame's `@return` types with a member that tells something; never the gap mode alone, which a check may force.
+     */
+    public function readsUnderDeclaration(): bool
+    {
+        return $this->declarations > 0;
     }
 
     /**
@@ -363,7 +386,7 @@ final class AnalysisMemo
      * A stored answer for a key when computing it again could not differ, else a fresh one, stored with the guards it
      * found held, since only those can cut a fresh computation short somewhere else; one a seed shaped is kept apart.
      * So is one computed while a read needs enum cases as their enums, shows gaps or marks declared arms, each under
-     * its own key; the gap mode brings the marks, so its key says both.
+     * its own key; the gap mode brings the marks, so its key says both, and an outer declaration too where one is.
      *
      * @template T
      *
@@ -372,8 +395,9 @@ final class AnalysisMemo
      */
     public function remember(string $key, Closure $compute): mixed
     {
+        // The declaration mode always reads under a declaration, and the gap mode may.
         $key .= ($this->enumReadings > 0 ? '@casesAsEnums' : '').match (true) {
-            $this->showsGaps => '@gaps',
+            $this->showsGaps => $this->declarations > 0 ? '@declared@gaps' : '@gaps',
             $this->marksDeclared => '@declared',
             default => '',
         };
@@ -403,7 +427,11 @@ final class AnalysisMemo
             'pathMark' => DependencyRecorder::mark(),
             'recording' => DependencyRecorder::isRecording(),
             'dropped' => DroppedUnionArms::dropped(),
+            'droppedAlone' => DroppedUnionArms::droppedAlone(),
+            'droppedOutsideJoins' => DroppedUnionArms::droppedOutsideJoins(),
+            'droppedUncovered' => DroppedUnionArms::droppedUncovered(),
             'warningMark' => DroppedUnionArms::warningMark(),
+            'auditMark' => DroppedUnionArms::auditMark(),
             'gapMark' => DroppedUnionArms::gapMark(),
             'unreadSpreads' => UnreadSpreads::count(),
             'reentries' => $this->reentries,
@@ -487,7 +515,7 @@ final class AnalysisMemo
 
     /**
      * Run a read with the gap mode set as given, the declaration mode with it, restoring both around it on every way
-     * out.
+     * out; with the gap mode off no outer declaration fills the read either.
      *
      * @template T
      *
@@ -498,12 +526,14 @@ final class AnalysisMemo
     {
         [$around, $this->showsGaps] = [$this->showsGaps, $shows];
         [$marks, $this->marksDeclared] = [$this->marksDeclared, $shows];
+        [$declarations, $this->declarations] = [$this->declarations, $shows ? $this->declarations : 0];
 
         try {
             return $read();
         } finally {
             $this->showsGaps = $around;
             $this->marksDeclared = $marks;
+            $this->declarations = $declarations;
         }
     }
 
@@ -543,7 +573,15 @@ final class AnalysisMemo
             DependencyRecorder::record($path);
         }
 
-        DroppedUnionArms::replay($entry['dropped'], $entry['gaps'], $entry['fills'], $entry['warnings']);
+        DroppedUnionArms::replay(
+            $entry['dropped'],
+            $entry['gaps'],
+            $entry['fills'],
+            $entry['warnings'],
+            $entry['droppedAlone'],
+            $entry['joined'],
+            $entry['audit'],
+        );
         UnreadSpreads::replay($entry['unreadSpreads']);
         $this->reentries += $entry['reentries'] ?? count(array_intersect_key($entry['footprint'], $this->lifted));
         foreach ($entry['cuts'] as $guard => $count) {
@@ -610,14 +648,21 @@ final class AnalysisMemo
         $held = array_intersect_key($frame['held'], $frame['footprint']);
         // A guard a cut read entered held is in its footprint uncounted, so such an answer replays its own count.
         $cut = array_any(array_keys($frame['footprint']), fn (string $key): bool => str_starts_with($key, self::LIFTED));
+        $dropped = DroppedUnionArms::dropped() - $frame['dropped'];
         $entry = [
             'value' => $value,
             'footprint' => $frame['footprint'],
             'held' => $held,
             'paths' => array_values(array_unique($paths)),
             'recording' => $frame['recording'],
-            'dropped' => DroppedUnionArms::dropped() - $frame['dropped'],
+            'dropped' => $dropped,
+            'droppedAlone' => DroppedUnionArms::droppedAlone() - $frame['droppedAlone'],
+            'joined' => [
+                'atJoins' => $dropped - (DroppedUnionArms::droppedOutsideJoins() - $frame['droppedOutsideJoins']),
+                'covered' => $dropped - (DroppedUnionArms::droppedUncovered() - $frame['droppedUncovered']),
+            ],
             'warnings' => DroppedUnionArms::warningsSince($frame['warningMark']),
+            'audit' => DroppedUnionArms::auditSince($frame['auditMark']),
             'gaps' => DroppedUnionArms::gapsSince($frame['gapMark']),
             'fills' => DroppedUnionArms::filledSince($frame['gapMark']),
             'unreadSpreads' => UnreadSpreads::count() - $frame['unreadSpreads'],

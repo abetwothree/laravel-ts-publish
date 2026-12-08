@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace AbeTwoThree\LaravelTsPublish\Ast\Arrays\Ops;
 
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
+use Closure;
 use PhpParser\Node;
 
 /**
@@ -23,6 +24,8 @@ final readonly class JoinOptions
      * @param  bool  $keepsFirstUntyped  a literal's key keeps `unknown` where its first source is untyped
      * @param  list<Node>  $returns  each branch's returned value, where the branches are a method's returns
      * @param  AnalysisScope|null  $scope  the scope a gap the join leaves is recorded against
+     * @param  (Closure(string): bool)|null  $dropsArmsAt  the named keys a method's returns or a page's renders drop an
+     *                                                     untyped or covered value at; no unalike fill reads untyped
      */
     public function __construct(
         public bool $dropsUntypedBranches = false,
@@ -30,6 +33,7 @@ final readonly class JoinOptions
         public bool $keepsFirstUntyped = false,
         public array $returns = [],
         public ?AnalysisScope $scope = null,
+        public ?Closure $dropsArmsAt = null,
     ) {}
 
     /**

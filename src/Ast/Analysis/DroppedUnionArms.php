@@ -9,11 +9,19 @@ use AbeTwoThree\LaravelTsPublish\Ast\Parsing\AstParser;
 use AbeTwoThree\LaravelTsPublish\Ast\Receivers\ReceiverType;
 use AbeTwoThree\LaravelTsPublish\Facades\TsTypeString;
 use AbeTwoThree\LaravelTsPublish\Support\AnalysisWarnings;
+use AbeTwoThree\LaravelTsPublish\Support\PhpArrayKey;
+use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\ShadowedArms;
 use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\VisibleGaps;
 use Closure;
 use PhpParser\Node;
+use PhpParser\Node\ArrayItem;
 use PhpParser\Node\Expr;
+use PhpParser\Node\Expr\Array_;
+use PhpParser\Node\Expr\ConstFetch;
 use PhpParser\Node\Expr\Variable;
+use PhpParser\Node\Scalar;
+use PhpParser\Node\Scalar\Int_;
+use PhpParser\Node\Scalar\String_;
 use PhpParser\NodeTraverser;
 use PhpParser\NodeVisitor\CloningVisitor;
 use PhpParser\NodeVisitorAbstract;
@@ -28,9 +36,12 @@ use WeakMap;
  *
  * @phpstan-import-type ValueExpressionResult from ExpressionHandler
  * @phpstan-import-type LeftOutWrite from ReceiverType
+ * @phpstan-import-type TypePath from ShadowedArms
  *
  * @phpstan-type DroppedUnionArm array{subject: string, line: int, expression: string, site: string}
  * @phpstan-type LeftOutArm array{Expr, string}
+ * @phpstan-type LeftOutPart array{Expr, string, TypePath}
+ * @phpstan-type KeyLeftOut array{ValueExpressionResult, list<LeftOutPart>}
  * @phpstan-type HeldWarning array{
  *     subject: string,
  *     message: string,
@@ -47,8 +58,9 @@ use WeakMap;
  *     gap: int|null,
  * }
  * @phpstan-type GapWarning array{subject: string, message: string, arm: Expr|null, holds: int, onceKey: string|null}
- * @phpstan-type DropWarning array{string, Expr|null}
- * @phpstan-type Drop array{Node, string, list<DropWarning>}
+ * @phpstan-type DropWarning array{0: string, 1: Expr|null, 2?: string}
+ * @phpstan-type Drop array{0: Node, 1: string, 2: list<DropWarning>, 3?: string}
+ * @phpstan-type JoinedDrops array{atJoins: int, covered: int}
  *
  * @internal
  */
@@ -65,6 +77,15 @@ final class DroppedUnionArms
     private static ?array $arms = null;
 
     private static int $dropped = 0;
+
+    /** How many of those left no typed arm beside them: every drop but one a typed union stands beside and warns of. */
+    private static int $droppedAlone = 0;
+
+    /** How many of those a join of returns or renders left out beside a typed value, warning of each. */
+    private static int $droppedAtJoins = 0;
+
+    /** How many of those a typed arm covers (ShadowedArms), so only an `unknown` leaf of theirs went unpublished. */
+    private static int $droppedCovered = 0;
 
     /** @var array<int, EmittedWarning|null> each warning a drop raised or held this run, null once withdrawn */
     private static array $emitted = [];
@@ -95,6 +116,9 @@ final class DroppedUnionArms
 
     /** @var array<int, true> the gap ids a merge filled */
     private static array $filled = [];
+
+    /** @var array<int, true> each gap a drop beside a typed union it warns of left, which a variant arm reads past */
+    private static array $besideTyped = [];
 
     /** How many extent() reads are under way. */
     private static int $extents = 0;
@@ -130,12 +154,125 @@ final class DroppedUnionArms
         self::$filled = [];
         self::$extents = 0;
         self::$emitted = [];
+        self::$besideTyped = [];
+    }
+
+    /**
+     * Whether a type is a placeholder a drop can leave, `null`, `never[]` or an object or list of nothing else, which
+     * says nothing of the value it stands for.
+     */
+    public static function isPlaceholder(string $type): bool
+    {
+        return ShadowedArms::isPlaceholder(VisibleGaps::aside($type)[0]);
     }
 
     /** How many arms this process has dropped, recording or not; a caller compares two readings. */
     public static function dropped(): int
     {
         return self::$dropped;
+    }
+
+    /**
+     * How many arms this process has dropped with no typed arm left beside them, a placeholder or `unknown` in their
+     * place or no union to stand in, recording or not; a caller that must not pair a value with such a drop compares
+     * two readings.
+     */
+    public static function droppedAlone(): int
+    {
+        return self::$droppedAlone;
+    }
+
+    /**
+     * How many arms this process has dropped that no typed arm covers, recording or not: a covered arm's drop leaves
+     * only an `unknown` leaf of an object or list unpublished, never the value whole, so it cannot be its `null`.
+     */
+    public static function droppedUncovered(): int
+    {
+        return self::$dropped - self::$droppedCovered;
+    }
+
+    /**
+     * How many arms this process has dropped other than those a method's, a helper's, a closure's or a page's join
+     * left out beside a typed value, recording or not: each of those warns, and the join once published it `unknown`.
+     */
+    public static function droppedOutsideJoins(): int
+    {
+        return self::$dropped - self::$droppedAtJoins;
+    }
+
+    /**
+     * A type with each gap a drop beside a typed union left removed, as the read spells it out of the gap mode; null
+     * where it spells another gap, a mark or the open marker, which only a merge can settle.
+     */
+    public static function besideTypedGapsStripped(string $type): ?string
+    {
+        if (! VisibleGaps::holds($type)) {
+            return $type;
+        }
+
+        $ids = VisibleGaps::ids($type);
+        $bare = VisibleGaps::withoutGaps($type);
+        $beside = $ids !== [] && array_all($ids, static fn (int $id): bool => isset(self::$besideTyped[$id]));
+
+        return ! $beside || VisibleGaps::holds($bare) || str_contains($type, VisibleGaps::MARKER_KEY) ? null : $bare;
+    }
+
+    /**
+     * The gap ids besideTypedGapsStripped() reads as gone in a type, none where it strips nothing.
+     *
+     * @return list<int>
+     */
+    public static function besideTypedGaps(string $type): array
+    {
+        return VisibleGaps::holds($type) && self::besideTypedGapsStripped($type) !== null ? VisibleGaps::ids($type) : [];
+    }
+
+    /**
+     * Whether a merge filled any of the gaps, as a declaration does that types the value a drop left out.
+     *
+     * @param  list<int>  $ids
+     */
+    public static function filledAny(array $ids): bool
+    {
+        return array_any($ids, static fn (int $id): bool => isset(self::$filled[$id]));
+    }
+
+    /**
+     * Where the audit stands, so auditSince() reads only the entries added after it; 0 while not recording.
+     */
+    public static function auditMark(): int
+    {
+        return self::$arms === null ? 0 : count(self::$arms);
+    }
+
+    /**
+     * Each audit entry added since auditMark() gave $mark that no read thrown away took back, for an answer reused in
+     * its place to add again.
+     *
+     * @return list<DroppedUnionArm>
+     */
+    public static function auditSince(int $mark): array
+    {
+        return self::$arms === null ? [] : array_slice(self::$arms, $mark);
+    }
+
+    /**
+     * Where the log of warnings drops raised or held stands, so warningsSince() reads only what was logged after it.
+     */
+    public static function warningMark(): int
+    {
+        return count(self::$emitted);
+    }
+
+    /**
+     * Each warning a drop raised or held since warningMark() gave $mark that no read under way withdrew, in order, for
+     * an answer reused in its place to raise again.
+     *
+     * @return list<EmittedWarning>
+     */
+    public static function warningsSince(int $mark): array
+    {
+        return array_values(array_filter(array_slice(self::$emitted, $mark)));
     }
 
     /**
@@ -160,38 +297,33 @@ final class DroppedUnionArms
     }
 
     /**
-     * Where the log of warnings drops raised or held stands, so warningsSince() reads only what was logged after it.
-     */
-    public static function warningMark(): int
-    {
-        return count(self::$emitted);
-    }
-
-    /**
-     * Each warning a drop raised or held since warningMark() gave $mark that no read under way withdrew, in order, for
-     * an answer reused in its place to raise again.
-     *
-     * @return list<EmittedWarning>
-     */
-    public static function warningsSince(int $mark): array
-    {
-        return array_values(array_filter(array_slice(self::$emitted, $mark)));
-    }
-
-    /**
-     * Count the arms a reused analysis dropped when it was first computed, as computing it again would, announce the
-     * gaps it made and filled again, so the extent and the reads under way see them as they see their own, and raise or
-     * hold again each warning it raised or held, which a read thrown away since may have withdrawn.
+     * Replays what a reused analysis recorded when first computed: its drops, gaps, fills, warnings and audit entries.
      *
      * @param  list<int>  $gaps
      * @param  list<int>  $fills
      * @param  list<EmittedWarning>  $warnings
+     * @param  JoinedDrops  $joined  how many of the drops a join left out, and how many a typed arm covered
+     * @param  list<DroppedUnionArm>  $audit
      */
-    public static function replay(int $dropped, array $gaps = [], array $fills = [], array $warnings = []): void
-    {
+    public static function replay(
+        int $dropped,
+        array $gaps = [],
+        array $fills = [],
+        array $warnings = [],
+        int $droppedAlone = 0,
+        array $joined = ['atJoins' => 0, 'covered' => 0],
+        array $audit = [],
+    ): void {
         self::$dropped += $dropped;
+        self::$droppedAlone += $droppedAlone;
+        self::$droppedAtJoins += $joined['atJoins'];
+        self::$droppedCovered += $joined['covered'];
         array_push(self::$gapLog, ...$gaps);
         self::filled($fills);
+
+        if (self::$arms !== null) {
+            array_push(self::$arms, ...$audit);
+        }
 
         foreach ($warnings as $warning) {
             ['subject' => $subject, 'message' => $message, 'arm' => $arm, 'onceKey' => $onceKey, 'gap' => $gap] = $warning;
@@ -205,36 +337,48 @@ final class DroppedUnionArms
         }
     }
 
-    /** Record one union arm that was left out because it resolved to unknown, naming the site that dropped it. */
-    public static function record(Expr $arm, AnalysisScope $scope, string $site): void
+    /**
+     * Record one union arm that was left out because it resolved to unknown, naming the site that dropped it; one a
+     * typed union stands beside, and warns of, is no drop alone. A part a join of returns or renders left out beside a
+     * typed value, whole or where a typed arm covers it, is counted as such.
+     *
+     * @param  TypePath|null  $part  the path inside the arm a join left it out for, empty for the whole arm
+     */
+    public static function record(Expr $arm, AnalysisScope $scope, string $site, bool $besideTyped = false, ?array $part = null): void
     {
         self::$dropped++;
+        self::$droppedAlone += $besideTyped ? 0 : 1;
+        self::$droppedAtJoins += $besideTyped && $part !== null ? 1 : 0;
+        self::$droppedCovered += $part !== null && $part !== [] ? 1 : 0;
         self::audit($arm, $scope, $site);
     }
 
     /**
-     * Record each arm a union left out under the site that dropped it, and warn once per arm: of the placeholder where
-     * the drop left the union only `null` and/or `never[]`, and as left out where a typed arm stands beside it. A union
-     * left `unknown` admits every value, so it warns of nothing. The union is returned as it is.
+     * Record each arm a union left out under the site that dropped it, and warn once per arm, naming the path inside
+     * it that could not be typed. A union left `unknown` admits every value, so it warns of nothing. Returns the union.
      *
      * @param  ValueExpressionResult  $union
-     * @param  list<LeftOutArm>  $left  each arm the union left out, beside the site that dropped it
+     * @param  list<LeftOutArm|LeftOutPart>  $left  each arm the union left out, beside the site that dropped it
      * @return ValueExpressionResult
      */
     public static function leftOut(array $union, array $left, AnalysisScope $scope): array
     {
         $placeholder = self::placeholder($union['type']);
         $typed = VisibleGaps::aside($union['type'])[0] !== 'unknown';
+        $besideTyped = $typed && $placeholder === null;
 
         return self::emitted($union, array_map(static fn (array $pair): array => [
             $pair[0],
             $pair[1],
             match (true) {
-                $placeholder !== null => [[self::placeholderMessage($pair[0], $placeholder), $pair[0]]],
-                $typed => [[self::leftOutMessage($pair[0]), null]],
+                $placeholder !== null => [[self::placeholderMessage($pair[0], $placeholder, paths: [$pair[2] ?? []]), $pair[0]]],
+                $typed => [[self::leftOutMessage($pair[0], [$pair[2] ?? []]), null]],
                 default => [],
             },
-        ], self::recordedPairs($left, $scope)), $scope);
+        ], self::recordedPairs(array_map(
+            static fn (array $pair): array => isset($pair[2]) ? self::innermost($pair) : $pair,
+            $left,
+        ), $scope, $besideTyped, self::parts($left))), $scope, $besideTyped);
     }
 
     /**
@@ -260,6 +404,11 @@ final class DroppedUnionArms
 
         // One gap per key, so a fill of one key at this node leaves another key's warning standing.
         $id = self::gap($scope, $key === null ? $site : $site."\0".$key, $at, $union);
+
+        if ($placeholder === null) {
+            self::$besideTyped[$id] = true;
+        }
+
         self::hold($id, $message, null, $subject, $onceKey, self::logged($subject, $message, null, $onceKey, $id));
 
         return $id;
@@ -276,12 +425,61 @@ final class DroppedUnionArms
     public static function leftOutOfJoin(array $union, array $left, AnalysisScope $scope): array
     {
         $placeholder = self::placeholder($union['type']);
+        $besideTyped = $placeholder === null && VisibleGaps::aside($union['type'])[0] !== 'unknown';
 
         return self::emitted($union, array_map(static fn (array $pair): array => [
             $pair[0],
             $pair[1],
             [$placeholder === null ? [self::leftOutMessage($pair[0]), null] : [self::placeholderMessage($pair[0], $placeholder), $pair[0]]],
-        ], self::recordedPairs($left, $scope)), $scope);
+        ], self::recordedPairs($left, $scope, $besideTyped)), $scope, $besideTyped);
+    }
+
+    /**
+     * Record each value a join left out of a named key beside typed ones under the site that dropped it, as
+     * leftOutOfKeys() does for one key.
+     *
+     * @param  ValueExpressionResult  $union  the key's joined value
+     * @param  list<LeftOutPart>  $left  each value the join left out, beside its site and the path inside it
+     * @return ValueExpressionResult
+     */
+    public static function leftOutOfKey(array $union, array $left, AnalysisScope $scope, string $key): array
+    {
+        return self::leftOutOfKeys([$key => [$union, $left]], $scope)[$key];
+    }
+
+    /**
+     * Record each value a join left out of named keys beside typed ones under the site that dropped it, and warn once
+     * per site and value, naming every path inside it those keys could not type. In the gap mode each key's drop leaves
+     * a gap of its own, which a fill may withdraw, so each names its own path.
+     *
+     * @param  array<string, KeyLeftOut>  $keys  each key's joined value and the values the join left out of it
+     * @return array<string, ValueExpressionResult> each key's value, as it is
+     */
+    public static function leftOutOfKeys(array $keys, AnalysisScope $scope): array
+    {
+        $subject = $scope->subjectReflection->getName();
+        $read = array_map(static fn (array $key): array => array_map(self::innermost(...), $key[1]), $keys);
+        $named = [];
+
+        foreach (resolve(AnalysisMemo::class)->showsGaps() ? [] : $read as $parts) {
+            foreach ($parts as $part) {
+                $named[self::partOnceKey($subject, $part)][] = $part[2];
+            }
+        }
+
+        $joined = [];
+
+        foreach ($keys as $key => [$union, $left]) {
+            $placeholder = self::placeholder($union['type']);
+            $besideTyped = $placeholder === null && VisibleGaps::aside($union['type'])[0] !== 'unknown';
+            $drops = array_map(
+                static fn (array $part): array => self::keyDrop($part, (string) $key, $subject, $named, $placeholder),
+                self::recordedPairs($read[$key], $scope, $besideTyped, self::parts($left)),
+            );
+            $joined[$key] = self::emitted($union, $drops, $scope, $besideTyped);
+        }
+
+        return $joined;
     }
 
     /**
@@ -524,12 +722,12 @@ final class DroppedUnionArms
      */
     public static function provisional(Closure $read, Closure $kept): mixed
     {
-        $dropped = self::$dropped;
+        $counts = [self::$dropped, self::$droppedAlone, self::$droppedAtJoins, self::$droppedCovered];
         $recorded = self::$arms === null ? null : count(self::$arms);
         $value = self::replaceable($read, $kept);
 
         if (! $kept($value)) {
-            self::$dropped = $dropped;
+            [self::$dropped, self::$droppedAlone, self::$droppedAtJoins, self::$droppedCovered] = $counts;
 
             if ($recorded !== null && self::$arms !== null) {
                 self::$arms = array_slice(self::$arms, 0, $recorded);
@@ -537,6 +735,107 @@ final class DroppedUnionArms
         }
 
         return $value;
+    }
+
+    /**
+     * The item of an array literal a drop names for a key: the last item writing it, read through a spread of a
+     * literal, or the one spread after it where that item is a value no rule leaves untyped; null where none is, or
+     * where several spreads after such an item may write the key.
+     *
+     * @param  Closure(Expr): ?string  $namedKey  the key a literal's item names
+     */
+    public static function writingItem(Array_ $array, string $key, Closure $namedKey): ?ArrayItem
+    {
+        [$item, $after] = self::lastWrite($array, $key, $namedKey);
+
+        return match (true) {
+            $item === null, $after === [], ! self::typesAlways($item->value) => $item,
+            default => count($after) === 1 ? $after[0] : null,
+        };
+    }
+
+    /**
+     * An arm left out for a path inside it, read down that path through an array literal's items written under a
+     * literal key, or a list literal's one item, to the innermost value standing for the path, beside the rest of it.
+     *
+     * @param  LeftOutPart  $left
+     * @return LeftOutPart
+     */
+    private static function innermost(array $left): array
+    {
+        [$value, $site, $path] = $left;
+
+        $literalKey = static fn (Expr $key): ?string => $key instanceof String_ || $key instanceof Int_
+            ? (string) $key->value
+            : null;
+
+        while ($path !== [] && $value instanceof Array_) {
+            $item = $path[0] === null ? self::listItem($value) : self::writingItem($value, $path[0], $literalKey);
+
+            if ($item === null) {
+                break;
+            }
+
+            // A spread holds the key inside its value, so the path still names it there.
+            [$value, $path] = [$item->value, $item->unpack ? $path : array_slice($path, 1)];
+        }
+
+        return [$value, $site, $path];
+    }
+
+    /**
+     * A list literal's one keyless item, which stands for its element; null where it has another.
+     */
+    private static function listItem(Array_ $array): ?ArrayItem
+    {
+        $item = count($array->items) === 1 ? $array->items[0] : null;
+
+        return $item !== null && $item->key === null && ! $item->unpack ? $item : null;
+    }
+
+    /**
+     * The last item writing a key in an array literal, read through a spread of a literal by its string keys, beside
+     * each spread after it that may write the key too.
+     *
+     * @param  Closure(Expr): ?string  $namedKey
+     * @return array{ArrayItem|null, list<ArrayItem>}
+     */
+    private static function lastWrite(Array_ $array, string $key, Closure $namedKey): array
+    {
+        [$item, $after] = [null, []];
+
+        foreach ($array->items as $at) {
+            if ($at->unpack && $at->value instanceof Array_) {
+                // A spread appends each item PHP stores under an int key, so only its string keys write over an item.
+                $spreadKey = static function (Expr $expr) use ($namedKey): ?string {
+                    $name = $namedKey($expr);
+
+                    return $name === null || PhpArrayKey::storedInt($name) !== null ? null : $name;
+                };
+                [$inner, $innerAfter] = self::lastWrite($at->value, $key, $spreadKey);
+                [$item, $after] = $inner === null ? [$item, [...$after, ...$innerAfter]] : [$inner, $innerAfter];
+            } elseif ($at->unpack) {
+                $after[] = $at;
+            } elseif ($at->key !== null && $namedKey($at->key) === $key) {
+                [$item, $after] = [$at, []];
+            }
+        }
+
+        return [$item, $after];
+    }
+
+    /**
+     * Whether no rule can leave a value untyped: a scalar, `true`, `false` or `null`, or an array literal of them.
+     */
+    private static function typesAlways(Expr $value): bool
+    {
+        return match (true) {
+            $value instanceof Scalar => true,
+            $value instanceof ConstFetch => in_array($value->name->toLowerString(), ['true', 'false', 'null'], true),
+            $value instanceof Array_ => array_all($value->items, static fn (ArrayItem $item): bool => ! $item->unpack
+                && ($item->key === null || self::typesAlways($item->key)) && self::typesAlways($item->value)),
+            default => false,
+        };
     }
 
     /** How the warning words what a type made only of `null` and/or `never[]` publishes; null for any other type. */
@@ -550,18 +849,33 @@ final class DroppedUnionArms
     }
 
     /**
-     * Record each arm left out under the site that dropped it.
+     * Record each arm left out under the site that dropped it, with the path $parts gives a part a join left out.
      *
-     * @param  list<LeftOutArm>  $left
-     * @return list<LeftOutArm> the pairs
+     * @template TLeft of LeftOutArm|LeftOutPart
+     *
+     * @param  list<TLeft>  $left
+     * @param  list<TypePath|null>  $parts
+     * @return list<TLeft> the pairs
      */
-    private static function recordedPairs(array $left, AnalysisScope $scope): array
+    private static function recordedPairs(array $left, AnalysisScope $scope, bool $besideTyped = false, array $parts = []): array
     {
-        foreach ($left as [$arm, $site]) {
-            self::record($arm, $scope, $site);
+        foreach ($left as $index => [$arm, $site]) {
+            self::record($arm, $scope, $site, $besideTyped, $parts[$index] ?? null);
         }
 
         return $left;
+    }
+
+    /**
+     * The path each part a join left out holds, before innermost() reads it down; null for a whole arm a union left
+     * out.
+     *
+     * @param  list<LeftOutArm|LeftOutPart>  $left
+     * @return list<TypePath|null>
+     */
+    private static function parts(array $left): array
+    {
+        return array_map(static fn (array $pair): ?array => $pair[2] ?? null, $left);
     }
 
     /**
@@ -647,20 +961,23 @@ final class DroppedUnionArms
 
     /**
      * Raise each drop's warnings and hand the union back as it is; in the gap mode, a union that is no `unknown` takes
-     * a gap arm per drop instead, and each warning is held by that gap's id, to rise where the gap is stripped.
+     * a gap arm per drop instead, and each warning is held by that gap's id, to rise where the gap is stripped. A gap
+     * a typed union stands beside is noted as one.
      *
      * @param  ValueExpressionResult  $union
      * @param  list<Drop>  $drops
      * @return ValueExpressionResult
      */
-    private static function emitted(array $union, array $drops, AnalysisScope $scope): array
+    private static function emitted(array $union, array $drops, AnalysisScope $scope, bool $besideTyped = false): array
     {
         $subject = $scope->subjectReflection->getName();
 
         if ($drops === [] || $union['type'] === 'unknown' || ! resolve(AnalysisMemo::class)->showsGaps()) {
             foreach ($drops as [, , $warnings]) {
-                foreach ($warnings as [$message, $arm]) {
-                    self::warn($subject, $message, $arm, null, self::logged($subject, $message, $arm, null, null));
+                foreach ($warnings as $warning) {
+                    [$message, $arm] = $warning;
+                    $onceKey = $warning[2] ?? null;
+                    self::warn($subject, $message, $arm, $onceKey, self::logged($subject, $message, $arm, $onceKey, null));
                 }
             }
 
@@ -669,12 +986,18 @@ final class DroppedUnionArms
 
         $type = $union['type'];
 
-        foreach ($drops as [$at, $site, $warnings]) {
-            $id = self::gap($scope, $site, $at, $union['type']);
+        foreach ($drops as $drop) {
+            $id = self::gap($scope, $drop[3] ?? $drop[1], $drop[0], $union['type']);
             $type = VisibleGaps::withArm($type, $id);
 
-            foreach ($warnings as [$message, $arm]) {
-                self::hold($id, $message, $arm, $subject, null, self::logged($subject, $message, $arm, null, $id));
+            if ($besideTyped) {
+                self::$besideTyped[$id] = true;
+            }
+
+            foreach ($drop[2] as $warning) {
+                [$message, $arm] = $warning;
+                $onceKey = $warning[2] ?? null;
+                self::hold($id, $message, $arm, $subject, $onceKey, self::logged($subject, $message, $arm, $onceKey, $id));
             }
         }
 
@@ -683,9 +1006,12 @@ final class DroppedUnionArms
 
     /**
      * The warning that a dropped arm left a value only a placeholder, which claims it is always null or always empty;
-     * with a key, the arm is what the value at the node holds under it.
+     * with a key, the arm is what the value at the node holds under it, and an arm left out for paths inside it names
+     * them.
+     *
+     * @param  list<TypePath>  $paths
      */
-    private static function placeholderMessage(Node $arm, string $placeholder, ?string $key = null): string
+    private static function placeholderMessage(Node $arm, string $placeholder, ?string $key = null, array $paths = []): string
     {
         $dropped = $key === null
             ? sprintf('The value on line %d publishes %s, because `%s`', $arm->getStartLine(), $placeholder, self::spelled($arm))
@@ -693,22 +1019,81 @@ final class DroppedUnionArms
                 'Key `%s` publishes %s, because what `%s` on line %d holds there',
                 $key, $placeholder, self::spelled($arm), $arm->getStartLine(),
             );
+        $named = self::named($paths);
+        $untyped = $named === null
+            ? ' could not be typed and was left out of its union'
+            : sprintf(', whose %s could not be typed, was left out of its union', $named);
 
-        return $dropped.' could not be typed and was left out of its union. Give what it reads a return type or a '
-            .'`@return` docblock.';
+        return $dropped.$untyped.'. Give what it reads a return type or a `@return` docblock.';
     }
 
     /**
-     * The warning that a join left out an arm beside typed ones, so the published type may not admit every value.
+     * The warning that a join left out an arm beside typed ones, so the published type may not admit every value; an
+     * arm left out for paths inside it names them.
+     *
+     * @param  list<TypePath>  $paths
      */
-    private static function leftOutMessage(Expr $arm): string
+    private static function leftOutMessage(Expr $arm, array $paths = []): string
     {
+        $named = self::named($paths);
+
         return sprintf(
-            'The value on line %d leaves out `%s`, which could not be typed, so its published type may not admit '
-            .'every value it sends. Give what it reads a return type or a `@return` docblock.',
+            'The value on line %d leaves out `%s`, %s, so its published type may not admit every value it sends. Give '
+            .'what it reads a return type or a `@return` docblock.',
             $arm->getStartLine(),
             self::spelled($arm),
+            $named === null ? 'which could not be typed' : 'whose '.$named.' could not be typed',
         );
+    }
+
+    /**
+     * The drop a part a join left out of a key is: a gap of its own per key, and one warning naming the paths $named
+     * holds for its value, else its own path, as a placeholder where the key's value is one.
+     *
+     * @param  LeftOutPart  $part
+     * @param  array<string, list<TypePath>>  $named  the paths each value's warning names, by its once-key
+     * @return Drop
+     */
+    private static function keyDrop(array $part, string $key, string $subject, array $named, ?string $placeholder): array
+    {
+        $onceKey = self::partOnceKey($subject, $part);
+        $paths = $named[$onceKey] ?? [$part[2]];
+        $message = $placeholder === null
+            ? self::leftOutMessage($part[0], $paths)
+            : self::placeholderMessage($part[0], $placeholder, paths: $paths);
+
+        return [$part[0], $part[1], [[$message, $placeholder === null ? null : $part[0], $onceKey]], $part[1]."\0".$key];
+    }
+
+    /**
+     * The key a part a join left out warns once under: its subject, its site and the place of its value.
+     *
+     * @param  LeftOutPart  $part
+     */
+    private static function partOnceKey(string $subject, array $part): string
+    {
+        return implode("\0", [$subject, $part[1], self::place($part[0])]);
+    }
+
+    /**
+     * The paths inside a value a warning names, each once and in order, as "`a`, `b` and `c`"; null where none is
+     * named, or one is the whole value.
+     *
+     * @param  list<TypePath>  $paths
+     */
+    private static function named(array $paths): ?string
+    {
+        if ($paths === [] || in_array([], $paths, true)) {
+            return null;
+        }
+
+        $printed = array_values(array_unique(array_map(
+            static fn (array $path): string => '`'.ShadowedArms::printed($path).'`',
+            $paths,
+        )));
+        $last = array_pop($printed);
+
+        return $printed === [] ? $last : implode(', ', $printed).' and '.$last;
     }
 
     /**

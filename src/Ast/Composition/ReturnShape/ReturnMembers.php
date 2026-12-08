@@ -78,7 +78,18 @@ final class ReturnMembers
      */
     public function typedKeys(): array|true
     {
-        return self::$typesEveryKey ? true : $this->typedKeys;
+        return self::$typesEveryKey ? true : $this->declaredKeys();
+    }
+
+    /**
+     * The keys whose member tells something of their value, as typedKeys() spells them, whatever the gap gate's switch
+     * says: the keys a merge fills from the docblock where the body leaves them vague.
+     *
+     * @return TypedKeys
+     */
+    public function declaredKeys(): array|true
+    {
+        return $this->typedKeys;
     }
 
     /**

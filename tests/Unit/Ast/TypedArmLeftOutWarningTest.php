@@ -3,8 +3,13 @@
 declare(strict_types=1);
 
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisMemo;
+use AbeTwoThree\LaravelTsPublish\LaravelTsPublish;
 use AbeTwoThree\LaravelTsPublish\Support\AnalysisWarnings;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\DroppedArmsCorpus\ClosureWrittenRowPayload;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\DroppedArmsCorpus\CoveredRowCaster;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\DroppedArmsCorpus\JoinDropResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\DroppedArmsCorpus\UnreachedSitesResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CoveredDropEdgesResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\HelperArmSelfReadResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\LeftOutNamesResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\MixedNoteJoinResource;
@@ -37,6 +42,15 @@ function typedArmLeftOutMessage(int $line, string $arm): string
 {
     return "The value on line {$line} leaves out `{$arm}`, which could not be typed, so its published type may not admit "
         .'every value it sends. Give what it reads a return type or a `@return` docblock.';
+}
+
+/**
+ * The warning that a join left out a value on a line beside typed ones for the path inside it that could not be typed.
+ */
+function partLeftOutMessage(int $line, string $value, string $path): string
+{
+    return "The value on line {$line} leaves out `{$value}`, whose `{$path}` could not be typed, so its published type may "
+        .'not admit every value it sends. Give what it reads a return type or a `@return` docblock.';
 }
 
 /**
@@ -141,3 +155,180 @@ test('a helper\'s left-out arm warns beside a self-read, whichever read reaches 
         ],
     ]);
 });
+
+// The joins leave out a value no rule types beside a typed one, whole or where a typed value covers it, and warn naming
+// it; `kept`, `leaf`, `author`, `listed`, `emptied`, `empty`, `extra`, `meta`, `wide` and `again` would lose a key, a
+// typed leaf, an element or a fill, so they stay. The gap gate holds some warnings, so no order.
+test('the joins leave an untyped or covered value out beside a typed one and warn, naming the path it holds', function () {
+    [$types, $warnings] = typedArmLeftOutReading(JoinDropResource::class);
+
+    expect($types)->toBe([
+        'a?' => 'number',
+        'k' => 'number',
+        'row' => '{ a: number; k: number }',
+        'kept' => '{ a: number; k: unknown } | { k: number }',
+        'lone' => 'unknown',
+        'helper' => '{ k: number }',
+        'covered' => '{ k: number }',
+        'rows' => '{ row: { k: number } }[]',
+        'declared' => 'number[] | string',
+        'leaf' => '{ a: string; k: unknown } | { a: number; k: number }',
+        'author' => '{ u: Post | null; k: unknown } | { u: null; k: number }',
+        'listed' => 'unknown[]',
+        'emptied' => 'unknown',
+        'tagged' => '{ k: number }',
+        'empty' => 'unknown[]',
+        'extra' => '{ k: unknown } | { k: number; z: string }',
+        'meta' => '{ id: number; meta?: { by: string; raw: unknown } } | { id: number; meta: { by: string; raw: number } }',
+        'wide' => '{ k: number | string } | { k: number }',
+        'again' => '{ k: unknown } | { k: number }',
+        'relayed' => 'Record<string, unknown>',
+        'box' => '{ k: number }',
+    ])->and($warnings)->toEqualCanonicalizing([
+        typedArmLeftOutMessage(211, '\\Workbench\\App\\Support\\Opaque::value($this->title)'),
+        partLeftOutMessage(225, '$row', 'k'),
+        typedArmLeftOutMessage(238, '\\Workbench\\App\\Support\\Opaque::value($i)'),
+        partLeftOutMessage(39, '$m', 'k'),
+        partLeftOutMessage(40, '$m', 'k'),
+    ]);
+});
+
+// A covered drop leaves out only an `unknown` leaf, so a closure's write and a caster's `null` read past it, warned.
+test('a closure-held write and a caster\'s null read past a covered drop', function () {
+    AnalysisWarnings::reset();
+    resolve(AnalysisMemo::class)->reset();
+
+    expect(analyzedKeyTypes(ClosureWrittenRowPayload::class)['loose'])->toBe('string | { k: number }')
+        ->and(new LaravelTsPublish()->toTsType(CoveredRowCaster::class)['type'])->toBe('string')
+        ->and(array_column(AnalysisWarnings::all(), 'message'))->toBe([
+            partLeftOutMessage(33, '$row', 'k'),
+        ]);
+});
+
+// A key a helper lands at this level reads under the `@return` that declares it, as one written here does, so the
+// vague member does not stand in for what the join would have left out.
+test('a key the @return declares reads under it through a spread helper or a whole return', function (string $method) {
+    AnalysisWarnings::reset();
+    resolve(AnalysisMemo::class)->reset();
+
+    expect(analyzedKeyTypes(JoinDropResource::class, $method))->toBe(['s' => 'number', 'again' => '{ k: unknown } | { k: number }'])
+        ->and(AnalysisWarnings::all())->toBe([]);
+})->with(['spreadDeclared', 'wholeDeclared']);
+
+// A key named like one the `@return` declares, nested in a helper's literal, reads under no declaration, so its join
+// leaves the untyped value out and warns, as under any other name.
+test('a nested key named like a declared one leaves an untyped value out beside a typed one', function () {
+    AnalysisWarnings::reset();
+    resolve(AnalysisMemo::class)->reset();
+
+    expect(analyzedKeyTypes(JoinDropResource::class, 'nestedAgain'))->toBe(['s' => 'number', 'other' => '{ again: { k: number } }'])
+        ->and(array_column(AnalysisWarnings::all(), 'message'))->toBe([
+            typedArmLeftOutMessage(211, '\\Workbench\\App\\Support\\Opaque::value($this->title)'),
+        ]);
+});
+
+// A map that admits a covered row whole keeps it: dropping the row would leave out nothing the map does not send.
+test('a covered row a kept map admits whole stays, with no warning', function () {
+    AnalysisWarnings::reset();
+    resolve(AnalysisMemo::class)->reset();
+
+    expect(analyzedKeyTypes(JoinDropResource::class, 'keptByMap'))->toBe(['row' => '{ k: unknown } | Record<string, unknown> | { k: number }'])
+        ->and(AnalysisWarnings::all())->toBe([]);
+});
+
+// A value holding only `null` and empty lists, at any depth, says nothing of the value beside it, so it covers no
+// `unknown` there and leaves no key typed by it alone; an object leaf with a typed member still covers.
+test('a value holding only null and empty lists covers no unknown beside it, at any depth', function () {
+    AnalysisWarnings::reset();
+    resolve(AnalysisMemo::class)->reset();
+
+    expect(analyzedKeyTypes(JoinDropResource::class, 'placeholderLeaves'))->toBe([
+        'row' => '{ a: unknown } | { a: { k: null } }',
+        'deep' => '{ a: unknown } | { a: { b: { k: null; m: never[] } } }',
+        'whole' => 'unknown',
+        'typed' => '{ a: { k: null; n: number } }',
+        'helper' => '{ a: unknown } | { a: { k: null } }',
+    ])
+        ->and(array_column(AnalysisWarnings::all(), 'message'))->toBe([
+            typedArmLeftOutMessage(191, '\\Workbench\\App\\Support\\Opaque::value($this->title)'),
+        ]);
+});
+
+// A top-level `parent::` spread no rule reads whole adds no key, so the reads that classified it warn of nothing.
+test('a parent helper spread that adds no key warns of nothing it reads', function (string $method) {
+    AnalysisWarnings::reset();
+    resolve(AnalysisMemo::class)->reset();
+
+    expect(analyzedKeyTypes(JoinDropResource::class, $method))->toBe(['b' => 'number'])
+        ->and(AnalysisWarnings::all())->toBe([]);
+})->with(['parentTwoReturns', 'parentAttributes']);
+
+// One value a join leaves out under several keys warns once, naming each key, a key a vague `@return` member types too.
+test('one value left out under several keys warns once, naming each', function (string $method, array $types, int $line) {
+    AnalysisWarnings::reset();
+    resolve(AnalysisMemo::class)->reset();
+
+    expect(analyzedKeyTypes(JoinDropResource::class, $method))->toBe($types)
+        ->and(array_column(AnalysisWarnings::all(), 'message'))->toBe([
+            "The value on line {$line} leaves out `\$this->untypedPair()`, whose `a` and `b` could not be typed, so its "
+                .'published type may not admit every value it sends. Give what it reads a return type or a `@return` docblock.',
+        ]);
+})->with([
+    'two keys' => ['bothKeys', ['s' => 'number', 'a' => 'number', 'b' => 'number'], 161],
+    'one a `@return` member that tells little types' => ['bothKeysOneVague', ['s' => 'number', 'a' => 'number', 'b' => 'number'], 175],
+]);
+
+// A drop that leaves a top-level spread's value an empty list adds no key because of that drop, so it still warns.
+test('a top-level spread a drop leaves empty warns of the value it left out', function () {
+    AnalysisWarnings::reset();
+    resolve(AnalysisMemo::class)->reset();
+
+    expect(analyzedKeyTypes(JoinDropResource::class, 'placeholderSpread'))->toBe(['s' => 'number', 'k?' => 'number'])
+        ->and(array_column(AnalysisWarnings::all(), 'message'))->toBe([
+            'The value on line 149 publishes `never[]`, an array that is always empty, because `$m` could not be typed and '
+                .'was left out of its union. Give what it reads a return type or a `@return` docblock.',
+        ]);
+});
+
+// A year key PHP stores as an int names its path as the string it prints, so the warning reads down to the value.
+test('a covered drop under a numeric key warns, naming the value it left out', function () {
+    AnalysisWarnings::reset();
+    resolve(AnalysisMemo::class)->reset();
+
+    expect(analyzedKeyTypes(CoveredDropEdgesResource::class, 'yearKeys'))->toBe(['stats' => '{ "2024": number; "2025": number }'])
+        ->and(array_column(AnalysisWarnings::all(), 'message'))->toBe([
+            typedArmLeftOutMessage(35, '\\Workbench\\App\\Support\\Opaque::value($this->resource->pick)'),
+        ]);
+});
+
+// The app's and the CRM's `User` print one name, so the text cannot say a row of one covers a row of the other: the
+// returns, a closure's and a helper's, keep both classes. Rows of one class still narrow, warned.
+test('a row holding one of two classes that print one name covers no row holding the other', function (string $method, array $types, array $imports, array $warnings) {
+    AnalysisWarnings::reset();
+    resolve(AnalysisMemo::class)->reset();
+
+    expect(analyzedKeyTypes(CoveredDropEdgesResource::class, $method))->toBe($types)
+        ->and(analyzedImportNames(CoveredDropEdgesResource::class, $method))->toBe($imports)
+        ->and(array_column(AnalysisWarnings::all(), 'message'))->toBe($warnings);
+})->with([
+    'returns' => ['alikeRows', ['row' => '{ u: WorkbenchUser | null; k: unknown } | { u: CrmUser | null; k: number }'], ['User as CrmUser', 'User as WorkbenchUser'], []],
+    'a closure\'s returns' => ['alikeClosure', ['row?' => '{ u: WorkbenchUser | null; k: unknown } | { u: CrmUser | null; k: number }'], ['User as CrmUser', 'User as WorkbenchUser'], []],
+    'a helper\'s returns' => ['alikeHelper', ['row' => '{ u: WorkbenchUser | null; k: unknown } | { u: CrmUser | null; k: number }'], ['User as CrmUser', 'User as WorkbenchUser'], []],
+    'one class' => ['sameRows', ['row' => '{ u: User | null; k: number }'], ['User'], [
+        typedArmLeftOutMessage(81, '\\Workbench\\App\\Support\\Opaque::value($this->resource->pick)'),
+    ]],
+]);
+
+// A spread after a key writes over it, so a drop names the value the spread brings, not the typed one before it.
+test('a drop names the value a later spread writes over a key with', function (string $method, string $warning) {
+    AnalysisWarnings::reset();
+    resolve(AnalysisMemo::class)->reset();
+    analyzedKeyTypes(CoveredDropEdgesResource::class, $method);
+
+    expect(array_column(AnalysisWarnings::all(), 'message'))->toBe([$warning]);
+})->with([
+    'a literal spread' => ['literalSpreadWins', typedArmLeftOutMessage(93, '\\Workbench\\App\\Support\\Opaque::value($this->resource->pick)')],
+    'a helper spread' => ['helperSpreadWins', partLeftOutMessage(105, '$this->untypedK()', 'k')],
+    'a nested row\'s literal spread' => ['nestedSpreadWins', typedArmLeftOutMessage(129, '\\Workbench\\App\\Support\\Opaque::value($this->resource->pick)')],
+    'a key before a spread that does not write it' => ['keyBeforeSpread', typedArmLeftOutMessage(117, '\\Workbench\\App\\Support\\Opaque::value($this->resource->pick)')],
+]);

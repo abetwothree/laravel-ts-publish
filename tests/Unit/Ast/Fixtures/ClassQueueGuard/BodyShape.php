@@ -27,8 +27,8 @@ enum BodyShape: string
     private const array FLAGS = ['a', 'b', 'c'];
 
     /**
-     * Whether the shape joins its arms as branches, where an untyped arm is decided as a join decides it: a strict
-     * join of returns publishes `unknown`, and a returned variable's join leaves it out.
+     * Whether the shape joins its arms as branches, where an untyped arm is decided as a join decides it: a join of
+     * returns or of a returned variable's branches leaves it out beside a typed arm.
      */
     public function joinsBranches(): bool
     {

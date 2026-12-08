@@ -6,6 +6,6 @@
  */
 export interface BranchedLocalSpreadResource
 {
-    by?: { name: string | null; email: string | null };
+    by?: { name: string | null; email: string | null } | string;
     n?: number;
 }

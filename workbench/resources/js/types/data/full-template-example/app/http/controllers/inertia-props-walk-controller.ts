@@ -2,7 +2,7 @@ import { defineRoute, annotatePageProps } from '@tolki/ts';
 
 import type { WhenKeySpreadResource } from '../resources/spreads';
 
-export type BlockBuiltPageProps = Inertia.SharedData & { heading?: string };
+export type BlockBuiltPageProps = Inertia.SharedData & { heading: string, total?: number };
 
 /** A props local built and rendered inside one `if`. */
 export const blockBuilt = /* @__PURE__ */ annotatePageProps<BlockBuiltPageProps>()(/* @__PURE__ */ defineRoute({
@@ -12,7 +12,7 @@ export const blockBuilt = /* @__PURE__ */ annotatePageProps<BlockBuiltPageProps>
     component: 'PropsWalk/BlockBuilt',
 }));
 
-export type ExitingKeyWritePageProps = Inertia.SharedData & { heading: string };
+export type ExitingKeyWritePageProps = Inertia.SharedData & { heading: string, total?: number };
 
 /** A top-level props local given a key in a block that renders it and exits. */
 export const exitingKeyWrite = /* @__PURE__ */ annotatePageProps<ExitingKeyWritePageProps>()(/* @__PURE__ */ defineRoute({
@@ -22,7 +22,7 @@ export const exitingKeyWrite = /* @__PURE__ */ annotatePageProps<ExitingKeyWrite
     component: 'PropsWalk/ExitingKeyWrite',
 }));
 
-export type ExitingNestedWholePageProps = Inertia.SharedData & { heading: string };
+export type ExitingNestedWholePageProps = Inertia.SharedData & { heading?: string, total?: number };
 
 /** A whole write nested in a block that renders the local and exits. */
 export const exitingNestedWhole = /* @__PURE__ */ annotatePageProps<ExitingNestedWholePageProps>()(/* @__PURE__ */ defineRoute({

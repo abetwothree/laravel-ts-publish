@@ -30,10 +30,26 @@ type it leaves the read `unknown` instead, unless the write ends a parameter's b
 would be more honest but less specific. The run output warns of the drop, naming the line and the arm left out: that the
 value publishes the placeholder where the drop leaves only `null` or `never[]`, and beside a typed arm, a join's drop
 included, that its published type may not admit every value Laravel sends; a class the generation cache serves prints
-nothing until a `--fresh` run. A spread helper's key or a model accessor's getter body left with only that `null`
-publishes `unknown` instead, while a getter that only ever returns `null` still publishes `null`. A method read as a
-value is the exception: one return it cannot type leaves the whole call `unknown`, or the vague type it declares. So is
-`$this->resource` read whole under its own `instanceof` test, whose untypable class leaves the whole ternary `unknown`.
+nothing until a `--fresh` run. A key of a spread helper, a model accessor's getter body, a key of a method's own returns
+or of a page's renders and a method read as a value left with only that `null` publish `unknown`, or the vague type the
+method declares, instead, the last three for a `never[]`, or an object holding only `null` and empty lists, left alone
+as well, while a getter that only ever returns `null` still publishes `null`. The exception is `$this->resource` read
+whole under its own `instanceof` test, whose untypable class leaves the whole ternary `unknown`.
+A value holding `unknown` one level down is left out the same way where a fully typed value covers it, at a method's or
+a page's returns, a method read as a value and a closure's returns: `{ k: unknown } | { k: number }` publishes
+`{ k: number }`, warning of the value whose `k` could not be typed. Only a value the typed one admits whole, `unknown`
+read as `never`, is covered, so one the typed value would narrow elsewhere stays as it is:
+`{ a: number; k: unknown } | { k: number }` would lose `a`, `{ k: unknown } | { k: number; z: string }` a row without
+`z`, `{ a: string; k: unknown } | { a: number; k: number }` its `string`, `{ m?: { b: string; k: unknown } }` beside a
+required `m` a row without it, and `unknown[] | never[]` every element. A leaf holding only `null` and empty lists, at
+any depth, covers nothing either, so `{ k: unknown } | { k: null }` and `{ a: unknown } | { a: { k: null } }` stay as
+they are, and so does a value another kept value admits whole, or one beside two classes that print one name, such as
+the app's and the CRM's `User`. A key the value makes optional holding `unknown` alone is the one exception:
+`{ id: number; raw?: unknown }` beside `{ id: number; raw: number }` publishes `raw` required, though a row without it
+is sent, and the warning names the value left out.
+Under a declaration that types the value, a local's `@var`, a closure's `@return` or a key the method's `@return` types,
+written in the method or landed there by a spread helper or a helper returned whole, nothing is left out, and the
+declaration fills the `unknown`; a split literal under such a declaration publishes the flat row the declaration fills.
 Type the arm with a return type, a `@return` docblock or `#[TsCasts]`, and it comes back; a cast on the key types it but
 leaves the warning. A local's inline `@var` replaces a whole `null` the drop left, a whole `never[]` where the tag
 lists, and a literal's member its own item's drop left where the tag's member admits it; a member a nested literal, a
@@ -180,13 +196,15 @@ A method that builds an array in a variable and returns it publishes the keys it
   that ends in `abort()`, and a `continue` or `break` is not followed: after
   `foreach (…) { if (…) { $d['a'] = 1; continue; } $d['a'] = 'x'; }`, `a?: string` publishes, though Laravel can send
   `1`. A `switch` case, a `try` body and a `catch` are read in sequence instead: a key first set there is optional, and
-  a key re-set there publishes only its last write's type.
+  a key re-set there publishes only its last write's type. A compound write or an increment there, or past an early
+  `return $data;`, publishes the operator's result beside the value held before it.
 - A `??=` of a key a helper's array, a parent `toArray()` or a parameter's argument holds optionally keeps the key's
   type, as over a `when()` value, though the key may be unset there and the default sent: after
   `$d = $this->base(); $d['k'] ??= 'x';`, `k?: number` publishes where `base()` sets `k` only in a branch.
 - A value that reads a key of the variable, as `$d['k'] = $d['k'] ?? $this->fallback();` does, reads it as the walk
-  holds it only where nothing else in the value leaves out an arm. Where `fallback()` leaves one out, `$d['k']` is left
-  out and warned of too, so `k: string` publishes though a branch set `k` to `5` (#161).
+  holds it only where nothing else in the value leaves out an arm, a helper's dropped return or a closure's covered one
+  aside. Where a ternary in `fallback()` leaves one out, `$d['k']` is left out and warned of too, so `k: string`
+  publishes though a branch set `k` to `5` (#161).
 - A variable the walk does not read completely is skipped, as any other non-literal return is: one whose base is
   `$this->resource->toArray()`, a helper or a parent `toArray()` that returns something the walk cannot read, or a
   literal with a `$this->`, `self::` or `static::` helper spread the analyzer declines, and one with a write the walk
@@ -196,11 +214,46 @@ A method that builds an array in a variable and returns it publishes the keys it
   reads instead, beside `[key: string]: unknown` for a helper read as a value whose base or key write the walk could
   not read; with a `return` of another kind, the first `return` is read. A merge closure that returns only a
   variable merges what the walk reads too, but nothing where an `unset()` the walk cannot name may remove a key.
+- A write the walk does not read leaves the keys as the walk read them: a key write inside an expression, as `$d['m'] =
+  $d['k'] = 5;` or `$c && ($d['k'] = 5);`, a reference to the variable, as `$r = &$d`, `[&$d]` or a callee that keeps
+  one, a by-reference call such as `sort()` or `array_walk()`, an operator with no rule for the key's type, as `+=` of
+  an array onto a list, and an item no literal key names, in a literal written whole or in the array a parameter is
+  passed. Each keeps the reading it had, and the run warns of none of them; a hint for such writes is tracked on #162.
+  The whole-body walk reads a compound write or an increment of a key it holds: `.=` gives a string, arithmetic a
+  number, `++` of `null` a number, and `++` or `--` of a string a number or a string. A string literal is read as it
+  prints, so `--` of an enum value holding an escape, such as `"\t1"`, keeps the literal where PHP sends `0`. A write
+  no scan sees, through a callee the engine cannot name, `extract()`, `eval`, `include` or a variable variable, leaves
+  the keys as the walk read them too.
 
 An `Inertia::render()` props local is read by the same walk, from its writes before the render call, unless every
 write the render call sees assigns it a literal whole. It publishes no props where the walk declines, where a `+=`, a
 `try`, a `switch` or a loop with a `continue` or `break` writes it first, where a value written to it reads a key of it
-the engine cannot type, or where a callback holds the render call or the statement holding it writes the local.
+the engine cannot type, or where a callback holds the render call.
+
+A local read inside the block that writes it, as `if (…) { $m['k'] = …; return ['row' => $m]; }`, reads the writes
+on its path into that block. It keeps the reading it had where a condition, loop head or case evaluated first may write
+the local, where a loop body or case reaches the read with no whole write of its own, or a `catch`, `finally` or bare
+block holds it. In a block that always exits, past a write the walk cannot read, such as a key written from another
+local holding a key of it, a compound write or an increment (`.=`, `++`, `--`) of a key, a value read of the local, or
+of a local written from it, keeps the value from before the block, without that write, while a copy or a key written
+there from any value naming the local, directly or through another local written or built from it, reads `unknown` or
+holds that value as `unknown`, or as the declared type of a helper it passes through.
+
+Where that walk holds a value the engine cannot type, the read keeps the reading it had too, `unknown` or no keys,
+except as a returned literal's keyed value no other return of its body names, a whole `return` whose keys and types
+match the whole-body walk's, or a render's props whose untyped values are whole keys the page's other renders type with
+more than a placeholder such as `null`, `[]` or an object of them, or leave out. A block render that itself holds such
+a key counts as sending nothing, so a key it sends as such a placeholder can still publish `unknown`. A spread or a
+copy of the local leaves out the keys the block writes, and a key the other renders send only as such a placeholder
+keeps that type. A key a block that always exits fills from a helper takes the helper's own reading, so where the
+helper builds a key from one its own such block rewrites, it can carry the value from before that block:
+`$m['n'] = $this->inner()` publishes `n: { a: number }` where `inner()` sets `a` to `true` and builds `$n['b']` from
+it, and a copy of `$m` does the same though no `n` was published before. Tracked on #161.
+
+The first two are judged within the body that holds the read, so a caller's join can still lay that value beside a
+typed one: a helper returning `['row' => $m]` from such a block, spread beside a caller's return of `'row' => ['k' =>
+1, 'z' => 2]`, publishes `row: { a: number; k: unknown } | { k: number; z: number }`, as the same local built before
+the block does, and warns of nothing. Carrying the arm's origin into that join is tracked on #162.
 
 Return a literal on each path, or state the keys in `#[TsCasts]`.
 
@@ -226,8 +279,10 @@ the `null` the call can write.
 ### A spread whose helper the engine cannot read whole can mistype the keys it writes
 
 `['o' => 1, ...$this->opaque()]` publishes `o: number` even when `opaque()` can return `['o' => 'x']`. A `$this->`,
-`self::` or `static::` spread whose helper the engine cannot read adds no key, so the keys before it keep their own
-types; one read by its first return alone adds that return's keys over them, though a later return may send others.
+`self::`, `static::` or `parent::` spread whose helper the engine cannot read adds no key, so the keys before it keep
+their own types, and a top-level `parent::` one warns of nothing its helper leaves out: `[...parent::row(), 'b' => 1]`
+publishes `{ b: number }` with no warning. One read by its first return alone adds that return's keys over them, though
+a later return may send others.
 So can the spread of a resource, model or collection inside a merged array, or inside a helper read for a nested value,
 which the package leaves unread: the keys written before it, a spread's too, keep their own types.
 

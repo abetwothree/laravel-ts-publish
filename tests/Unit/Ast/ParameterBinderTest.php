@@ -19,6 +19,7 @@ use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Controllers\InertiaHelperPa
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\DeclaredCollectionParameterResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\DocumentedClosureResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\HelperParameterKindsResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\KeyBuiltLocalBlockPathResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\LocalAliasResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\StaticHelperSpreadResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\WrittenDeclaredParametersResource;
@@ -314,6 +315,21 @@ test('binds each parameter into the table its declared type belongs in, and leav
         ->and(array_map(fn (array $value): string => $value['type'], $scope->varValueBindings))
         ->toBe(['post' => 'Post | null', 'owner' => 'Post | User', 'stats' => '{ views: number; shares: number }', 'count' => 'number'])
         ->and($scope->requestVarNames)->toBe([]);
+});
+
+// A reference the caller holds may write such a parameter where the body never looks.
+test('marks each by-reference parameter of a method or a closure, however else it binds', function () {
+    $reflection = new ReflectionClass(KeyBuiltLocalBlockPathResource::class);
+    $method = new AnalysisScope($reflection, Post::class);
+    $closure = new AnalysisScope($reflection, Post::class);
+    $statement = new AstParser()->parseSource('<?php $f = function (array &$kept, int $n, &$loose) {};')[0];
+    assert($statement instanceof Expression && $statement->expr instanceof Assign && $statement->expr->expr instanceof Closure);
+
+    resolve(ParameterBinder::class)->bindCall($reflection->getMethod('filled'), [], $method);
+    resolve(ParameterBinder::class)->bindClosure($statement->expr->expr, $closure);
+
+    expect($method->referenceParameters)->toBe(['m' => true])
+        ->and($closure->referenceParameters)->toBe(['kept' => true, 'loose' => true]);
 });
 
 // No call is read for a closure, so an untyped parameter binds nothing; `self` names the scope's declaring class.
