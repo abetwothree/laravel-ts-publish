@@ -43,7 +43,10 @@ read as `never`, is covered, so one the typed value would narrow elsewhere stays
 `z`, `{ a: string; k: unknown } | { a: number; k: number }` its `string`, `{ m?: { b: string; k: unknown } }` beside a
 required `m` a row without it, and `unknown[] | never[]` every element. A leaf holding only `null` and empty lists, at
 any depth, covers nothing either, so `{ k: unknown } | { k: null }` and `{ a: unknown } | { a: { k: null } }` stay as
-they are, and so does a value another kept value admits whole.
+they are, and so does a value another kept value admits whole, or one beside two classes that print one name, such as
+the app's and the CRM's `User`. A key the value makes optional holding `unknown` alone is the one exception:
+`{ id: number; raw?: unknown }` beside `{ id: number; raw: number }` publishes `raw` required, though a row without it
+is sent, and the warning names the value left out.
 Under a declaration that types the value, a local's `@var`, a closure's `@return` or a key the method's `@return` types,
 written in the method or landed there by a spread helper or a helper returned whole, nothing is left out, and the
 declaration fills the `unknown`; a split literal under such a declaration publishes the flat row the declaration fills.
@@ -217,9 +220,10 @@ A method that builds an array in a variable and returns it publishes the keys it
   an array onto a list, and an item no literal key names, in a literal written whole or in the array a parameter is
   passed. Each keeps the reading it had, and the run warns of none of them; a hint for such writes is tracked on #162.
   The whole-body walk reads a compound write or an increment of a key it holds: `.=` gives a string, arithmetic a
-  number, `++` of `null` a number, and `++` or `--` of a string a number or a string. A write no scan sees, through a
-  callee the engine cannot name, `extract()`, `eval`, `include` or a variable variable, leaves the keys as the walk read
-  them too.
+  number, `++` of `null` a number, and `++` or `--` of a string a number or a string. A string literal is read as it
+  prints, so `--` of an enum value holding an escape, such as `"\t1"`, keeps the literal where PHP sends `0`. A write
+  no scan sees, through a callee the engine cannot name, `extract()`, `eval`, `include` or a variable variable, leaves
+  the keys as the walk read them too.
 
 An `Inertia::render()` props local is read by the same walk, from its writes before the render call, unless every
 write the render call sees assigns it a literal whole. It publishes no props where the walk declines, where a `+=`, a
