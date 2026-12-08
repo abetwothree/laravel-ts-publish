@@ -261,11 +261,8 @@ final class VariableWrites
     }
 
     /**
-     * Each place a body may write a local that the walk does not read, which reads only a statement's own `$var = v`
-     * (a chain's included), `$var += v`, `$var['lit'] = v`, `$var['lit'] ??= v`, `$var[] = v` or `unset($var['lit'])`.
-     *
-     * The rest are plain, references another name or a callee may write through later, or unseen by any scan: a call
-     * to a callee the engine cannot name, extract(), eval, include, a variable variable, or a `goto`.
+     * Each place a body may write a local that the walk does not read, sorted into plain, reference and unseen writes.
+     * The walk reads only the statement forms walkReadsEvery() allows.
      *
      * @param  array<Node>  $body
      * @return UnreadWrites

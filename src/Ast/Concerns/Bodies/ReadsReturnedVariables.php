@@ -99,6 +99,7 @@ use WeakMap;
  * @phpstan-import-type TypePath from ShadowedArms
  *
  * @phpstan-type WalkFrame = array{stmts: array<Node\Stmt>, var: string, flatFrom: int|null}
+ * @phpstan-type CompoundKeyWrite = array{string, AssignOp|PreInc|PostInc|PreDec|PostDec}
  *
  * @internal
  */
@@ -226,12 +227,8 @@ trait ReadsReturnedVariables
     }
 
     /**
-     * The array a local holds where it is read, walked over the body's statements that end before the read, or, where
-     * the one holding the read writes the local too, over those on the read's path into it (blockPath()). Null for a
-     * variable variable, where no statement runs first, where the path declines, or where the walk reads the writes
-     * only partly or finds no key. A read on a path into a block may find the local holding no key, sent as `[]`, and
-     * declines where its walk holds `unknown` (untypedOnPath()) unless its own body's returns lay it beside no typed
-     * value (readsApart()); a declined block read's warnings do not stand.
+     * The array a local holds where it is read, walked over the statements before it or on its path into a block.
+     * Null where the walk declines or reads the writes only partly; a declined block read's warnings do not stand.
      *
      * ResolvesReturnedValues entry point for a value read of a local built by key writes.
      *
@@ -297,11 +294,8 @@ trait ReadsReturnedVariables
     /**
      * The keys a local holds where it is read, walked as a returned variable's are; null where the walk declines.
      *
-     * A function or class nested in the body may bind the name itself, so a read inside one is declined too, and so is
-     * one past a write whose value the walk may lose (writesPastTheWalk()), or past a value written to the variable
-     * that the walk could not read against its keys. A read inside a block that writes the local walks its path there,
-     * and declines where that walk holds `unknown` inside a key's value, or as a key's whole value $keepsUntypedKeys
-     * does not keep; a declined block read's warnings do not stand.
+     * A read in a nested function or class, past a write the walk may lose, or in a block that holds `unknown` the
+     * caller's $keepsUntypedKeys does not keep, declines; a declined block read's warnings do not stand.
      *
      * @param  array<Node\Stmt>  $stmts  the body holding the read
      * @param  (Closure(list<string>): bool)|null  $keepsUntypedKeys  whether a block read's keys that hold `unknown`
@@ -2054,7 +2048,7 @@ trait ReadsReturnedVariables
      * The key and the write of a statement that is a compound write or an increment of a key of the variable a
      * literal names; null for any other statement.
      *
-     * @return array{string, AssignOp|PreInc|PostInc|PreDec|PostDec}|null
+     * @return CompoundKeyWrite|null
      */
     private function compoundKeyWrite(Node\Stmt $stmt, string $varName): ?array
     {

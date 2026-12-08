@@ -1100,13 +1100,10 @@ final class ParameterBinder
     }
 
     /**
-     * Bind each parameter by its declaration: one concrete, non-null model in varModelBindings, a collection whose
-     * `@param` generic names its element in varCollectionBindings, any other class-only type in varDeclaredBindings,
-     * and its value, from the native type, else a `@param` where that is too vague.
+     * Bind each parameter by its declaration: a model, a collection, any other class-only type, and its value from the
+     * native type, else a `@param` where that is too vague.
      *
-     * A Request parameter binds as a request, except in an API resource, whose output was inferred without the request
-     * rules; a name the scope already binds is left as it is. A by-reference parameter is marked in
-     * referenceParameters.
+     * A Request parameter binds as a request, except in an API resource; a by-reference one is marked.
      */
     private function bindDeclared(ReflectionMethod $method, AnalysisScope $scope): void
     {

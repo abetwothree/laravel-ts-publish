@@ -143,10 +143,8 @@ final class StatementBlocks
     /**
      * The statements a block statement runs before a read in one of its blocks, as pathTo() reads them.
      *
-     * It enters an `if`, `elseif` or `else` body, a `try` body, a loop body or a `switch` case, and no other block. It
-     * declines where an expression it evaluates first may write the local (a condition up to the branch, a loop head
-     * or target, the `switch` subject or a case), and where none of a loop body's or case's own statements on the path
-     * replaces the local whole by a value that does not read it, as an earlier pass or a falling-through case may hold.
+     * It enters an `if`, `elseif`, `else`, `try`, loop or `switch` case body only, and declines where an expression it
+     * evaluates first may write the local, or a loop body or case never replaces it whole.
      *
      * @param  Closure(array<Node>): bool  $writes
      * @param  Closure(Stmt): bool  $replaces

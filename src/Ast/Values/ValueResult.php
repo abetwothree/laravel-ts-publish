@@ -620,9 +620,8 @@ final class ValueResult
      * Null returns (guard clauses) contribute `null` to the union instead of a full object shape;
      * duplicate types are removed and import metadata is collected from all branches.
      *
-     * With $firstIsChecked, the first expression is the checked operand of a short `?:`; $resolve resolves each one in
-     * the engine's place, as a closure reads its returns. With $dropsCovered, a closure's return holding `unknown` one
-     * level down where a typed return covers it (ShadowedArms) is left out as well.
+     * With $firstIsChecked, the first expression is a short `?:`'s checked operand; $resolve resolves each in the
+     * engine's place. With $dropsCovered, a return holding `unknown` that a typed return covers is left out too.
      *
      * @param  list<Expr>  $returns
      * @param  (Closure(Expr): ValueExpressionResult)|null  $resolve

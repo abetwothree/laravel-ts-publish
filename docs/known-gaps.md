@@ -211,12 +211,12 @@ A method that builds an array in a variable and returns it publishes the keys it
   reads instead, beside `[key: string]: unknown` for a helper read as a value whose base or key write the walk could
   not read; with a `return` of another kind, the first `return` is read. A merge closure that returns only a
   variable merges what the walk reads too, but nothing where an `unset()` the walk cannot name may remove a key.
-- A write the walk does not read leaves the keys as the walk read them: a key write inside an expression, as
-  `$d['m'] = $d['k'] = 5;` or `$c && ($d['k'] = 5);`, a reference to the variable, as `$r = &$d`, `[&$d]` or a callee
-  that keeps one, a by-reference call such as `sort()` or `array_walk()`, an operator with no rule for the key's type,
-  as `+=` of an array onto a list, and an item no literal key names, in a literal written whole or in the array a
-  parameter is passed. Each keeps develop's reading, and the run warns of none of them; a hint for such writes is
-  tracked on #162. A compound write or an increment of a key the walk holds is read: `.=` gives a string, arithmetic a
+- A write the walk does not read leaves the keys as the walk read them: a key write inside an expression, as `$d['m'] =
+  $d['k'] = 5;` or `$c && ($d['k'] = 5);`, a reference to the variable, as `$r = &$d`, `[&$d]` or a callee that keeps
+  one, a by-reference call such as `sort()` or `array_walk()`, an operator with no rule for the key's type, as `+=` of
+  an array onto a list, and an item no literal key names, in a literal written whole or in the array a parameter is
+  passed. Each keeps the reading it had, and the run warns of none of them; a hint for such writes is tracked on #162.
+  The whole-body walk reads a compound write or an increment of a key it holds: `.=` gives a string, arithmetic a
   number, `++` of `null` a number, and `++` or `--` of a string a number or a string. A write no scan sees, through a
   callee the engine cannot name, `extract()`, `eval`, `include` or a variable variable, leaves the keys as the walk read
   them too.
@@ -230,18 +230,21 @@ A local read inside the block that writes it, as `if (…) { $m['k'] = …; retu
 on its path into that block. It keeps the reading it had where a condition, loop head or case evaluated first may write
 the local, where a loop body or case reaches the read with no whole write of its own, or a `catch`, `finally` or bare
 block holds it. In a block that always exits, past a write the walk cannot read, such as a key written from another
-local holding a key of it, a value read of the local, or of a local written from it, keeps the value from before the
-block, without that write, while a copy or a key written there
-from any value naming the local, directly or through another local written or built from it, reads `unknown` or holds
-that value as `unknown`, or as the declared type of a helper it passes through. Where that walk holds a value the
-engine cannot type, the read keeps the reading it had too,
-`unknown`
-or no keys, except as a returned literal's keyed value no other return of its body names, a whole `return` whose keys
-and types match the whole-body walk's, or a render's props whose untyped values are whole keys the page's other renders
-type with more than a placeholder such as `null`, `[]` or an object of them, or leave out. A block render that itself
-holds such a key counts as sending nothing, so a key it sends as such a placeholder can still publish `unknown`. A
-spread or a copy of the local leaves out the keys the block writes, and a key the other renders send only as such a
-placeholder keeps that type.
+local holding a key of it, a compound write or an increment (`.=`, `++`, `--`) of a key, a value read of the local, or
+of a local written from it, keeps the value from before the block, without that write, while a copy or a key written
+there from any value naming the local, directly or through another local written or built from it, reads `unknown` or
+holds that value as `unknown`, or as the declared type of a helper it passes through.
+
+Where that walk holds a value the engine cannot type, the read keeps the reading it had too, `unknown` or no keys,
+except as a returned literal's keyed value no other return of its body names, a whole `return` whose keys and types
+match the whole-body walk's, or a render's props whose untyped values are whole keys the page's other renders type with
+more than a placeholder such as `null`, `[]` or an object of them, or leave out. A block render that itself holds such
+a key counts as sending nothing, so a key it sends as such a placeholder can still publish `unknown`. A spread or a
+copy of the local leaves out the keys the block writes, and a key the other renders send only as such a placeholder
+keeps that type. A key a block that always exits fills from a helper takes the helper's own reading, so where the
+helper builds a key from one its own such block rewrites, it can carry the value from before that block:
+`$m['n'] = $this->inner()` publishes `n: { a: number }` where `inner()` sets `a` to `true` and builds `$n['b']` from
+it, and a copy of `$m` does the same though no `n` was published before. Tracked on #161.
 
 The first two are judged within the body that holds the read, so a caller's join can still lay that value beside a
 typed one: a helper returning `['row' => $m]` from such a block, spread beside a caller's return of `'row' => ['k' =>

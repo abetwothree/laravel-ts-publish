@@ -122,6 +122,8 @@ use ReflectionMethod;
  * @phpstan-import-type InlineSpreadArm from InlineObjectResult
  * @phpstan-import-type ObjectSpreadArm from InlineObjectResult
  *
+ * @phpstan-type ClassifiedSpreadArm = array{analysis: MethodAnalysis|null, placeholder: bool}
+ *
  * @internal
  */
 class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
@@ -376,10 +378,9 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
     }
 
     /**
-     * A method's returns or a page's renders merged leaving an untypable value out beside a typed one, each value a
-     * named key leaves out warned of, naming what its branch returned or rendered. A key the method's `@return` types
-     * joins strictly, as the whole does where a branch names no value or an outer declaration types the read: the
-     * declaration fills what the join leaves vague. Public for `Inertia::render()`.
+     * A method's returns or a page's renders merged leaving an untypable value out beside a typed one, each warned of.
+     * A key the method's `@return` types joins strictly, so the declaration fills what the join leaves vague. Public
+     * for `Inertia::render()`.
      *
      * @param  list<ResourceAnalysis>  $analyses
      * @param  list<Expr|null>  $sources  each branch's returned or rendered value
@@ -1711,9 +1712,9 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
                 continue;
             }
 
-            // Handle a top-level resolve()/toArray() spread — flatten it into this resource's own properties. A value no
-            // arm reads publishes none of it, so the classifying read's warnings stand only where a drop left the value
-            // a placeholder, which then adds no key because of that drop.
+            // Flatten a top-level resolve()/toArray() spread into this resource's own properties. A value no arm reads
+            // publishes none of it, so the classifying read's warnings stand only where a drop left the value a
+            // placeholder, which then adds no key because of that drop.
             if ($topLevel && $item->key === null && $item->unpack) {
                 $armAnalysis = DroppedUnionArms::provisional(
                     fn (): array => $this->scope->readingLevel(fn (): array => $this->analyzeSpreadArm($item->value)),
@@ -1909,7 +1910,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
      * resource's own properties, beside whether the value read is a placeholder. No analysis for anything the
      * classifier declines, or takes only by its type other than a JSON:API instance or a resolved resource.
      *
-     * @return array{analysis: MethodAnalysis|null, placeholder: bool}
+     * @return ClassifiedSpreadArm
      */
     private function analyzeSpreadArm(Expr $expr): array
     {

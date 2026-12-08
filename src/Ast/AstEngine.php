@@ -435,10 +435,8 @@ final class AstEngine
     }
 
     /**
-     * A function-like body's own returns, merged as every join is: a return no rule types, or one a typed return covers
-     * one level down (ShadowedArms), is left out and warned of. Null if it yields, may return a callable, or no return
-     * but a placeholder, `null` or `never[]`, stands once the drops are gone. A returned variable is read through the
-     * walk over its writes where the engine reads one.
+     * A function-like body's own returns, merged as every join is, leaving an untypable or covered return out and
+     * warned of. Null if it yields or may return a callable; a returned variable is read through the walk.
      *
      * @return ValueExpressionResult|null
      */

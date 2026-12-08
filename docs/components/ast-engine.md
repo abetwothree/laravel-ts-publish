@@ -606,10 +606,9 @@ spells from one, as a copy or a key written from it, only as the walk reads that
 local a call the engine cannot name or an `&` item may write first (`ReadsArrayBases::carriesUnreadBase()`). While a
 value walk is under way, any read of its local but the walk's own direct read, through an alias or inside another
 local's walk, cannot walk again, so a write reading it declines too. Any other write leaves the name unbound until its
-next top-level `$x = …;`, and a name a reference can write
-through is never joined. A parameter
-takes the same walk from its own binding, for values only, and walks each block a statement holds too, so a read there
-past the block's own `$x = …;` takes that value: an `if` branch starts from what the name held before the statement, a
+next top-level `$x = …;`, and a name a reference can write through is never joined. A parameter takes the same walk from
+its own binding, for values only, and walks each block a statement holds too, so a read there past the block's own `$x =
+…;` takes that value: an `if` branch starts from what the name held before the statement, a
 loop body or a `switch` case also from every value the statement writes. Its own `$x = …;` replaces the value it binds,
 alone or beside a class, and a model's where the write is a typed value naming no class, so `$t = json_decode($t)` reads
 `unknown` past it while a model's untyped write keeps the model (O11); any other class binding alone, or any other

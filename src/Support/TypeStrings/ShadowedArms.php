@@ -7,12 +7,9 @@ namespace AbeTwoThree\LaravelTsPublish\Support\TypeStrings;
 use AbeTwoThree\LaravelTsPublish\Support\TsTypeShape;
 
 /**
- * The values of a join that hold `unknown` one level down, where a fully typed value's arm covers them: each arm
- * holding `unknown` at a key path or list element is admitted, `unknown` read as `never`, by an arm of a value holding
- * no `unknown` that names each key it names and reaches each path it leaves `unknown` with more than a placeholder,
- * so dropping the value narrows only an `unknown` leaf. A value one that stays in the join admits whole is not
- * dropped. Only object literals, lists, parentheses, unions and types naming no `unknown` are read; any other type is
- * never dropped.
+ * The values of a join that hold `unknown` one level down, where a fully typed value's arm covers them, so dropping the
+ * value narrows only an `unknown` leaf. Only object literals, lists, parentheses, unions and types naming no `unknown`
+ * are read; any other type is never dropped.
  *
  * @phpstan-type TypePath = list<string|null>
  * @phpstan-type KeyedMembers = array<string, array{string, bool}>

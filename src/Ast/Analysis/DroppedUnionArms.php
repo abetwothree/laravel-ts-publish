@@ -294,10 +294,7 @@ final class DroppedUnionArms
     }
 
     /**
-     * Count the arms a reused analysis dropped when it was first computed, as computing it again would, announce the
-     * gaps it made and filled again, so the extent and the reads under way see them as they see their own, raise or
-     * hold again each warning it raised or held, which a read thrown away since may have withdrawn, and add its audit
-     * entries again.
+     * Replays what a reused analysis recorded when first computed: its drops, gaps, fills, warnings and audit entries.
      *
      * @param  list<int>  $gaps
      * @param  list<int>  $fills
@@ -354,10 +351,8 @@ final class DroppedUnionArms
     }
 
     /**
-     * Record each arm a union left out under the site that dropped it, and warn once per arm: of the placeholder where
-     * the drop left the union only `null` and/or `never[]`, and as left out where a typed arm stands beside it. A union
-     * left `unknown` admits every value, so it warns of nothing. An arm left out for the path inside it that could not
-     * be typed names that path. The union is returned as it is.
+     * Record each arm a union left out under the site that dropped it, and warn once per arm, naming the path inside
+     * it that could not be typed. A union left `unknown` admits every value, so it warns of nothing. Returns the union.
      *
      * @param  ValueExpressionResult  $union
      * @param  list<LeftOutArm|LeftOutPart>  $left  each arm the union left out, beside the site that dropped it

@@ -33,9 +33,10 @@ and each channel map's order). See the [ADR](../decisions/2026-11-22-one-array-m
   `| never[]`, as PHPStan reads `array{}|array{k: 1}`.
 - **What the walk reads.** [`VariableWrites::walkReadsEvery()`](../../src/Ast/Analysis/VariableWrites.php) is the one
   fail-closed allowlist of the writes the walk reads, over the same scan; `unreadWrites()` sorts the rest into plain,
-  reference and unseen writes. A read the walk adds gates on it. A write it does not read keeps develop's reading with
-  no warning (#162). In a flat read (a `switch` case, a `try`, a `catch`, past a `return` of the variable) a compound
-  write joins what it held.
+  reference and unseen writes. A read the walk adds gates on it. A write it does not read keeps the walk's earlier
+  reading with no warning (#162). Only the whole-body walk reads a compound write or an increment of a key (`.=`, `++`,
+  `--`); a read inside a block declines on them and keeps the earlier value. In a flat read (a `switch` case, a `try`, a
+  `catch`, past a `return` of the variable) a compound write joins what it held.
 - **Write rules.** `ShapeWrites` lands each write as `MethodAnalysis::merge()`, `addProperty()`, `addSignatureEntry()`,
   `forgetChannels()` and `dropKeys()` land it, per channel map and in each map's key order, so the walk lowers to the
   analysis those methods would build; `ShapeWritesTest` holds it to them over random write sequences, and a join of the
