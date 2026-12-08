@@ -59,8 +59,11 @@ use PhpParser\Node\Name;
 use PhpParser\Node\Scalar\String_;
 use PhpParser\Node\Stmt\Expression;
 use Workbench\App\Enums\Status;
+use Workbench\App\Http\Resources\Spreads\BaseFormsSpreadResource;
 use Workbench\App\Models\Post;
 use Workbench\App\Models\User;
+use Workbench\App\ValueObjects\CreditLine;
+use Workbench\App\ValueObjects\MailRecipient;
 use Workbench\Crm\Enums\Status as CrmStatus;
 use Workbench\Crm\Models\User as CrmUser;
 
@@ -734,4 +737,20 @@ it('joins a broadcast key and a page prop with a declared shape\'s optional key'
         ->and($sent('x'))->toBe('{"probe":"x"}')
         ->and(pageData(SpreadFoldPropsController::class.'@declared')['pageType'])
         ->toBe('Inertia.SharedData & { probe: number | string }');
+});
+
+// M81, V81C: a resource spread inside a merged literal is flattened as it is in a returned literal.
+it('reads a resource spread inside a merge argument, which overwrites the earlier key', function () {
+    $line = static fn (bool $flag): array => (new BaseFormsSpreadResource(
+        new CreditLine(new MailRecipient('Ada', 'a@x'), 'hi', $flag),
+    ))->resolve(request());
+    $props = resourceProps(BaseFormsSpreadResource::class);
+
+    expect($props)->toHaveKeys(['credited_title', 'credited_flag', 'name', 'email'])
+        ->and($props['credited_title'])->toBe('string')
+        ->and($props['credited_flag'])->toBe('boolean')
+        ->and($props['name'])->toBe('string | null')
+        ->and($props['email'])->toBe('string | null')
+        ->and($line(true))->toMatchArray(['credited_title' => 'hi', 'credited_flag' => true, 'name' => 'Ada', 'email' => 'a@x'])
+        ->and($line(false)['credited_flag'])->toBeFalse();
 });

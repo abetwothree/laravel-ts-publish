@@ -22537,12 +22537,22 @@
                 },
                 {
                     "name": "credited_title",
-                    "type": "number",
+                    "type": "string",
+                    "optional": false
+                },
+                {
+                    "name": "credited_flag",
+                    "type": "boolean",
                     "optional": false
                 },
                 {
                     "name": "name",
-                    "type": "number",
+                    "type": "string | null",
+                    "optional": false
+                },
+                {
+                    "name": "email",
+                    "type": "string | null",
                     "optional": false
                 }
             ]

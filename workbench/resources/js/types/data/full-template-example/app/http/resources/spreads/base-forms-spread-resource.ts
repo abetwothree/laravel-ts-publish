@@ -30,6 +30,8 @@ export interface BaseFormsSpreadResource
     literal_base_unheld_coalesce: { id: number; by: { name: string | null; email: string | null }; n: number };
     helper_base_unheld_coalesce: { id: number; by: { name: string | null; email: string | null }; n: number };
     unheld_coalesce: { a: number };
-    credited_title: number;
-    name: number;
+    credited_title: string;
+    credited_flag: boolean;
+    name: string | null;
+    email: string | null;
 }
