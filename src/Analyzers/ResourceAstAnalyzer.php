@@ -2113,7 +2113,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
             return $this->isResourceCollection($this->scope) ? null : $this->buildModelSerializedAnalysis();
         }
 
-        return $this->analyzeArrayExpression($expr, topLevel: false);
+        return $this->analyzeArrayExpression($expr, topLevel: true);
     }
 
     /**

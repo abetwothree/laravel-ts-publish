@@ -7,6 +7,8 @@ namespace Workbench\App\Http\Resources\Spreads;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Workbench\App\Http\Resources\MailRecipientResource;
+use Workbench\App\Http\Resources\UserResource;
+use Workbench\App\Models\User;
 use Workbench\App\ValueObjects\CreditLine;
 
 /**
@@ -37,6 +39,7 @@ class BaseFormsSpreadResource extends JsonResource
         $tonedElvis['tone'] = 'warm';
 
         $credited = ['credited_title' => 1];
+        $mergedLocal = ['name' => 1, ...MailRecipientResource::make($this->resource->author)->resolve($request)];
 
         return [
             'ternary_local_coalesced' => ['id' => 0, 'by' => $this->resource->author, ...$coalesced],
@@ -96,6 +99,19 @@ class BaseFormsSpreadResource extends JsonResource
             'unheld_coalesce' => [...$this->unheldCoalesced()],
             $this->merge([...$credited, ...CreditArmResource::make($this->resource)->resolve($request)]),
             $this->merge(['name' => 1, ...MailRecipientResource::make($this->resource->author)->resolve($request)]),
+            'closure_merged' => [
+                $this->merge(fn () => ['name' => 1, ...MailRecipientResource::make($this->resource->author)->resolve($request)]),
+            ],
+            'closure_variable_merged' => [
+                $this->merge(function () use ($request) {
+                    $row = ['name' => 1, ...MailRecipientResource::make($this->resource->author)->resolve($request)];
+
+                    return $row;
+                }),
+            ],
+            'local_merged' => [$this->merge($mergedLocal)],
+            'helper_merged' => [$this->merge($this->mergedRow($request))],
+            'user_merged' => [$this->merge(['id' => 'x', ...UserResource::make(new User)->resolve($request)])],
         ];
     }
 
@@ -108,6 +124,14 @@ class BaseFormsSpreadResource extends JsonResource
         $d['by'] ??= 'z';
 
         return $d;
+    }
+
+    /**
+     * A literal a merge reads through a helper.
+     */
+    private function mergedRow(Request $request): array
+    {
+        return ['name' => 1, ...MailRecipientResource::make($this->resource->author)->resolve($request)];
     }
 
     /**

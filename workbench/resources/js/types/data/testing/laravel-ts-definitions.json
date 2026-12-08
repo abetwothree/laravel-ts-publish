@@ -22554,6 +22554,31 @@
                     "name": "email",
                     "type": "string | null",
                     "optional": false
+                },
+                {
+                    "name": "closure_merged",
+                    "type": "{ name: string | null; email: string | null }",
+                    "optional": false
+                },
+                {
+                    "name": "closure_variable_merged",
+                    "type": "{ name: string | null; email: string | null }",
+                    "optional": false
+                },
+                {
+                    "name": "local_merged",
+                    "type": "{ name: string | null; email: string | null }",
+                    "optional": false
+                },
+                {
+                    "name": "helper_merged",
+                    "type": "{ name: string | null; email: string | null }",
+                    "optional": false
+                },
+                {
+                    "name": "user_merged",
+                    "type": "{ id: number; name: string; email: string; role: AsEnum<typeof Role> | null; profile?: Profile | null; posts?: PostResource[]; phone?: string | null; avatar?: string; posts_count?: number; comments_count?: number }",
+                    "optional": false
                 }
             ]
         },

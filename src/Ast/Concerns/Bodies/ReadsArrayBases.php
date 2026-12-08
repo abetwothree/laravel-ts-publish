@@ -314,7 +314,7 @@ trait ReadsArrayBases
      */
     private function mergedArrayAnalysis(Array_ $array): MethodAnalysis
     {
-        return $this->arrayLiteralAnalysis($array, true);
+        return $this->arrayLiteralAnalysis($array, topLevel: true);
     }
 
     /**

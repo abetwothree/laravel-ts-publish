@@ -6970,6 +6970,11 @@ declare global {
             credited_flag: boolean;
             name: string | null;
             email: string | null;
+            closure_merged: { name: string | null; email: string | null };
+            closure_variable_merged: { name: string | null; email: string | null };
+            local_merged: { name: string | null; email: string | null };
+            helper_merged: { name: string | null; email: string | null };
+            user_merged: { id: number; name: string; email: string; role: workbench.app.enums.RoleType | null; profile?: workbench.app.models.Profile | null; posts?: workbench.app.http.resources.PostResource[]; phone?: string | null; avatar?: string; posts_count?: number; comments_count?: number };
         }
         /** Locals written and read inside one block, some of which then exit, each in a helper's returns (GH-161 B4, B5). */
         export interface BlockReadSpreadResource {

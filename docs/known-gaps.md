@@ -283,8 +283,8 @@ the `null` the call can write.
 their own types, and a top-level `parent::` one warns of nothing its helper leaves out: `[...parent::row(), 'b' => 1]`
 publishes `{ b: number }` with no warning. One read by its first return alone adds that return's keys over them, though
 a later return may send others.
-So can the spread of a resource, model or collection inside a merged array, or inside a helper read for a nested value,
-which the package leaves unread: the keys written before it, a spread's too, keep their own types.
+So can the spread of a collection, a ternary or a property's `toArray()` inside a merged array, or of a resource inside
+a helper read for a nested value, which the package leaves unread: the keys written before it keep their own types.
 
 ### A ternary of literals returned whole publishes none of their keys
 

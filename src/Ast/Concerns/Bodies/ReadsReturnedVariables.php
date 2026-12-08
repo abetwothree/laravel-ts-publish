@@ -492,8 +492,8 @@ trait ReadsReturnedVariables
 
                 $read[$returned->name] = true;
                 $branch = count($returns) === 1 && ! $this->unsetsUnnamedKey($stmts, $returned->name)
-                    ? $this->resolveVariableReturnAnalysis($stmts, $returned->name, topLevel: false)
-                    : $this->variableBranch($stmts, $returned->name, topLevel: false);
+                    ? $this->resolveVariableReturnAnalysis($stmts, $returned->name, topLevel: true)
+                    : $this->variableBranch($stmts, $returned->name, topLevel: true);
             } else {
                 $branch = $this->mergedValueBranch($returned);
             }

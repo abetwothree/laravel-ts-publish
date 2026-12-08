@@ -754,3 +754,19 @@ it('reads a resource spread inside a merge argument, which overwrites the earlie
         ->and($line(true))->toMatchArray(['credited_title' => 'hi', 'credited_flag' => true, 'name' => 'Ada', 'email' => 'a@x'])
         ->and($line(false)['credited_flag'])->toBeFalse();
 });
+
+// R19: every merged literal reads a resource spread as a returned one does, whether the merge holds it in a closure,
+// a closure's variable, a local or a helper.
+it('reads a resource spread inside a literal a merge reaches by a closure, a local or a helper', function () {
+    $props = resourceProps(BaseFormsSpreadResource::class);
+    $recipient = '{ name: string | null; email: string | null }';
+    $resolved = (new BaseFormsSpreadResource(new CreditLine(new MailRecipient('Ada', 'a@x'), 'hi')))->resolve(request());
+
+    expect($props['closure_merged'])->toBe($recipient)
+        ->and($props['closure_variable_merged'])->toBe($recipient)
+        ->and($props['local_merged'])->toBe($recipient)
+        ->and($props['helper_merged'])->toBe($recipient)
+        ->and($props['user_merged'])->toStartWith('{ id: number; name: string; email: string; role: AsEnum<typeof Role> | null;')
+        ->and($resolved['closure_merged'])->toBe(['name' => 'Ada', 'email' => 'a@x'])
+        ->and($resolved['helper_merged'])->toBe(['name' => 'Ada', 'email' => 'a@x']);
+});
