@@ -122,7 +122,8 @@ use PhpParser\Node\Expr;
  * the object or whatever the cast's get() returns, so no guard on the value can be decided by `type`.
  *
  * `shape` holds the shape a print whose text loses a fact printed, trusted while `of` is still the value's type, as
- * `unsplit` is (ArrayShapes::carried()). No analysis copies it, so none reaches a transformer's state or the cache.
+ * `unsplit` is (ArrayShapes::carried()). It may hold objects that serialize to no stable key, or to none, so a memo key
+ * reads a value without it (ValueResult::withoutChannel()); no row copies it, and no transformer holds a value.
  *
  * @internal
  */

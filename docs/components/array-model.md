@@ -74,8 +74,10 @@ classes, the read flags, the flat type alias, variants and each channel map's or
   `ArrayShapes::carried()` trusts it while `of` is the value's type, as `unsplit` is, with the value's `keyPresence`,
   `absentKeys` and `unnamedKeys` laid over it; `ArrayShapes::textShape()` reads what the text alone says,
   `Omit<Record<string, V>, K> & { … }` included, and declines where `V` names a class. No reader takes the channel
-  yet: `ArrayShapes::of()` reads it only for the observer. No analysis copies it (`setSpreadArms()` drops it from an
-  arm's value), so none reaches a transformer snapshot or the cache.
+  yet: `ArrayShapes::of()` reads it only for the observer. The shape holds the fold and its scope, which serialize to
+  no stable key or to none, so a call's memo key reads each bound value without it (`ValueResult::withoutChannel()`,
+  in `CallSite::signature()`), the one place a value is serialized. No row copies it; a spread arm keeps its value
+  whole. No transformer holds a value, so none reaches a snapshot or the cache.
 - **The per-key join.** [`KeyValue::joined()`](../../src/Ast/Arrays/Shape/KeyValue.php) joins one key's values across
   branches: their union and slots, the cast they agree on, their classes split or read by class, and their presence
   through `KeyPresence::join()`. `ShapeJoin::exclusive()` calls it per key, and `ShapeJoin::value()` for a literal's
@@ -96,9 +98,10 @@ classes, the read flags, the flat type alias, variants and each channel map's or
   `NullShapeObserver`; `tests/Pest.php` binds `RoundTripShapeObserver`, which lifts, lowers and fails on any field that
   differs, for `tests/Unit/Analyzers`, `tests/Unit/Ast` and the publish command's tests, and wraps every test's observer
   in `ChannelParityObserver`, which fails where a carried shape says other keys, types, presence or extras than its
-  text, counting a text that cannot say as a miss. Neither runs in the one test `publish-bench.sh` times, and each fails
-  a test whose read caught the failure too. While `KEY_JOIN_PARITY` names a directory, `KeyJoinParityRecorder` wraps
-  the observer and records every analysis per test, so two runs compare join by join; CI never sets it.
+  text, counting a text that cannot say as a miss; it compares no arm, list part or class behind a token, which no
+  reader takes yet. Neither runs in the one test `publish-bench.sh` times, and each fails a test whose read caught the
+  failure too. While `KEY_JOIN_PARITY` names a directory, `KeyJoinParityRecorder` wraps the observer and records every
+  analysis per test, so two runs compare join by join; CI never sets it.
 - **Layering.** `Arrays/Shape`, `Arrays/Ops` and `Arrays/Print` use no expression node, `Arrays/Print` reads nothing
   from `Arrays/Build` or `Arrays/Read`, and no file under `src/Ast` reads an environment variable
   (`tests/Architecture/ArraysLayeringTest.php`).

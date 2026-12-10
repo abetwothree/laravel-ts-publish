@@ -12,15 +12,18 @@ use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ListPart;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\NullShapeObserver;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeArm;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeKey;
+use AbeTwoThree\LaravelTsPublish\Ast\Calls\CallSite;
 use AbeTwoThree\LaravelTsPublish\Ast\Composition\CastChannels;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionHandler;
 use AbeTwoThree\LaravelTsPublish\Ast\Values\ObjectMembers;
+use AbeTwoThree\LaravelTsPublish\Ast\Values\ValueResult;
 use AbeTwoThree\LaravelTsPublish\Cache\CacheBootstrap;
 use AbeTwoThree\LaravelTsPublish\Cache\GenerationManifest;
 use AbeTwoThree\LaravelTsPublish\Tests\Support\ChannelParityObserver;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\File;
+use Workbench\App\Http\Resources\Discriminated\DiscriminantArgumentsResource;
 use Workbench\App\Http\Resources\UserResource;
 use Workbench\App\Models\User;
 
@@ -128,17 +131,59 @@ it('reads a carried shape with the facts its value records now, as its text read
         ->and(ArrayShapes::carried([...$printed, 'unnamedKeys' => true])?->wide->holdsUnnamedKeys)->toBeTrue();
 });
 
-it('keeps a carried shape out of every analysis its value lands in', function () {
+it('keeps a carried shape out of every row and channel its value lands in, a spread arm keeping its value whole', function () {
     $printed = ShapePrinter::inline(new ArrayShape([channelKey('a', 'string', new KeyPresence(true, true, false))]), false);
     $analysis = new MethodAnalysis;
     $analysis->addProperty('k', $printed);
     $analysis->requeueChannels('k', $printed);
-    $analysis->setSpreadArms([['type' => $printed['type'], 'result' => $printed]]);
     $analysis->casts['k'] = ['type' => 'string', 'import' => null];
     resolve(CastChannels::class)->fit($analysis, $analysis->casts);
+    $rows = serialize($analysis);
+    $analysis->setSpreadArms([['type' => $printed['type'], 'result' => $printed]]);
 
     expect($printed)->toHaveKey('shape')
-        ->and(serialize($analysis))->not->toContain('Ast\\Arrays\\Shape');
+        ->and($rows)->not->toContain('Ast\\Arrays\\Shape')
+        ->and($analysis->spreadArms()[0]['result'] ?? null)->toBe($printed);
+});
+
+// A memo key serializes what a call binds, and a carried shape may hold objects no key can serialize.
+it('keys a call by what it binds, each value read without the shape it carries', function () {
+    $closure = static fn (): int => 1;
+    $unkeyable = new ShapeArm(['type' => '{ by: string }', 'result' => ['type' => '{ by: string }', 'optional' => false, 'held' => $closure]]);
+    $absent = new KeyPresence(true, true, false);
+    $printed = ShapePrinter::inline(new ArrayShape([channelKey('a', 'string', $absent)], arms: [$unkeyable]), false);
+    $split = ShapePrinter::inline(
+        new ArrayShape([channelKey('a', 'string | number', $absent)], arms: [$unkeyable]),
+        false,
+        [new ArrayShape([channelKey('a', 'string', $absent)]), new ArrayShape([channelKey('a', 'number', $absent)])],
+    );
+    $binding = static fn (array $value): array => ['v' => [
+        'model' => null, 'classes' => null, 'elementModel' => null, 'value' => $value, 'unsaved' => false, 'refines' => false,
+        'declaredOnly' => false, 'guard' => null,
+    ]];
+    $plain = [...$printed];
+    unset($plain['shape']);
+    $splitPlain = $split;
+    unset($splitPlain['unsplit']['print']['shape']);
+
+    expect($printed)->toHaveKey('shape')
+        ->and($split['unsplit']['print'] ?? [])->toHaveKey('shape')
+        ->and(CallSite::signature($binding($printed)))->toBe(CallSite::signature($binding($plain)))
+        ->and(CallSite::signature($binding($split)))->toBe(CallSite::signature($binding($splitPlain)))
+        ->and(CallSite::signature($binding($plain)))->toBe('@args:'.hash('xxh128', serialize($binding($plain))))
+        ->and(ValueResult::withoutChannel($printed))->toBe($plain);
+});
+
+it('reads the facts a lossy print takes after printing from its text where it carries no shape', function () {
+    $keys = static fn (array $value): array => ChannelParityObserver::said(new ArrayShape, ArrayShapes::textShape($value) ?? new ArrayShape)[1]['keys'];
+    $lossy = ['type' => '{ a?: string; b?: number }', 'optional' => false];
+    $mapped = ['type' => "Omit<Record<string, number>, 'by'> & { by?: string }", 'optional' => false];
+
+    expect($keys($lossy))->toBe(['a?: string absent removed', 'b?: number absent removed'])
+        ->and($keys(ObjectMembers::withOptionalKeysAbsent($lossy)))->toBe(['a?: string absent', 'b?: number absent'])
+        ->and($keys([...$lossy, 'absentKeys' => true]))->toBe(['a?: string absent', 'b?: number absent'])
+        ->and($keys($mapped))->toBe(['by?: string absent removed'])
+        ->and($keys([...$mapped, 'absentKeys' => true]))->toBe(['by?: string absent']);
 });
 
 it('reads a lossy print that carries no shape from its text alone, a map\'s value beside its keys', function () {
@@ -168,6 +213,17 @@ it('checks a carried shape against its text, failing where they part though a re
         ->toThrow(LogicException::class, 'The shape `{ a?: string }` carried says')
         ->and(fn () => $observer->channelRead($printed, $other))->toThrow(LogicException::class, 'The shape `{ a?: string }` carried says')
         ->and(fn () => $observer->rethrowCaught())->toThrow(LogicException::class, 'The shape `{ a?: string }` carried says');
+});
+
+// A discriminated literal's carried shape holds its fold, whose scope no memo key may serialize (GH-157's rows).
+it('publishes a split literal that loses a fact as before, passed to a method, a static one, through a local or wrapped', function () {
+    expect(resourceProps(DiscriminantArgumentsResource::class))->toBe([
+        'method_when' => '{ pinned: boolean; until?: number }',
+        'method_ternary' => '{ pinned: boolean; v: string | number; z?: number }',
+        'static_when' => '{ pinned: boolean; until?: number }',
+        'local_ternary' => '{ pinned: boolean; v: string | number; z?: number }',
+        'wrapped_when' => '{ data: { pinned: true; until: number } | { pinned: false; until?: never } }',
+    ]);
 });
 
 it('runs every suite read under the channel check', function () {

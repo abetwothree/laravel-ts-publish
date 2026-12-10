@@ -512,6 +512,24 @@ final class ValueResult
     }
 
     /**
+     * The result without the shape a lossy print carries, at its top and on the one object a split literal prints: its
+     * text and facts alone, which a memo key reads, as the shape holds objects that serialize to no stable key or none.
+     *
+     * @param  ValueExpressionResult  $result
+     * @return ValueExpressionResult
+     */
+    public static function withoutChannel(array $result): array
+    {
+        unset($result['shape']);
+
+        if (isset($result['unsplit']['print']['shape'])) {
+            unset($result['unsplit']['print']['shape']);
+        }
+
+        return $result;
+    }
+
+    /**
      * A result with what another says the value is beside its own type and classes: each of the other's VALUE_FACTS and
      * whether it keeps its keys, as a declaration laid whole over a reading takes them (DeclaredFill).
      *

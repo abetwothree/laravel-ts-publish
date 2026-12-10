@@ -13,6 +13,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Docblocks\PropertyDocblockTypeReader;
 use AbeTwoThree\LaravelTsPublish\Ast\Receivers\DeclaredClasses;
 use AbeTwoThree\LaravelTsPublish\Ast\Receivers\ReceiverClassResolver;
 use AbeTwoThree\LaravelTsPublish\Ast\Receivers\ReceiverType;
+use AbeTwoThree\LaravelTsPublish\Ast\Values\ValueResult;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\CallLike;
 use PhpParser\Node\Expr\MethodCall;
@@ -52,14 +53,23 @@ final readonly class CallSite
     ) {}
 
     /**
-     * The memo key suffix for what a call binds, so two calls that bind alike share one answer; empty when the call
-     * binds nothing, so it keeps the method's own key.
+     * The memo key suffix for what a call binds, each value read without its carried shape
+     * (ValueResult::withoutChannel()), so two calls that bind alike share one answer; empty when the call binds
+     * nothing, so it keeps the method's own key.
      *
      * @param  array<string, PassedBinding>  $passed
      */
     public static function signature(array $passed): string
     {
-        return $passed === [] ? '' : '@args:'.hash('xxh128', serialize($passed));
+        if ($passed === []) {
+            return '';
+        }
+
+        $keyed = array_map(static fn (array $binding): array => $binding['value'] === null
+            ? $binding
+            : [...$binding, 'value' => ValueResult::withoutChannel($binding['value'])], $passed);
+
+        return '@args:'.hash('xxh128', serialize($keyed));
     }
 
     /**
