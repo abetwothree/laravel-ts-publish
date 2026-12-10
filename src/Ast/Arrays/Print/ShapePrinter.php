@@ -135,7 +135,7 @@ final class ShapePrinter
         // In the gap mode, an object that may hold keys no name names carries the open marker, which a merge fills; a
         // string-keyed Record beside it already types every key.
         $open = $showsGaps && ($shape->wide->holdsUnnamedKeys || $shape->list !== null || $shape->wide->holdsUnreadKeys)
-            && ! array_any($armPrints['types'], static fn (string $arm): bool => (TsTypeShape::recordArguments($arm)[0] ?? null) === 'string');
+            && ! array_any($armPrints['types'], self::isStringMap(...));
         $object = static fn (): string => VisibleGaps::opened(self::objectType($rows), $open);
         $type = match (true) {
             $arms === [] => $object(),
@@ -376,7 +376,15 @@ final class ShapePrinter
      */
     private static function armName(array $arm): string
     {
-        return isset($arm['type']) ? $arm['type'] : TsNaming::resourceTypeName($arm['fqcn']);
+        return $arm['type'] ?? TsNaming::resourceTypeName($arm['fqcn']);
+    }
+
+    /**
+     * Whether an arm prints a string-keyed Record, which types every key.
+     */
+    private static function isStringMap(string $arm): bool
+    {
+        return (TsTypeShape::recordArguments($arm)[0] ?? null) === 'string';
     }
 
     /**

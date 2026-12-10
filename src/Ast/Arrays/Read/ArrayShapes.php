@@ -471,8 +471,8 @@ final class ArrayShapes
         $union = [];
 
         foreach ($values as $name => $results) {
-            $absent = count($results) < count($arms) || array_any($results, static fn (array $result): bool => $result['optional'] && ($result['absent'] ?? false));
-            $removed = array_any($results, static fn (array $result): bool => $result['optional'] && (! ($result['absent'] ?? false) || ($result['removed'] ?? false)));
+            $absent = count($results) < count($arms) || array_any($results, self::mayLeaveUnset(...));
+            $removed = array_any($results, self::mayRemove(...));
             $joined = ValueResult::unionResults($results);
             unset($joined['absent'], $joined['removed']);
 
@@ -489,6 +489,26 @@ final class ArrayShapes
         }
 
         return $union;
+    }
+
+    /**
+     * Whether an object arm's value for a key may leave the key unset.
+     *
+     * @param  ValueExpressionResult  $result
+     */
+    private static function mayLeaveUnset(array $result): bool
+    {
+        return $result['optional'] && ($result['absent'] ?? false);
+    }
+
+    /**
+     * Whether an object arm's value for a key may remove the key: an optional one not only absent, or removed too.
+     *
+     * @param  ValueExpressionResult  $result
+     */
+    private static function mayRemove(array $result): bool
+    {
+        return $result['optional'] && (! ($result['absent'] ?? false) || ($result['removed'] ?? false));
     }
 
     /**
