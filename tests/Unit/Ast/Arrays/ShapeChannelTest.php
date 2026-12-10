@@ -25,6 +25,8 @@ use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\File;
 use Workbench\App\Http\Resources\Discriminated\DiscriminantArgumentsResource;
 use Workbench\App\Http\Resources\UserResource;
+use Workbench\App\Models\Marketing\Report\Report as MarketingReport;
+use Workbench\App\Models\Sales\Report\Report as SalesReport;
 use Workbench\App\Models\User;
 
 /**
@@ -113,6 +115,30 @@ it('trusts a carried shape only while the value is still the print that carried 
         ->and($split['type'])->toBe('{ a?: string } | { a?: number }')
         ->and(array_map(static fn (ShapeKey $key): string => $key->value->type(), ArrayShapes::carried($split)->entries ?? []))
         ->toBe(['string | number']);
+});
+
+// Two models of one basename print one name, so only the carried shape tells their arms' members apart.
+it('keeps each same-named model arm\'s own members and presence in the shape a print carries', function () {
+    $absent = new KeyPresence(true, true, false);
+    $sales = ['fqcn' => SalesReport::class, 'isModel' => true, 'isCollection' => false];
+    $marketing = ['fqcn' => MarketingReport::class, 'isModel' => true, 'isCollection' => false];
+    $printed = ShapePrinter::inline(new ArrayShape([channelKey('a', 'string', $absent)], arms: [
+        new ShapeArm($sales, members: new ArrayShape([channelKey('title', 'string')])),
+        new ShapeArm($marketing, members: new ArrayShape([channelKey('title', 'string', $absent)])),
+    ]), false);
+    $arms = static fn (?ArrayShape $shape): array => array_map(static fn (ShapeArm $arm): array => [
+        $arm->arm,
+        array_map(static fn (ShapeKey $key): array => [$key->name, $key->presence], array_filter(
+            $arm->members->entries ?? [],
+            static fn (mixed $entry): bool => $entry instanceof ShapeKey,
+        )),
+    ], $shape->arms ?? []);
+    $own = [[$sales, [['title', new KeyPresence]]], [$marketing, [['title', $absent]]]];
+
+    expect($printed['type'])->toBe("Omit<Report, 'a' | keyof Report> & Omit<Report, 'a'> & { a?: string }")
+        ->and($arms(ArrayShapes::carried($printed)))->toEqual($own)
+        ->and($arms(ArrayShapes::carried([...$printed, 'absentKeys' => true])))->toEqual($own)
+        ->and($arms(ArrayShapes::carried(ObjectMembers::withOptionalKeysAbsent($printed))))->toEqual($own);
 });
 
 it('reads a carried shape with the facts its value records now, as its text reads them', function () {
