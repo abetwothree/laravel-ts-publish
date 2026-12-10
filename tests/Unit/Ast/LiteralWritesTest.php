@@ -10,6 +10,8 @@ use AbeTwoThree\LaravelTsPublish\Ast\Analysis\MethodAnalysis;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\ArrayShapes;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ArrayShape;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyValue;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeKey;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeSignature;
 use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\VisibleGaps;
 use PhpParser\Node\Expr\Variable;
 use Workbench\App\Models\User;
@@ -136,6 +138,29 @@ it('keeps a signature entry where it stood among the keys, folding none', functi
     $writes->recordKey('a', ['type' => 'string', 'optional' => false], 3);
 
     expect(array_column(foldedInto($writes)->properties, 'name'))->toBe(['a', '[key: string]', 'b']);
+});
+
+it('lays each item\'s signature entries where the item stood, an item laying several keeping them together', function () {
+    $source = new MethodAnalysis(properties: [
+        ['name' => '[key: `y${string}`]', 'type' => 'number', 'optional' => false, 'description' => ''],
+        ['name' => '[key: `y${string}`]', 'type' => 'string', 'optional' => false, 'description' => ''],
+    ]);
+    $writes = new LiteralWrites;
+    $writes->recordSignature('[key: `x${string}`]', ['type' => 'boolean', 'optional' => false]);
+    $writes->recordKey('a', ['type' => 'number', 'optional' => false], 1);
+    $writes->record($source, 2);
+    $writes->recordSignature('[key: `z${string}`]', ['type' => 'null', 'optional' => false]);
+
+    expect(array_map(
+        static fn (ShapeKey|ShapeSignature $entry): string => $entry->writtenName().': '.$entry->value->type(),
+        $writes->build(true)->entries,
+    ))->toBe([
+        '[key: `x${string}`]: boolean | undefined',
+        'a: number',
+        '[key: `y${string}`]: number',
+        '[key: `y${string}`]: string',
+        '[key: `z${string}`]: null | undefined',
+    ]);
 });
 
 // A printed arm sends the keys it always writes over the ones before it; one it may write joins them.

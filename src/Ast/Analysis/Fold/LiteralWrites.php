@@ -317,12 +317,13 @@ final class LiteralWrites
         $folded = LiteralFold::fold($this->writes, $liftsMerges);
         [$signatures, $laid] = $this->signatures();
         $rows = $signatures->properties;
+        $next = 0;
         $entries = [];
 
         foreach ($this->order as $at => $entry) {
             if (isset($entry['signature'])) {
-                foreach (array_splice($rows, 0, $laid[$at]) as $row) {
-                    $entries[] = new ShapeSignature($row['name'], KeyValue::of($signatures, $row));
+                for ($end = $next + $laid[$at]; $next < $end; $next++) {
+                    $entries[] = new ShapeSignature($rows[$next]['name'], KeyValue::of($signatures, $rows[$next]));
                 }
 
                 continue;
