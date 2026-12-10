@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace AbeTwoThree\LaravelTsPublish\Ast\Values;
 
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\MethodAnalysis;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\Certainty;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionHandler;
 use AbeTwoThree\LaravelTsPublish\Facades\TsTypeString;
 use AbeTwoThree\LaravelTsPublish\Support\ClassTokenQueue;
@@ -228,6 +229,29 @@ final class ObjectMembers
         $signatures = array_filter($members, static fn (array $member): bool => IndexSignatureKey::is($member[0]));
 
         return $signatures !== [] && count($signatures) < count($members);
+    }
+
+    /**
+     * Whether a value reads as a closed shape, every key of which the engine names: yes for an object type holding no
+     * index signature and no open marker, no for one holding either, and maybe where the text is no one object, such as
+     * a union of objects. Its `null` and gap arms are set aside: spreading `null` sets no key, and a gap names none.
+     *
+     * @param  ValueExpressionResult  $value
+     */
+    public static function isClosed(array $value): Certainty
+    {
+        $type = VisibleGaps::aside(ValueResult::unsplitType($value))[0];
+        $members = TsTypeShape::members(TsTypeString::withoutNullArm($type));
+
+        if ($members === null) {
+            return Certainty::Maybe;
+        }
+
+        $names = array_column($members, 0);
+
+        return array_any($names, IndexSignatureKey::is(...)) || array_any($names, VisibleGaps::isMarker(...))
+            ? Certainty::No
+            : Certainty::Yes;
     }
 
     /**

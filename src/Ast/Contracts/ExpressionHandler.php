@@ -6,6 +6,7 @@ namespace AbeTwoThree\LaravelTsPublish\Ast\Contracts;
 
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\MethodAnalysis;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ArrayShape;
 use AbeTwoThree\LaravelTsPublish\Dtos\Contracts\Datable;
 use Illuminate\Http\Resources\Json\JsonResource;
 use PhpParser\Node\Expr;
@@ -50,7 +51,8 @@ use PhpParser\Node\Expr;
  *      closedToDottedKeys?: string,
  *      resolvedFqcn?: class-string<JsonResource>,
  *      unsplit?: array{of: string, print: ObjectPrint},
- *      typedByClass?: true
+ *      typedByClass?: true,
+ *      shape?: ShapeChannel
  * }
  * @phpstan-type ObjectPrint = array{
  *      type: string,
@@ -64,8 +66,10 @@ use PhpParser\Node\Expr;
  *      alikeClassFqcns?: list<class-string>,
  *      wrappedEnumFqcns?: list<class-string>,
  *      customImports?: TypesImportMap,
- *      carriedFqcns?: CarriedMap
+ *      carriedFqcns?: CarriedMap,
+ *      shape?: ShapeChannel
  * }
+ * @phpstan-type ShapeChannel = array{of: string, shape: ArrayShape}
  *
  * `directEnumFqcn` says the value holds this enum, and its type may spell the enum's override instead of its
  * `…Type`, so test EnumNames::readsType() before treating the enum's name as spelled. `resolvedFqcn` says the
@@ -116,6 +120,10 @@ use PhpParser\Node\Expr;
  *
  * `typedByClass` says `type` is what a class's `#[TsType]` or a custom cast declares the value writes, while PHP holds
  * the object or whatever the cast's get() returns, so no guard on the value can be decided by `type`.
+ *
+ * `shape` holds the shape a print whose text loses a fact printed, trusted while `of` is still the value's type, as
+ * `unsplit` is (ArrayShapes::carried()). It may hold objects that serialize to no stable key, or to none, so a memo key
+ * reads a value without it (ValueResult::withoutChannel()); no row copies it, and no transformer holds a value.
  *
  * @internal
  */

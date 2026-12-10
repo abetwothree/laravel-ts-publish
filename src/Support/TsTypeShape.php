@@ -157,11 +157,11 @@ final class TsTypeShape
     /**
      * Each part of a type that is an intersection of object literals, each maybe `Omit<>`'d against quoted keys or an
      * object literal's `keyof`, as the object, the names of the keys it drops and the part as printed; null for any
-     * other type.
+     * other type. With $withRecords, a part may be a `Record<…>` too, as a map's arm prints.
      *
      * @return list<array{string, list<string>, string}>|null
      */
-    public static function intersectedObjects(string $type): ?array
+    public static function intersectedObjects(string $type, bool $withRecords = false): ?array
     {
         $parts = str_contains($type, '&')
             ? self::splitTopLevel(self::isWrapped($type, '(', ')') ? trim(substr($type, 1, -1)) : $type, ['&'])
@@ -179,7 +179,9 @@ final class TsTypeShape
                 : [$part];
             $dropped = count($omit) === 2 ? self::omittedKeys($omit[1]) : [];
 
-            if (count($omit) > 2 || $dropped === null || self::members($omit[0]) === null) {
+            $read = self::members($omit[0]) !== null || ($withRecords && self::recordArguments($omit[0]) !== null);
+
+            if (count($omit) > 2 || $dropped === null || ! $read) {
                 return null;
             }
 

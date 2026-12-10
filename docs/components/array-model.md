@@ -2,9 +2,10 @@
 
 [`ArrayShape`](../../src/Ast/Arrays/Shape/ArrayShape.php) is how inference reads one array: entries in first-write
 order (`ShapeKey` for a named key with its `KeyValue` and `KeyPresence`, `ShapeSignature` for an index signature),
-typed string `extras`, `OpaquePart`s that bring keys no name names, and `ShapeWide` for what the array holds beside its
-keys (custom imports, carried classes, the read flags, the flat type alias, variants, a nested literal's spread arms,
-and each channel map's order). See the [ADR](../decisions/2026-11-22-one-array-model.md).
+typed string `extras`, `OpaquePart`s that bring keys no name names, a literal's printed `arms` (`ShapeArm`), a
+`ListPart` for positional elements, and `ShapeWide` for what the array holds beside its keys (custom imports, carried
+classes, the read flags, the flat type alias, variants and each channel map's order). See the
+[ADR](../decisions/2026-11-22-one-array-model.md).
 
 - **Derived answers.** `certainty()`, `isSealed()`, `nonEmpty()` and `isList()` are computed from the entries, never
   stored; only a proof that the array is never empty is stored, and the keys it sends wherever it is not `[]`
@@ -15,8 +16,23 @@ and each channel map's order). See the [ADR](../decisions/2026-11-22-one-array-m
   `ShapeKey`'s own presence is the key's and wins where the two differ; `ShapeJoin::exclusive()` states it on the
   joined value's row too, since `KeyValue::joined()` joins and compares rows by it.
 - **Who builds it.** [`ArrayShapes::ofAnalysis()`](../../src/Ast/Arrays/Read/ArrayShapes.php) lifts a
-  `MethodAnalysis`, `ShapeJoin` joins shapes, [`ShapeWrites`](../../src/Ast/Arrays/Ops/ShapeWrites.php) writes into
-  one, and `ArrayWalk::shape()` gives the walk's.
+  `MethodAnalysis`, `ArrayShapes::of()` reads a spread value from its text once (an object's keys, or a map's value as
+  `extras`), `ShapeJoin` joins shapes, [`ShapeWrites`](../../src/Ast/Arrays/Ops/ShapeWrites.php) writes into one,
+  `ArrayWalk::shape()` gives the walk's, and [`LiteralWrites::build()`](../../src/Ast/Analysis/Fold/LiteralWrites.php)
+  a literal's fold, which `applyTo()` lowers.
+- **A spread into a literal.** [`ShapeSpread::onto()`](../../src/Ast/Arrays/Ops/ShapeSpread.php) records a spread's
+  shape where it stands: its keys, or a map's extras under each key written before it, opening the literal at the
+  spread where the value holds unnamed keys. A printed arm's keys stay the arm's, and its `ShapeArm` keeps them as
+  `members` where `ObjectMembers` read them. Nothing reads `members` yet, and `recordShape()` folds no
+  `readsCompletely` into the literal, so the fallback's stand-in keys move no output; folding it would.
+- **A spread's openness.** Two questions, each a `Certainty`: whether the value holds unnamed keys
+  (`ArrayShapes::holdsUnnamedKeys()`, the literal's, which also reads the `unnamedKeys` flag) and whether its text is
+  one closed shape (`ObjectMembers::isClosed()`, the analyzer's). A union of objects is `Maybe` to both, and both
+  callers read only `yes()`, so the literal holds no unnamed key for it while the analyzer treats it as open.
+- **The literal's fold.** Each key is one entry; a pattern's signature entries are laid through `addSignatureEntry()`
+  and `merge()`, so each carries the channels the whole pattern shares, as a lift reads them. An unread source, an
+  unread or open spread and an unnamed key each record an `OpaquePart` at their item, which warns nowhere yet; the fold
+  still sets the read flags itself.
 - **The walk.** [`ArrayWalk`](../../src/Ast/Arrays/Build/ArrayWalk.php) holds the returned-variable walk as an
   `ArrayShape` and lands its whole writes, `+=`, key writes, `??=`, `unset()`s, loosenings and exclusive joins on it,
   with what each path leaves a key holding in `WalkKeyState`; `ReadsReturnedVariables` decides what each statement
@@ -51,25 +67,41 @@ and each channel map's order). See the [ADR](../decisions/2026-11-22-one-array-m
   warns of it (`plus-union`); Inertia's join keeps such a key `unknown`.
 - **Who reads it.** [`ShapeLowering::into()`](../../src/Ast/Arrays/Print/ShapeLowering.php) writes a shape back into
   the `MethodAnalysis` publishers read; `BranchJoin::joinInto()` lifts its branches, joins and lowers them.
+  [`ShapePrinter::inline()`](../../src/Ast/Arrays/Print/ShapePrinter.php) prints one as the inline object type it
+  publishes, from the shapes `InlineObjectResult::of()` lifts, the gap mode read once.
+- **The channel.** A print whose text loses a fact (a map arm or extras beside named keys, a list part, a presence a
+  `?` cannot say) carries its shape as `ValueExpressionResult['shape']`, its map arm as the extras.
+  `ArrayShapes::carried()` trusts it while `of` is the value's type, as `unsplit` is, with the value's `keyPresence`,
+  `absentKeys` and `unnamedKeys` laid over it; `ArrayShapes::textShape()` reads what the text alone says,
+  `Omit<Record<string, V>, K> & { … }` included, and declines where `V` names a class. No reader takes the channel
+  yet: `ArrayShapes::of()` reads it only for a checking observer, never under `NullShapeObserver`. The shape holds the
+  fold and its scope, which serialize to no stable key or to none, so a call's memo key reads each bound value without
+  it (`ValueResult::withoutChannel()`, in `CallSite::signature()`), the one place a value is serialized. No row copies
+  it; a spread arm keeps its value whole. No transformer holds a value, so none reaches a snapshot or the cache.
 - **The per-key join.** [`KeyValue::joined()`](../../src/Ast/Arrays/Shape/KeyValue.php) joins one key's values across
   branches: their union and slots, the cast they agree on, their classes split or read by class, and their presence
   through `KeyPresence::join()`. `ShapeJoin::exclusive()` calls it per key, and `ShapeJoin::value()` for a literal's
   key with several sources.
 - **The exclusive join.** [`ShapeJoin::exclusive()`](../../src/Ast/Arrays/Ops/ShapeJoin.php) joins shapes field by
-  field, as PHPStan unions constant arrays; its extras and non-empty rules are inert until a builder makes them. A
-  dropping join first reads every write of a key another branch spells unalike as untyped, or as a gap in the gap mode,
-  the one such rule for branches and a fold's sources. The wide data joins as `MethodAnalysis::merge()` merges it, each
-  channel map in merge order.
+  field, as PHPStan unions constant arrays; its extras, list-part and non-empty rules are inert until a builder makes
+  them. A dropping join first reads every write of a key another branch spells unalike as untyped, or as a gap in the
+  gap mode, the one such rule for branches and a fold's sources. The wide data joins as `MethodAnalysis::merge()`
+  merges it, each channel map in merge order.
 - **Print rules.** `Arrays/Print` is their home. `ShapeLowering` holds the top-level one: entries become rows, extras
-  and the walk's opaque parts become `holdsUnreadKeys` (`folded()`), and the spread arms stay as the analysis held
-  them. An opaque kind no rule lowers yet throws rather than vanish, and no field holds the never-empty proof or the
-  keys sent unless the array is `[]`.
+  and the walk's opaque parts become `holdsUnreadKeys` (`folded()`), a literal's opaque parts leave the flags its fold
+  set, a list part becomes `holdsUnnamedKeys`, and the arms become the analysis's spread arms. No field holds the
+  never-empty proof or the keys sent unless the array is `[]`. `ShapePrinter` holds the inline object's as ordered
+  private steps (P1–P3, P10, P11), each arm's text and queue entries built in one pass; its `arms()` (P4) joins a
+  literal's maps into one arm and drops a map its keys do not fit, called from `LiteralWrites::build()`.
 - **The guard.** `BranchJoin::joinInto()`, `LiteralWrites::applyTo()`, `ArrayUnion::plusAnalyses()` and the walk hand
-  each analysis to the `ShapeObserver`. The package binds `NullShapeObserver`; `tests/Pest.php` binds
-  `RoundTripShapeObserver`, which lifts, lowers and fails on any field that differs, for `tests/Unit/Analyzers`,
-  `tests/Unit/Ast` and the publish command's tests except the one `publish-bench.sh` times. It fails a test whose read
-  caught the failure too. While `KEY_JOIN_PARITY` names a directory, `KeyJoinParityRecorder` wraps the observer and
-  records every analysis per test, so two runs compare join by join; CI never sets it.
+  each analysis to the `ShapeObserver`, and `ArrayShapes::carried()` each shape it reads back. The package binds
+  `NullShapeObserver`; `tests/Pest.php` binds `RoundTripShapeObserver`, which lifts, lowers and fails on any field that
+  differs, for `tests/Unit/Analyzers`, `tests/Unit/Ast` and the publish command's tests, and wraps every test's observer
+  in `ChannelParityObserver`, which fails where a carried shape says other keys, types, presence or extras than its
+  text, counting a text that cannot say as a miss; it compares no arm, list part or class behind a token, which no
+  reader takes yet. Neither runs in the one test `publish-bench.sh` times, and each fails a test whose read caught the
+  failure too. While `KEY_JOIN_PARITY` names a directory, `KeyJoinParityRecorder` wraps the observer and records every
+  analysis per test, so two runs compare join by join; CI never sets it.
 - **Layering.** `Arrays/Shape`, `Arrays/Ops` and `Arrays/Print` use no expression node, `Arrays/Print` reads nothing
-  from `Arrays/Build` or `Arrays/Read`, and no file under `src/Ast` reads an environment variable
-  (`tests/Architecture/ArraysLayeringTest.php`).
+  from `Arrays/Build`, `Arrays/Read` or the fold, whose arm types live beside `ShapeArm`, and no file under `src/Ast`
+  reads an environment variable (`tests/Architecture/ArraysLayeringTest.php`).

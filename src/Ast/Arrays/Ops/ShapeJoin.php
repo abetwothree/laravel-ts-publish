@@ -11,6 +11,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ArrayShape;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\Certainty;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyPresence;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyValue;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ListPart;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeKey;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeSignature;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeWide;
@@ -21,8 +22,9 @@ use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\VisibleGaps;
 
 /**
  * Joins exclusive array shapes field by field, as PHPStan unions constant arrays: a key by KeyValue::joined(), absent
- * where a branch lacks it or joined with that branch's extras, signatures by pattern, extras and opaque parts unioned,
- * the wide data as MethodAnalysis::merge() merges it, and no arm carried. No named key is absorbed into the extras.
+ * where a branch lacks it or joined with that branch's extras, signatures by pattern, extras, list parts and opaque
+ * parts unioned, the wide data as MethodAnalysis::merge() merges it, and no arm carried. No named key is absorbed into
+ * the extras.
  *
  * @internal
  */
@@ -97,6 +99,7 @@ final class ShapeJoin
             $branches !== [] && array_all($branches, static fn (ArrayShape $branch): bool => $branch->nonEmpty()->yes()),
             self::joinedWide($branches, $values),
             self::presentUnlessEmpty($branches, $entries),
+            list: self::joinedList($branches, $options),
         );
     }
 
@@ -277,6 +280,28 @@ final class ShapeJoin
         return $extras === [] ? null : self::value($extras, new JoinOptions(
             $options->dropsUntypedBranches, $options->keepsLoneNull, $options->keepsFirstUntyped,
         ));
+    }
+
+    /**
+     * The branches' list parts joined, where any branch has one: their elements joined, and the next index kept only
+     * where every branch has a list part and all agree on it.
+     *
+     * @param  list<ArrayShape>  $branches
+     */
+    private static function joinedList(array $branches, JoinOptions $options): ?ListPart
+    {
+        $lists = array_values(array_filter(array_map(static fn (ArrayShape $branch): ?ListPart => $branch->list, $branches)));
+
+        if ($lists === []) {
+            return null;
+        }
+
+        $next = array_unique(array_map(static fn (ListPart $list): string => serialize($list->next), $lists));
+
+        return new ListPart(
+            self::joinedValue(array_map(static fn (ListPart $list): KeyValue => $list->element, $lists), $options),
+            count($next) === 1 && count($lists) === count($branches) ? $lists[0]->next : null,
+        );
     }
 
     /**
@@ -478,6 +503,8 @@ final class ShapeJoin
             $branch->nonEmptyProof,
             $branch->wide->retyping($name, $imports),
             $branch->presentUnlessEmpty,
+            $branch->arms,
+            $branch->list,
         );
     }
 }

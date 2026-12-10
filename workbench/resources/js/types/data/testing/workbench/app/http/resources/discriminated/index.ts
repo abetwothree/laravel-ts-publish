@@ -1,3 +1,4 @@
+export * from './discriminant-arguments-resource';
 export * from './discriminant-forms-resource';
 export * from './dispatch-overrides-resource';
 export * from './dispatch-writes-resource';

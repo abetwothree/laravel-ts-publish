@@ -10,9 +10,12 @@ use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\ArrayShapes;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ArrayShape;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyPresence;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyValue;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ListPart;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\OpaqueKind;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\OpaquePart;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeArm;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeKey;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeSignature;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeWide;
 use AbeTwoThree\LaravelTsPublish\Ast\Variants\LiteralVariants;
 use AbeTwoThree\LaravelTsPublish\Tests\Support\RoundTripShapeObserver;
@@ -21,6 +24,7 @@ use Workbench\App\Enums\Status;
 use Workbench\App\Http\Resources\PostResource;
 use Workbench\App\Models\Post;
 use Workbench\App\Models\User;
+use Workbench\Crm\Models\User as CrmUser;
 
 /**
  * An analysis holding every field the round trip rebuilds: rows with each value field and presence, a signature,
@@ -100,6 +104,149 @@ function roundTripChanges(): array
     ];
 }
 
+/**
+ * A helper's analysis holding one key, for a fold to record.
+ *
+ * @param  array<string, mixed>  $value
+ */
+function roundTripSource(string $name, array $value, bool $optional = false): MethodAnalysis
+{
+    $source = new MethodAnalysis;
+    $source->addProperty($name, ['optional' => false, ...$value], $optional);
+
+    return $source;
+}
+
+/**
+ * A fold's shape as each entry's name (`?` before one that may not be sent), each arm it prints and each opaque kind.
+ *
+ * @return array{list<string>, list<mixed>, list<OpaqueKind>}
+ */
+function roundTripBuilt(ArrayShape $shape): array
+{
+    return [
+        array_map(
+            static fn (ShapeKey|ShapeSignature $entry): string => $entry instanceof ShapeKey
+                ? ($entry->presence->optional ? '?' : '').$entry->name
+                : $entry->pattern,
+            $shape->entries,
+        ),
+        array_map(static fn (ShapeArm $arm): array => $arm->arm, $shape->arms),
+        array_map(static fn (OpaquePart $part): OpaqueKind => $part->kind, $shape->opaque),
+    ];
+}
+
+/**
+ * One fold per kind of write the item loop records, beside what its shape holds (roundTripBuilt()).
+ *
+ * @return array<string, array{Closure(): LiteralWrites, array{list<string>, list<mixed>, list<OpaqueKind>}}>
+ */
+function roundTripFolds(): array
+{
+    $resource = ['fqcn' => User::class, 'isModel' => true, 'isCollection' => false];
+    $map = static fn (string $value, bool $checksKeys): array => [
+        'arm' => ['type' => "Record<string, {$value}>", 'result' => ['type' => "Record<string, {$value}>", 'optional' => false]],
+        'map' => ['value' => ['type' => $value, 'optional' => false], 'checksKeys' => $checksKeys, 'mayBeEmpty' => false],
+    ];
+
+    return [
+        'a keyed item' => [function (): LiteralWrites {
+            $writes = new LiteralWrites;
+            $writes->recordKey('a', ['type' => 'number', 'optional' => false, 'customImports' => ['@/x' => ['X']]], 0);
+
+            return $writes;
+        }, [['a'], [], []]],
+        'a later keyed item that may be removed' => [function (): LiteralWrites {
+            $writes = new LiteralWrites;
+            $writes->recordKey('by', ['type' => 'User', 'optional' => false, 'modelFqcn' => User::class], 0);
+            $writes->recordKey('by', ['type' => 'string', 'optional' => true], 1);
+
+            return $writes;
+        }, [['?by'], [], []]],
+        'a helper\'s key and its class' => [function (): LiteralWrites {
+            $writes = new LiteralWrites;
+            $writes->record(roundTripSource('u', ['type' => '{ owner: User }', 'embeddedModelFqcns' => [User::class]]), 0);
+
+            return $writes;
+        }, [['u'], [], []]],
+        'two sources joined' => [function (): LiteralWrites {
+            $writes = new LiteralWrites;
+            $writes->recordKey('u', ['type' => 'User', 'optional' => false, 'modelFqcn' => User::class], 0);
+            $writes->record(roundTripSource('u', ['type' => 'User', 'modelFqcn' => CrmUser::class], optional: true), 1);
+
+            return $writes;
+        }, [['u'], [], []]],
+        'signature entries, the earlier one\'s cast cleared' => [function (): LiteralWrites {
+            $signatures = new MethodAnalysis;
+            $signatures->addSignatureEntry('[key: string]', ['type' => 'Status', 'optional' => false, 'directEnumFqcn' => Status::class]);
+            $signatures->casts['[key: string]'] = ['type' => 'string', 'import' => null, 'optional' => false];
+            $writes = new LiteralWrites;
+            $writes->record($signatures, 0);
+            $writes->recordSignature('[key: string]', ['type' => 'number', 'optional' => false]);
+
+            return $writes;
+        }, [['[key: string]', '[key: string]'], [], []]],
+        'a map spread over the keys before it' => [function (): LiteralWrites {
+            $writes = new LiteralWrites;
+            $writes->recordKey('a', ['type' => 'number', 'optional' => false], 0);
+            $writes->recordShape(new ArrayShape(extras: KeyValue::ofResult('value', ['type' => 'boolean', 'optional' => true, 'absent' => true])), 1);
+            $writes->recordKey('b', ['type' => 'number', 'optional' => false], 2);
+
+            return $writes;
+        }, [['a', 'b'], [], []]],
+        'a printed arm and the keys it leaves to the print' => [function () use ($resource): LiteralWrites {
+            $writes = new LiteralWrites;
+            $writes->recordKey('nick', ['type' => 'number', 'optional' => false], 0);
+            $writes->recordArm(['arm' => $resource, 'map' => null]);
+            $writes->recordShape(ArrayShapes::ofKeys([
+                ['nick', ['type' => 'string', 'optional' => true, 'absent' => true]],
+                ['id', ['type' => 'number', 'optional' => false]],
+            ], ['type' => '{ nick?: string; id: number }', 'optional' => false]), 1, printedArm: true);
+
+            return $writes;
+        }, [['nick'], [$resource], []]],
+        'a map arm a key fits and one it does not' => [function () use ($resource, $map): LiteralWrites {
+            $writes = new LiteralWrites;
+            $writes->recordKey('a', ['type' => '1 | 2', 'optional' => false], 0);
+            $writes->recordArm(['arm' => $resource, 'map' => null]);
+            $writes->recordArm($map('string', true));
+
+            return $writes;
+        }, [['a'], [$resource], []]],
+        'a map arm every key fits' => [function () use ($map): LiteralWrites {
+            $writes = new LiteralWrites;
+            $writes->recordKey('a', ['type' => '1 | 2', 'optional' => false], 0);
+            $writes->recordArm($map('number', true));
+
+            return $writes;
+        }, [['a'], [$map('number', true)['arm']], []]],
+        'a source holding unread keys' => [function (): LiteralWrites {
+            $unread = roundTripSource('a', ['type' => 'string']);
+            $unread->holdUnreadKeys();
+            $writes = new LiteralWrites(new Variable('literal'));
+            $writes->record($unread, 0, site: new Variable('rest'));
+
+            return $writes;
+        }, [['a'], [], [OpaqueKind::OpenValue]]],
+        'a merge no rule reads' => [function (): LiteralWrites {
+            $unreadMerge = roundTripSource('m', ['type' => 'string']);
+            $unreadMerge->readsCompletely = false;
+            $writes = new LiteralWrites(new Variable('literal'));
+            $writes->record($unreadMerge, 0, fromMerge: true);
+
+            return $writes;
+        }, [['m'], [], [OpaqueKind::UnreadMerge]]],
+        'an unread spread and an unnamed key' => [function (): LiteralWrites {
+            $writes = new LiteralWrites;
+            $writes->recordKey('a', ['type' => 'number', 'optional' => false], 0);
+            $writes->holdUnnamedKeys(new Variable('rest'), OpaqueKind::UnreadSpread);
+            $writes->holdUnnamedKeys(new Variable('key'), OpaqueKind::UnnamedItemKey);
+
+            return $writes;
+        }, [['a'], [], [OpaqueKind::UnreadSpread, OpaqueKind::UnnamedItemKey]]],
+    ];
+}
+
 it('runs every suite read under the round-trip guard', function () {
     expect(roundTripGuard())->toBeInstanceOf(RoundTripShapeObserver::class);
 });
@@ -169,12 +316,53 @@ it('lowers a walk\'s opaque parts as unread keys, which no row can say', functio
         ->and($analysis->holdsUnnamedKeys)->toBeFalse();
 })->with([OpaqueKind::UnreadWholeWrite, OpaqueKind::UnnamedKeyWrite, OpaqueKind::ByReferenceAppend]);
 
-it('refuses to lower an opaque part no rule lowers yet, rather than drop it', function (OpaqueKind $kind) {
-    $shape = new ArrayShape(opaque: [new OpaquePart(new Variable('rest'), $kind)]);
+// A literal's fold sets the read flags as each item brings its keys, so its parts only name the sites.
+it('lowers a literal\'s opaque parts as the read flags its fold set', function (OpaqueKind $kind) {
+    $part = new OpaquePart(new Variable('rest'), $kind);
+    $flagged = new ResourceAnalysis;
+    ShapeLowering::into($flagged, new ArrayShape(opaque: [$part], wide: new ShapeWide(holdsUnnamedKeys: true)));
+    $bare = new ResourceAnalysis;
+    ShapeLowering::into($bare, new ArrayShape(opaque: [$part]));
 
-    expect(fn () => ShapeLowering::into(new ResourceAnalysis, $shape))
-        ->toThrow(LogicException::class, "No rule lowers an opaque part of kind {$kind->name} yet.");
-})->with([OpaqueKind::UnreadSpread, OpaqueKind::UntypedMap, OpaqueKind::OpenValue, OpaqueKind::UnreadMerge]);
+    expect([$flagged->holdsUnnamedKeys, $flagged->holdsUnreadKeys, $flagged->readsCompletely])->toBe([true, false, true])
+        ->and([$bare->holdsUnnamedKeys, $bare->holdsUnreadKeys, $bare->readsCompletely])->toBe([false, false, true]);
+})->with([
+    OpaqueKind::UnreadSpread, OpaqueKind::UntypedMap, OpaqueKind::OpenValue, OpaqueKind::UnreadMerge, OpaqueKind::UnnamedItemKey,
+]);
+
+it('lowers a list part\'s positions as unnamed keys, which no row can say', function () {
+    $analysis = new ResourceAnalysis;
+    $element = new KeyValue(['type' => 'number', 'optional' => false, 'description' => '']);
+    ShapeLowering::into($analysis, new ArrayShape(list: new ListPart($element, [2])));
+
+    expect($analysis->properties)->toBe([])
+        ->and($analysis->holdsUnnamedKeys)->toBeTrue()
+        ->and($analysis->holdsUnreadKeys)->toBeFalse();
+});
+
+it('lowers a shape\'s arms as its spread arms, beside extras held as unread keys', function () {
+    $analysis = new ResourceAnalysis;
+    $arm = ['fqcn' => PostResource::class, 'isModel' => false, 'isCollection' => false];
+    ShapeLowering::into($analysis, new ArrayShape(
+        extras: new KeyValue(['type' => 'string', 'optional' => false, 'description' => '']),
+        arms: [new ShapeArm($arm)],
+    ));
+
+    expect($analysis->spreadArms())->toBe([$arm])
+        ->and($analysis->holdsUnreadKeys)->toBeTrue();
+});
+
+it('builds each fold\'s shape, whose lowering lifts back to the same entries and arms', function (Closure $fold, array $built) {
+    $shape = $fold()->build(true);
+    $analysis = new ResourceAnalysis;
+    $fold()->applyTo($analysis, true);
+    $lifted = ArrayShapes::ofAnalysis($analysis);
+
+    expect(roundTripBuilt($shape))->toBe($built)
+        ->and($lifted->entries)->toEqual($shape->entries)
+        ->and(roundTripBuilt($lifted)[1])->toBe($built[1])
+        ->and(fn () => new RoundTripShapeObserver()->observed($analysis))->not->toThrow(LogicException::class);
+})->with(roundTripFolds());
 
 it('lowers an entry\'s presence over the one its value was read with', function () {
     $analysis = new ResourceAnalysis;

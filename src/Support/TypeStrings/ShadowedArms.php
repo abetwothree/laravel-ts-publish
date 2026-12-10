@@ -20,13 +20,17 @@ final class ShadowedArms
 {
     /**
      * Each value covered this way, by its index, beside the first path at which it holds `unknown`, `null` standing
-     * for a list's element; none where a value spells a gap or a mark.
+     * for a list's element; none where a value spells a gap or the open marker. A declaration's mark reads as what it
+     * stands for: a declared null's as its `null`, the keys hedge's as nothing.
      *
      * @param  list<string>  $types  each value's type
      * @return array<int, TypePath>
      */
     public static function of(array $types): array
     {
+        // The gap mode marks what only a declaration says, with no declaration here to fill it, so read the plain text.
+        $types = array_map(VisibleGaps::unmarked(...), $types);
+
         if (! array_any($types, self::namesUnknown(...)) || array_any($types, VisibleGaps::holds(...))) {
             return [];
         }

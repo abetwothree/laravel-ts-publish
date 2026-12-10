@@ -9,13 +9,16 @@ use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ArrayShape;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyPresence;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyValue;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\OpaqueKind;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\OpaquePart;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeArm;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeKey;
-use LogicException;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeSignature;
 
 /**
  * Writes a shape into the analysis publishers read: each entry a row in its order, each value's channels under its
- * name in the order the shape keeps, and what the shape holds beside its keys. No row can say the typed keys extras
- * or an opaque part bring, so the analysis holds them as unread keys; no field holds a proof the array is never empty.
+ * name in the order the shape keeps, and what the shape holds beside its keys. No row can say the keys extras, a walk's
+ * opaque part or a list part bring, so the analysis holds them as unread or unnamed keys; no field holds a proof the
+ * array is never empty.
  *
  * @phpstan-import-type AnalyzedProperty from MethodAnalysis
  *
@@ -44,18 +47,6 @@ final class ShapeLowering
             $name = $entry instanceof ShapeKey ? $entry->name : $entry->pattern;
             $properties[] = self::row($name, $entry->value, $entry instanceof ShapeKey ? $entry->presence : null);
             $channels = $entry->value->channels;
-
-            foreach ($entry->value->embedded as $map => $classes) {
-                match ($map) {
-                    'nestedResources' => $nested += $classes,
-                    'directEnumFqcns' => $direct += $classes,
-                    'modelFqcns' => $models += $classes,
-                };
-            }
-
-            if ($channels === []) {
-                continue;
-            }
 
             if (isset($channels['nestedResources'])) {
                 $nested[$name] = $channels['nestedResources'];
@@ -108,6 +99,15 @@ final class ShapeLowering
             if (isset($channels['closedToDottedKeys'])) {
                 $closed[$name] = true;
             }
+
+            // A key's own class leads the classes its queues key by themselves, as addProperty() routes them.
+            foreach ($entry->value->embedded as $map => $classes) {
+                match ($map) {
+                    'nestedResources' => $nested += $classes,
+                    'directEnumFqcns' => $direct += $classes,
+                    'modelFqcns' => $models += $classes,
+                };
+            }
         }
 
         $wide = $shape->wide;
@@ -135,34 +135,33 @@ final class ShapeLowering
         $target->carried = $wide->carried;
         $target->readsCompletely = $wide->readsCompletely;
         $target->holdsUnreadKeys = $wide->holdsUnreadKeys;
-        $target->holdsUnnamedKeys = $wide->holdsUnnamedKeys;
+        // A list part's positions are keys no name names until a print spells them.
+        $target->holdsUnnamedKeys = $wide->holdsUnnamedKeys || $shape->list !== null;
         $target->flatTypeAlias = $wide->flatTypeAlias;
         $target->flatTypeAliasFqcn = $wide->flatTypeAliasFqcn;
         $target->variants = $wide->variants;
-        $target->setSpreadArms($wide->spreadArms);
+        $target->setSpreadArms(array_map(static fn (ShapeArm $arm): array => $arm->arm, $shape->arms));
     }
 
     /**
-     * A shape as its lowering reads it: its extras and each opaque part held as unread keys in its read flags, since no
-     * row can say the keys they bring.
+     * A shape as its lowering reads it: its extras and each part a walk holds unread as unread keys in its read flags,
+     * since no row can say the keys they bring. A literal's parts leave the flags its fold set as they are.
      */
     public static function folded(ArrayShape $shape): ArrayShape
     {
-        if ($shape->extras === null && $shape->opaque === []) {
+        $unread = array_any(
+            $shape->opaque,
+            static fn (OpaquePart $part): bool => in_array($part->kind, self::UNREAD_KINDS, true),
+        );
+
+        if ($shape->extras === null && ! $unread) {
             return $shape;
         }
 
-        foreach ($shape->opaque as $part) {
-            // A literal's kinds wait for the rule their builder brings, so none lowers as a walk's would.
-            if (! in_array($part->kind, self::UNREAD_KINDS, true)) {
-                throw new LogicException("No rule lowers an opaque part of kind {$part->kind->name} yet.");
-            }
-        }
-
         return new ArrayShape($shape->entries, null, [], $shape->nonEmptyProof, $shape->wide->flagged(
-            readsCompletely: $shape->wide->readsCompletely && $shape->opaque === [],
+            readsCompletely: $shape->wide->readsCompletely && ! $unread,
             holdsUnreadKeys: true,
-        ));
+        ), arms: $shape->arms, list: $shape->list);
     }
 
     /**
@@ -188,6 +187,37 @@ final class ShapeLowering
         $target->nestedResources = array_replace($target->nestedResources, $value->embedded['nestedResources'] ?? []);
         $target->directEnumFqcns = array_replace($target->directEnumFqcns, $value->embedded['directEnumFqcns'] ?? []);
         $target->modelFqcns = array_replace($target->modelFqcns, $value->embedded['modelFqcns'] ?? []);
+    }
+
+    /**
+     * The row an entry lowers to, as into() writes it.
+     *
+     * @return AnalyzedProperty
+     */
+    public static function rowOf(ShapeKey|ShapeSignature $entry): array
+    {
+        return $entry instanceof ShapeKey
+            ? self::row($entry->name, $entry->value, $entry->presence)
+            : self::row($entry->pattern, $entry->value, null);
+    }
+
+    /**
+     * One name-keyed queue map as into() writes it, in the order the shape keeps: each entry's queue under its name.
+     *
+     * @param  'inlineEnumResourceFqcns'|'wrappedEnums'  $map
+     * @return array<array-key, list<class-string>>
+     */
+    public static function queueMap(ArrayShape $shape, string $map): array
+    {
+        $named = [];
+
+        foreach ($shape->entries as $entry) {
+            if (isset($entry->value->channels[$map])) {
+                $named[$entry instanceof ShapeKey ? $entry->name : $entry->pattern] = $entry->value->channels[$map];
+            }
+        }
+
+        return self::ordered($shape->wide->order[$map] ?? [], $shape->wide->loose[$map] ?? [], $named);
     }
 
     /**

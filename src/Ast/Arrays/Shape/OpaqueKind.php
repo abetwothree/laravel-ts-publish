@@ -29,6 +29,9 @@ enum OpaqueKind
     /** A merge of a value no rule reads. */
     case UnreadMerge;
 
+    /** An array literal item whose key the engine cannot name. */
+    case UnnamedItemKey;
+
     /** A by-reference call that appends under keys the walk never names, as array_push() does. */
     case ByReferenceAppend;
 }

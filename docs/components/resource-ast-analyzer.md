@@ -688,10 +688,11 @@ kinds:
 - **Object arm**: any other value typed as one object, such as a `Record<string, string>` cast or a relation's
   `Pick<User, 'id'>`. It joins as that type, with the imports the value carries. So does a resolved resource whose keys
   Inertia sends restated, an intersection, which the top level flattens as a resource arm by its `resolvedFqcn`. The
-  item loop reads some in place instead (`InlineArrayHandler::spreadKeys()`): a value typed as one object or a union of
-  objects, maybe beside `[]`, writes its named keys where it stands, an open one's too, and a string map may write
-  each key before it. Only where a later arm follows does such a spread stay an arm, and a held key that a later
-  resource, model or collection arm writes is that arm's, as [one fold per literal](#one-fold-per-literal) decides.
+  item loop reads some in place instead (`ArrayShapes::of()`, behind `InlineArrayHandler`'s by-value gate, recorded by
+  `ShapeSpread`): a value typed as one object or a union of objects, maybe beside `[]`, writes its named keys where it
+  stands, an open one's too, and a string map may write each key before it. Only where a later arm follows does such a
+  spread stay an arm, and a held key that a later resource, model or collection arm writes is that arm's, as
+  [one fold per literal](#one-fold-per-literal) decides.
 
 `InlineArrayHandler::planArms()` classifies each spread once, before the item loop, and decides which stay arms; the
 loop records them in the literal's fold, which hands the print its arm list (`MethodAnalysis::spreadArms()`).
@@ -705,7 +706,7 @@ Each arm is `Omit<>`'d against every explicit key and every later arm's `keyof`.
 later write win, while TypeScript's `&` intersects both and makes a disagreeing key `never`. Three rules follow:
 
 - **The subtraction is unconditional**: `Omit<T, K>` does not require `K extends keyof T`, so
-  `buildSpreadArmTypes()` needs only a later arm's name, never its shape.
+  `ShapePrinter::armPrints()` needs only a later arm's name, never its shape.
 - **A collection arm is never subtracted, and never subtracts**: its keys are indexes, and every other key is a
   string. The one collision left is a numeric key beside it: the arm keeps
   `[...$members->toArray(), '0' => true]` as `Record<number, User> & { "0": boolean }`, and the publisher's
@@ -749,7 +750,7 @@ next one win there; the fold test replays what the real `resolve()` sent for 738
 `LiteralFold` reads positions and presence, never types, so a gap or an open marker rides its source's text into the
 key. In the [gap mode](#the-gap-mode), a key the join types without a later source's untyped value keeps a gap for it
 (`fold-join`), and a union of objects written in place gives a key one of its objects leaves untyped a gap
-(`union-spread-key`, `InlineArrayHandler`), so the `@return` types what those writes may send.
+(`union-spread-key`, `ArrayShapes`), so the `@return` types what those writes may send.
 
 Once `applyTo()` has written the fold, `VariantReader::read()` reads the same `LiteralWrites` for the keys that follow
 a sibling key's value, and sets `$analysis->variants`. It reads every literal, top level and nested, and leaves the
@@ -854,7 +855,7 @@ publishes each. A JSON:API resource is its document ([above](#jsonapi-resources)
 `StaticCallHandler` types a method called on `new self($x)`, `self::make($x)` or a chain of them. A method that returns
 the same instance keeps the receiver's type, the wrapped value's `| null` included, plus `| null` for a nullable return.
 It says so with a native `static`, `self` or the class name, or with a docblock `@return $this`. Otherwise the method
-body is the payload. `spreadAnalysis()` analyzes it, and `BuildsInlineObjectTypes::buildInlineObjectType()` flattens it.
+body is the payload. `spreadAnalysis()` analyzes it, and `InlineObjectResult::of()` prints it.
 An empty analysis declines, since `{}` would claim the payload has no keys. Either way the method is the one PHP calls
 from the body: the declaring class's own private one on an instance of it or a subclass, over a public namesake, else
 the receiver's (`AnalysisScope::memberClassOf()`).
@@ -901,7 +902,7 @@ A numeric key goes through two layers:
   value as an array, so a delegated or spread model drops it there (`ModelAttributeResolver::serializesAsArray()`). A
   union carries it when each arm that holds an object literal or a `Record<number, …>`
   (`TsTypeShape::holdsKeyedObject()`) does, since the re-index rewrites no other arm. So does an inline literal with a
-  key that is not a number and no spread, when each member holding one does (`InlineObjectResult::keepsMemberKeys()`):
+  key that is not a number and no spread, when each member holding one does (`ShapePrinter::keepsMemberKeys()`):
   the filter keeps a named key's keys.
 
 `DepotTierResource` and its preserve-keys subclass `DepotTierKeyedResource` pin both layers.
@@ -1113,7 +1114,7 @@ and `whenNull()` ones.
 Three more rules keep each FQCN beside its own token:
 
 - **Inline members keep their own arms**: `ThisPropertyHandler` carries a multi-class accessor's FQCNs through
-  `ValueResult::withAttributeChannels()`. `InlineObjectResult` walks members in order, taking each member's
+  `ValueResult::withAttributeChannels()`. `ShapePrinter` walks members in order, taking each member's
   `inlineModelFqcns` over the self-keyed `modelFqcns` map. `WarehouseResource::$probe_nested` pins it.
 - **An overriding key clears its parent's channels**: when a key overrides a spread parent's key,
   `analyzeReturnArray()` clears every channel for it through `MethodAnalysis::forgetChannels()`, the inline ones

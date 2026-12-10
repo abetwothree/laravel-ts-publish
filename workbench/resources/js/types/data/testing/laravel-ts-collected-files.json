@@ -180,6 +180,7 @@
     "app\/Http\/Resources\/DepotDefaultsResource.php",
     "app\/Http\/Resources\/DepotTierKeyedResource.php",
     "app\/Http\/Resources\/DepotTierResource.php",
+    "app\/Http\/Resources\/Discriminated\/DiscriminantArgumentsResource.php",
     "app\/Http\/Resources\/Discriminated\/DiscriminantFormsResource.php",
     "app\/Http\/Resources\/Discriminated\/DispatchOverridesResource.php",
     "app\/Http\/Resources\/Discriminated\/DispatchWritesResource.php",

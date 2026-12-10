@@ -157,6 +157,8 @@ final class ArrayWalk
             $this->nonEmptyProof,
             $held->wide,
             $held->presentUnlessEmpty,
+            $held->arms,
+            $held->list,
         );
     }
 
@@ -631,7 +633,7 @@ final class ArrayWalk
             return;
         }
 
-        $write = new ArrayShape($laid, wide: $kept->wide);
+        $write = new ArrayShape($laid, wide: $kept->wide, arms: $kept->arms);
         $leftUnset = $this->keysLeftUnset($value, $write);
         $types = ShapeWrites::typesOf($this->held);
         $this->noteVanishing($write);
