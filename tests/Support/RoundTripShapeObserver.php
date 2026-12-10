@@ -90,6 +90,14 @@ final class RoundTripShapeObserver implements ShapeObserver
     public function channelRead(array $value, ArrayShape $carried): void {}
 
     /**
+     * It leaves carried shapes to ChannelParityObserver.
+     */
+    public function checksChannel(): bool
+    {
+        return false;
+    }
+
+    /**
      * Throw the first failure again where a read caught it, so the test that made the analysis still fails.
      */
     public function rethrowCaught(): void

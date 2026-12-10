@@ -107,6 +107,14 @@ final class ChannelParityObserver implements ShapeObserver
     }
 
     /**
+     * It checks every carried shape.
+     */
+    public function checksChannel(): bool
+    {
+        return true;
+    }
+
+    /**
      * Throw the first failure again where a read caught it, so the test that made the read still fails.
      */
     public function rethrowCaught(): void

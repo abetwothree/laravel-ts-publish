@@ -30,4 +30,9 @@ interface ShapeObserver
      * @param  ValueExpressionResult  $value
      */
     public function channelRead(array $value, ArrayShape $carried): void;
+
+    /**
+     * Whether it checks the shapes reads take back, so a read that needs none must still hand each one on.
+     */
+    public function checksChannel(): bool;
 }

@@ -70,6 +70,14 @@ final class KeyJoinParityRecorder implements ShapeObserver
     }
 
     /**
+     * It records no carried shape, so it checks them as the observer it wraps does.
+     */
+    public function checksChannel(): bool
+    {
+        return $this->inner->checksChannel();
+    }
+
+    /**
      * Every field of the analysis but its rows, an object one by its class.
      *
      * @return array<string, mixed>

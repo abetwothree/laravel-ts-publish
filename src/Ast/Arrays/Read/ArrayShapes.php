@@ -89,8 +89,8 @@ final class ArrayShapes
     public static function of(array $value, Expr $at, AnalysisScope $scope): ?ArrayShape
     {
         $value = ValueResult::unsplit($value);
-        // No reader needs what the text loses yet, so the shape stays the text's; the channel is read for the observer.
-        self::carried($value);
+        // No reader needs what the text loses yet, so the shape stays the text's.
+        self::observeCarried($value);
         $keys = self::keys($value, $at, $scope);
 
         if ($keys !== null) {
@@ -329,6 +329,21 @@ final class ArrayShapes
             $object === null => Certainty::Maybe,
             default => Certainty::No,
         };
+    }
+
+    /**
+     * Hands the shape a value's print carried to a ShapeObserver that checks it (carried()). A publish binds the null
+     * one, which checks none, so a read there lays no facts over a shape no reader takes yet.
+     *
+     * @param  ValueExpressionResult  $value
+     */
+    private static function observeCarried(array $value): void
+    {
+        $current = ($value['shape']['of'] ?? null) === $value['type'];
+
+        if ($current && resolve(ShapeObserver::class)->checksChannel()) {
+            self::carried($value);
+        }
     }
 
     /**

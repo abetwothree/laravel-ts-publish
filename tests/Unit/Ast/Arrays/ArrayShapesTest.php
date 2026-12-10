@@ -3,11 +3,16 @@
 declare(strict_types=1);
 
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\MethodAnalysis;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Print\ShapePrinter;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\ArrayShapes;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ArrayShape;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\Certainty;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyPresence;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyValue;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\OpaqueKind;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeKey;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeObserver;
 use AbeTwoThree\LaravelTsPublish\Ast\Handlers\Values\InlineArrayHandler;
 use AbeTwoThree\LaravelTsPublish\Ast\Values\ObjectMembers;
 use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\VisibleGaps;
@@ -338,3 +343,38 @@ it('hands on a writer\'s keys with their value\'s imports and classes, read comp
         ->and([$shape->wide->customImports, $shape->wide->carried, $shape->wide->readsCompletely])
         ->toBe([['@/labels' => ['Label']], $carried, $read]);
 })->with(['read' => [true], 'stood in for' => [false]]);
+
+// A publish's null observer checks nothing, so a read skips the channel; a checking one must still see every read.
+it('hands a spread\'s carried shape to an observer that checks it on each read, and to one that checks none never', function (bool $checks, int $reads) {
+    $observer = new class($checks) implements ShapeObserver
+    {
+        /** @var list<string> */
+        public array $read = [];
+
+        public function __construct(private readonly bool $checks) {}
+
+        public function observed(MethodAnalysis $analysis): void {}
+
+        public function channelRead(array $value, ArrayShape $carried): void
+        {
+            $this->read[] = $value['type'];
+        }
+
+        public function checksChannel(): bool
+        {
+            return $this->checks;
+        }
+    };
+    $absent = new KeyPresence(true, true, false);
+    $printed = ShapePrinter::inline(new ArrayShape([
+        new ShapeKey('a', new KeyValue(['type' => 'string', 'optional' => true, 'description' => '', 'absent' => true]), $absent),
+    ]), false);
+    app()->instance(ShapeObserver::class, $observer);
+    ArrayShapes::of($printed, new Variable('extra'), spreadReaderScope());
+    ArrayShapes::of(spreadReaderValue('{ a?: string }'), new Variable('extra'), spreadReaderScope());
+    $shape = ArrayShapes::of($printed, new Variable('extra'), spreadReaderScope());
+
+    expect($printed)->toHaveKey('shape')
+        ->and($observer->read)->toBe(array_fill(0, $reads, '{ a?: string }'))
+        ->and(spreadShapeKeys($shape))->toBe(['a?: string absent']);
+})->with(['checking' => [true, 2], 'checking none' => [false, 0]]);

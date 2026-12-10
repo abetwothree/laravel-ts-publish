@@ -74,10 +74,10 @@ classes, the read flags, the flat type alias, variants and each channel map's or
   `ArrayShapes::carried()` trusts it while `of` is the value's type, as `unsplit` is, with the value's `keyPresence`,
   `absentKeys` and `unnamedKeys` laid over it; `ArrayShapes::textShape()` reads what the text alone says,
   `Omit<Record<string, V>, K> & { … }` included, and declines where `V` names a class. No reader takes the channel
-  yet: `ArrayShapes::of()` reads it only for the observer. The shape holds the fold and its scope, which serialize to
-  no stable key or to none, so a call's memo key reads each bound value without it (`ValueResult::withoutChannel()`,
-  in `CallSite::signature()`), the one place a value is serialized. No row copies it; a spread arm keeps its value
-  whole. No transformer holds a value, so none reaches a snapshot or the cache.
+  yet: `ArrayShapes::of()` reads it only for a checking observer, never under `NullShapeObserver`. The shape holds the
+  fold and its scope, which serialize to no stable key or to none, so a call's memo key reads each bound value without
+  it (`ValueResult::withoutChannel()`, in `CallSite::signature()`), the one place a value is serialized. No row copies
+  it; a spread arm keeps its value whole. No transformer holds a value, so none reaches a snapshot or the cache.
 - **The per-key join.** [`KeyValue::joined()`](../../src/Ast/Arrays/Shape/KeyValue.php) joins one key's values across
   branches: their union and slots, the cast they agree on, their classes split or read by class, and their presence
   through `KeyPresence::join()`. `ShapeJoin::exclusive()` calls it per key, and `ShapeJoin::value()` for a literal's

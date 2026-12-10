@@ -27,4 +27,12 @@ final class NullShapeObserver implements ShapeObserver
      * @param  ValueExpressionResult  $value
      */
     public function channelRead(array $value, ArrayShape $carried): void {}
+
+    /**
+     * It checks nothing.
+     */
+    public function checksChannel(): bool
+    {
+        return false;
+    }
 }
