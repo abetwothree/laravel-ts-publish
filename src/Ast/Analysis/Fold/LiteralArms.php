@@ -15,9 +15,7 @@ use PhpParser\Node\Expr\ArrayItem;
  *
  * @phpstan-import-type InlineSpreadArm from InlineObjectResult
  * @phpstan-import-type ObjectSpreadArm from InlineObjectResult
- * @phpstan-import-type MapArm from ShapeArm
- *
- * @phpstan-type PrintedArm = array{arm: InlineSpreadArm|ObjectSpreadArm, map: MapArm|null}
+ * @phpstan-import-type PrintedArm from ShapeArm
  *
  * @internal
  */

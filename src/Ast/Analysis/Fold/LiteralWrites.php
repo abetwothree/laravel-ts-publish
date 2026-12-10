@@ -17,6 +17,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyPresence;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyValue;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\OpaqueKind;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\OpaquePart;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeArm;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeKey;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeObserver;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeSignature;
@@ -39,7 +40,7 @@ use PhpParser\Node;
  * keeps its place among the keys.
  *
  * @phpstan-import-type ValueExpressionResult from ExpressionHandler
- * @phpstan-import-type PrintedArm from LiteralArms
+ * @phpstan-import-type PrintedArm from ShapeArm
  *
  * @phpstan-type Source = array{analysis: MethodAnalysis}|array{value: ValueExpressionResult}|array{key: KeyValue}
  * @phpstan-type OrderEntry = array{key: string}|array{signature: int, name: string}

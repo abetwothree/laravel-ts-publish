@@ -12,13 +12,15 @@ use AbeTwoThree\LaravelTsPublish\Ast\Values\InlineObjectResult;
  * arm's members where ObjectMembers reads them.
  *
  * A MapArm is a map's: the value it may write under any key, whether each key the fold writes must fit that value, as
- * for a map after another item, and whether the spread may be `[]`, which prints only joined into another map's.
+ * for a map after another item, and whether the spread may be `[]`, which prints only joined into another map's. A
+ * PrintedArm is a spread the fold records for the print to keep as an arm, its MapArm where it is a map's.
  *
  * @phpstan-import-type InlineSpreadArm from InlineObjectResult
  * @phpstan-import-type ObjectSpreadArm from InlineObjectResult
  * @phpstan-import-type ValueExpressionResult from ExpressionHandler
  *
  * @phpstan-type MapArm = array{value: ValueExpressionResult, checksKeys: bool, mayBeEmpty: bool}
+ * @phpstan-type PrintedArm = array{arm: InlineSpreadArm|ObjectSpreadArm, map: MapArm|null}
  *
  * @internal
  */

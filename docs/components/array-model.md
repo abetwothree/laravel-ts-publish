@@ -103,5 +103,5 @@ classes, the read flags, the flat type alias, variants and each channel map's or
   failure too. While `KEY_JOIN_PARITY` names a directory, `KeyJoinParityRecorder` wraps the observer and records every
   analysis per test, so two runs compare join by join; CI never sets it.
 - **Layering.** `Arrays/Shape`, `Arrays/Ops` and `Arrays/Print` use no expression node, `Arrays/Print` reads nothing
-  from `Arrays/Build` or `Arrays/Read`, and no file under `src/Ast` reads an environment variable
-  (`tests/Architecture/ArraysLayeringTest.php`).
+  from `Arrays/Build`, `Arrays/Read` or the fold, whose arm types live beside `ShapeArm`, and no file under `src/Ast`
+  reads an environment variable (`tests/Architecture/ArraysLayeringTest.php`).
