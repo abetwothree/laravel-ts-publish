@@ -1,0 +1,71 @@
+<?php
+
+declare(strict_types=1);
+
+namespace AbeTwoThree\LaravelTsPublish\Ast\Parsing;
+
+use PhpParser\Node\FunctionLike;
+use PhpParser\Node\Stmt;
+use PhpParser\Node\Stmt\Block;
+use PhpParser\Node\Stmt\ClassLike;
+use PhpParser\Node\Stmt\Declare_;
+use PhpParser\Node\Stmt\Return_;
+use PhpParser\Node\Stmt\Switch_;
+use PhpParser\Node\Stmt\TryCatch;
+
+/**
+ * A body's own returns: every `return` it holds in source order, those of a nested function, closure or class aside,
+ * each flagged when only `if` and loop blocks enclose it, as a branch sweep reads them.
+ *
+ * @phpstan-type OwnReturn = array{Return_, bool}
+ *
+ * @internal
+ */
+final class OwnReturns
+{
+    /**
+     * Each of a body's own returns, flagged true when no `switch`, `try`, bare or `declare` block encloses it.
+     *
+     * A return is a statement, and only a nested function or class holds one inside an expression, so the statement
+     * lists alone hold every own return.
+     *
+     * @param  array<Stmt>  $stmts
+     * @return list<OwnReturn>
+     */
+    public static function of(array $stmts): array
+    {
+        return self::collected($stmts, true);
+    }
+
+    /**
+     * The own returns of statements, each flagged with $swept unless a block the sweep skips encloses it.
+     *
+     * @param  array<Stmt>  $stmts
+     * @return list<OwnReturn>
+     */
+    private static function collected(array $stmts, bool $swept): array
+    {
+        $returns = [];
+
+        foreach ($stmts as $stmt) {
+            if ($stmt instanceof Return_) {
+                $returns[] = [$stmt, $swept];
+
+                continue;
+            }
+
+            if ($stmt instanceof FunctionLike || $stmt instanceof ClassLike) {
+                continue;
+            }
+
+            $inner = $swept && ! ($stmt instanceof Switch_ || $stmt instanceof TryCatch || $stmt instanceof Block
+                || $stmt instanceof Declare_);
+
+            foreach ($stmt instanceof Declare_ ? [$stmt->stmts ?? []] : StatementBlocks::inner($stmt) as $block) {
+                array_push($returns, ...self::collected($block, $inner));
+            }
+        }
+
+        return $returns;
+    }
+}

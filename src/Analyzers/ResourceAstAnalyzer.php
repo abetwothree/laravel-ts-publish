@@ -51,6 +51,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Members\FrameworkClasses;
 use AbeTwoThree\LaravelTsPublish\Ast\Members\SubjectPropertyTypeResolver;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\MethodContext;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\MethodLocator;
+use AbeTwoThree\LaravelTsPublish\Ast\Parsing\OwnReturns;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\ParentCallChain;
 use AbeTwoThree\LaravelTsPublish\Ast\Receivers\ReceiverClassResolver;
 use AbeTwoThree\LaravelTsPublish\Ast\Receivers\ReceiverMethodReturnResolver;
@@ -99,12 +100,7 @@ use PhpParser\Node\Name;
 use PhpParser\Node\Scalar;
 use PhpParser\Node\Scalar\String_;
 use PhpParser\Node\Stmt\ClassMethod;
-use PhpParser\Node\Stmt\Do_;
-use PhpParser\Node\Stmt\For_;
-use PhpParser\Node\Stmt\Foreach_;
 use PhpParser\Node\Stmt\If_;
-use PhpParser\Node\Stmt\Return_;
-use PhpParser\Node\Stmt\While_;
 use PhpParser\NodeFinder;
 use ReflectionClass;
 use ReflectionMethod;
@@ -877,17 +873,14 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
     }
 
     /**
-     * Analyze all direct Return_ statements yielding an Array_ literal or a variable, merging multiple branches with
-     * union semantics: properties present in only some become optional.
+     * Analyze each direct return of an array literal or a variable, merging multiple branches with union semantics:
+     * properties present in only some become optional.
      *
      * @param  array<Node\Stmt>  $stmts
      */
     protected function analyzeAllReturnBranches(array $stmts): ?ResourceAnalysis
     {
-        /** @var list<Return_> $candidates */
-        $candidates = [];
-
-        $this->collectDirectReturns($stmts, $candidates);
+        $candidates = $this->collectDirectReturns($stmts);
 
         // A variable the walk does not read completely is skipped like any other non-literal return, so its unread keys
         // never turn a sibling's optional.
@@ -896,14 +889,13 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
         /** @var array<string, ResourceAnalysis> $partlyRead */
         $partlyRead = [];
 
-        foreach ($candidates as $return) {
-            if ($return->expr instanceof Variable && is_string($return->expr->name)
-                && ! array_key_exists($return->expr->name, $variables)) {
-                $read = $this->readVariable($stmts, $return->expr->name);
-                $variables[$return->expr->name] = $read !== null && $read->readsCompletely ? $read : null;
+        foreach ($candidates as $returned) {
+            if ($returned instanceof Variable && is_string($returned->name) && ! array_key_exists($returned->name, $variables)) {
+                $read = $this->readVariable($stmts, $returned->name);
+                $variables[$returned->name] = $read !== null && $read->readsCompletely ? $read : null;
 
                 if ($read !== null && ! $read->readsCompletely) {
-                    $partlyRead[$return->expr->name] = $read;
+                    $partlyRead[$returned->name] = $read;
                 }
             }
         }
@@ -911,7 +903,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
         $returns = count($this->collectReturnExpressions($stmts));
         $literalHasItems = array_any(
             $candidates,
-            fn (Return_ $return): bool => $return->expr instanceof Array_ && $return->expr->items !== [],
+            static fn (Array_|Variable $returned): bool => $returned instanceof Array_ && $returned->items !== [],
         );
         $variableHasItems = array_any(
             $variables,
@@ -935,11 +927,10 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
         $sources = [];
         $taken = 0;
 
-        foreach ($candidates as $return) {
-            $expr = $return->expr;
+        foreach ($candidates as $expr) {
             $branch = match (true) {
                 $expr instanceof Array_ => $expr,
-                $expr instanceof Variable && is_string($expr->name) => $variables[$expr->name],
+                is_string($expr->name) => $variables[$expr->name],
                 default => null,
             };
 
@@ -988,42 +979,23 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
     }
 
     /**
-     * Recursively collect Return_ statements with Array_ or Variable expressions from
-     * the given statements, descending into control-flow structures (if, foreach, etc.)
-     * but NOT into closures, arrow functions, or anonymous classes.
+     * The array literals and variables the body's own returns hold where only `if` and loop blocks enclose them, in
+     * source order.
      *
-     * @param  array<Node\Stmt|Node>  $stmts
-     * @param  list<Return_>  $candidates
+     * @param  array<Node\Stmt>  $stmts
+     * @return list<Array_|Variable>
      */
-    protected function collectDirectReturns(array $stmts, array &$candidates): void
+    protected function collectDirectReturns(array $stmts): array
     {
-        foreach ($stmts as $stmt) {
-            if ($stmt instanceof Return_ && ($stmt->expr instanceof Array_ || $stmt->expr instanceof Variable)) {
-                $candidates[] = $stmt;
+        $direct = [];
 
-                continue;
+        foreach (OwnReturns::of($stmts) as [$return, $swept]) {
+            if ($swept && ($return->expr instanceof Array_ || $return->expr instanceof Variable)) {
+                $direct[] = $return->expr;
             }
-
-            if ($stmt instanceof If_) {
-                $this->collectDirectReturns($stmt->stmts, $candidates);
-
-                foreach ($stmt->elseifs as $elseif) {
-                    $this->collectDirectReturns($elseif->stmts, $candidates);
-                }
-
-                if ($stmt->else !== null) {
-                    $this->collectDirectReturns($stmt->else->stmts, $candidates);
-                }
-
-                continue;
-            }
-
-            if ($stmt instanceof Foreach_ || $stmt instanceof For_ || $stmt instanceof While_ || $stmt instanceof Do_) {
-                $this->collectDirectReturns($stmt->stmts, $candidates);
-            }
-
-            // Do NOT descend into closures, arrow functions, or anonymous classes
         }
+
+        return $direct;
     }
 
     /**
