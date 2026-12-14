@@ -126,7 +126,8 @@ use ReflectionMethod;
  *      referenceParameters: array<string, true>,
  *      guardedParameters: array<string, ParameterGuard>,
  *      leftOutParameters: LeftOutParametersMap,
- *      declaredParameters: VarValueBindingsMap
+ *      declaredParameters: VarValueBindingsMap,
+ *      argumentSends: array<string, bool>
  * }
  * @phpstan-type ScopeState array{
  *      bindings: NameBindingsSnapshot,
@@ -180,6 +181,7 @@ final class AnalysisScope
         'guardedParameters' => [],
         'leftOutParameters' => [],
         'declaredParameters' => [],
+        'argumentSends' => [],
     ];
 
     /**
@@ -418,6 +420,14 @@ final class AnalysisScope
      * @var VarValueBindingsMap
      */
     public array $declaredParameters = [];
+
+    /**
+     * Whether the argument a call passed each parameter its body collects sends what its read types, judged where the
+     * caller could follow it (CallSite::passedTo()); the verdict keys the body's memo, so a `collect()` reads it.
+     *
+     * @var array<string, bool>
+     */
+    public array $argumentSends = [];
 
     /**
      * Top-level `$var = expr;` bindings for the method last analyzed, so a bare `Variable` value
@@ -1476,6 +1486,7 @@ final class AnalysisScope
             'guardedParameters' => $this->guardedParameters,
             'leftOutParameters' => $this->leftOutParameters,
             'declaredParameters' => $this->declaredParameters,
+            'argumentSends' => $this->argumentSends,
         ];
     }
 
@@ -1509,6 +1520,7 @@ final class AnalysisScope
         $this->guardedParameters = $snapshot['guardedParameters'];
         $this->leftOutParameters = $snapshot['leftOutParameters'];
         $this->declaredParameters = $snapshot['declaredParameters'];
+        $this->argumentSends = $snapshot['argumentSends'];
     }
 
     /**
@@ -1777,6 +1789,11 @@ final class AnalysisScope
         if (isset($snapshot['passedValues'][$from])) {
             $this->passedValues[$to] = $snapshot['passedValues'][$from];
         }
+
+        // A verdict passes on past the binding's end too: SentAsRead declines a judged name its read sees written.
+        if (isset($snapshot['argumentSends'][$from])) {
+            $this->argumentSends[$to] = $snapshot['argumentSends'][$from];
+        }
     }
 
     /**
@@ -2041,6 +2058,7 @@ final class AnalysisScope
                 $this->guardedParameters[$name],
                 $this->leftOutParameters[$name],
                 $this->declaredParameters[$name],
+                $this->argumentSends[$name],
             );
         }
     }

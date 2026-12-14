@@ -193,6 +193,8 @@ it('reads collect() of a keyed array or the empty one as array_values() reads it
     $scope->closureParamExprBindings['passed'] = $parse('$c ? ["x" => "a"] : null');
     $declared = [...ValueResult::unknown(), 'type' => 'Record<string, string> | null'];
     $scope->varValueBindings['declared'] = $scope->declaredParameters['declared'] = $declared;
+    $scope->varValueBindings['judged'] = [...ValueResult::unknown(), 'type' => '{ x: string } | null'];
+    $scope->argumentSends['judged'] = true;
     $analyzer = new ResourceAstAnalyzer(new ReflectionClass(PostResource::class), Post::class, 'toArray', null, $scope);
 
     expect($analyzer->resolve($parse("collect({$items})->values()->all()"))['type'])->toBe($values)
@@ -205,6 +207,7 @@ it('reads collect() of a keyed array or the empty one as array_values() reads it
     'two element types' => ['$mixed ?? []', '(string | number)[]', '{ x: string; y: number } | never[]'],
     'a parameter passed a keyed literal or null' => ['$passed ?? []', 'string[]', '{ x: string } | never[]'],
     'a parameter declared a Record or null' => ['$declared ?? []', 'string[]', 'Record<string, string> | never[]'],
+    'a parameter its call passed an argument sent as read' => ['$judged ?? []', 'string[]', '{ x: string } | never[]'],
     'function calls over a property' => [
         '$c ? ["a" => strtoupper($this->title), "n" => count($this->options)] : []',
         '(string | number)[]',
@@ -226,6 +229,12 @@ it('leaves collect() beside the empty array to unknown where the Collection send
     $scope->closureParamExprBindings['passed'] = $parse('$c ? ["a" => $this->when($d, 1)] : null');
     $scope->closureParamExprBindings['copied'] = $parse('$outer');
     $scope->varValueBindings['resolved'] = [...ValueResult::unknown(), 'type' => '{ a: number } | null'];
+    $record = [...ValueResult::unknown(), 'type' => 'Record<string, string> | null'];
+    $scope->varValueBindings['refused'] = $scope->declaredParameters['refused'] = $record;
+    $scope->argumentSends['refused'] = false;
+    $scope->varValueBindings['ended'] = $scope->declaredParameters['ended'] = $record;
+    $scope->bindingEnds['ended'] = PHP_INT_MIN;
+    $scope->localVarBindings['ended'] = $parse('["k" => "v"]');
     $analyzer = new ResourceAstAnalyzer(new ReflectionClass(PostResource::class), Post::class, 'toArray', null, $scope);
 
     expect($analyzer->resolve($parse("collect({$items})"))['type'])->toBe('unknown');
@@ -249,18 +258,26 @@ it('leaves collect() beside the empty array to unknown where the Collection send
     'a parameter passed the key' => ['$passed ?? []'],
     'a parameter passed the caller\'s local' => ['$copied ?? []'],
     'a parameter passed a value read elsewhere' => ['$resolved ?? []'],
+    'a declared parameter its call passed an argument not sent as read' => ['$refused ?? []'],
+    'a parameter written over in the body' => ['$c ? $ended : []'],
+    'the arguments func_get_args() lists' => ['$c ? ["a" => func_get_args()] : []'],
+    'a local compact() names' => ['$c ? ["a" => compact("value")] : []'],
 ]);
 
-// A helper's parameter holds what its caller passes, which a Collection of it sends unfiltered.
-it('leaves collect() of a helper\'s parameter beside the empty array to unknown where the argument sends what its read leaves out', function () {
+// A helper's parameter holds what its caller passes, which a Collection of it sends unfiltered, whatever `@param` says.
+it('reads collect() of a helper\'s parameter beside the empty array only where the argument its call passes sends as read', function () {
     $post = new Post;
     $post->forceFill(['id' => 7, 'title' => 'Banana']);
 
     expect(publishedResourceKeyTypes(CollectedParametersResource::class, Post::class))->toBe([
         'held_when' => 'unknown',
         'held_resource' => 'unknown',
+        'held_declared_when' => 'unknown',
+        'held_plain' => '{ a: number } | never[]',
+        'held_declared' => 'Record<string, string> | never[]',
     ])->and(json_encode(new CollectedParametersResource($post)->resolve(Request::create('/'))))
-        ->toBe('{"held_when":{"a":{}},"held_resource":{"a":{},"b":2}}');
+        ->toBe('{"held_when":{"a":{}},"held_resource":{"a":{},"b":2},"held_declared_when":{"a":{}},"held_plain":{"a":1},'
+            .'"held_declared":{"t":"Banana"}}');
 });
 
 it('keeps the element type through array_values()', function () {

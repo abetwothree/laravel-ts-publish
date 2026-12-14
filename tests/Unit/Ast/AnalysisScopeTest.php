@@ -153,6 +153,7 @@ function analysisScopeWithEveryTableBound(): AnalysisScope
         $scope->guardedParameters[$name] = 'guarded';
         $scope->leftOutParameters[$name] = [['name' => 'outer', 'value' => $expr]];
         $scope->declaredParameters[$name] = ['type' => 'string', 'optional' => false];
+        $scope->argumentSends[$name] = true;
     }
 
     return $scope;
@@ -228,7 +229,8 @@ it('copies every entry a variable held in a capture onto a parameter, in every n
         ->and($scope->passedValues['param'])->toBe($captured['passedValues']['item'])
         ->and($scope->localVarBindings['param'])->toBe($captured['localVarBindings']['item'])
         ->and($scope->byReferenceForms['param'])->toBe($captured['byReferenceForms']['item'])
-        ->and($scope->requestVarNames['param'])->toBe(Request::class);
+        ->and($scope->requestVarNames['param'])->toBe(Request::class)
+        ->and($scope->argumentSends['param'])->toBeTrue();
 });
 
 it('holds a binding for a read up to its end, and always for a name with no end or a variable with no name', function () {
@@ -463,7 +465,7 @@ it('copies only the body\'s own bindings of a variable passed past its end, and 
     $scope->copyBindings(new Variable('item', ['startFilePos' => 1]), 'param', $captured);
 
     expect(array_keys(array_filter(array_diff_key($scope->nameBindings(), ['claimedClosures' => true]))))
-        ->toBe(['varGuardBindings', 'varDocBindings', 'localVarBindings', 'byReferenceForms', 'bindingEnds', 'passedValues'])
+        ->toBe(['varGuardBindings', 'varDocBindings', 'localVarBindings', 'byReferenceForms', 'bindingEnds', 'passedValues', 'argumentSends'])
         ->and($scope->holdsBinding(new Variable('param', ['startFilePos' => 0])))->toBeFalse();
 });
 

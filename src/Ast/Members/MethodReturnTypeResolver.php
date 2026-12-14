@@ -14,6 +14,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Calls\CallSite;
 use AbeTwoThree\LaravelTsPublish\Ast\Calls\ParameterBinder;
 use AbeTwoThree\LaravelTsPublish\Ast\Concerns\InspectsAstNodes;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionHandler;
+use AbeTwoThree\LaravelTsPublish\Ast\Effects\SentAsRead;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\MethodLocator;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\OwnReturns;
 use AbeTwoThree\LaravelTsPublish\Ast\Values\InlineObjectResult;
@@ -108,7 +109,8 @@ final class MethodReturnTypeResolver
     }
 
     /**
-     * What a call passes a method whose body would be read; nothing where the declaration answers without the body.
+     * What a call passes a method whose body would be read, or judges for a parameter the body collects; nothing where
+     * the declaration answers without the body.
      *
      * @param  class-string  $class
      * @return array<string, PassedBinding>
@@ -121,7 +123,7 @@ final class MethodReturnTypeResolver
 
         $method = new ReflectionMethod($class, $methodName);
 
-        if (! resolve(ParameterBinder::class)->takesPassedValues($method)) {
+        if (! resolve(ParameterBinder::class)->takesPassedValues($method) && SentAsRead::collectedParameters($method) === []) {
             return [];
         }
 
