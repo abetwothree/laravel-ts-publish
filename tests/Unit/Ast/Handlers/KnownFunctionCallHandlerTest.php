@@ -182,6 +182,61 @@ it('reads array_values() of a keyed array or the empty one as one list, before a
     expect($analyzer->resolve($parse('array_values($keyed ?? [])'))['type'])->toBe('string[]');
 });
 
+// The `never[]` arm `?? []` adds holds no items, as a null arm does, so both spellings list the other arm (GH-153).
+it('reads collect() of a keyed array or the empty one as array_values() reads it, and keeps it as the array or []', function (string $items, string $values, string $kept) {
+    $parse = fn (string $source): Expr => new AstParser()->parseSource('<?php '.$source.';')[0]->expr;
+    $scope = new AnalysisScope(new ReflectionClass(PostResource::class), Post::class);
+    $scope->localVarBindings['keyed'] = $parse('$c ? ["x" => "a"] : null');
+    $scope->localVarBindings['mixed'] = $parse('$c ? ["x" => "a", "y" => 1] : null');
+    $analyzer = new ResourceAstAnalyzer(new ReflectionClass(PostResource::class), Post::class, 'toArray', null, $scope);
+
+    expect($analyzer->resolve($parse("collect({$items})->values()->all()"))['type'])->toBe($values)
+        ->and($analyzer->resolve($parse("array_values({$items})"))['type'])->toBe($values)
+        ->and($analyzer->resolve($parse("collect({$items})"))['type'])->toBe($kept);
+})->with([
+    'a keyed local or null' => ['$keyed ?? []', 'string[]', '{ x: string } | never[]'],
+    'a Record or null' => ['$this->options ?? []', 'string[]', 'Record<string, string> | never[]'],
+    'a keyed literal or the empty one' => ['$c ? ["x" => "a"] : []', 'string[]', '{ x: string } | never[]'],
+    'two element types' => ['$mixed ?? []', '(string | number)[]', '{ x: string; y: number } | never[]'],
+    'function calls over a property' => [
+        '$c ? ["a" => strtoupper($this->title), "n" => count($this->options)] : []',
+        '(string | number)[]',
+        '{ a: string; n: number } | never[]',
+    ],
+]);
+
+// A Collection is never filtered: a when*() value it holds encodes as `{}`, a merge*() one or a resource as its
+// object, and a runtime, numbered or spread key stays, though the literal's read leaves it out.
+it('leaves collect() beside the empty array to unknown where the Collection sends what its read leaves out', function (string $items) {
+    $parse = fn (string $source): Expr => new AstParser()->parseSource('<?php '.$source.';')[0]->expr;
+    $scope = new AnalysisScope(new ReflectionClass(PostResource::class), Post::class);
+    $scope->localVarBindings['held'] = $parse('$c ? ["a" => $this->when($d, 1)] : null');
+    $scope->localVarBindings['nested'] = $parse('["a" => ["b" => $this->when($d, 1)]]');
+    $scope->localVarBindings['value'] = $parse('$this->when($d, 1)');
+    $scope->localVarBindings['list'] = $parse('[$this->title]');
+    $scope->localVarBindings['rows'] = $parse('["x" => ["a" => $this->when($d, 1)]]');
+    $analyzer = new ResourceAstAnalyzer(new ReflectionClass(PostResource::class), Post::class, 'toArray', null, $scope);
+
+    expect($analyzer->resolve($parse("collect({$items})"))['type'])->toBe('unknown');
+})->with([
+    'a key' => ['$c ? ["a" => $this->when($d, 1)] : []'],
+    'a key beside another' => ['$c ? [] : ["a" => 1, "b" => $this->whenNotNull($this->title)]'],
+    'a nested key' => ['$c ? ["a" => ["b" => $this->when($d, 1)]] : []'],
+    'a list item' => ['$c ? ["a" => [$this->when($d, 1)]] : []'],
+    'a local holding the key' => ['$held ?? []'],
+    'a local holding a nested key' => ['$c ? $nested : []'],
+    'a local holding the value' => ['$c ? ["a" => $value] : []'],
+    'a merged key' => ['$c ? ["a" => 1, $this->merge(["b" => 2])] : []'],
+    'a resource' => ['$c ? ["a" => new PostResource($this->resource)] : []'],
+    'a key read at runtime' => ['$c ? [$this->title => 1] : []'],
+    'a numbered key' => ['$c ? [3 => "a"] : []'],
+    'a spread list' => ['$c ? [...$list, "a" => "x"] : []'],
+    'a function merging the key in' => ['$c ? array_merge(["b" => 1], ["a" => $this->when($d, 1)]) : []'],
+    'a local\'s row holding the key' => ['$rows["x"] ?? []'],
+    'an array cast' => ['$c ? (array) ["a" => $this->when($d, 1)] : []'],
+    'an array union' => ['$c ? ["b" => 1] + ["a" => $this->when($d, 1)] : []'],
+]);
+
 it('keeps the element type through array_values()', function () {
     expect(analyzedKeyTypes(ReshapedListsPayload::class))->toMatchArray([
         'tags' => 'string[]',

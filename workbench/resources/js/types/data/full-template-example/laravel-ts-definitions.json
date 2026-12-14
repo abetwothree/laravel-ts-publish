@@ -22757,7 +22757,7 @@
                 },
                 {
                     "name": "collected_keyed_local",
-                    "type": "unknown",
+                    "type": "string[]",
                     "optional": false
                 },
                 {
@@ -22767,7 +22767,7 @@
                 },
                 {
                     "name": "collected_nullable_map",
-                    "type": "unknown",
+                    "type": "string[]",
                     "optional": false
                 },
                 {
@@ -22777,7 +22777,7 @@
                 },
                 {
                     "name": "collected_nullable_shape",
-                    "type": "unknown",
+                    "type": "string[]",
                     "optional": false
                 },
                 {
@@ -22792,7 +22792,7 @@
                 },
                 {
                     "name": "collected_split_or_empty",
-                    "type": "unknown",
+                    "type": "{ pinned: true; place: string } | { pinned: false; place: number } | never[]",
                     "optional": false
                 },
                 {

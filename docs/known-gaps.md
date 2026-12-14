@@ -1389,9 +1389,10 @@ a `Collection`, so the missing value encodes as `{}`. Keep conditional values ou
 
 ### A `when*()` key in a ternary of literals a `collect()` holds publishes optional, though Laravel sends `{}` for it
 
-`collect($c ? ['a' => $this->when($d, 1)] : ['b' => 2])` publishes `{ a?: number } | { b: number }`. The filter
-never enters a `Collection`, so a false `$d` leaves the `MissingValue` in place, which `json_encode()` writes as `{}`:
-Laravel sends `{"a":{}}`. Keep conditional values out of a literal you collect.
+`collect($c ? ['a' => $this->when($d, 1)] : ['b' => 2])` publishes `{ a?: number } | { b: number }`, and with `null`
+for the second literal, `{ a?: number } | never[]`. The filter never enters a `Collection`, so a false `$d` leaves the
+`MissingValue` in place, which `json_encode()` writes as `{}`: Laravel sends `{"a":{}}`. With `[]` for the second
+literal the key publishes `unknown`. Keep conditional values out of a literal you collect.
 
 ### An untyped property's default ignores writes the scan cannot see
 
