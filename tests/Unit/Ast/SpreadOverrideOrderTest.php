@@ -48,14 +48,9 @@ use AbeTwoThree\LaravelTsPublish\Transformers\BroadcastEventTransformer;
 use AbeTwoThree\LaravelTsPublish\Transformers\ResourceTransformer;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
-use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\Array_;
 use PhpParser\Node\Expr\ArrayItem;
-use PhpParser\Node\Expr\FuncCall;
-use PhpParser\Node\Expr\MethodCall;
-use PhpParser\Node\Expr\StaticCall;
 use PhpParser\Node\Expr\Variable;
-use PhpParser\Node\Name;
 use PhpParser\Node\Scalar\String_;
 use PhpParser\Node\Stmt\Expression;
 use Workbench\App\Enums\Status;
@@ -149,23 +144,6 @@ function spreadValueSent(string $resource, array $input = []): string
     $post->setRelation('author', new User(['name' => 'Ada']));
 
     return (string) json_encode((new $resource($post))->resolve(Request::create('/', 'GET', $input)));
-}
-
-/**
- * The keys a spread of a value typed $type writes, each as `name: type`, `?` marking one it may leave out.
- *
- * @param  array<string, mixed>  $extra  more of the value's result
- * @return list<string>|null
- */
-function spreadValueKeys(string $type, array $extra = [], ?Expr $value = null): ?array
-{
-    $scope = new AnalysisScope(new ReflectionClass(SpreadValueOverrideResource::class), Post::class);
-    $keys = InlineArrayHandler::spreadKeys($value ?? new Variable('extra'), ['type' => $type, 'optional' => false, ...$extra], $scope);
-
-    return $keys === null ? null : array_map(
-        static fn (array $key): string => $key[0].($key[1]['optional'] ? '?' : '').': '.$key[1]['type'],
-        $keys,
-    );
 }
 
 // A key a spread of a value always writes replaces the earlier write, one it may leave out joins it; a later one wins.
@@ -269,51 +247,6 @@ it('merges a merge() array whose spread of a local overrides the key before it',
     expect(publishedResourceKeyTypes(SpreadValueMergeResource::class, Post::class))->toBe(['id' => 'number', 'by' => 'string'])
         ->and(spreadValueSent(SpreadValueMergeResource::class))->toBe('{"id":9,"by":"hi"}');
 });
-
-// An open value's named keys are written too (D14), and a union of objects writes per key its arms' union (D15).
-it('reads the keys a spread writes from a value typed as objects whose named keys the engine reads', function (string $type, ?array $keys, array $extra = []) {
-    expect(spreadValueKeys($type, $extra))->toBe($keys);
-})->with([
-    'a closed object' => ['{ a: string; b?: number }', ['a: string', 'b?: number']],
-    'one beside [], each key one it may leave out' => ['{ a: string } | never[]', ['a?: string']],
-    'one beside null, which spreads no key' => ['{ a: string } | null', ['a: string']],
-    'two objects, a key one lacks one it may leave out' => ['{ a: string } | { b: number }', ['a?: string', 'b?: number']],
-    'two objects writing one key' => ['{ a: string } | { a: number }', ['a: string | number']],
-    'a literal holding a key no name names' => ['{ a: string }', ['a: string'], ['unnamedKeys' => true]],
-    'a signature beside a key, its named key' => ['{ [key: string]: string; a: string }', ['a: string']],
-    'a key PHP stores as an int' => ['{ 0: string; a: number }', null],
-    'a map' => ['Record<string, string>', null],
-    'a signature' => ['{ [key: string]: string }', null],
-    'a list' => ['string[]', null],
-]);
-
-it('reads no keys from a spread its item loop reads another way', function (?Expr $value, array $extra) {
-    expect(spreadValueKeys('{ a: string }', $extra, $value))->toBeNull();
-})->with([
-    'the keys a walk holds' => [fn (): Expr => new Variable(AnalysisScope::walkAlias('data')), []],
-    'a parent:: call' => [fn (): Expr => new StaticCall(new Name('parent'), 'helper'), []],
-    'a $this-> call' => [fn (): Expr => new MethodCall(new Variable('this'), 'helper'), []],
-    'a call of the class\'s own method' => [fn (): Expr => new FuncCall(new Name('authored')), []],
-    'a resource' => [null, ['resourceFqcn' => SpreadValueOverrideResource::class]],
-]);
-
-it('reads the keys a PHP function\'s array writes, as any value\'s', function () {
-    expect(spreadValueKeys('{ a: string }', [], new FuncCall(new Name('array_merge'))))->toBe(['a: string']);
-});
-
-it('reads the value a spread of a map may write under any key', function (string $type, ?string $value) {
-    $scope = new AnalysisScope(new ReflectionClass(SpreadValueOverrideResource::class), Post::class);
-
-    expect(InlineArrayHandler::spreadSignature(new Variable('labels'), ['type' => $type, 'optional' => false], $scope)['type'] ?? null)
-        ->toBe($value);
-})->with([
-    'a string-keyed Record' => ['Record<string, string>', 'string'],
-    'one beside [] or null' => ['Record<string, boolean> | never[] | null', 'boolean'],
-    'a lone string signature, undefined aside' => ['{ [key: string]: number | undefined }', 'number'],
-    'a number-keyed Record' => ['Record<number, string>', null],
-    'a signature beside a key' => ['{ [key: string]: string; a: string }', null],
-    'a closed object' => ['{ a: string }', null],
-]);
 
 it('keeps a literal a later arm follows as a spread, where the arm prints over it', function () {
     $statement = new AstParser()->parseSource('<?php [...["a" => 1], ...$x];')[0];

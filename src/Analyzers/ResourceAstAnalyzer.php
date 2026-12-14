@@ -17,6 +17,9 @@ use AbeTwoThree\LaravelTsPublish\Ast\Analysis\ModelFills;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\Reading;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\RuntimeClass;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\UnreadSpreads;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Ops\ShapeSpread;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\ArrayShapes;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\OpaqueKind;
 use AbeTwoThree\LaravelTsPublish\Ast\AstEngine;
 use AbeTwoThree\LaravelTsPublish\Ast\Calls\CallableForms;
 use AbeTwoThree\LaravelTsPublish\Ast\Calls\CallArguments;
@@ -72,9 +75,6 @@ use AbeTwoThree\LaravelTsPublish\Metadata\Contracts\ModelMetadataProvider;
 use AbeTwoThree\LaravelTsPublish\ModelAttributeResolver;
 use AbeTwoThree\LaravelTsPublish\Support\ResourceReindexing;
 use AbeTwoThree\LaravelTsPublish\Support\ResourceWrapping;
-use AbeTwoThree\LaravelTsPublish\Support\TsTypeShape;
-use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\IndexSignatureKey;
-use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\VisibleGaps;
 use Closure;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -1589,7 +1589,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
             $printed = $arms?->printed[$index] ?? null;
 
             if ($printed !== null) {
-                $writes->recordArm($printed);
+                $writes->recordArm($printed, $index);
             }
 
             if ($readsAttributeNames && $item->key === null && ! $item->unpack && $item->value instanceof String_) {
@@ -1604,7 +1604,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
 
             // Each keyless row below lands its keys at this level, beside any key the method's `@return` types.
             if ($readsAttributeNames && $this->spreadsFrameworkToAttributes($item)) {
-                $writes->record($this->scope->readingLevel($this->jsonApiFrameworkAttributesAnalysis(...)), $index);
+                $writes->record($this->scope->readingLevel($this->jsonApiFrameworkAttributesAnalysis(...)), $index, site: $item->value);
 
                 continue;
             }
@@ -1616,10 +1616,10 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
                 $parentAnalysis = $this->scope->readingLevel(fn (): ?ResourceAnalysis => $this->analyzeParentCall($parentMethod));
 
                 if ($parentAnalysis !== null) {
-                    $writes->record($parentAnalysis, $index);
+                    $writes->record($parentAnalysis, $index, site: $item->value);
                 } else {
                     UnreadSpreads::record();
-                    $writes->holdUnnamedKeys();
+                    $writes->holdUnnamedKeys($item->value, OpaqueKind::UnreadSpread);
                 }
 
                 continue;
@@ -1633,10 +1633,10 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
                 $filterAnalysis = $this->scope->readingLevel(fn (): ?ResourceAnalysis => $this->analyzeThisAttributeFilter($filtered));
 
                 if ($filterAnalysis !== null) {
-                    $writes->record($filterAnalysis, $index);
+                    $writes->record($filterAnalysis, $index, site: $item->value);
                 } else {
                     UnreadSpreads::record();
-                    $writes->holdUnnamedKeys();
+                    $writes->holdUnnamedKeys($item->value, OpaqueKind::UnreadSpread);
                 }
 
                 continue;
@@ -1648,7 +1648,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
                 $filterAnalysis = $this->scope->readingLevel(fn (): ?ResourceAnalysis => $this->analyzeReceiverModelFilter($filtered));
 
                 if ($filterAnalysis !== null) {
-                    $writes->record($filterAnalysis, $index);
+                    $writes->record($filterAnalysis, $index, site: $item->value);
 
                     continue;
                 }
@@ -1662,7 +1662,11 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
                 && $item->value->name instanceof Identifier) {
                 $call = $item->value;
                 $helper = $item->value->name->toString();
-                $writes->record($this->scope->readingLevel(fn (): ResourceAnalysis => $this->ownMethodSpread($helper, $topLevel, $call)), $index);
+                $writes->record(
+                    $this->scope->readingLevel(fn (): ResourceAnalysis => $this->ownMethodSpread($helper, $topLevel, $call)),
+                    $index,
+                    site: $item->value,
+                );
 
                 continue;
             }
@@ -1678,7 +1682,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
                 );
 
                 if ($spread !== null) {
-                    $writes->record($spread, $index);
+                    $writes->record($spread, $index, site: $item->value);
 
                     continue;
                 }
@@ -1695,7 +1699,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
                 if ($funcName !== null && $this->scope->declaringClass->hasMethod($funcName)) {
                     $writes->record($this->scope->readingLevel(
                         fn (): ResourceAnalysis => $this->ownMethodSpread($funcName, $topLevel, $call, $this->scope->declaringClass),
-                    ), $index);
+                    ), $index, site: $item->value);
                 } else {
                     // A PHP function's array, as array_merge()'s, writes its keys where it stands as any value does.
                     $value = $this->scope->readingLevel(fn (): array => $this->analyzeValueExpression($call));
@@ -1703,8 +1707,8 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
                     if (! InlineArrayHandler::recordSpread($writes, $item->value, $value, $this->scope, $index)) {
                         UnreadSpreads::record();
 
-                        if (! $this->spreadsClosedShape($value)) {
-                            $writes->holdUnnamedKeys();
+                        if (! ObjectMembers::isClosed($value)->yes()) {
+                            $writes->holdUnnamedKeys($item->value, OpaqueKind::UnreadSpread);
                         }
                     }
                 }
@@ -1722,7 +1726,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
                 )['analysis'];
 
                 if ($armAnalysis !== null) {
-                    $writes->record($armAnalysis, $index);
+                    $writes->record($armAnalysis, $index, site: $item->value);
 
                     continue;
                 }
@@ -1731,20 +1735,29 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
             // A spread whose keys and map go unread publishes none of its value, so none of its read's warnings stands.
             $spread = $item->key === null && $item->unpack ? DroppedUnionArms::provisional(
                 fn (): array => $this->scope->readingLevel(fn (): array => $this->analyzeValueExpression($item->value)),
-                fn (array $read): bool => InlineArrayHandler::spreadKeys($item->value, $read, $this->scope) !== null
-                    || InlineArrayHandler::spreadSignature($item->value, $read, $this->scope) !== null,
+                fn (array $read): bool => InlineArrayHandler::spreadShape($item->value, $read, $this->scope) !== null,
             ) : null;
 
             if ($spread !== null) {
+                $shape = InlineArrayHandler::spreadShape($item->value, $spread, $this->scope);
+                $keyed = $shape !== null && $shape->extras === null;
+
                 // A printed arm stands before every key, so a spread a later arm follows stays an arm, over the keys
                 // before it.
-                if ($arms !== null && InlineArrayHandler::spreadKeys($item->value, $spread, $this->scope) !== null
-                    && $arms->follows[$index]) {
-                    InlineArrayHandler::recordSpread($writes, $item->value, $spread, $this->scope, $index, printedArm: true);
-                } elseif (InlineArrayHandler::recordSpread($writes, $item->value, $spread, $this->scope, $index)) {
-                    continue;
-                } elseif ($arms !== null) {
-                    $this->yieldToNamedArm($writes, $item->value, $index, $arms);
+                if ($keyed && $arms !== null && $arms->follows[$index]) {
+                    ShapeSpread::onto($writes, $shape, $index, $item->value, printedArm: true);
+                } else {
+                    if ($shape !== null) {
+                        ShapeSpread::onto($writes, $shape, $index, $item->value);
+                    }
+
+                    if ($keyed) {
+                        continue;
+                    }
+
+                    if ($arms !== null) {
+                        $this->yieldToNamedArm($writes, $item->value, $index, $arms);
+                    }
                 }
             }
 
@@ -1756,11 +1769,11 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
 
                 $merged = $item->value;
                 $mergeResult = $this->scope->readingLevel(fn (): ResourceAnalysis => $this->analyzeMergeExpression($merged));
-                $writes->record($mergeResult, $index, fromMerge: true);
+                $writes->record($mergeResult, $index, fromMerge: true, site: $item->value);
 
                 // A spread's keys stand where it does; only a merge call's are lifted over the keys after it.
-                if ($spread !== null && ! $this->spreadsClosedShape($spread)) {
-                    $writes->holdUnnamedKeys();
+                if ($spread !== null && ! ObjectMembers::isClosed($spread)->yes()) {
+                    $writes->holdUnnamedKeys($item->value, OpaqueKind::UnreadSpread);
                 }
 
                 continue;
@@ -1770,8 +1783,8 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
                 if ($spread !== null) {
                     UnreadSpreads::record();
 
-                    if (! $this->spreadsClosedShape($spread)) {
-                        $writes->holdUnnamedKeys();
+                    if (! ObjectMembers::isClosed($spread)->yes()) {
+                        $writes->holdUnnamedKeys($item->value, OpaqueKind::UnreadSpread);
                     }
                 }
 
@@ -1781,7 +1794,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
             $keyName = $this->resolveKeyName($item->key, $this->scope);
 
             if ($keyName === null) {
-                $writes->holdUnnamedKeys();
+                $writes->holdUnnamedKeys($item->key, OpaqueKind::UnnamedItemKey);
 
                 continue;
             }
@@ -1818,7 +1831,8 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
     /**
      * Record the keys a later spread of a resource, model or collection writes as its printed arm's, which it sends
      * over the keys before it: a resource writes its required keys always and its optional ones maybe, a model any
-     * attribute its toArray() serializes, and a collection none, as it renumbers its own.
+     * attribute its toArray() serializes, and a collection none, as it renumbers its own. The arm keeps them as its
+     * members where ObjectMembers reads them.
      */
     private function yieldToNamedArm(LiteralWrites $writes, Expr $value, int $index, LiteralArms $arms): void
     {
@@ -1836,8 +1850,9 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
         }
 
         $written = new InlineObjectResult()->of($armWrites);
+        $members = ObjectMembers::writtenMembers($written);
         // A member no queue can read, such as an enum wrap, still says which keys the arm always writes.
-        $keys = ObjectMembers::writtenMembers($written) ?? array_map(
+        $keys = $members ?? array_map(
             static fn (array $property): array => [$property['name'], [
                 'type' => 'unknown',
                 'optional' => $property['optional'],
@@ -1855,7 +1870,8 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
             )));
         }
 
-        $writes->recordKeys($keys, $written, $index, printedArm: true);
+        $shape = ArrayShapes::ofKeys($keys, $written, readsCompletely: $members !== null);
+        ShapeSpread::onto($writes, $shape, $index, $value, printedArm: true);
     }
 
     /**
@@ -1887,22 +1903,6 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
         $filtering = $this->nestedAnalyzer($this->scope->subjectReflection, $this->methodName, $model);
 
         return $filtering->analyzeThisAttributeFilter(new MethodCall(new Variable('this'), $call->name, $call->args));
-    }
-
-    /**
-     * Whether a spread's value reads as a closed shape, every key of which the engine names: an object type, its `null`
-     * and gap arms aside as spreading `null` sets no key and a gap names none, holding no index signature and no open
-     * marker.
-     *
-     * @param  ValueExpressionResult  $result  the spread's value
-     */
-    private function spreadsClosedShape(array $result): bool
-    {
-        $type = VisibleGaps::aside(ValueResult::unsplitType($result))[0];
-        $members = TsTypeShape::members(TsTypeString::withoutNullArm($type));
-
-        return $members !== null
-            && ! array_any($members, static fn (array $member): bool => IndexSignatureKey::is($member[0]) || VisibleGaps::isMarker($member[0]));
     }
 
     /**

@@ -335,7 +335,9 @@ final class ShapeWrites
             $shape->entries,
         );
 
-        return new ArrayShape($entries, $shape->extras, $shape->opaque, wide: $shape->wide);
+        return new ArrayShape(
+            $entries, $shape->extras, $shape->opaque, wide: $shape->wide, arms: $shape->arms, list: $shape->list,
+        );
     }
 
     /**
@@ -352,6 +354,8 @@ final class ShapeWrites
             $shape->opaque,
             $shape->nonEmptyProof,
             $shape->wide->flagged($readsCompletely, $holdsUnreadKeys),
+            arms: $shape->arms,
+            list: $shape->list,
         );
     }
 
@@ -514,10 +518,9 @@ final class ShapeWrites
             holdsUnnamedKeys: $kept->holdsUnnamedKeys || $own->holdsUnnamedKeys,
             flatTypeAlias: $kept->flatTypeAlias,
             flatTypeAliasFqcn: $kept->flatTypeAliasFqcn,
-            spreadArms: $kept->spreadArms,
             order: self::reordered($kept->order, $removed, $set),
             loose: $loose,
-        ));
+        ), arms: $held->arms);
     }
 
     /**
@@ -767,7 +770,7 @@ final class ShapeWrites
         return new ArrayShape(array_values($entries), $shape->extras, $shape->opaque, wide: new ShapeWide(
             MethodAnalysis::importsWith($wide->customImports, $imports), MethodAnalysis::carriedWith($wide->carried, $carried),
             $wide->readsCompletely, $wide->holdsUnreadKeys, $wide->holdsUnnamedKeys, $wide->flatTypeAlias,
-            $wide->flatTypeAliasFqcn, $wide->variants, $wide->spreadArms, $order, $loose,
-        ));
+            $wide->flatTypeAliasFqcn, $wide->variants, $order, $loose,
+        ), arms: $shape->arms, list: $shape->list);
     }
 }

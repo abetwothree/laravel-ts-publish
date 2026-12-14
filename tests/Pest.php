@@ -18,6 +18,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Parsing\AstParser;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\ReadPath;
 use AbeTwoThree\LaravelTsPublish\Support\TsTypeShape;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\InterveningResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Support\ChannelParityObserver;
 use AbeTwoThree\LaravelTsPublish\Tests\Support\KeyJoinParityRecorder;
 use AbeTwoThree\LaravelTsPublish\Tests\Support\RoundTripShapeObserver;
 use AbeTwoThree\LaravelTsPublish\Tests\TestCase;
@@ -43,17 +44,18 @@ uses(TestCase::class)
     ->beforeEach(fn () => ReturnMembers::$typesEveryKey = (bool) getenv('TS_PUBLISH_GAP_GATE'))
     ->in(__DIR__);
 
-// While KEY_JOIN_PARITY names a directory, each test records every analysis a join, the walk and the fold hand on, so
-// two runs compare join by join; CI never sets it.
+// Every shape a print carries must say what its text says wherever a read takes it back. While KEY_JOIN_PARITY names a
+// directory, each test records every analysis a join, the walk and the fold hand on, so two runs compare join by join;
+// CI never sets it.
 uses()
     ->beforeEach(fn () => app()->instance(ShapeObserver::class, observingShapes($this, new NullShapeObserver)))
+    ->afterEach(fn () => channelParity()?->rethrowCaught())
     ->in(__DIR__);
 
-// Every analysis the walk, the fold and a join hand on must lift into an ArrayShape and lower back unchanged. The
-// publish that publish-bench.sh times runs without the check, so no speed bar measures it.
+// Every analysis the walk, the fold and a join hand on must lift into an ArrayShape and lower back unchanged.
 uses()
     ->beforeEach(function () {
-        if ($this->getPrintableTestCaseMethodName() !== 'ts:publish writes files to disk') {
+        if (! isTimedPublish($this)) {
             app()->instance(ShapeObserver::class, observingShapes($this, new RoundTripShapeObserver));
         }
     })
@@ -61,12 +63,13 @@ uses()
     ->in('Unit/Analyzers', 'Unit/Ast', 'Feature/Commands/TsPublishCommandTest.php');
 
 /**
- * The shape observer a test reads under: $observer, wrapped in the key-join recorder while KEY_JOIN_PARITY names its
- * directory.
+ * The shape observer a test reads under: $observer, wrapped in the channel check but in the timed publish, and in the
+ * key-join recorder while KEY_JOIN_PARITY names its directory.
  */
 function observingShapes(TestCase $test, ShapeObserver $observer): ShapeObserver
 {
     $directory = getenv('KEY_JOIN_PARITY');
+    $observer = isTimedPublish($test) ? $observer : new ChannelParityObserver($observer);
 
     return is_string($directory) && $directory !== ''
         ? new KeyJoinParityRecorder($directory, $test::class.$test->nameWithDataSet(), $observer)
@@ -74,14 +77,51 @@ function observingShapes(TestCase $test, ShapeObserver $observer): ShapeObserver
 }
 
 /**
- * The round-trip guard the running test reads under, through the key-join recorder where one wraps it; null where none.
+ * Whether the test is the publish publish-bench.sh times, which runs with no shape check, so no speed bar measures one.
+ */
+function isTimedPublish(TestCase $test): bool
+{
+    return $test->getPrintableTestCaseMethodName() === 'ts:publish writes files to disk';
+}
+
+/**
+ * The round-trip guard the running test reads under, through the observers that wrap it; null where none.
  */
 function roundTripGuard(): ?RoundTripShapeObserver
 {
-    $observer = app(ShapeObserver::class);
-    $observer = $observer instanceof KeyJoinParityRecorder ? $observer->inner : $observer;
+    $observer = shapeCheck(RoundTripShapeObserver::class);
 
     return $observer instanceof RoundTripShapeObserver ? $observer : null;
+}
+
+/**
+ * The channel check the running test reads under, through the key-join recorder where one wraps it; null where none.
+ */
+function channelParity(): ?ChannelParityObserver
+{
+    $observer = shapeCheck(ChannelParityObserver::class);
+
+    return $observer instanceof ChannelParityObserver ? $observer : null;
+}
+
+/**
+ * The bound shape observer of a class, found through the recorder and the channel check that wrap one; null where none.
+ *
+ * @param  class-string<ShapeObserver>  $class
+ */
+function shapeCheck(string $class): ?ShapeObserver
+{
+    $observer = app(ShapeObserver::class);
+
+    while (! $observer instanceof $class) {
+        if (! $observer instanceof KeyJoinParityRecorder && ! $observer instanceof ChannelParityObserver) {
+            return null;
+        }
+
+        $observer = $observer->inner;
+    }
+
+    return $observer;
 }
 
 /**

@@ -272,6 +272,17 @@ describe('intersectedObjects', function () {
         'one object' => ['{ a: string }', null],
         'a union' => ['{ a: string } | { b: number }', null],
     ]);
+
+    test('reads a Record arm as one more part where asked, as a map\'s arm prints', function (string $type, ?array $parts) {
+        expect(TsTypeShape::intersectedObjects($type, withRecords: true))->toBe($parts);
+    })->with([
+        'a map beside a key' => [
+            "Omit<Record<string, string>, 'by'> & { by: User }",
+            [['Record<string, string>', ['by'], "Omit<Record<string, string>, 'by'>"], ['{ by: User }', [], '{ by: User }']],
+        ],
+        'a map against a named keyof' => ['Omit<Record<string, string>, keyof PostResource> & { n: number }', null],
+        'a named arm' => ["Omit<PostResource, 'n'> & { n: number }", null],
+    ]);
 });
 
 describe('holdsKeyedObject', function () {

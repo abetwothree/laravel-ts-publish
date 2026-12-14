@@ -14105,6 +14105,36 @@
                 }
             ]
         },
+        "Workbench\\App\\Http\\Resources\\Discriminated\\DiscriminantArgumentsResource": {
+            "name": "DiscriminantArgumentsResource",
+            "properties": [
+                {
+                    "name": "method_when",
+                    "type": "{ pinned: boolean; until?: number }",
+                    "optional": false
+                },
+                {
+                    "name": "method_ternary",
+                    "type": "{ pinned: boolean; v: string | number; z?: number }",
+                    "optional": false
+                },
+                {
+                    "name": "static_when",
+                    "type": "{ pinned: boolean; until?: number }",
+                    "optional": false
+                },
+                {
+                    "name": "local_ternary",
+                    "type": "{ pinned: boolean; v: string | number; z?: number }",
+                    "optional": false
+                },
+                {
+                    "name": "wrapped_when",
+                    "type": "{ data: { pinned: true; until: number } | { pinned: false; until?: never } }",
+                    "optional": false
+                }
+            ]
+        },
         "Workbench\\App\\Http\\Resources\\Discriminated\\DiscriminantFormsResource": {
             "name": "DiscriminantFormsResource",
             "properties": [

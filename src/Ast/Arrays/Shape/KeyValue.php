@@ -113,17 +113,17 @@ final readonly class KeyValue
 
         if (isset($analysis->inlineEnumFqcns[$name])) {
             $channels['inlineEnumFqcns'] = $analysis->inlineEnumFqcns[$name];
-            $embedded['directEnumFqcns'] = array_intersect_key($analysis->directEnumFqcns, array_flip($channels['inlineEnumFqcns']));
+            $embedded['directEnumFqcns'] = self::queued($analysis->directEnumFqcns, $channels['inlineEnumFqcns']);
         }
 
         if (isset($analysis->inlineModelFqcns[$name])) {
             $channels['inlineModelFqcns'] = $analysis->inlineModelFqcns[$name];
-            $embedded['modelFqcns'] = array_intersect_key($analysis->modelFqcns, array_flip($channels['inlineModelFqcns']));
+            $embedded['modelFqcns'] = self::queued($analysis->modelFqcns, $channels['inlineModelFqcns']);
         }
 
         if (isset($analysis->inlineResourceFqcns[$name])) {
             $channels['inlineResourceFqcns'] = $analysis->inlineResourceFqcns[$name];
-            $embedded['nestedResources'] = array_intersect_key($analysis->nestedResources, array_flip($channels['inlineResourceFqcns']));
+            $embedded['nestedResources'] = self::queued($analysis->nestedResources, $channels['inlineResourceFqcns']);
         }
 
         if (isset($analysis->inlineEnumResourceFqcns[$name])) {
@@ -285,6 +285,25 @@ final readonly class KeyValue
     }
 
     /**
+     * The value without the held object a key write keeps, as a merge of it drops one.
+     */
+    public function withoutHeldObject(): self
+    {
+        $channels = $this->channels;
+        unset($channels['heldObjectKeys']);
+
+        return new self($this->row, $channels, $this->embedded);
+    }
+
+    /**
+     * The value with another printed type, its classes kept.
+     */
+    public function retyped(string $type): self
+    {
+        return new self([...$this->row, 'type' => $type], $this->channels, $this->embedded);
+    }
+
+    /**
      * The value with its row's `?` and presence facts set to a presence, as MethodAnalysis::withPresence() sets them.
      */
     public function withPresence(KeyPresence $presence): self
@@ -299,6 +318,26 @@ final readonly class KeyValue
         unset($row['absent'], $row['removed']);
 
         return new self([...$row, 'optional' => $presence->optional, ...$presence->facts()], $this->channels, $this->embedded);
+    }
+
+    /**
+     * The classes a class map keys by themselves that a key's queue holds, in queue order, as sliceOf() takes them.
+     *
+     * @param  array<array-key, class-string>  $classes
+     * @param  list<class-string>  $queue
+     * @return array<array-key, class-string>
+     */
+    private static function queued(array $classes, array $queue): array
+    {
+        $embedded = [];
+
+        foreach ($queue as $class) {
+            if (isset($classes[$class])) {
+                $embedded[$class] = $classes[$class];
+            }
+        }
+
+        return $embedded;
     }
 
     /**

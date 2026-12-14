@@ -13,8 +13,8 @@ use Workbench\Crm\Models\User as CrmUser;
 
 /**
  * A test-only resource whose helpers each join a value holding `unknown` beside a typed one where the printed text
- * alone misleads: year keys PHP stores as ints, the app's and the CRM's `User`, which print one name, and a key a later
- * spread writes over.
+ * alone misleads: year keys PHP stores as ints, the app's and the CRM's `User`, which print one name, a key a later
+ * spread writes over, and a `first()`'s `null` or an untyped array's map a `@return` reads marked.
  *
  * @property-read EnumWrapBox $resource
  */
@@ -133,6 +133,34 @@ final class CoveredDropEdgesResource extends JsonResource
     }
 
     /**
+     * A closure's rows of one class, read through a helper returned whole, beside the one key the `@return` types.
+     *
+     * @return array{id: int}
+     */
+    public function typedLevelRows(): array
+    {
+        return $this->closureRows();
+    }
+
+    /**
+     * A closure's rows each holding a map over an untyped array, read through a helper returned whole.
+     */
+    public function hedgedRows(): array
+    {
+        return $this->hedgedClosureRows();
+    }
+
+    /**
+     * The same rows beside the one key the `@return` types.
+     *
+     * @return array{id: int}
+     */
+    public function typedLevelHedgedRows(): array
+    {
+        return $this->hedgedClosureRows();
+    }
+
+    /**
      * A row holding the app's `User` and a value no rule types, built in a local, or a typed one holding the CRM's.
      */
     private function alikeRow(): array
@@ -160,5 +188,33 @@ final class CoveredDropEdgesResource extends JsonResource
     private function typedM(): array
     {
         return ['m' => 1];
+    }
+
+    /**
+     * Rows a closure returns, holding the app's `User` both, one with a value no rule types.
+     */
+    private function closureRows(): array
+    {
+        return ['id' => 1, 'row' => $this->when($this->resource->d, function () {
+            if ($this->resource->c) {
+                return ['u' => User::first(), 'k' => Opaque::value($this->resource->pick)];
+            }
+
+            return ['u' => User::first(), 'k' => 1];
+        })];
+    }
+
+    /**
+     * Rows a closure returns, each holding a map over an untyped array, one with a value no rule types.
+     */
+    private function hedgedClosureRows(): array
+    {
+        return ['id' => 1, 'row' => $this->when($this->resource->d, function () {
+            if ($this->resource->c) {
+                return ['t' => array_map(static fn ($x): string => 'a', Opaque::value($this->resource->pick)), 'k' => Opaque::value($this->resource->pick)];
+            }
+
+            return ['t' => array_map(static fn ($x): string => 'a', Opaque::value($this->resource->pick)), 'k' => 1];
+        })];
     }
 }

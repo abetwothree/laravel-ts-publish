@@ -172,6 +172,8 @@ final class ArrayUnion
      */
     private static function withExtras(ArrayShape $shape, ?KeyValue $extras): ArrayShape
     {
-        return new ArrayShape($shape->entries, $extras, $shape->opaque, $shape->nonEmptyProof, $shape->wide);
+        return new ArrayShape(
+            $shape->entries, $extras, $shape->opaque, $shape->nonEmptyProof, $shape->wide, arms: $shape->arms, list: $shape->list,
+        );
     }
 }

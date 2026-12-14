@@ -12,9 +12,14 @@ arch('the array model, its operations and its printer use no expression node')
     ])
     ->not->toUse('PhpParser\Node\Expr');
 
-arch('the array printer reads no builder and no reader')
+// The fold calls the printer, so a type the printer took from the fold would tie the two together.
+arch('the array printer reads no builder, no reader and no fold')
     ->expect('AbeTwoThree\LaravelTsPublish\Ast\Arrays\Print')
-    ->not->toUse(['AbeTwoThree\LaravelTsPublish\Ast\Arrays\Build', 'AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read']);
+    ->not->toUse([
+        'AbeTwoThree\LaravelTsPublish\Ast\Arrays\Build',
+        'AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read',
+        'AbeTwoThree\LaravelTsPublish\Ast\Analysis\Fold',
+    ]);
 
 // A check the tests bind is bound from tests/Pest.php, never switched on by an environment variable in shipped code.
 arch('the engine reads no environment variable')

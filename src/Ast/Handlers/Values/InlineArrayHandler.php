@@ -4,13 +4,13 @@ declare(strict_types=1);
 
 namespace AbeTwoThree\LaravelTsPublish\Ast\Handlers\Values;
 
-use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisMemo;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
-use AbeTwoThree\LaravelTsPublish\Ast\Analysis\DroppedUnionArms;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\Fold\LiteralArms;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\Fold\LiteralWrites;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\Reading;
-use AbeTwoThree\LaravelTsPublish\Ast\Analysis\UnreadSpreads;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Ops\ShapeSpread;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\ArrayShapes;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ArrayShape;
 use AbeTwoThree\LaravelTsPublish\Ast\Concerns\InspectsAstNodes;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionEngine;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionHandler;
@@ -24,7 +24,6 @@ use AbeTwoThree\LaravelTsPublish\Facades\TsTypeString;
 use AbeTwoThree\LaravelTsPublish\ModelAttributeResolver;
 use AbeTwoThree\LaravelTsPublish\Support\PhpArrayKey;
 use AbeTwoThree\LaravelTsPublish\Support\TsTypeShape;
-use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\IndexSignatureKey;
 use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\VisibleGaps;
 use Closure;
 use Illuminate\Database\Eloquent\Model;
@@ -164,15 +163,9 @@ final class InlineArrayHandler implements ExpressionHandler
     }
 
     /**
-     * The keys a spread writes where it stands, each with its value: where the value reads as one object, or as a union
-     * of objects, whose named keys the engine reads, maybe beside `[]`; null for any other spread.
-     *
-     * An open value's named keys are written too, the object it lands in left open for the rest. A union writes per
-     * key its arms' union, one some arm lacks a key it may leave unset; a `?` member reads as writtenMembers() has it.
-     *
-     * The item loop writes these keys over the keys before the spread, so planArms() keeps no arm for it. A gap arm of
-     * the value, which no rule typed, is set aside: it names no key and leaves no key unset. A literal printed one
-     * object per variant writes the keys of its one object (ValueResult::unsplit()).
+     * The keys a spread writes where it stands, each with its value, as ArrayShapes::keys() reads them, where the item
+     * loops read its whole value; null for any other spread. The item loop writes these keys over the keys before the
+     * spread, so planArms() keeps no arm for it.
      *
      * @param  ValueExpressionResult  $result  the spread's value
      * @return KeyedValues|null
@@ -180,37 +173,13 @@ final class InlineArrayHandler implements ExpressionHandler
     public static function spreadKeys(Expr $value, array $result, AnalysisScope $scope): ?array
     {
         $result = ValueResult::unsplit($result);
-        $arms = TsTypeString::splitTopLevelUnion(TsTypeString::withoutNullArm(VisibleGaps::aside($result['type'])[0]));
-        $objects = array_values(array_diff($arms, ['never[]']));
 
-        if ($objects === [] || ! self::readsWholeValue($value, $result, $scope)) {
-            return null;
-        }
-
-        $armKeys = [];
-
-        foreach ($objects as $object) {
-            $named = self::namedObject($object);
-            $keys = $named === null
-                ? null
-                : ObjectMembers::seededWrittenMembers([...$result, 'type' => $named], $scope->carriesImports);
-
-            // PHP renumbers a key it stores as an int, so the spread writes it under another key.
-            if ($keys === null || array_any($keys, static fn (array $key): bool => PhpArrayKey::storedInt($key[0]) !== null)) {
-                return null;
-            }
-
-            $armKeys[] = $keys;
-        }
-
-        $keys = count($armKeys) === 1 ? $armKeys[0] : self::unionKeys($armKeys, $value, $scope);
-
-        return count($objects) === count($arms) ? $keys : ObjectMembers::eachOptional($keys);
+        return self::readsWholeObject($value, $result, $scope) ? ArrayShapes::keys($result, $value, $scope) : null;
     }
 
     /**
-     * The value a spread may write under any key, where its value reads as one map, maybe beside `[]`: a
-     * `Record<string, …>`, or an object holding only a `[key: string]` signature; null for any other spread.
+     * The value a spread may write under any key, as ArrayShapes::mapValue() reads it, where the item loops read its
+     * whole value; null for any other spread.
      *
      * @param  ValueExpressionResult  $result  the spread's value
      * @return ValueExpressionResult|null the map's value, with the classes behind its tokens but no custom import
@@ -218,21 +187,28 @@ final class InlineArrayHandler implements ExpressionHandler
     public static function spreadSignature(Expr $value, array $result, AnalysisScope $scope): ?array
     {
         $result = ValueResult::unsplit($result);
-        $map = self::spreadObject($result);
-        $mapValue = $map !== null && self::readsWholeValue($value, $result, $scope) ? self::mapValue($map) : null;
 
-        // Read as a one-key object's member, the value takes the classes behind its own tokens.
-        $members = $mapValue === null
-            ? null
-            : ObjectMembers::seededMembers([...$result, 'type' => '{ value: '.$mapValue.' }'], $scope->carriesImports);
-
-        return $members === null ? null : $members[0][1];
+        return ArrayShapes::spreadObject($result) !== null && self::readsWholeValue($value, $result, $scope)
+            ? ArrayShapes::mapValue($result, $scope->carriesImports)
+            : null;
     }
 
     /**
-     * Record the keys a keyless spread writes where it stands, an open value's named ones included, else each held key
-     * a map may write; true where the keys were recorded in place. A value that holds keys no name names, which PHP
-     * writes too, leaves the object it is written into open, and counts as an unread spread where it reads open.
+     * A spread's value as the shape its item loop records, an object's keys or a map's extras (ArrayShapes::of()),
+     * where the item loops read its whole value; null for any other spread.
+     *
+     * @param  ValueExpressionResult  $result  the spread's value
+     */
+    public static function spreadShape(Expr $value, array $result, AnalysisScope $scope): ?ArrayShape
+    {
+        $result = ValueResult::unsplit($result);
+
+        return self::readsWholeObject($value, $result, $scope) ? ArrayShapes::of($result, $value, $scope) : null;
+    }
+
+    /**
+     * Record the keys a keyless spread writes where it stands, or each held key a map may write, read once
+     * (spreadShape()) and recorded through ShapeSpread; true where the keys were recorded in place.
      *
      * @param  ValueExpressionResult  $result  the spread's value
      */
@@ -244,31 +220,15 @@ final class InlineArrayHandler implements ExpressionHandler
         int $position,
         bool $printedArm = false,
     ): bool {
-        $result = ValueResult::unsplit($result);
-        $keys = self::spreadKeys($value, $result, $scope);
+        $shape = self::spreadShape($value, $result, $scope);
 
-        if ($keys === null) {
-            $signature = self::spreadSignature($value, $result, $scope);
-
-            if ($signature !== null) {
-                $writes->recordMapSpread($signature, $result, $position);
-            }
-
+        if ($shape === null) {
             return false;
         }
 
-        $writes->recordKeys($keys, $result, $position, $printedArm);
+        ShapeSpread::onto($writes, $shape, $position, $value, $printedArm);
 
-        if (! $printedArm && self::holdsUnnamedKeys($result)) {
-            $writes->holdUnnamedKeys();
-
-            // The marker opens the host, but only a value that reads open counts, so either mode counts alike.
-            if (self::readsOpen($result)) {
-                UnreadSpreads::record();
-            }
-        }
-
-        return true;
+        return $shape->extras === null;
     }
 
     /** @return list<class-string<Expr>> */
@@ -513,7 +473,7 @@ final class InlineArrayHandler implements ExpressionHandler
             return null;
         }
 
-        $map = self::spreadObject($value);
+        $map = ArrayShapes::spreadObject($value);
 
         return $map !== null && ValueResult::namesOnlyExportedClasses($value) && self::spreadSignature($expr, $value, $scope) !== null
             ? ['type' => $map, 'result' => [...$value, 'type' => $map]]
@@ -568,129 +528,14 @@ final class InlineArrayHandler implements ExpressionHandler
     }
 
     /**
-     * The one arm of a spread's value that writes keys, `[]`, `null` and gap arms aside, which write none a rule
-     * names; null where the value holds two or none.
+     * Whether the item loops read a spread's whole value (readsWholeValue()) where it holds an arm that may write keys;
+     * a value holding none never reaches the gate, whose first read of a receiver may warn.
      *
      * @param  ValueExpressionResult  $result
      */
-    private static function spreadObject(array $result): ?string
+    private static function readsWholeObject(Expr $value, array $result, AnalysisScope $scope): bool
     {
-        $arms = array_values(array_diff(
-            TsTypeString::splitTopLevelUnion(TsTypeString::withoutNullArm(VisibleGaps::aside($result['type'])[0])),
-            ['never[]'],
-        ));
-
-        return count($arms) === 1 ? $arms[0] : null;
-    }
-
-    /**
-     * The value a map type holds under any string key, `undefined` aside: a `Record<string, …>`'s, or a `[key: string]`
-     * signature's where that is the object's one member; null for any other type.
-     */
-    private static function mapValue(string $type): ?string
-    {
-        $record = TsTypeShape::recordArguments($type);
-        $members = $record === null ? VisibleGaps::members($type)[0] ?? null : null;
-        $value = match (true) {
-            $record !== null => $record[0] === 'string' ? $record[1] : null,
-            $members !== null && count($members) === 1 => IndexSignatureKey::is($members[0][0])
-                && str_ends_with($members[0][0], ': string]') ? $members[0][1] : null,
-            default => null,
-        };
-        $arms = $value === null ? [] : array_diff(TsTypeString::splitTopLevelUnion($value), ['undefined']);
-
-        return $arms === [] ? null : TsTypeString::hoistNull(array_values($arms));
-    }
-
-    /**
-     * The keys a union of objects writes (D15): per key the arms' values as one union, a key some arm lacks one the
-     * spread may leave unset, one an arm's value may remove one it may remove. In the gap mode, a value the union left
-     * out, which no rule typed, leaves a gap arm at the spread in its place.
-     *
-     * @param  non-empty-list<KeyedValues>  $arms  each object arm's keys
-     * @return KeyedValues
-     */
-    private static function unionKeys(array $arms, Expr $value, AnalysisScope $scope): array
-    {
-        $gaps = resolve(AnalysisMemo::class)->showsGaps();
-
-        $values = [];
-
-        foreach ($arms as $keys) {
-            foreach ($keys as [$name, $result]) {
-                $values[$name][] = $result;
-            }
-        }
-
-        $union = [];
-
-        foreach ($values as $name => $results) {
-            $absent = count($results) < count($arms) || array_any($results, static fn (array $result): bool => $result['optional'] && ($result['absent'] ?? false));
-            $removed = array_any($results, static fn (array $result): bool => $result['optional'] && (! ($result['absent'] ?? false) || ($result['removed'] ?? false)));
-            $joined = ValueResult::unionResults($results);
-            unset($joined['absent'], $joined['removed']);
-
-            if ($gaps && $joined['type'] !== 'unknown' && in_array('unknown', array_column($results, 'type'), true)) {
-                $joined['type'] = VisibleGaps::withArm($joined['type'], DroppedUnionArms::gap($scope, 'union-spread-key', $value, $joined['type']));
-            }
-
-            $union[] = [(string) $name, [
-                ...$joined,
-                'optional' => $absent || $removed,
-                ...($absent ? ['absent' => true] : []),
-                ...($absent && $removed ? ['removed' => true] : []),
-            ]];
-        }
-
-        return $union;
-    }
-
-    /**
-     * An object's text with its index-signature members and open marker left out, whose keys no name names; null where
-     * nothing named is left, or the object is no literal object.
-     */
-    private static function namedObject(string $object): ?string
-    {
-        [$members, $open] = VisibleGaps::members($object) ?? [null, false];
-
-        if ($members === null) {
-            return null;
-        }
-
-        $named = array_filter($members, static fn (array $member): bool => ! IndexSignatureKey::is($member[0]));
-
-        if ($named === []) {
-            return null;
-        }
-
-        return count($named) === count($members) && ! $open
-            ? $object
-            : '{ '.implode('; ', array_map(static fn (array $member): string => $member[0].': '.$member[1], $named)).' }';
-    }
-
-    /**
-     * Whether a spread value holds keys no name names: an open literal or signature, or an object its open marker
-     * opens. A gap arm beside the object opens nothing: it is no object a rule read.
-     *
-     * @param  ValueExpressionResult  $result
-     */
-    private static function holdsUnnamedKeys(array $result): bool
-    {
-        $object = self::spreadObject($result);
-
-        return self::readsOpen($result) || ($object !== null && (VisibleGaps::members($object)[1] ?? false));
-    }
-
-    /**
-     * Whether a spread value reads as holding keys no name names: an open literal, or a signature beside a named key.
-     *
-     * @param  ValueExpressionResult  $result
-     */
-    private static function readsOpen(array $result): bool
-    {
-        $object = self::spreadObject($result);
-
-        return ($object !== null && ObjectMembers::isOpen([...$result, 'type' => $object])) || ($result['unnamedKeys'] ?? false);
+        return ArrayShapes::spreadObjects($result) !== [] && self::readsWholeValue($value, $result, $scope);
     }
 
     /**

@@ -7,6 +7,11 @@ use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisMemo;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\Fold\LiteralWrites;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\MethodAnalysis;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\ArrayShapes;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ArrayShape;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyValue;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeKey;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeSignature;
 use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\VisibleGaps;
 use PhpParser\Node\Expr\Variable;
 use Workbench\App\Models\User;
@@ -135,16 +140,39 @@ it('keeps a signature entry where it stood among the keys, folding none', functi
     expect(array_column(foldedInto($writes)->properties, 'name'))->toBe(['a', '[key: string]', 'b']);
 });
 
+it('lays each item\'s signature entries where the item stood, an item laying several keeping them together', function () {
+    $source = new MethodAnalysis(properties: [
+        ['name' => '[key: `y${string}`]', 'type' => 'number', 'optional' => false, 'description' => ''],
+        ['name' => '[key: `y${string}`]', 'type' => 'string', 'optional' => false, 'description' => ''],
+    ]);
+    $writes = new LiteralWrites;
+    $writes->recordSignature('[key: `x${string}`]', ['type' => 'boolean', 'optional' => false]);
+    $writes->recordKey('a', ['type' => 'number', 'optional' => false], 1);
+    $writes->record($source, 2);
+    $writes->recordSignature('[key: `z${string}`]', ['type' => 'null', 'optional' => false]);
+
+    expect(array_map(
+        static fn (ShapeKey|ShapeSignature $entry): string => $entry->writtenName().': '.$entry->value->type(),
+        $writes->build(true)->entries,
+    ))->toBe([
+        '[key: `x${string}`]: boolean | undefined',
+        'a: number',
+        '[key: `y${string}`]: number',
+        '[key: `y${string}`]: string',
+        '[key: `z${string}`]: null | undefined',
+    ]);
+});
+
 // A printed arm sends the keys it always writes over the ones before it; one it may write joins them.
 it('leaves a key only a printed arm sends to the arm, and joins one the arm may write', function () {
     $writes = new LiteralWrites;
     $writes->recordKey('name', ['type' => 'number', 'optional' => false], 0);
     $writes->recordKey('nick', ['type' => 'number', 'optional' => false], 1);
-    $writes->recordKeys([
+    $writes->recordShape(ArrayShapes::ofKeys([
         ['name', ['type' => 'string', 'optional' => false]],
         ['nick', ['type' => 'string', 'optional' => true, 'absent' => true]],
         ['id', ['type' => 'number', 'optional' => false]],
-    ], ['type' => '{ name: string; nick?: string; id: number }', 'optional' => false], 2, printedArm: true);
+    ], ['type' => '{ name: string; nick?: string; id: number }', 'optional' => false]), 2, printedArm: true);
 
     expect(foldedKeys(foldedInto($writes)))->toBe(['nick' => 'number | string']);
 });
@@ -152,7 +180,7 @@ it('leaves a key only a printed arm sends to the arm, and joins one the arm may 
 it('joins each key written before a map spread with the map\'s value, and no later one', function () {
     $writes = new LiteralWrites;
     $writes->recordKey('a', ['type' => 'number', 'optional' => false], 0);
-    $writes->recordMapSpread(['type' => 'boolean', 'optional' => false], ['type' => 'Record<string, boolean>', 'optional' => false], 1);
+    $writes->recordShape(new ArrayShape(extras: KeyValue::ofResult('value', ['type' => 'boolean', 'optional' => true, 'absent' => true])), 1);
     $writes->recordKey('b', ['type' => 'number', 'optional' => false], 2);
 
     expect(foldedKeys(foldedInto($writes)))->toBe(['a' => 'number | boolean', 'b' => 'number']);
@@ -308,7 +336,7 @@ it('keeps a map\'s arm after a key holding a gap where the key\'s gap-free value
 it('keeps a gap in the gap mode where a key\'s later source may write a value no rule types, which the join drops (PJ10b)', function (bool $shows) {
     $writes = new LiteralWrites(new Variable('literal'), new AnalysisScope(new ReflectionClass(stdClass::class)));
     $writes->recordKey('k', ['type' => 'string', 'optional' => false], 0);
-    $writes->recordKeys([['k', ['type' => 'unknown', 'optional' => true, 'absent' => true]]], ['type' => '{ k?: unknown }', 'optional' => false], 1);
+    $writes->recordShape(ArrayShapes::ofKeys([['k', ['type' => 'unknown', 'optional' => true, 'absent' => true]]], ['type' => '{ k?: unknown }', 'optional' => false]), 1);
     $fold = static fn (): array => array_column(foldedInto($writes)->properties, 'type', 'name');
     $type = ($shows ? resolve(AnalysisMemo::class)->showingGaps($fold) : $fold())['k'];
 
@@ -337,7 +365,7 @@ it('names no item for a key another item, a spread whose keys are unread or a me
     'a spread whose keys are unread' => [static fn (LiteralWrites $writes) => $writes->record(ResourceAnalysis::unreadAnalysis(), 1)],
     'a merge writing the key' => [static fn (LiteralWrites $writes) => $writes->record(sourceOf('k', ['type' => 'number']), 1, fromMerge: true)],
     'a merge read only partly' => [static fn (LiteralWrites $writes) => $writes->record(partlyRead(), 1, fromMerge: true)],
-    'a spread writing the key' => [static fn (LiteralWrites $writes) => $writes->recordKeys([['k', ['type' => 'string', 'optional' => false]]], ['type' => '{ k: string }', 'optional' => false], 1)],
+    'a spread writing the key' => [static fn (LiteralWrites $writes) => $writes->recordShape(ArrayShapes::ofKeys([['k', ['type' => 'string', 'optional' => false]]]), 1)],
     'a later key no name names' => [static fn (LiteralWrites $writes) => $writes->holdUnnamedKeys()],
     'a later printed arm' => [static fn (LiteralWrites $writes) => $writes->recordArm(['arm' => ['fqcn' => User::class, 'isModel' => true, 'isCollection' => false], 'map' => null])],
 ]);

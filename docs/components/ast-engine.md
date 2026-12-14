@@ -1062,10 +1062,12 @@ A covered value that a value staying in the join admits whole stays, since dropp
 warning would name a value still published. The same walk reads that, with the staying value's `unknown` admitting
 anything, a key only the covered value names no bar, and a `Record<string, V>` or a string index signature admitting
 an object whose every member `V` admits. It reads only object literals, lists, parentheses and unions; any other type
-naming `unknown`, an index signature, a gap or the open marker keeps the value. `ShapeJoin` drops one for a named key's
-own values under `JoinOptions::$dropsArmsAt`, which reads no unalike fill as untyped, `AstEngine::returnsValue()` drops
-one among a helper's returns, and `analyzeClosureUnion()` among a closure's under `$dropsCovered`. None drops where its
-values hold two classes that print one name (`ClassIdentity::spellsTwoClassesAlike()`), whose text reads as one class.
+naming `unknown`, an index signature, a gap or the open marker keeps the value. A declaration's mark reads as what it
+stands for, a declared null's as its `null` and the keys hedge's as nothing, since the gap mode marks them with no
+declaration to fill them. `ShapeJoin` drops one for a named key's own values under `JoinOptions::$dropsArmsAt`, which
+reads no unalike fill as untyped, `AstEngine::returnsValue()` drops one among a helper's returns, and
+`analyzeClosureUnion()` among a closure's under `$dropsCovered`. None drops where its values hold two classes that
+print one name (`ClassIdentity::spellsTwoClassesAlike()`), whose text reads as one class.
 
 Under an outer declaration (`AnalysisMemo::readsUnderDeclaration()`: a local's `@var`, a closure's `@return`, or a key
 `AnalysisScope::declaresKey()` names, whatever the gap gate's switch says) none of the four joins drops, and a helper

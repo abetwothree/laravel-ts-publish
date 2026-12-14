@@ -319,6 +319,34 @@ test('a row holding one of two classes that print one name covers no row holding
     ]],
 ]);
 
+// A `@return` reads a whole return in the gap mode, which marks the `null` a `first()` may add; the mark reads as that
+// `null`, so a key no `@return` types narrows as it does without one.
+test('a row covers one holding a declared null where the frame\'s @return types only another key', function () {
+    AnalysisWarnings::reset();
+    resolve(AnalysisMemo::class)->reset();
+
+    expect(analyzedKeyTypes(CoveredDropEdgesResource::class, 'typedLevelRows'))->toBe(['id' => 'number', 'row?' => '{ u: User | null; k: number }'])
+        ->and(array_column(AnalysisWarnings::all(), 'message'))->toBe([
+            typedArmLeftOutMessage(200, '\\Workbench\\App\\Support\\Opaque::value($this->resource->pick)'),
+        ]);
+});
+
+// A map over an untyped array marks the keys it hedges in the gap mode, which no declaration fills there either, so its
+// rows narrow alike with no `@return`, under one typing another key, and in the gap gate.
+test('a row covers one holding a map over an untyped array whatever the frame\'s @return types', function (string $method) {
+    AnalysisWarnings::reset();
+    resolve(AnalysisMemo::class)->reset();
+
+    expect(analyzedKeyTypes(CoveredDropEdgesResource::class, $method))
+        ->toBe(['id' => 'number', 'row?' => '{ t: string[] | Record<string, string>; k: number }'])
+        ->and(array_column(AnalysisWarnings::all(), 'message'))->toBe([
+            typedArmLeftOutMessage(214, '\\Workbench\\App\\Support\\Opaque::value($this->resource->pick)'),
+        ]);
+})->with([
+    'no @return' => ['hedgedRows'],
+    'a @return typing another key' => ['typedLevelHedgedRows'],
+]);
+
 // A spread after a key writes over it, so a drop names the value the spread brings, not the typed one before it.
 test('a drop names the value a later spread writes over a key with', function (string $method, string $warning) {
     AnalysisWarnings::reset();

@@ -27,6 +27,13 @@ test('of() finds each value a fully typed value covers, beside the first path it
     'one only a whole `unknown` admits' => [['{ k: unknown }', 'unknown', '{ k: number }'], [0 => ['k']]],
     'one a kept `Record` of another value type does not admit' => [['{ k: unknown }', 'Record<string, number>', '{ k: number }'], [0 => ['k']]],
     'an object leaf holding a typed member beside `null`' => [['{ a: unknown }', '{ a: { k: null; n: number } }'], [0 => ['a']]],
+    // A declared null's mark reads as the `null` it stands for, as the published type spells it.
+    'a declared null\'s mark' => [['{ u: User | $declNull; k: unknown }', '{ u: User | $declNull; k: number }'], [0 => ['k']]],
+    'a declared null\'s mark beside a proven one' => [['{ u: User | $declNull; k: unknown }', '{ u: User | null; k: number }'], [0 => ['k']]],
+    'the keys hedge\'s mark' => [
+        ['{ t: string[] | Record<string, string> | $declKeys; k: unknown }', '{ t: string[] | Record<string, string> | $declKeys; k: number }'],
+        [0 => ['k']],
+    ],
 ]);
 
 test('of() keeps a value no fully typed value covers, or one it cannot read', function (array $types) {
@@ -42,6 +49,7 @@ test('of() keeps a value no fully typed value covers, or one it cannot read', fu
     'a generic holding unknown' => [['Record<string, unknown>', 'Record<string, number>']],
     'a gap beside it' => [['{ k: unknown }', '{ k: number } | $gap1']],
     'the open marker' => [['{ k: unknown; #$open: unknown }', '{ k: number }']],
+    'a declared null\'s mark the covering arm lacks' => [['{ u: User | $declNull; k: unknown }', '{ u: User; k: number }']],
     'a typed value that does not reach the path' => [['{ k: { a: unknown } }', '{ k: string }']],
     'no unknown at all' => [['{ k: string }', '{ k: number }']],
     // The covering arm must admit each typed leaf, or the drop narrows a typed value too.

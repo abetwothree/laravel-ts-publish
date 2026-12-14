@@ -13,6 +13,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Analysis\UnreadSpreads;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionEngine;
 use AbeTwoThree\LaravelTsPublish\Ast\Handlers\Values\InlineArrayHandler;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\AstParser;
+use AbeTwoThree\LaravelTsPublish\Ast\Receivers\ReceiverClassResolver;
 use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\VisibleGaps;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\SpreadLocalModelResource;
 use PhpParser\Node\Expr;
@@ -561,6 +562,54 @@ it('reads a map spread\'s value past its gap arms and open marker', function (st
 })->with([
     'a record beside a gap' => ['Record<string, string> | $gap1'],
     'a signature beside the marker' => ['{ [key: string]: string; #$open: unknown }'],
+]);
+
+// A value with no arm that may write a key is read no further, so the gate never resolves a receiver, which may warn.
+it('asks the by-value gate only of a spread value holding an arm that may write keys', function (string $type, bool $asks) {
+    $receivers = new class
+    {
+        public int $asked = 0;
+
+        /** Counts the ask; holds no model. */
+        public function boundModel(): null
+        {
+            $this->asked++;
+
+            return null;
+        }
+
+        /** Counts the ask; holds no element model. */
+        public function boundElementModel(): null
+        {
+            $this->asked++;
+
+            return null;
+        }
+
+        /** Counts the ask; resolves no receiver. */
+        public function resolve(): null
+        {
+            $this->asked++;
+
+            return null;
+        }
+    };
+    app()->instance(ReceiverClassResolver::class, $receivers);
+    $scope = new AnalysisScope(new ReflectionClass(NestedResourceSpreadResource::class));
+    $spread = new MethodCall(new Variable('held'), 'toArray');
+    $result = ['type' => $type, 'optional' => false];
+
+    InlineArrayHandler::spreadShape($spread, $result, $scope);
+    InlineArrayHandler::spreadKeys($spread, $result, $scope);
+    InlineArrayHandler::spreadSignature($spread, $result, $scope);
+    InlineArrayHandler::recordSpread(new LiteralWrites, $spread, $result, $scope, 0);
+
+    expect($receivers->asked > 0)->toBe($asks);
+})->with([
+    'an empty array' => ['never[]', false],
+    'an empty array or null' => ['never[] | null', false],
+    'an object' => ['{ a: string }', true],
+    'a map' => ['Record<string, string>', true],
 ]);
 
 it('opens the host for a value its marker opens and not for a gap, counting only a value that reads open', function (array $result, bool $opens, int $counts) {
