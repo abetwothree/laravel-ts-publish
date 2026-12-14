@@ -20,6 +20,7 @@ use PhpParser\Node\Expr\Array_;
 use PhpParser\Node\Expr\ArrayDimFetch;
 use PhpParser\Node\Expr\BinaryOp;
 use PhpParser\Node\Expr\BinaryOp\Coalesce;
+use PhpParser\Node\Expr\BinaryOp\Pipe;
 use PhpParser\Node\Expr\BinaryOp\Plus;
 use PhpParser\Node\Expr\BitwiseNot;
 use PhpParser\Node\Expr\BooleanNot;
@@ -114,8 +115,8 @@ trait ReadsCollectedItems
                 return null;
             }
 
-            // Laravel's filter never enters a Collection, so beside a `[]` arm only items it would leave alone are read;
-            // a null arm's read stands, as docs/known-gaps.md records.
+            // Laravel's filter never enters a Collection, so beside a `[]` arm only items it leaves alone are read; a
+            // null arm's read stands, as docs/known-gaps.md records.
             if ($kept !== [] && in_array('never[]', $arms, true) && ! $this->collectsAsRead($items, $result, $scope)) {
                 return null;
             }
@@ -165,8 +166,8 @@ trait ReadsCollectedItems
 
     /**
      * The values whose reads type what an expression sends from a Collection, none for a value no placeholder reaches;
-     * null where Laravel's filter, which a Collection skips, may rewrite it, as it does a `when*()` placeholder a `$this`
-     * call makes or a resource over null a `new` or a static call makes, or where its read leaves a key out.
+     * null where Laravel's filter, which a Collection skips, may rewrite it, as it does a `when*()` placeholder a
+     * `$this` call makes or a resource over null a `new` or a static call makes, or where its read leaves a key out.
      *
      * @return array<Expr>|null
      */
@@ -186,9 +187,9 @@ trait ReadsCollectedItems
             $expr instanceof FuncCall => $expr->name instanceof Name ? self::argumentsOf($expr, []) : null,
             $expr instanceof Scalar, $expr instanceof ConstFetch, $expr instanceof ClassConstFetch,
             $expr instanceof PropertyFetch, $expr instanceof NullsafePropertyFetch, $expr instanceof StaticPropertyFetch,
-            $expr instanceof Cast, $expr instanceof BinaryOp, $expr instanceof BooleanNot, $expr instanceof BitwiseNot,
-            $expr instanceof UnaryMinus, $expr instanceof UnaryPlus, $expr instanceof Isset_, $expr instanceof Empty_,
-            $expr instanceof Instanceof_ => [],
+            $expr instanceof Cast, $expr instanceof BinaryOp && ! $expr instanceof Pipe, $expr instanceof BooleanNot,
+            $expr instanceof BitwiseNot, $expr instanceof UnaryMinus, $expr instanceof UnaryPlus, $expr instanceof Isset_,
+            $expr instanceof Empty_, $expr instanceof Instanceof_ => [],
             default => null,
         };
     }
@@ -237,8 +238,8 @@ trait ReadsCollectedItems
     }
 
     /**
-     * Whether a local sends what its read types from a Collection: each write it sees does, or it holds the binding a
-     * parameter brought; `$this`, a local built by key writes, or one whose writes a read cannot see, does not.
+     * Whether a local sends what its read types from a Collection: each write it sees does, or the binding it came
+     * into the body with does; `$this`, a local built by key writes, or one whose writes a read cannot see, does not.
      *
      * @param  array<string, true>  $followed
      */
@@ -253,10 +254,46 @@ trait ReadsCollectedItems
         $writes = $scope->writesSeenBy($local);
 
         if ($writes === null) {
-            return $scope->gapAt($local) === null && ! isset($scope->localVarBindings[$name]);
+            return $scope->gapAt($local) === null && $scope->holdsBinding($local) && $this->bindingSendsAsRead($name, $scope);
         }
 
         return array_all($writes, fn (Expr $write): bool => $this->sendsAsRead($write, $scope, [...$followed, $name => true]));
+    }
+
+    /**
+     * Whether the binding a parameter came into the body with sends what its read types, ranked as VariableHandler
+     * reads it: a Request, a value its own declaration bound, or an expression a caller passed, followed with no local
+     * in it, since those name the caller's scope; a value a call's argument bound, or any other binding, does not.
+     */
+    private function bindingSendsAsRead(string $name, AnalysisScope $scope): bool
+    {
+        if (isset($scope->requestVarNames[$name])) {
+            return true;
+        }
+
+        if (isset($scope->varModelBindings[$name]) || isset($scope->varCollectionBindings[$name])) {
+            return false;
+        }
+
+        // A call's argument binds only its value, which alone keys the body's memo (CallSite::signature()), so no
+        // expression of it can be followed.
+        if (isset($scope->varValueBindings[$name])) {
+            return ($scope->declaredParameters[$name] ?? null) === $scope->varValueBindings[$name];
+        }
+
+        $argument = $scope->closureParamExprBindings[$name] ?? null;
+
+        return $argument !== null && $this->argumentSendsAsRead($argument);
+    }
+
+    /**
+     * Whether an argument a caller passed sends what its read types, as sendsAsRead() asks, with no local in it.
+     */
+    private function argumentSendsAsRead(Expr $argument): bool
+    {
+        $parts = $argument instanceof Variable ? null : self::sentParts($argument);
+
+        return $parts !== null && array_all($parts, fn (Expr $part): bool => $this->argumentSendsAsRead($part));
     }
 
     /**
