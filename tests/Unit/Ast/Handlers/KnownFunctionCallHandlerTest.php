@@ -14,6 +14,9 @@ use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Events\ArrayMapKeysEvent;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ArrayFilterShapesResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ArrayKeysSourcesResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ArrayMapSourcesResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CollectedChildResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CollectedPairsResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CollectedParameterResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CollectedParametersResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CollectPipelineRootsResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\DirectCallsResource;
@@ -21,6 +24,7 @@ use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\EnumCaseHelperRes
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\RecipientElementsResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ZippedModelsResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\ValueObjects\ArrayValuesArms;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\ValueObjects\CollectedPairs;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\ValueObjects\MapOption;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Http\Request;
@@ -34,6 +38,7 @@ use Workbench\App\Http\Resources\DocumentedRecipientsResource;
 use Workbench\App\Http\Resources\PostResource;
 use Workbench\App\Http\Resources\UndocumentedRecipientsResource;
 use Workbench\App\Models\Comment;
+use Workbench\App\Models\Order;
 use Workbench\App\Models\Post;
 use Workbench\App\ValueObjects\MailRecipient;
 use Workbench\App\ValueObjects\RecipientList;
@@ -195,6 +200,8 @@ it('reads collect() of a keyed array or the empty one as array_values() reads it
     $scope->varValueBindings['declared'] = $scope->declaredParameters['declared'] = $declared;
     $scope->varValueBindings['judged'] = [...ValueResult::unknown(), 'type' => '{ x: string } | null'];
     $scope->argumentSends['judged'] = true;
+    $scope->varDeclaredBindings['pairs'] = [CollectedPairs::class];
+    $scope->varDeclaredBindings['order'] = [Order::class];
     $analyzer = new ResourceAstAnalyzer(new ReflectionClass(PostResource::class), Post::class, 'toArray', null, $scope);
 
     expect($analyzer->resolve($parse("collect({$items})->values()->all()"))['type'])->toBe($values)
@@ -213,7 +220,28 @@ it('reads collect() of a keyed array or the empty one as array_values() reads it
         '(string | number)[]',
         '{ a: string; n: number } | never[]',
     ],
+    'a method declaring a scalar return over a property' => [
+        '$c ? ["a" => $this->created_at->format("Y")] : []',
+        'string[]',
+        '{ a: string } | never[]',
+    ],
+    'a value object\'s method declaring its array' => ['$c ? $pairs->declared() : []', 'number[]', '{ a: number } | never[]'],
+    'a model\'s own method declaring its array' => [
+        '$c ? $order->asAutoCompleteOption() : []',
+        '(number | string)[]',
+        '{ value: number; label: string } | never[]',
+    ],
 ]);
+
+// Model's own methods build their arrays from attributes and relations, which hold no when*() value.
+it('keeps collect() of an array a method Laravel\'s Model declares beside the empty array', function () {
+    $parse = fn (string $source): Expr => new AstParser()->parseSource('<?php '.$source.';')[0]->expr;
+    $scope = new AnalysisScope(new ReflectionClass(PostResource::class), Post::class);
+    $analyzer = new ResourceAstAnalyzer(new ReflectionClass(PostResource::class), Post::class, 'toArray', null, $scope);
+
+    expect($analyzer->resolve($parse('collect($c ? $this->resource->toArray() : [])'))['type'])
+        ->toBe('Record<string, unknown> | never[]');
+});
 
 // A Collection is never filtered: a when*() value it holds encodes as `{}`, a merge*() one or a resource as its
 // object, and a runtime, numbered or spread key stays, though the literal's read leaves it out.
@@ -235,6 +263,9 @@ it('leaves collect() beside the empty array to unknown where the Collection send
     $scope->varValueBindings['ended'] = $scope->declaredParameters['ended'] = $record;
     $scope->bindingEnds['ended'] = PHP_INT_MIN;
     $scope->localVarBindings['ended'] = $parse('["k" => "v"]');
+    $scope->varDeclaredBindings['child'] = [PostResource::class];
+    $scope->varDeclaredBindings['pairs'] = [CollectedPairs::class];
+    $scope->varDeclaredBindings['comment'] = [Comment::class];
     $analyzer = new ResourceAstAnalyzer(new ReflectionClass(PostResource::class), Post::class, 'toArray', null, $scope);
 
     expect($analyzer->resolve($parse("collect({$items})"))['type'])->toBe('unknown');
@@ -262,6 +293,9 @@ it('leaves collect() beside the empty array to unknown where the Collection send
     'a parameter written over in the body' => ['$c ? $ended : []'],
     'the arguments func_get_args() lists' => ['$c ? ["a" => func_get_args()] : []'],
     'a local compact() names' => ['$c ? ["a" => compact("value")] : []'],
+    'a resource\'s own array' => ['$c ? $child->toArray(request()) : []'],
+    'a value object\'s array its declaration leaves open' => ['$c ? $pairs->built() : []'],
+    'a model\'s own method its declaration leaves open' => ['$c ? $comment->relationSummary() : []'],
 ]);
 
 // A helper's parameter holds what its caller passes, which a Collection of it sends unfiltered, whatever `@param` says.
@@ -275,9 +309,36 @@ it('reads collect() of a helper\'s parameter beside the empty array only where t
         'held_declared_when' => 'unknown',
         'held_plain' => '{ a: number } | never[]',
         'held_declared' => 'Record<string, string> | never[]',
+        'held_extracted' => 'unknown',
     ])->and(json_encode(new CollectedParametersResource($post)->resolve(Request::create('/'))))
         ->toBe('{"held_when":{"a":{}},"held_resource":{"a":{},"b":2},"held_declared_when":{"a":{}},"held_plain":{"a":1},'
-            .'"held_declared":{"t":"Banana"}}');
+            .'"held_declared":{"t":"Banana"},"held_extracted":{"a":{}}}');
+});
+
+// A resource's own array keeps its when*() value unfiltered in a Collection, whatever holds the resource.
+it('leaves collect() of a resource\'s own array beside the empty array to unknown, held in a property or a parameter', function () {
+    $post = new Post;
+    $post->forceFill(['id' => 7, 'title' => 'Banana']);
+    $request = Request::create('/');
+    app()->instance('request', $request);
+
+    expect(publishedResourceKeyTypes(CollectedChildResource::class, Post::class))->toBe([
+        'child' => 'unknown',
+        'child_param' => 'unknown',
+    ])->and(json_encode(new CollectedChildResource($post, new CollectedParameterResource($post))->resolve($request)))
+        ->toBe('{"child":{"a":{},"b":2},"child_param":{"a":{},"b":2}}');
+});
+
+// A value object's method proves its array holds no when*() value only by declaring a type none fits.
+it('reads collect() of a held value object\'s array beside the empty array only where its declaration types it', function () {
+    $post = new Post;
+    $post->forceFill(['id' => 7, 'title' => 'Banana']);
+
+    expect(publishedResourceKeyTypes(CollectedPairsResource::class, Post::class))->toBe([
+        'declared' => '{ a: number } | never[]',
+        'built' => 'unknown',
+    ])->and(json_encode(new CollectedPairsResource($post)->resolve(Request::create('/'))))
+        ->toBe('{"declared":{"a":1},"built":{"a":{},"b":2}}');
 });
 
 it('keeps the element type through array_values()', function () {

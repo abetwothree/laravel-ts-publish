@@ -6,7 +6,15 @@ namespace AbeTwoThree\LaravelTsPublish\Ast\Effects;
 
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisMemo;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\VariableWrites;
+use AbeTwoThree\LaravelTsPublish\Ast\Members\MethodReturnTypeResolver;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\MethodLocator;
+use AbeTwoThree\LaravelTsPublish\Ast\Parsing\StatementBlocks;
+use AbeTwoThree\LaravelTsPublish\Ast\Receivers\ReceiverClassResolver;
+use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\TypeScanner;
+use Illuminate\Contracts\Support\Arrayable;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Http\Resources\ConditionallyLoadsAttributes;
 use PhpParser\Node;
 use PhpParser\Node\Arg;
 use PhpParser\Node\ArrayItem;
@@ -42,6 +50,7 @@ use PhpParser\Node\Expr\Ternary;
 use PhpParser\Node\Expr\UnaryMinus;
 use PhpParser\Node\Expr\UnaryPlus;
 use PhpParser\Node\Expr\Variable;
+use PhpParser\Node\Identifier;
 use PhpParser\Node\MatchArm;
 use PhpParser\Node\Name;
 use PhpParser\Node\Scalar;
@@ -49,7 +58,10 @@ use PhpParser\Node\Scalar\String_;
 use PhpParser\Node\Stmt\Foreach_;
 use PhpParser\NodeFinder;
 use ReflectionMethod;
+use ReflectionNamedType;
 use ReflectionParameter;
+use ReflectionType;
+use ReflectionUnionType;
 
 /**
  * Whether a Collection of a value sends what the value's read types, which Laravel's filter, skipping a Collection,
@@ -62,6 +74,12 @@ final readonly class SentAsRead
 {
     /** The functions that read or write a local by a name no variable node spells. */
     private const array NAMED_LOCALS = ['compact', 'extract', 'get_defined_vars', 'func_get_args', 'func_get_arg'];
+
+    /** The native return types that admit only a scalar or null, which no placeholder can be. */
+    private const array SCALAR_TYPES = ['string', 'int', 'float', 'bool', 'true', 'false', 'null'];
+
+    /** A published type a placeholder object may stand in, outside a literal or a key's name. */
+    private const string OPEN_TYPE = '/(?<![\w$.])(?:unknown|object|any)(?![\w$])(?!\s*\??\s*:)/';
 
     /**
      * Whether a Collection of the items sends what their read types, as a declared value, a literal of fixed keys and
@@ -214,7 +232,7 @@ final readonly class SentAsRead
             return self::local($expr, $scope, $atCall, $followed);
         }
 
-        $parts = self::parts($expr);
+        $parts = self::parts($expr, $scope);
 
         return $parts !== null
             && array_all($parts, static fn (Expr $part): bool => self::sends($part, $scope, $atCall, $followed));
@@ -231,7 +249,9 @@ final readonly class SentAsRead
     {
         $name = $local->name;
 
-        if (! is_string($name) || $name === 'this' || isset($followed[$name]) || isset($scope->keyBuiltLocals[$name])) {
+        if (! is_string($name) || $name === 'this' || isset($followed[$name]) || isset($scope->keyBuiltLocals[$name])
+            || self::missesWrite($local, $name, $scope)
+        ) {
             return false;
         }
 
@@ -251,6 +271,26 @@ final readonly class SentAsRead
             $writes,
             static fn (Expr $write): bool => self::sends($write, $scope, $atCall, [...$followed, $name => true]),
         );
+    }
+
+    /**
+     * Whether a write no scan sees, such as extract() or one through a reference, may run before a read of a local in
+     * a body seeded around it (VariableWrites::unreadWrites()).
+     */
+    private static function missesWrite(Variable $local, string $name, AnalysisScope $scope): bool
+    {
+        foreach ($scope->bodiesHolding($local) as $body) {
+            $unread = VariableWrites::unreadWrites($body, $name, $scope);
+            $writes = [...$unread['unseen'], ...$unread['references']];
+
+            $runsBefore = static fn (Node $write): bool => StatementBlocks::mayRunBefore($body, $write, $local);
+
+            if (array_any($writes, $runsBefore)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -287,7 +327,7 @@ final readonly class SentAsRead
      */
     private static function boundArgument(Expr $argument): bool
     {
-        $parts = $argument instanceof Variable ? null : self::parts($argument);
+        $parts = $argument instanceof Variable ? null : self::parts($argument, null);
 
         return $parts !== null && array_all($parts, self::boundArgument(...));
     }
@@ -295,10 +335,11 @@ final readonly class SentAsRead
     /**
      * The values whose reads type what an expression sends from a Collection, none for a value no placeholder reaches;
      * null where Laravel's filter may rewrite it, where its read leaves a key out, or where it reads a local by name.
+     * A method call's receiver is resolved in $scope, without which it declines.
      *
      * @return array<Expr>|null
      */
-    private static function parts(Expr $expr): ?array
+    private static function parts(Expr $expr, ?AnalysisScope $scope): ?array
     {
         return match (true) {
             $expr instanceof Ternary => [$expr->if ?? $expr->cond, $expr->else],
@@ -309,8 +350,7 @@ final readonly class SentAsRead
                 : null,
             $expr instanceof ArrayDimFetch => [$expr->var],
             $expr instanceof ArrayCast, $expr instanceof ObjectCast => [$expr->expr],
-            $expr instanceof MethodCall, $expr instanceof NullsafeMethodCall => $expr->var instanceof Variable
-                && $expr->var->name === 'this' ? null : self::argumentsOf($expr, [$expr->var]),
+            $expr instanceof MethodCall, $expr instanceof NullsafeMethodCall => self::callParts($expr, $scope),
             $expr instanceof FuncCall => self::namesNoLocal($expr) ? self::argumentsOf($expr, []) : null,
             $expr instanceof Scalar, $expr instanceof ConstFetch, $expr instanceof ClassConstFetch,
             $expr instanceof PropertyFetch, $expr instanceof NullsafePropertyFetch, $expr instanceof Cast,
@@ -320,6 +360,105 @@ final readonly class SentAsRead
             $expr instanceof Instanceof_ => [],
             default => null,
         };
+    }
+
+    /**
+     * The values a method call's result may send from, on a receiver other than `$this`: none where each class it
+     * resolves to returns a scalar, or makes no placeholder and declares a return none fits, and else the receiver and
+     * arguments of a method Laravel's Model declares; null for any other call.
+     *
+     * @return array<Expr>|null
+     */
+    private static function callParts(MethodCall|NullsafeMethodCall $call, ?AnalysisScope $scope): ?array
+    {
+        $onThis = $call->var instanceof Variable && $call->var->name === 'this';
+
+        if ($scope === null || $onThis || ! $call->name instanceof Identifier) {
+            return null;
+        }
+
+        $classes = resolve(ReceiverClassResolver::class)->resolve($call->var, $scope)?->classes;
+        $method = $call->name->toString();
+
+        if ($classes === null) {
+            return null;
+        }
+
+        if (array_all($classes, static fn (string $class): bool => self::returnsScalar($class, $method))) {
+            return [];
+        }
+
+        if (array_any($classes, self::mayHoldPlaceholders(...))) {
+            return null;
+        }
+
+        $follows = false;
+
+        foreach ($classes as $class) {
+            if (self::declaresNoPlaceholder($class, $method)) {
+                continue;
+            }
+
+            if (! self::modelDeclares($class, $method)) {
+                return null;
+            }
+
+            $follows = true;
+        }
+
+        return $follows ? self::argumentsOf($call, [$call->var]) : [];
+    }
+
+    /**
+     * Whether a class declares a method whose native return type admits only scalars and null.
+     */
+    private static function returnsScalar(string $class, string $method): bool
+    {
+        if (! method_exists($class, $method)) {
+            return false;
+        }
+
+        $type = new ReflectionMethod($class, $method)->getReturnType();
+
+        return $type !== null && array_all(
+            $type instanceof ReflectionUnionType ? $type->getTypes() : [$type],
+            static fn (ReflectionType $arm): bool => $arm instanceof ReflectionNamedType
+                && in_array($arm->getName(), self::SCALAR_TYPES, true),
+        );
+    }
+
+    /**
+     * Whether a class's values may hold a `when*()` or `merge*()` placeholder: a class using the trait that makes
+     * them, as a resource does, makes them, and an Arrayable other than a model may hold any item.
+     */
+    private static function mayHoldPlaceholders(string $class): bool
+    {
+        return in_array(ConditionallyLoadsAttributes::class, class_uses_recursive($class), true)
+            || (is_a($class, Arrayable::class, true) && ! is_a($class, Model::class, true));
+    }
+
+    /**
+     * Whether a class declares a method's return, natively or by `@return`, closely enough to publish, and as a type
+     * no placeholder object fits; a body returning `array` with no such declaration may build one.
+     *
+     * @param  class-string  $class
+     */
+    private static function declaresNoPlaceholder(string $class, string $method): bool
+    {
+        $declared = method_exists($class, $method)
+            ? resolve(MethodReturnTypeResolver::class)->declaredType($class, $method)
+            : null;
+
+        return $declared !== null && preg_match(self::OPEN_TYPE, TypeScanner::maskLiterals($declared['type'])) === 0;
+    }
+
+    /**
+     * Whether a model's method is one Laravel's Model declares, whose arrays hold the model's attributes and relations.
+     */
+    private static function modelDeclares(string $class, string $method): bool
+    {
+        return is_a($class, Model::class, true) && method_exists($class, $method)
+            && new ReflectionMethod($class, $method)->getDeclaringClass()->getName() === Model::class;
     }
 
     /**

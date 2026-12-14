@@ -30,6 +30,7 @@ final class CollectedParametersResource extends JsonResource
             ),
             'held_plain' => $this->collected($this->id > 1 ? ['a' => 1] : null),
             'held_declared' => $this->collectedDeclared($this->id > 1 ? ['t' => $this->title] : null),
+            'held_extracted' => $this->collectedExtracted($this->id > 1 ? ['a' => 1] : null),
         ];
     }
 
@@ -56,6 +57,16 @@ final class CollectedParametersResource extends JsonResource
      */
     private function collectedDeclared(?array $items)
     {
+        return collect($items ?? []);
+    }
+
+    /**
+     * Collects the items, or none, once extract() has written over them.
+     */
+    private function collectedExtracted(?array $items)
+    {
+        extract(['items' => ['a' => $this->when($this->title === 'x', 1)]]);
+
         return collect($items ?? []);
     }
 }

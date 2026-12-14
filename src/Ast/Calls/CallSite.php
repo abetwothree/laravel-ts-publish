@@ -45,7 +45,7 @@ final readonly class CallSite
 {
     use InspectsAstNodes;
 
-    /** A binding that binds nothing, carrying only the verdict on what the call passes a parameter its callee collects. */
+    /** A binding that binds nothing, only the verdict on what the call passes a parameter its callee collects. */
     private const array JUDGED_ONLY = [
         'model' => null,
         'classes' => null,
