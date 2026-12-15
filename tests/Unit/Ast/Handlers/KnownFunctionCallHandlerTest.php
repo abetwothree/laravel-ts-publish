@@ -205,6 +205,7 @@ it('reads collect() of a keyed array or the empty one as array_values() reads it
     $scope->varValueBindings['judged'] = [...ValueResult::unknown(), 'type' => '{ x: string } | null'];
     $scope->argumentSends['judged'] = true;
     $scope->varDeclaredBindings['order'] = [Order::class];
+    $scope->varDeclaredBindings['pairs'] = [CollectedPairs::class];
     $analyzer = new ResourceAstAnalyzer(new ReflectionClass(PostResource::class), Post::class, 'toArray', null, $scope);
 
     expect($analyzer->resolve($parse("collect({$items})->values()->all()"))['type'])->toBe($values)
@@ -234,6 +235,11 @@ it('reads collect() of a keyed array or the empty one as array_values() reads it
         '$c ? $order->asAutoCompleteOption() : []',
         '(number | string)[]',
         '{ value: number; label: string } | never[]',
+    ],
+    'a final value object\'s body building its array, on a parameter no call judges' => [
+        '$c ? $pairs->declared() : []',
+        'number[]',
+        '{ a: number } | never[]',
     ],
 ]);
 
@@ -299,11 +305,11 @@ it('leaves collect() beside the empty array to unknown where the Collection send
     'a local compact() names' => ['$c ? ["a" => compact("value")] : []'],
     'a resource\'s own array' => ['$c ? $child->toArray(request()) : []'],
     'a value object\'s array its declaration leaves open' => ['$c ? $pairs->built() : []'],
-    'a value object\'s method declaring its array, on a parameter no call judges' => ['$c ? $pairs->declared() : []'],
     'a model\'s own method its declaration leaves open' => ['$c ? $comment->relationSummary() : []'],
 ]);
 
-// A helper's parameter holds what its caller passes, which a Collection of it sends unfiltered, whatever `@param` says.
+// A helper's parameter holds what its caller passes, which a Collection of it sends unfiltered, whatever `@param` says;
+// a `when()` value handed to the helper leaves every member read in the resource unknown.
 it('reads collect() of a helper\'s parameter beside the empty array only where the argument its call passes sends as read', function () {
     $post = new Post;
     $post->forceFill(['id' => 7, 'title' => 'Banana']);
@@ -313,7 +319,7 @@ it('reads collect() of a helper\'s parameter beside the empty array only where t
         'held_resource' => 'unknown',
         'held_declared_when' => 'unknown',
         'held_plain' => '{ a: number } | never[]',
-        'held_declared' => 'Record<string, string> | never[]',
+        'held_declared' => 'unknown',
         'held_extracted' => 'unknown',
     ])->and(json_encode(new CollectedParametersResource($post)->resolve(Request::create('/'))))
         ->toBe('{"held_when":{"a":{}},"held_resource":{"a":{},"b":2},"held_declared_when":{"a":{}},"held_plain":{"a":1},'
@@ -334,16 +340,17 @@ it('leaves collect() of a resource\'s own array beside the empty array to unknow
         ->toBe('{"child":{"a":{},"b":2},"child_param":{"a":{},"b":2}}');
 });
 
-// A held object's array holds no when*() value only where the body building it is read, whatever its `@return` says.
+// A held object's array holds no when*() value only where the body building it is read, whatever its `@return` says,
+// and the resource hands no `when()` value to a call.
 it('reads collect() of a held object\'s array beside the empty array only where a body it reads builds it', function () {
     $post = new Post;
     $post->forceFill(['id' => 7, 'title' => 'Banana']);
 
     expect(publishedResourceKeyTypes(CollectedPairsResource::class, Post::class))->toBe([
-        'declared' => '{ a: number } | never[]',
+        'declared' => 'unknown',
         'built' => 'unknown',
         'lied' => 'unknown',
-        'wrapped' => '{ a: number } | never[]',
+        'wrapped' => 'unknown',
         'wrapped_when' => 'unknown',
         'presented' => 'unknown',
         'bag' => 'unknown',
@@ -370,7 +377,7 @@ it('reads collect() of a held object\'s array beside the empty array only from a
 });
 
 // An object the resource builds holds what its builder passed, so a `when()` value it was handed breaks the type its
-// declaration gives a property, or a body returning it; one built of plain values keeps it.
+// declaration gives a property, or a body returning it, and any other object's in the resource may hold one too.
 it('reads collect() of a built object\'s array beside the empty array only where what built it sends as read', function () {
     $post = new Post;
     $post->forceFill(['id' => 7, 'title' => 'Banana']);
@@ -382,15 +389,15 @@ it('reads collect() of a built object\'s array beside the empty array only where
         'coalesced' => 'unknown',
         'helped' => 'unknown',
         'passed' => 'unknown',
-        'plain' => '{ a: number } | never[]',
-        'plain_returned' => '{ a: number } | never[]',
+        'plain' => 'unknown',
+        'plain_returned' => 'unknown',
     ])->and(json_encode(new CollectedBuiltResource($post)->resolve(Request::create('/'))))
         ->toBe('{"built":{"a":{}},"held":{"a":{}},"returned":{"a":{}},"coalesced":{"a":{}},"helped":{"a":{}},'
             .'"passed":{"a":{}},"plain":{"a":1},"plain_returned":{"a":1}}');
 });
 
-// Only a `new` or a static call by class name proves what built a series; a factory, builder, wither, container,
-// setter or `self::` helper may hand it a `when()` value, so its declaration vouches for nothing there.
+// A factory, builder, wither, container, setter or `self::` helper may hand a series a `when()` value, so a resource
+// handing one any of them vouches for no series it reads, built by a `new` or a static call by class name included.
 it('reads collect() of a built object\'s array beside the empty array only from a `new` or a static build it proves', function () {
     $post = new Post;
     $post->forceFill(['id' => 7, 'title' => 'Banana']);
@@ -411,12 +418,12 @@ it('reads collect() of a built object\'s array beside the empty array only from 
         'self_helper' => 'unknown',
         'static_helper' => 'unknown',
         'setter_plain' => 'unknown',
-        'created' => '{ a: number } | never[]',
-        'made' => '{ a: number } | never[]',
-        'made_returned' => '{ a: number } | never[]',
+        'created' => 'unknown',
+        'made' => 'unknown',
+        'made_returned' => 'unknown',
         'helper_set' => 'unknown',
-        'helper_read' => '{ a: number } | never[]',
-        'helper_all' => '{ a: number } | never[]',
+        'helper_read' => 'unknown',
+        'helper_all' => 'unknown',
     ])->and(json_encode(new CollectedBuildersResource($post)->resolve(Request::create('/'))))
         ->toBe('{"factory_local":{"a":{}},"factory_new":{"a":{}},"factory_app":{"a":{}},"factory_local_all":{"a":{}},'
             .'"factory_held":{"a":{}},"factory_data_local":{"a":{}},"app_params":{"a":{}},"builder_new":{"a":{}},'
@@ -426,8 +433,8 @@ it('reads collect() of a built object\'s array beside the empty array only from 
 });
 
 // A model a call returns, read through a choice or a member too, the resource handed to a build, and an object
-// shared through an alias, a member or a call all may hold a `when()` value; a static build by name, or a later use,
-// holds none.
+// shared through an alias, a member or a call all may hold a `when()` value, and so may any object in that resource;
+// a read the Collection does not hold keeps its type.
 it('reads collect() of an object\'s array beside the empty array only from a receiver whose build and sharing it proves', function () {
     $post = new Post;
     $post->forceFill(['id' => 7, 'title' => 'Banana']);
@@ -436,7 +443,7 @@ it('reads collect() of an object\'s array beside the empty array only from a rec
         'model_helper' => 'unknown',
         'model_chain' => 'unknown',
         'model_app' => 'unknown',
-        'model_chain_plain' => 'Record<string, string> | never[]',
+        'model_chain_plain' => 'unknown',
         'model_ternary' => 'unknown',
         'model_member' => 'unknown',
         'presenter_new' => 'unknown',
@@ -445,11 +452,11 @@ it('reads collect() of an object\'s array beside the empty array only from a rec
         'shared' => 'unknown',
         'tapped' => 'unknown',
         'replaced' => 'unknown',
-        'made_static' => '{ a: number } | never[]',
-        'self_static' => '{ a: number } | never[]',
-        'after_kept' => '{ a: number } | never[]',
+        'made_static' => 'unknown',
+        'self_static' => 'unknown',
+        'after_kept' => 'unknown',
         'after_all' => '{ a: number }',
-        'again_kept' => '{ a: number } | never[]',
+        'again_kept' => 'unknown',
         'again_all' => '{ a: number }',
         'pair_kept' => 'unknown',
         'pair_after' => 'unknown',

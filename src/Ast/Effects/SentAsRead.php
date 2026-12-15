@@ -12,10 +12,8 @@ use AbeTwoThree\LaravelTsPublish\Ast\Calls\CallArguments;
 use AbeTwoThree\LaravelTsPublish\Ast\Calls\NamedFunction;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionHandler;
 use AbeTwoThree\LaravelTsPublish\Ast\Docblocks\PropertyDocblockTypeReader;
-use AbeTwoThree\LaravelTsPublish\Ast\Members\MethodReturnTypeResolver;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\MethodLocator;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\OwnReturns;
-use AbeTwoThree\LaravelTsPublish\Ast\Parsing\StatementBlocks;
 use AbeTwoThree\LaravelTsPublish\Ast\Receivers\ReceiverClassResolver;
 use AbeTwoThree\LaravelTsPublish\Ast\Receivers\ReceiverMemberReader;
 use AbeTwoThree\LaravelTsPublish\Ast\Receivers\ReceiverType;
@@ -23,7 +21,6 @@ use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\TypeScanner;
 use Closure;
 use Illuminate\Contracts\Support\Arrayable;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Http\Resources\ConditionallyLoadsAttributes;
 use Illuminate\Support\Collection;
 use PhpParser\Node;
 use PhpParser\Node\Arg;
@@ -36,10 +33,6 @@ use PhpParser\Node\Expr\AssignOp;
 use PhpParser\Node\Expr\AssignRef;
 use PhpParser\Node\Expr\BinaryOp;
 use PhpParser\Node\Expr\BinaryOp\Coalesce;
-use PhpParser\Node\Expr\BinaryOp\Equal;
-use PhpParser\Node\Expr\BinaryOp\Identical;
-use PhpParser\Node\Expr\BinaryOp\NotEqual;
-use PhpParser\Node\Expr\BinaryOp\NotIdentical;
 use PhpParser\Node\Expr\BinaryOp\Pipe;
 use PhpParser\Node\Expr\BinaryOp\Plus;
 use PhpParser\Node\Expr\BitwiseNot;
@@ -54,32 +47,23 @@ use PhpParser\Node\Expr\Empty_;
 use PhpParser\Node\Expr\FuncCall;
 use PhpParser\Node\Expr\Instanceof_;
 use PhpParser\Node\Expr\Isset_;
-use PhpParser\Node\Expr\List_;
 use PhpParser\Node\Expr\Match_;
 use PhpParser\Node\Expr\MethodCall;
 use PhpParser\Node\Expr\New_;
 use PhpParser\Node\Expr\NullsafeMethodCall;
 use PhpParser\Node\Expr\NullsafePropertyFetch;
-use PhpParser\Node\Expr\PostDec;
-use PhpParser\Node\Expr\PostInc;
-use PhpParser\Node\Expr\PreDec;
-use PhpParser\Node\Expr\PreInc;
 use PhpParser\Node\Expr\PropertyFetch;
 use PhpParser\Node\Expr\StaticCall;
 use PhpParser\Node\Expr\Ternary;
 use PhpParser\Node\Expr\UnaryMinus;
 use PhpParser\Node\Expr\UnaryPlus;
 use PhpParser\Node\Expr\Variable;
-use PhpParser\Node\FunctionLike;
 use PhpParser\Node\Identifier;
 use PhpParser\Node\MatchArm;
 use PhpParser\Node\Name;
 use PhpParser\Node\Scalar;
 use PhpParser\Node\Scalar\String_;
-use PhpParser\Node\Stmt\Expression;
 use PhpParser\Node\Stmt\Foreach_;
-use PhpParser\Node\Stmt\Return_;
-use PhpParser\Node\Stmt\Unset_;
 use PhpParser\NodeFinder;
 use ReflectionClass;
 use ReflectionMethod;
@@ -96,7 +80,7 @@ use ReflectionUnionType;
  *
  * @phpstan-import-type ValueExpressionResult from ExpressionHandler
  *
- * @phpstan-type Passed = array<string, Closure(bool): bool>
+ * @phpstan-type Passed = array<string, Closure(): bool>
  *
  * @internal
  */
@@ -114,10 +98,6 @@ final readonly class SentAsRead
     /** A published type a placeholder object may stand in, outside a literal or a key's name. */
     private const string OPEN_TYPE = '/(?<![\w$.])(?:unknown|object|any)(?![\w$])(?!\s*\??\s*:)/';
 
-    /** A published type's key names and the scalar words it may spell, which name no object. */
-    private const string SCALAR_WORDS =
-        '/[\w$]+\s*\??\s*:|\b(?:string|number|boolean|null|never|true|false|Record(?=<))\b/';
-
     /**
      * Whether a Collection of the items sends what their read types, as a declared value, a literal of fixed keys and
      * a call over either do; a parameter reads the verdict its call passed, else its own declaration.
@@ -128,12 +108,19 @@ final readonly class SentAsRead
     }
 
     /**
-     * Whether an argument, read in its caller's scope, sends what its read types, or is a receiver the guard proves of
-     * a class whose items a Collection cannot read unfiltered; a caller's parameter its call judged reads that verdict.
+     * Whether an argument, read in its caller's scope, sends what its read types, or is an object of a class whose
+     * items a Collection cannot read unfiltered, held where no placeholder escapes (heldClean()).
      */
     public static function argument(Expr $argument, AnalysisScope $scope): bool
     {
-        return self::sends($argument, $scope, true, []) || self::provenObject($argument, $scope, true, [], null);
+        if (self::sends($argument, $scope, true, [])) {
+            return true;
+        }
+
+        $classes = resolve(ReceiverClassResolver::class)->resolve($argument, $scope)?->classes;
+
+        return $classes !== null && ! array_any($classes, self::mayHoldPlaceholders(...))
+            && self::heldClean($argument, $scope);
     }
 
     /**
@@ -275,7 +262,7 @@ final readonly class SentAsRead
         if ($expr instanceof Variable) {
             return $passed === null
                 ? self::local($expr, $scope, $atCall, $followed)
-                : is_string($expr->name) && isset($passed[$expr->name]) && $passed[$expr->name](false);
+                : is_string($expr->name) && isset($passed[$expr->name]) && $passed[$expr->name]();
         }
 
         if ($expr instanceof MethodCall || $expr instanceof NullsafeMethodCall) {
@@ -432,8 +419,8 @@ final readonly class SentAsRead
 
     /**
      * Whether a method call's result, off a receiver other than `$this`, sends what its read types: each class returns
-     * a scalar natively, or holds no placeholder, is proven (provenReceiver()) and runs a Model method over parts that
-     * send so, or a body every return of which sends so (bodySends()) over arguments holding only what they type.
+     * a scalar natively, or holds no placeholder where none escapes (heldClean()) and runs a Model method over parts
+     * that send so, or a body every return of which sends so (bodySends()).
      *
      * @param  array<string, true>  $followed
      * @param  Passed|null  $passed
@@ -459,26 +446,16 @@ final readonly class SentAsRead
             return true;
         }
 
-        $settled = array_all($classes, static fn (string $class): bool => self::declaresNoObject($class, $method));
-
-        if (array_any($classes, self::mayHoldPlaceholders(...))
-            || ! self::provenReceiver($call->var, $scope, $atCall, $followed, $passed, $settled)
-        ) {
+        if (array_any($classes, self::mayHoldPlaceholders(...)) || ! self::heldClean($call, $scope)) {
             return false;
         }
 
         $follows = false;
-        $held = static fn (): bool => array_all(
-            self::argumentsOf($call, []) ?? [],
-            static fn (Expr $value): bool => self::holdsSent($value, $scope, $atCall, $followed, $passed),
-        );
 
         foreach ($classes as $class) {
             if (self::modelDeclares($class, $method)) {
                 $follows = true;
-            } elseif (! $held()
-                || ! self::bodySends($call, $class, $method, $scope, $atCall, $followed, $passed, false)
-            ) {
+            } elseif (! self::bodySends($call, $class, $method, $scope, $atCall, $followed, $passed)) {
                 return false;
             }
         }
@@ -492,23 +469,22 @@ final readonly class SentAsRead
     }
 
     /**
-     * Whether a call's body, run on one class, returns only values that send what their reads type, or for $receives
-     * proven receivers, its parameters judged by what the call passes; false for an abstract body, one a subclass may
-     * override (runsAsWritten()), a static call's to an instance method, a generator, one past BODY_DEPTH or followed.
+     * Whether a method's body, run on one class, returns only values that send what their reads type, its parameters
+     * judged by what the call passes; false for an abstract body, one a subclass may override (runsAsWritten()), a
+     * generator's, one past BODY_DEPTH, or one followed.
      *
      * @param  class-string  $class
      * @param  array<string, true>  $followed
      * @param  Passed|null  $passed
      */
     private static function bodySends(
-        MethodCall|NullsafeMethodCall|StaticCall $call,
+        MethodCall|NullsafeMethodCall $call,
         string $class,
         string $method,
         AnalysisScope $scope,
         bool $atCall,
         array $followed,
         ?array $passed,
-        bool $receives,
     ): bool {
         $key = $class.'@'.$method;
         $depth = count(array_filter(array_keys($followed), static fn (string $name): bool => str_contains($name, '@')));
@@ -520,16 +496,13 @@ final readonly class SentAsRead
 
         $reflection = new ReflectionMethod($class, $method);
         $arguments = CallArguments::for($call, $reflection);
-        $runs = $call instanceof StaticCall ? $reflection->isStatic() : self::runsAsWritten($call, $class, $reflection);
 
-        if (! $runs || $reflection->isGenerator() || $arguments->hasUnpack()) {
+        if (! self::runsAsWritten($call, $class, $reflection) || $reflection->isGenerator() || $arguments->hasUnpack()) {
             return false;
         }
 
         $stmts = $body->stmts ?? [];
-        $forwards = $call instanceof StaticCall && $call->class instanceof Name && $call->class->isSpecialClassName();
-        $runtime = $forwards ? $scope->runtime : RuntimeClass::known(new ReflectionClass($class));
-        $callee = AnalysisScope::detached($reflection->getDeclaringClass(), $runtime);
+        $callee = AnalysisScope::detached($reflection->getDeclaringClass(), RuntimeClass::known(new ReflectionClass($class)));
         $inner = [...$followed, $key => true];
         $parameters = [];
 
@@ -542,22 +515,14 @@ final readonly class SentAsRead
             }
 
             $parameters[$parameter->getName()] = $argument === null
-                ? static fn (bool $receiver): bool => $default !== null
-                    && self::judged($default, $callee, false, $inner, [], $receiver)
-                : static fn (bool $receiver): bool => self::judged(
-                    $argument,
-                    $scope,
-                    $atCall,
-                    $followed,
-                    $passed,
-                    $receiver,
-                );
+                ? static fn (): bool => $default !== null && self::sends($default, $callee, false, $inner, [])
+                : static fn (): bool => self::sends($argument, $scope, $atCall, $followed, $passed);
         }
 
         return array_all(
             OwnReturns::of($stmts),
             static fn (array $return): bool => $return[0]->expr === null
-                || self::judged($return[0]->expr, $callee, false, $inner, $parameters, $receives),
+                || self::sends($return[0]->expr, $callee, false, $inner, $parameters),
         );
     }
 
@@ -597,8 +562,8 @@ final readonly class SentAsRead
 
     /**
      * Whether a property read sends what its read types: a model, or a collection or value whose read names no object
-     * (namesNoObject()), off `$this` or a receiver the guard proves (provenReceiver()), whose declaration of the
-     * property bounds what it holds (declaresOpen()).
+     * (namesNoObject()), off a receiver whose declaration of the property bounds what it holds (declaresOpen()), each
+     * held where no placeholder escapes (heldClean()).
      *
      * @param  array<string, true>  $followed
      * @param  Passed|null  $passed
@@ -610,6 +575,10 @@ final readonly class SentAsRead
         array $followed,
         ?array $passed,
     ): bool {
+        if (! self::heldClean($fetch, $scope)) {
+            return false;
+        }
+
         $resolver = resolve(ReceiverClassResolver::class);
         $values = $resolver->resolve($fetch, $scope)?->classes;
         $isModel = static fn (string $class): bool => is_a($class, Model::class, true);
@@ -619,10 +588,11 @@ final readonly class SentAsRead
         }
 
         $name = $fetch->name instanceof Identifier ? $fetch->name->toString() : null;
-        $onThis = $fetch->var instanceof Variable && $fetch->var->name === 'this';
         $held = match (true) {
             $name === null => null,
-            $onThis => ReceiverType::of($scope->runtime->class->getName()),
+            $fetch->var instanceof Variable && $fetch->var->name === 'this' => ReceiverType::of(
+                $scope->runtime->class->getName(),
+            ),
             default => $resolver->resolve($fetch->var, $scope),
         };
         $collected = static fn (string $class): bool => is_a($class, Collection::class, true);
@@ -635,430 +605,72 @@ final readonly class SentAsRead
 
         $read = ReceiverMemberReader::value($held, $name, $scope);
 
-        return $read !== null && self::namesNoObject($read) && ($onThis
-            || self::provenReceiver($fetch->var, $scope, $atCall, $followed, $passed, self::holdsNoObject($read)));
+        return $read !== null && self::namesNoObject($read);
     }
 
     /**
-     * Whether a value sends what its read types, or, for $receiver, is a receiver the guard proves.
-     *
-     * @param  array<string, true>  $followed
-     * @param  Passed|null  $passed
+     * Whether a member read holds no placeholder its resource lets escape into an object, and reads through no object
+     * of another resource that does: a placeholder another class makes is left to its declarations.
      */
-    private static function judged(
-        Expr $expr,
-        AnalysisScope $scope,
-        bool $atCall,
-        array $followed,
-        ?array $passed,
-        bool $receiver,
-    ): bool {
-        return $receiver
-            ? self::provenReceiver($expr, $scope, $atCall, $followed, $passed)
-            : self::sends($expr, $scope, $atCall, $followed, $passed);
-    }
-
-    /**
-     * Whether a value an object is built of holds only what its read types: it sends so, or is a proven object
-     * (provenObject()) no local shares, as an object a local holds may change through that name.
-     *
-     * @param  array<string, true>  $followed
-     * @param  Passed|null  $passed
-     */
-    private static function holdsSent(
-        Expr $value,
-        AnalysisScope $scope,
-        bool $atCall,
-        array $followed,
-        ?array $passed,
-    ): bool {
-        return self::sends($value, $scope, $atCall, $followed, $passed)
-            || (! $value instanceof Variable && self::provenObject($value, $scope, $atCall, $followed, $passed));
-    }
-
-    /**
-     * Whether a value is a receiver the guard proves, of classes whose values a Collection cannot read unfiltered.
-     *
-     * @param  array<string, true>  $followed
-     * @param  Passed|null  $passed
-     */
-    private static function provenObject(
-        Expr $value,
-        AnalysisScope $scope,
-        bool $atCall,
-        array $followed,
-        ?array $passed,
-    ): bool {
-        $classes = resolve(ReceiverClassResolver::class)->resolve($value, $scope)?->classes;
-
-        return $classes !== null && ! array_any($classes, self::mayHoldPlaceholders(...))
-            && self::provenReceiver($value, $scope, $atCall, $followed, $passed);
-    }
-
-    /**
-     * Whether a member read through a receiver may vouch for its value: an enum case, a member of `$this` (readsOwn()),
-     * a model read off such a receiver or built by one of traced values (modelBuilt()), a `new` or static build of them
-     * (staticBuilds()), a held one (heldProven()) a $settled read may see changed after, or a choice among them.
-     *
-     * @param  array<string, true>  $followed
-     * @param  Passed|null  $passed
-     */
-    private static function provenReceiver(
-        Expr $receiver,
-        AnalysisScope $scope,
-        bool $atCall,
-        array $followed,
-        ?array $passed,
-        bool $settled = false,
-    ): bool {
-        $built = static fn (Expr $value): bool => self::holdsSent($value, $scope, $atCall, $followed, $passed);
-        $proven = static fn (Expr $value): bool => self::provenReceiver($value, $scope, $atCall, $followed, $passed);
-
-        return match (true) {
-            $receiver instanceof New_ => $receiver->class instanceof Name
-                && ($receiver->class->toLowerString() !== 'static' || self::buildsKnown($scope))
-                && array_all(self::argumentsOf($receiver, []) ?? [], $built),
-            $receiver instanceof StaticCall => self::staticBuilds($receiver, $scope, $atCall, $followed, $passed),
-            $receiver instanceof Variable => self::heldProven($receiver, $scope, $atCall, $followed, $passed, $settled),
-            $receiver instanceof MethodCall, $receiver instanceof NullsafeMethodCall => self::holdsCase(
-                $receiver,
-                $scope,
-            ) || self::modelBuilt($receiver, $scope, $atCall, $followed, $passed),
-            $receiver instanceof CallLike => self::holdsCase($receiver, $scope),
-            $receiver instanceof Ternary, $receiver instanceof Coalesce, $receiver instanceof Match_ => array_all(
-                self::parts($receiver) ?? [],
-                static fn (Expr $arm): bool => self::isNull($arm) || $proven($arm),
-            ),
-            $receiver instanceof PropertyFetch, $receiver instanceof NullsafePropertyFetch,
-            $receiver instanceof ArrayDimFetch => self::readsOwn($receiver, $scope) || self::holdsCase(
-                $receiver,
-                $scope,
-            ) || (self::holdsModelOrCase($receiver, $scope) && $proven($receiver->var)),
-            default => self::holdsCase($receiver, $scope),
-        };
-    }
-
-    /**
-     * Whether `new static` builds a class the guard knows makes no placeholder: the runtime class is known, as a call
-     * naming its class fixes it, and is no resource.
-     */
-    private static function buildsKnown(AnalysisScope $scope): bool
+    private static function heldClean(Expr $read, AnalysisScope $scope): bool
     {
-        return $scope->runtime->known && ! self::makesPlaceholders($scope->runtime->class->getName());
+        return ! self::leaksPlaceholders($scope->runtime->class->getName()) && ! self::readsOtherResource($read, $scope);
     }
 
     /**
-     * Whether a method call returns a model built of values the guard traces: off a proven receiver other than `$this`,
-     * whose helpers may make placeholders, with every argument holding only what it types (holdsSent()).
-     *
-     * @param  array<string, true>  $followed
-     * @param  Passed|null  $passed
+     * Whether a class making `when*()` and `merge*()` placeholders, as a resource does, lets one escape into an object.
      */
-    private static function modelBuilt(
-        MethodCall|NullsafeMethodCall $call,
-        AnalysisScope $scope,
-        bool $atCall,
-        array $followed,
-        ?array $passed,
-    ): bool {
-        $onThis = $call->var instanceof Variable && $call->var->name === 'this';
-
-        return ! $onThis && self::holdsModelOrCase($call, $scope)
-            && self::provenReceiver($call->var, $scope, $atCall, $followed, $passed)
-            && array_all(
-                self::argumentsOf($call, []) ?? [],
-                static fn (Expr $value): bool => self::holdsSent($value, $scope, $atCall, $followed, $passed),
-            );
-    }
-
-    /**
-     * Whether a receiver is a member of `$this`, or of the subject `$this->resource` proxies, which `$this` reads too.
-     */
-    private static function readsOwn(Expr $receiver, AnalysisScope $scope): bool
+    private static function leaksPlaceholders(string $class): bool
     {
-        if (! $receiver instanceof PropertyFetch && ! $receiver instanceof NullsafePropertyFetch) {
-            return false;
-        }
-
-        $holder = $receiver->var;
-
-        if ($holder instanceof PropertyFetch && $holder->name instanceof Identifier
-            && $holder->name->toString() === 'resource' && $scope->hasResourceProxy()
-        ) {
-            $holder = $holder->var;
-        }
-
-        return $holder instanceof Variable && $holder->name === 'this';
+        return PlaceholderEscapes::makesPlaceholders($class) && PlaceholderEscapes::leaks($class);
     }
 
     /**
-     * Whether a static call builds a receiver the guard proves: by class name, or `self::` or `parent::` to a static
-     * method, which holds no `$this`; every argument holds only what it types (holdsSent()), and the call returns a
-     * model or runs a body every return of which is such a receiver. A `static::` call may reach a subclass.
-     *
-     * @param  array<string, true>  $followed
-     * @param  Passed|null  $passed
+     * Whether a read's chain of members, keys and calls reads a member of, or calls, an object or class other than
+     * `$this` and its own that lets a placeholder escape: another resource's helper may store one where the read finds
+     * it.
      */
-    private static function staticBuilds(
-        StaticCall $call,
-        AnalysisScope $scope,
-        bool $atCall,
-        array $followed,
-        ?array $passed,
-    ): bool {
-        $arguments = self::argumentsOf($call, []);
-        $name = $call->class;
-        $method = $call->name instanceof Identifier ? $call->name->toString() : null;
-
-        if (! $name instanceof Name || $method === null || $name->toLowerString() === 'static' || $arguments === null) {
-            return false;
-        }
-
-        $relative = $name->isSpecialClassName() ? $scope->relativeClass($name) : null;
-        $class = $relative?->getName() ?? $name->toString();
-
-        if (($name->isSpecialClassName() && ! self::declaresStatic($relative, $method))
-            || ! array_all(
-                $arguments,
-                static fn (Expr $value): bool => self::holdsSent($value, $scope, $atCall, $followed, $passed),
-            )
-        ) {
-            return false;
-        }
-
-        return self::holdsModelOrCase($call, $scope) || (class_exists($class) && method_exists($class, $method)
-            && self::bodySends($call, $class, $method, $scope, $atCall, $followed, $passed, true));
-    }
-
-    /**
-     * Whether a class `self` or `parent` names has a static method of the name.
-     *
-     * @param  ReflectionClass<object>|null  $class
-     */
-    private static function declaresStatic(?ReflectionClass $class, string $method): bool
+    private static function readsOtherResource(Expr $read, AnalysisScope $scope): bool
     {
-        return $class !== null && $class->hasMethod($method) && $class->getMethod($method)->isStatic();
+        $runtime = $scope->runtime->class->getName();
+
+        while (true) {
+            if ($read instanceof StaticCall) {
+                return $read->class instanceof Name && ! $read->class->isSpecialClassName()
+                    && self::leaksOtherPlaceholders([$read->class->toString()], $runtime);
+            }
+
+            if (! $read instanceof PropertyFetch && ! $read instanceof NullsafePropertyFetch
+                && ! $read instanceof MethodCall && ! $read instanceof NullsafeMethodCall
+                && ! $read instanceof ArrayDimFetch
+            ) {
+                return false;
+            }
+
+            $holder = $read->var;
+            $classes = $read instanceof ArrayDimFetch || ($holder instanceof Variable && $holder->name === 'this')
+                ? []
+                : resolve(ReceiverClassResolver::class)->resolve($holder, $scope)->classes ?? [];
+
+            if (self::leaksOtherPlaceholders($classes, $runtime)) {
+                return true;
+            }
+
+            $read = $holder;
+        }
     }
 
     /**
-     * Whether a variable holds a proven receiver: `$this` outside a resource; in a callee's body, a parameter its call
-     * passed one; a parameter bound to a model or enum, or one its call judged so (argumentSends); or a local each
-     * write of which builds one, aliasing none. Nothing may change a judged parameter or a local first (touched()).
+     * Whether any of the classes, other than the runtime class and those it extends, lets a placeholder escape.
      *
-     * @param  array<string, true>  $followed
-     * @param  Passed|null  $passed
+     * @param  list<string>  $classes
      */
-    private static function heldProven(
-        Variable $held,
-        AnalysisScope $scope,
-        bool $atCall,
-        array $followed,
-        ?array $passed,
-        bool $settled,
-    ): bool {
-        $name = $held->name;
-
-        if (! is_string($name)) {
-            return false;
-        }
-
-        if ($name === 'this') {
-            return ! self::makesPlaceholders($scope->runtime->class->getName());
-        }
-
-        if ($passed !== null) {
-            return isset($passed[$name]) && $passed[$name](true);
-        }
-
-        if (isset($followed[$name]) || self::missesWrite($held, $name, $scope)) {
-            return false;
-        }
-
-        $writes = $scope->writesSeenBy($held);
-
-        if ($writes === null) {
-            $judged = $scope->argumentSends[$name] ?? null;
-
-            return $scope->gapAt($held) === null && $scope->holdsBinding($held) && ($judged === null
-                ? self::holdsModelOrCase($held, $scope)
-                : $judged && ! self::touched($held, $name, $scope, $settled));
-        }
-
-        if ($scope->bindsName($name) || array_key_exists($name, $scope->argumentSends)
-            || self::touched($held, $name, $scope, $settled)
-        ) {
-            return false;
-        }
-
-        $followed[$name] = true;
-
-        return array_all(
-            $writes,
-            static fn (Expr $write): bool => ! $write instanceof Variable
-                && self::provenReceiver($write, $scope, $atCall, $followed, $passed),
+    private static function leaksOtherPlaceholders(array $classes, string $runtime): bool
+    {
+        return array_any(
+            $classes,
+            static fn (string $class): bool => ! is_a($runtime, $class, true) && self::leaksPlaceholders($class),
         );
-    }
-
-    /**
-     * Whether a body holding a read of a local may change the object the local holds before the read runs (touches());
-     * true where no seeded body holds the read. A $settled read, whose value holds no object, misses a later change.
-     */
-    private static function touched(Variable $read, string $name, AnalysisScope $scope, bool $settled): bool
-    {
-        $bodies = $scope->bodiesHolding($read);
-
-        return $bodies === [] || array_any(
-            $bodies,
-            static fn (array $body): bool => array_any(
-                self::touches($body, $name, $read),
-                static fn (Variable $touch): bool => ! ($settled && self::runsAfter($body, $touch, $read))
-                    && StatementBlocks::mayRunBefore($body, $touch, $read),
-            ),
-        );
-    }
-
-    /**
-     * Whether a use of a local runs after its read: both in one plain statement, which PHP runs left to right, the use
-     * further on, and neither in a closure, which may run at any time.
-     *
-     * @param  array<Node\Stmt>  $body
-     */
-    private static function runsAfter(array $body, Variable $touch, Variable $read): bool
-    {
-        $statement = array_find($body, static fn (Node\Stmt $stmt): bool => StatementBlocks::encloses($stmt, $read));
-        $deferred = new NodeFinder()->findInstanceOf($body, FunctionLike::class);
-
-        return ($statement instanceof Return_ || $statement instanceof Expression)
-            && StatementBlocks::encloses($statement, $touch) && $touch->getStartFilePos() > $read->getEndFilePos()
-            && ! array_any(
-                $deferred,
-                static fn (FunctionLike $function): bool => StatementBlocks::encloses($function, $touch)
-                    || StatementBlocks::encloses($function, $read),
-            );
-    }
-
-    /**
-     * The uses of a local in a body that may change the object it holds: each but the read itself, a plain write
-     * replacing the local, a test of it, and a read of its member that no write, call or reference reaches.
-     *
-     * @param  array<Node\Stmt>  $body
-     * @return list<Variable>
-     */
-    private static function touches(array $body, string $name, Variable $read): array
-    {
-        $finder = new NodeFinder;
-        $named = static fn (?Node $node): bool => $node instanceof Variable && $node->name === $name;
-        $at = $read->getStartFilePos();
-        $kept = [];
-        $reached = [];
-
-        foreach ($finder->find($body, static fn (): bool => true) as $node) {
-            foreach (self::reachedThrough($node) as $target) {
-                $reached += self::memberRoots($target, $name);
-            }
-
-            $tested = match (true) {
-                $node instanceof Assign => [$node->var],
-                $node instanceof Instanceof_, $node instanceof Empty_, $node instanceof BooleanNot => [$node->expr],
-                $node instanceof Isset_ => $node->vars,
-                $node instanceof Identical, $node instanceof NotIdentical, $node instanceof Equal,
-                $node instanceof NotEqual => [$node->left, $node->right],
-                $node instanceof PropertyFetch, $node instanceof NullsafePropertyFetch => [$node->var],
-                default => [],
-            };
-
-            foreach ($tested as $use) {
-                if ($named($use)) {
-                    $kept[$use->getStartFilePos()] = true;
-                }
-            }
-        }
-
-        return array_values(array_filter(
-            $finder->findInstanceOf($body, Variable::class),
-            static fn (Variable $use): bool => $use->name === $name && $use->getStartFilePos() !== $at
-                && (! isset($kept[$use->getStartFilePos()]) || isset($reached[$use->getStartFilePos()])),
-        ));
-    }
-
-    /**
-     * The expressions a node may write or hand on, whose members it may change: both sides of a write, as either name
-     * then shares the object, a step's or unset's operand, a loop's variables and by-reference subject, a call's
-     * receiver, and each argument but those a function takes by value (passesByValue()).
-     *
-     * @return array<Expr|null>
-     */
-    private static function reachedThrough(Node $node): array
-    {
-        return match (true) {
-            $node instanceof Assign, $node instanceof AssignRef => [$node->var, $node->expr],
-            $node instanceof AssignOp => [$node->var],
-            $node instanceof PreInc, $node instanceof PreDec, $node instanceof PostInc,
-            $node instanceof PostDec => [$node->var],
-            $node instanceof Unset_ => $node->vars,
-            $node instanceof Foreach_ => [$node->keyVar, $node->valueVar, ...($node->byRef ? [$node->expr] : [])],
-            $node instanceof ArrayItem && $node->byRef => [$node->value],
-            $node instanceof MethodCall, $node instanceof NullsafeMethodCall => self::argumentsOf($node, [$node->var])
-                ?? [$node->var],
-            $node instanceof FuncCall && self::passesByValue($node) => [],
-            $node instanceof CallLike => self::argumentsOf($node, []) ?? [],
-            default => [],
-        };
-    }
-
-    /**
-     * Whether a function call hands its arguments on by value alone: PHP's own function called by name, taking no
-     * reference and no callable, as a closure, an array callable or `call_user_func*()` may reach an argument's object.
-     */
-    private static function passesByValue(FuncCall $call): bool
-    {
-        $function = $call->name instanceof Name && ! $call->isFirstClassCallable()
-            ? NamedFunction::resolve($call->name)
-            : null;
-
-        return $function !== null && $function->isInternal()
-            && ! str_starts_with($function->getName(), 'call_user_func')
-            && ! array_any(
-                $function->getParameters(),
-                static fn (ReflectionParameter $parameter): bool => $parameter->isPassedByReference(),
-            )
-            && ! array_any(
-                $call->getArgs(),
-                static fn (Arg $arg): bool => $arg->value instanceof FunctionLike || $arg->value instanceof Array_,
-            );
-    }
-
-    /**
-     * The offsets of a local's reads whose member a target writes or hands on, through any chain of members and keys,
-     * and through each item of a destructuring list.
-     *
-     * @return array<int, true>
-     */
-    private static function memberRoots(?Expr $target, string $name): array
-    {
-        if ($target instanceof Array_ || $target instanceof List_) {
-            $roots = [];
-
-            foreach ($target->items as $item) {
-                $roots += $item === null ? [] : self::memberRoots($item->value, $name);
-            }
-
-            return $roots;
-        }
-
-        while ($target instanceof ArrayDimFetch || $target instanceof PropertyFetch
-            || $target instanceof NullsafePropertyFetch
-        ) {
-            $holder = $target->var;
-
-            if (! $target instanceof ArrayDimFetch && $holder instanceof Variable && $holder->name === $name) {
-                return [$holder->getStartFilePos() => true];
-            }
-
-            $target = $holder;
-        }
-
-        return [];
     }
 
     /**
@@ -1073,7 +685,7 @@ final readonly class SentAsRead
             return false;
         }
 
-        if (self::makesPlaceholders($class)) {
+        if (PlaceholderEscapes::makesPlaceholders($class)) {
             return true;
         }
 
@@ -1122,73 +734,8 @@ final readonly class SentAsRead
      */
     private static function mayHoldPlaceholders(string $class): bool
     {
-        return self::makesPlaceholders($class)
+        return PlaceholderEscapes::makesPlaceholders($class)
             || (is_a($class, Arrayable::class, true) && ! is_a($class, Model::class, true));
-    }
-
-    /**
-     * Whether a class uses the trait making `when*()` and `merge*()` placeholders, as every resource does.
-     */
-    private static function makesPlaceholders(string $class): bool
-    {
-        return in_array(ConditionallyLoadsAttributes::class, class_uses_recursive($class), true);
-    }
-
-    /**
-     * Whether an expression holds only models or enum cases: a model's members hold what its clause trusts, and a case
-     * holds nothing a resource built.
-     */
-    private static function holdsModelOrCase(Expr $expr, AnalysisScope $scope): bool
-    {
-        $classes = resolve(ReceiverClassResolver::class)->resolve($expr, $scope)?->classes;
-
-        return $classes !== null && array_all(
-            $classes,
-            static fn (string $class): bool => is_a($class, Model::class, true) || enum_exists($class),
-        );
-    }
-
-    /**
-     * Whether an expression is the `null` literal, off which a nullsafe read reads nothing.
-     */
-    private static function isNull(Expr $expr): bool
-    {
-        return $expr instanceof ConstFetch && $expr->name->toLowerString() === 'null';
-    }
-
-    /**
-     * Whether an expression holds only enum cases, which no resource builds.
-     */
-    private static function holdsCase(Expr $expr, AnalysisScope $scope): bool
-    {
-        $classes = resolve(ReceiverClassResolver::class)->resolve($expr, $scope)?->classes;
-
-        return $classes !== null && array_all($classes, static fn (string $class): bool => enum_exists($class));
-    }
-
-    /**
-     * Whether a read's type names no object at all, not even a model, so no later change to what its receiver holds
-     * reaches the value collected from it.
-     *
-     * @param  ValueExpressionResult  $read
-     */
-    private static function holdsNoObject(array $read): bool
-    {
-        $bare = preg_replace(self::SCALAR_WORDS, '', TypeScanner::maskLiterals($read['type']));
-
-        return $bare !== null && preg_match('/[A-Za-z_$]/', $bare) === 0;
-    }
-
-    /**
-     * Whether a class declares a method's return type precisely, naming no object at all (holdsNoObject()).
-     */
-    private static function declaresNoObject(string $class, string $method): bool
-    {
-        $declared = class_exists($class) && method_exists($class, $method)
-            ? resolve(MethodReturnTypeResolver::class)->declaredType($class, $method)
-            : null;
-
-        return $declared !== null && self::holdsNoObject($declared);
     }
 
     /**
