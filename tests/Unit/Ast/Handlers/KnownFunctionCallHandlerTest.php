@@ -14,6 +14,7 @@ use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Events\ArrayMapKeysEvent;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ArrayFilterShapesResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ArrayKeysSourcesResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ArrayMapSourcesResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CollectedBuildersResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CollectedBuiltResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CollectedChildResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CollectedOverridesResource;
@@ -202,7 +203,6 @@ it('reads collect() of a keyed array or the empty one as array_values() reads it
     $scope->varValueBindings['declared'] = $scope->declaredParameters['declared'] = $declared;
     $scope->varValueBindings['judged'] = [...ValueResult::unknown(), 'type' => '{ x: string } | null'];
     $scope->argumentSends['judged'] = true;
-    $scope->varDeclaredBindings['pairs'] = [CollectedPairs::class];
     $scope->varDeclaredBindings['order'] = [Order::class];
     $analyzer = new ResourceAstAnalyzer(new ReflectionClass(PostResource::class), Post::class, 'toArray', null, $scope);
 
@@ -229,7 +229,6 @@ it('reads collect() of a keyed array or the empty one as array_values() reads it
         'string[]',
         '{ a: string } | never[]',
     ],
-    'a value object\'s method declaring its array' => ['$c ? $pairs->declared() : []', 'number[]', '{ a: number } | never[]'],
     'a model\'s own method declaring its array' => [
         '$c ? $order->asAutoCompleteOption() : []',
         '(number | string)[]',
@@ -299,6 +298,7 @@ it('leaves collect() beside the empty array to unknown where the Collection send
     'a local compact() names' => ['$c ? ["a" => compact("value")] : []'],
     'a resource\'s own array' => ['$c ? $child->toArray(request()) : []'],
     'a value object\'s array its declaration leaves open' => ['$c ? $pairs->built() : []'],
+    'a value object\'s method declaring its array, on a parameter no call judges' => ['$c ? $pairs->declared() : []'],
     'a model\'s own method its declaration leaves open' => ['$c ? $comment->relationSummary() : []'],
 ]);
 
@@ -386,6 +386,42 @@ it('reads collect() of a built object\'s array beside the empty array only where
     ])->and(json_encode(new CollectedBuiltResource($post)->resolve(Request::create('/'))))
         ->toBe('{"built":{"a":{}},"held":{"a":{}},"returned":{"a":{}},"coalesced":{"a":{}},"helped":{"a":{}},'
             .'"passed":{"a":{}},"plain":{"a":1},"plain_returned":{"a":1}}');
+});
+
+// Only a `new` or a static call by class name proves what built a series; a factory, builder, wither, container,
+// setter or `self::` helper may hand it a `when()` value, so its declaration vouches for nothing there.
+it('reads collect() of a built object\'s array beside the empty array only from a `new` or a static build it proves', function () {
+    $post = new Post;
+    $post->forceFill(['id' => 7, 'title' => 'Banana']);
+
+    expect(publishedResourceKeyTypes(CollectedBuildersResource::class, Post::class))->toBe([
+        'factory_local' => 'unknown',
+        'factory_new' => 'unknown',
+        'factory_app' => 'unknown',
+        'factory_local_all' => 'unknown',
+        'factory_held' => 'unknown',
+        'factory_data_local' => 'unknown',
+        'app_params' => 'unknown',
+        'builder_new' => 'unknown',
+        'builder_static' => 'unknown',
+        'builder_all' => 'unknown',
+        'wither' => 'unknown',
+        'setter' => 'unknown',
+        'self_helper' => 'unknown',
+        'static_helper' => 'unknown',
+        'setter_plain' => 'unknown',
+        'created' => '{ a: number } | never[]',
+        'made' => '{ a: number } | never[]',
+        'made_returned' => '{ a: number } | never[]',
+        'helper_set' => 'unknown',
+        'helper_read' => '{ a: number } | never[]',
+        'helper_all' => '{ a: number } | never[]',
+    ])->and(json_encode(new CollectedBuildersResource($post)->resolve(Request::create('/'))))
+        ->toBe('{"factory_local":{"a":{}},"factory_new":{"a":{}},"factory_app":{"a":{}},"factory_local_all":{"a":{}},'
+            .'"factory_held":{"a":{}},"factory_data_local":{"a":{}},"app_params":{"a":{}},"builder_new":{"a":{}},'
+            .'"builder_static":{"a":{}},"builder_all":{"a":{}},"wither":{"a":{}},"setter":{"a":{}},"self_helper":{"a":{}},'
+            .'"static_helper":{"a":{}},"setter_plain":{"a":1},"created":{"a":1},"made":{"a":1},"made_returned":{"a":1},'
+            .'"helper_set":{"a":{}},"helper_read":{"a":1},"helper_all":{"a":1}}');
 });
 
 it('keeps the element type through array_values()', function () {

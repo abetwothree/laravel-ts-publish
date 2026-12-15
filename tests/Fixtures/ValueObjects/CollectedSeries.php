@@ -21,6 +21,36 @@ final class CollectedSeries
     }
 
     /**
+     * Build a series from the array its caller passes.
+     *
+     * @param  array{a: int}  $series
+     */
+    public static function from(array $series): self
+    {
+        return new self($series);
+    }
+
+    /**
+     * A copy holding another array.
+     *
+     * @param  array{a: int}  $series
+     */
+    public function withSeries(array $series): self
+    {
+        return new self($series);
+    }
+
+    /**
+     * Replace the array the series holds.
+     *
+     * @param  array{a: int}  $series
+     */
+    public function setSeries(array $series): void
+    {
+        $this->series = $series;
+    }
+
+    /**
      * The series, as its declaration types it.
      *
      * @return array{a: int}
