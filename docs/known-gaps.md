@@ -1401,7 +1401,10 @@ collects is traced to its source. Its value publishes `unknown` where that sourc
 
 - a method whose body is not read: an interface or abstract method, or one a subclass may override, neither final nor
   private, off a receiver other than a model or a `new` of its class; its `@return` alone does not count;
+- a method called on `$this` or statically, whatever its body holds;
 - a method returning a local, though its body is read;
+- a member of an object built from a value it cannot trace, such as a `when()` argument, of one a `$this` helper
+  returns, or of a `new` a helper's parameter takes;
 - a function other than PHP's own and `collect()`, such as `data_get()` or a `cache()` read under an inline `@var`;
 - an object other than a model or a collection;
 - a property with no type or `@var`, or one declared by a class making `when*()` values.
