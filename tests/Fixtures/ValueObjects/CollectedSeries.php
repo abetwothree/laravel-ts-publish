@@ -51,6 +51,19 @@ final class CollectedSeries
     }
 
     /**
+     * Replace the array the series holds, and hand it back.
+     *
+     * @param  array{a: int}  $series
+     * @return array{a: int}
+     */
+    public function replace(array $series): array
+    {
+        $this->series = $series;
+
+        return $this->series;
+    }
+
+    /**
      * The series, as its declaration types it.
      *
      * @return array{a: int}

@@ -21,6 +21,7 @@ use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CollectedOverride
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CollectedPairsResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CollectedParameterResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CollectedParametersResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CollectedReceiversResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CollectPipelineRootsResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\DirectCallsResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\EnumCaseHelperResource;
@@ -422,6 +423,42 @@ it('reads collect() of a built object\'s array beside the empty array only from 
             .'"builder_static":{"a":{}},"builder_all":{"a":{}},"wither":{"a":{}},"setter":{"a":{}},"self_helper":{"a":{}},'
             .'"static_helper":{"a":{}},"setter_plain":{"a":1},"created":{"a":1},"made":{"a":1},"made_returned":{"a":1},'
             .'"helper_set":{"a":{}},"helper_read":{"a":1},"helper_all":{"a":1}}');
+});
+
+// A model a call returns, read through a choice or a member too, the resource handed to a build, and an object
+// shared through an alias, a member or a call all may hold a `when()` value; a static build by name, or a later use,
+// holds none.
+it('reads collect() of an object\'s array beside the empty array only from a receiver whose build and sharing it proves', function () {
+    $post = new Post;
+    $post->forceFill(['id' => 7, 'title' => 'Banana']);
+
+    expect(publishedResourceKeyTypes(CollectedReceiversResource::class, Post::class))->toBe([
+        'model_helper' => 'unknown',
+        'model_chain' => 'unknown',
+        'model_app' => 'unknown',
+        'model_chain_plain' => 'Record<string, string> | never[]',
+        'model_ternary' => 'unknown',
+        'model_member' => 'unknown',
+        'presenter_new' => 'unknown',
+        'presenter_static' => 'unknown',
+        'alias' => 'unknown',
+        'shared' => 'unknown',
+        'tapped' => 'unknown',
+        'replaced' => 'unknown',
+        'made_static' => '{ a: number } | never[]',
+        'self_static' => '{ a: number } | never[]',
+        'after_kept' => '{ a: number } | never[]',
+        'after_all' => '{ a: number }',
+        'again_kept' => '{ a: number } | never[]',
+        'again_all' => '{ a: number }',
+        'pair_kept' => 'unknown',
+        'pair_after' => 'unknown',
+    ])->and(json_encode(new CollectedReceiversResource($post)->resolve(Request::create('/'))))
+        ->toBe('{"model_helper":{"a":[]},"model_chain":{"a":[]},"model_app":{"a":[]},"model_chain_plain":{"a":"y"},'
+            .'"model_ternary":{"a":[]},"model_member":{"a":[]},"presenter_new":{"a":{}},"presenter_static":{"a":{}},"alias":{"a":{}},"shared":{"a":{}},'
+            .'"tapped":{"a":{}},"replaced":{"a":{}},"made_static":{"a":1},"self_static":{"a":1},"after_kept":{"a":1},'
+            .'"after_all":{"a":1},"again_kept":{"a":1},"again_all":{"a":1},'
+            .'"pair_kept":{"post":{"id":7,"title":"Banana","options":{"a":[]}}},"pair_after":7}');
 });
 
 it('keeps the element type through array_values()', function () {

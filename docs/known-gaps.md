@@ -1403,8 +1403,11 @@ collects is traced to its source. Its value publishes `unknown` where that sourc
   private, off a receiver other than a model or a `new` of its class; its `@return` alone does not count;
 - a method called on `$this` or statically, whatever its body holds;
 - a method returning a local, though its body is read;
-- a member of an object other than a model or enum case, `$this` or its member, or a `new` or static call by class name
-  of values it traces, held directly or by a local or helper's parameter that nothing changes before the read;
+- a member of an object other than one it proves: an enum case, `$this` outside a resource, a member of `$this`, a
+  model read as a member of a proven object or one a method of a proven object returns given values it traces, or a
+  `new`, or a static call by class name or by `self::` or `parent::`, of values it traces; held directly, by a choice
+  of such objects, or by a local or helper's parameter that shares its object with no other name and that nothing
+  changes before the read;
 - a function other than PHP's own and `collect()`, such as `data_get()` or a `cache()` read under an inline `@var`;
 - an object other than a model or a collection;
 - a property with no type or `@var`, or one declared by a class making `when*()` values.
@@ -1414,8 +1417,10 @@ collects is traced to its source. Its value publishes `unknown` where that sourc
 `collect($c ? $holder->pair : [])` publishes the type a plain class declares for `$pair`, and over a model, the type its
 accessor or method builds, which a subclass model may override. A `MissingValue` either holds reaches the client as
 `{}`, since the filter never enters a `Collection`: one a class constructs into an `@var array<string, int>` property,
-one a subclass making `when*()` values writes there, or one a model's accessor, method or override returns. Keep
-missing values out of what a declaration types closed.
+one a subclass making `when*()` values writes there, or one a model's accessor, method or override returns. It trusts a
+member of `$this` or of the subject the same way, though `toArray()` writes it or changes it first, as
+`$this->dto = new Dto(['a' => $this->when(…)])` or `$this->resource->inner->setSeries([…])` does. Keep missing values
+out of what a declaration types closed.
 
 ### An untyped property's default ignores writes the scan cannot see
 
