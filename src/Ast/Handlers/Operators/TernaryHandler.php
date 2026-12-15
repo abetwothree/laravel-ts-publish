@@ -187,7 +187,7 @@ final class TernaryHandler implements ExpressionHandler, KeepsHeldObjects, Split
     private function resourceOperand(Ternary $expr, AnalysisScope $scope, ExpressionEngine $engine): ?array
     {
         if ($expr->if !== null
-            || $engine->reading() !== Reading::Inertia
+            || $engine->reading()->base() !== Reading::Inertia
             || ! $this->buildsResource($expr->cond, $scope)
         ) {
             return null;

@@ -1404,8 +1404,10 @@ collects is traced to its source. Its value publishes `unknown` where that sourc
 - a method called on `$this` or statically, whatever its body holds;
 - a method returning a local, though its body is read;
 - a member of any object, in a resource whose code, its parents' or its traits' puts a `when*()`, `merge*()` or
-  `MissingValue` value, or itself, anywhere but an array the filter enters, such as a call, a `new`, `collect()`, a
-  property or a closure, or read through another resource that does;
+  `MissingValue` value, or an instance of itself, anywhere but an array the filter enters, such as a call, a `new`,
+  `collect()`, a property, a closure or a key two levels deep, or calls its own method by a name read at runtime; in a
+  method or accessor such a resource calls, on a value object, a model or another resource; or read through another
+  resource that does;
 - a function other than PHP's own and `collect()`, such as `data_get()` or a `cache()` read under an inline `@var`;
 - an object other than a model or a collection;
 - a property with no type or `@var`, or one declared by a class making `when*()` values.
@@ -1417,8 +1419,10 @@ accessor or method builds, which a subclass model may override. A `MissingValue`
 `{}`, since the filter never enters a `Collection`: one a class constructs into an `@var array<string, int>` property,
 one a subclass making `when*()` values writes there, or one a model's accessor, method or override returns. Only the
 resource's own code is scanned for such a value: a `MissingValue` another class, such as a service or a value object,
-builds into an object the resource reads is trusted the same way. Keep missing values out of what a declaration types
-closed.
+builds into an object the resource reads is trusted the same way, and so is one another resource writes into a model
+this one reads, such as a subject a resource sent earlier in the same response changed. A macro's body, and a
+placeholder made through `$this` held in a property, are trusted too. Keep missing values out of what a declaration
+types closed.
 
 ### An untyped property's default ignores writes the scan cannot see
 

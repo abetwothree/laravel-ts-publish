@@ -33,6 +33,7 @@ use LogicException;
  *     auditMark: int,
  *     gapMark: int,
  *     unreadSpreads: int,
+ *     trusts: int,
  *     reentries: int,
  *     cuts: array<string, int>,
  *     resources: int,
@@ -53,6 +54,7 @@ use LogicException;
  *     gaps: list<int>,
  *     fills: list<int>,
  *     unreadSpreads: int,
+ *     trusts: int,
  *     reentries: int|null,
  *     cuts: array<string, int>,
  *     resources: int,
@@ -85,6 +87,9 @@ final class AnalysisMemo
 
     /** How many answers this run computed rather than reused. */
     private int $computations = 0;
+
+    /** How many member reads trusted the object they read to hold no placeholder, or reused an answer that did. */
+    private int $trusts = 0;
 
     /** How many reads under way need each enum case as its enum: readingCasesAsEnums(). */
     private int $enumReadings = 0;
@@ -362,7 +367,7 @@ final class AnalysisMemo
 
     /**
      * Mark the value a read under way types by its reading and scope, handing back the mark it replaces for the reader
-     * to restore: a body memoized apart from its reader's reading, an accessor's, asks filterReachesValue() of it.
+     * to restore: a body memoized apart from its reader's reading, an accessor's, asks valueReading() of it.
      *
      * @param  ValueSite|null  $site
      * @return ValueSite|null
@@ -375,11 +380,93 @@ final class AnalysisMemo
     }
 
     /**
-     * Whether `JsonResource::filter()` reaches the value the innermost read under way types, as its reading says there.
+     * The reading of an accessor's body for the value the innermost read under way types, which `json_encode()` sends:
+     * filtered where `JsonResource::filter()` reaches the value, and leaky where its reader's reading is.
      */
-    public function filterReachesValue(): bool
+    public function valueReading(): Reading
     {
-        return $this->valueSite !== null && $this->valueSite[0]->filterReaches($this->valueSite[1]);
+        $site = $this->valueSite;
+        $reading = $site !== null && $site[0]->filterReaches($site[1]) ? Reading::EncodedFiltered : Reading::Encoded;
+
+        return $site !== null && $site[0]->isLeaky() ? $reading->leaky() : $reading;
+    }
+
+    /**
+     * Read an accessor's body for the value the innermost read under way types, as readSent() reads a call's: the
+     * leaky read marks the value's reading leaky too, so valueReading() gives it.
+     *
+     * @template T
+     *
+     * @param  Closure(Reading): T  $read
+     * @return T
+     */
+    public function readValueSent(Closure $read): mixed
+    {
+        $site = $this->valueSite;
+
+        return $this->readSent(
+            $this->valueReading(),
+            static fn (): bool => $site !== null && $site[0]->leaksFrom($site[1]),
+            function (Reading $reading) use ($site, $read): mixed {
+                if ($site === null || ! $reading->isLeaky() || $site[0]->isLeaky()) {
+                    return $read($reading);
+                }
+
+                $outer = $this->markValueSite([$site[0]->leaky(), $site[1]]);
+
+                try {
+                    return $read($reading);
+                } finally {
+                    $this->markValueSite($outer);
+                }
+            },
+        );
+    }
+
+    /**
+     * Read a body a call sends under $reading, then, where its answer trusted an object's member and $leaks says the
+     * resource sending it lets a placeholder escape, throw that answer away and read the body under the leaky twin.
+     *
+     * So only a body whose answer could differ is read apart for a leaky resource, and only then is its scan run.
+     *
+     * @template T
+     *
+     * @param  Closure(): bool  $leaks
+     * @param  Closure(Reading): T  $read
+     * @return T
+     */
+    public function readSent(Reading $reading, Closure $leaks, Closure $read): mixed
+    {
+        if ($reading->isLeaky()) {
+            return $read($reading);
+        }
+
+        $trusts = $this->trusts;
+        $resend = null;
+        $value = DroppedUnionArms::provisional(
+            static fn (): mixed => $read($reading),
+            function () use ($trusts, $leaks, &$resend): bool {
+                $resend ??= $this->trusts > $trusts && $leaks();
+
+                return ! $resend;
+            },
+        );
+
+        if ($resend !== true) {
+            return $value;
+        }
+
+        $this->trusts = $trusts;
+
+        return $read($reading->leaky());
+    }
+
+    /**
+     * Count a member read that trusts the object it reads to hold no placeholder, for readSent() to find.
+     */
+    public function trustMember(): void
+    {
+        $this->trusts++;
     }
 
     /**
@@ -434,6 +521,7 @@ final class AnalysisMemo
             'auditMark' => DroppedUnionArms::auditMark(),
             'gapMark' => DroppedUnionArms::gapMark(),
             'unreadSpreads' => UnreadSpreads::count(),
+            'trusts' => $this->trusts,
             'reentries' => $this->reentries,
             'cuts' => $this->cuts,
             'resources' => PublishedResourceRegistry::version(),
@@ -474,6 +562,7 @@ final class AnalysisMemo
         $this->entries = [];
         $this->seededEntries = [];
         $this->computations = 0;
+        $this->trusts = 0;
     }
 
     /**
@@ -583,6 +672,7 @@ final class AnalysisMemo
             $entry['audit'],
         );
         UnreadSpreads::replay($entry['unreadSpreads']);
+        $this->trusts += $entry['trusts'];
         $this->reentries += $entry['reentries'] ?? count(array_intersect_key($entry['footprint'], $this->lifted));
         foreach ($entry['cuts'] as $guard => $count) {
             $this->cuts[$guard] = ($this->cuts[$guard] ?? 0) + $count;
@@ -666,6 +756,7 @@ final class AnalysisMemo
             'gaps' => DroppedUnionArms::gapsSince($frame['gapMark']),
             'fills' => DroppedUnionArms::filledSince($frame['gapMark']),
             'unreadSpreads' => UnreadSpreads::count() - $frame['unreadSpreads'],
+            'trusts' => $this->trusts - $frame['trusts'],
             'reentries' => $cut ? $this->reentries - $frame['reentries'] : null,
             'cuts' => $this->cutsSince($frame['cuts']),
             'resources' => $frame['resources'],

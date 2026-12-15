@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures;
 
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Models\CollectingPost;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\ValueObjects\CollectedPairs;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\ValueObjects\CollectedPostHolder;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\ValueObjects\CollectedSeries;
@@ -11,8 +12,11 @@ use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\ValueObjects\CollectedSeriesFact
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\ValueObjects\CollectedSeriesHolder;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\ValueObjects\CollectedSeriesPresenter;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\ValueObjects\CollectedSeriesSource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\ValueObjects\CollectingSeries;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\ValueObjects\KeyedSeries;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
+use Illuminate\Http\Resources\MissingValue;
 use Workbench\App\Models\Post;
 
 /*
@@ -23,7 +27,7 @@ use Workbench\App\Models\Post;
 /**
  * Keeps every `when()`, `merge*()` and `whenNotNull()` value inside arrays the filter enters: nested, in a local and
  * its keys, through array functions and a union, a choice, a spread helper and a resource built of the subject; it
- * hands `$this` only to its own callers and as a callable's receiver.
+ * hands `$this` only to its own callers and as a callable's receiver, and writes only plain values two keys deep.
  *
  * @mixin Post
  */
@@ -45,6 +49,9 @@ final class PlaceholdersKeptResource extends JsonResource
         $source->setSeries(['a' => 1]);
         $inner = new CollectedSeries(['a' => 1]);
         $holder = new CollectedSeriesHolder($inner);
+        $keyed = new KeyedSeries(['a' => 2]);
+        $deep = ['s' => $keyed];
+        $deep['s']['a'] = 1;
 
         return [
             'nested' => ['inner' => ['a' => $this->when($this->title === 'x', 1), 'b' => 2]],
@@ -64,6 +71,8 @@ final class PlaceholdersKeptResource extends JsonResource
             'made' => collect($this->id > 1 ? CollectedSeries::from(['a' => 1])->all() : []),
             'model_plain' => collect($this->id > 1 ? new Post()->forceFill(['options' => ['a' => 'y']])->options : []),
             'labels' => array_map([$this, 'label'], [1, 2]),
+            'deep_plain' => collect($this->id > 1 ? $keyed->series : []),
+            'called_plain' => collect($this->id > 1 ? new CollectedSeries(['a' => call_user_func('intval', '1')])->series : []),
         ];
     }
 
@@ -466,5 +475,474 @@ final class EscapeIntoClosureResource extends JsonResource
             'later' => collect($this->id > 1 ? $later()->series : []),
             'kept' => collect($this->id > 1 ? new CollectedSeries(['a' => 1])->series : []),
         ];
+    }
+}
+
+/**
+ * Builds a series of a `when()` value and sends the series' own `collect()` of it (I1).
+ *
+ * @mixin Post
+ */
+final class EscapeIntoCollectingSeriesResource extends JsonResource
+{
+    /**
+     * @return array<string, mixed>
+     */
+    public function toArray(Request $request): array
+    {
+        $series = new CollectingSeries($this->id > 1, ['a' => $this->when($this->title === 'x', 1)]);
+
+        return ['kept' => $series->items()];
+    }
+}
+
+/**
+ * Hands a factory an array holding a `when()` value and sends the series' own `collect()` of it (I1).
+ *
+ * @mixin Post
+ */
+final class EscapeIntoMadeSeriesResource extends JsonResource
+{
+    /**
+     * @return array<string, mixed>
+     */
+    public function toArray(Request $request): array
+    {
+        $pairs = ['a' => $this->when($this->title === 'x', 1)];
+
+        return ['kept' => CollectingSeries::of($pairs)->items()];
+    }
+}
+
+/**
+ * Fills a built post with a `when()` value and sends the post's own `collect()` of it (I1).
+ *
+ * @mixin Post
+ */
+final class EscapeIntoCollectingPostResource extends JsonResource
+{
+    /**
+     * @return array<string, mixed>
+     */
+    public function toArray(Request $request): array
+    {
+        return [
+            'kept' => new CollectingPost()->forceFill(['options' => ['a' => $this->when($this->title === 'x', 'y')]])->optionList(),
+        ];
+    }
+}
+
+/**
+ * Fills its own post with a `when()` value and sends the post's own `collect()` of it, by a method and two accessors
+ * (I1).
+ *
+ * @mixin CollectingPost
+ */
+final class EscapeIntoCollectingSubjectResource extends JsonResource
+{
+    /**
+     * @return array<string, mixed>
+     */
+    public function toArray(Request $request): array
+    {
+        $this->resource->forceFill(['options' => ['a' => $this->when($this->title === 'x', 'y')]]);
+
+        return [
+            'listed' => $this->resource->optionList(),
+            'bagged' => $this->resource->option_bag,
+            'bagged_old' => $this->resource->option_bag_old,
+        ];
+    }
+}
+
+/**
+ * Fills its own post with a `when()` value and sends another resource's helper collecting it (I1).
+ *
+ * @mixin Post
+ */
+final class EscapeThroughOtherHelperResource extends JsonResource
+{
+    /**
+     * @return array<string, mixed>
+     */
+    public function toArray(Request $request): array
+    {
+        $this->resource->forceFill(['options' => ['a' => $this->when($this->title === 'x', 'y')]]);
+
+        return ['kept' => new CollectingOptionsResource($this->resource)->optionList()];
+    }
+}
+
+/**
+ * A resource making no placeholder, whose helper collects its post's options.
+ *
+ * @mixin Post
+ */
+final class CollectingOptionsResource extends JsonResource
+{
+    /**
+     * @return array<string, mixed>
+     */
+    public function toArray(Request $request): array
+    {
+        return ['id' => $this->id];
+    }
+
+    /**
+     * The options' items, none where the post holds none.
+     */
+    public function optionList()
+    {
+        return collect($this->resource->options ?? []);
+    }
+}
+
+/**
+ * Keeps its `when()` value in its array, and sends what series, posts and another resource's helper collect, each
+ * built of plain values (the I1 twins).
+ *
+ * @mixin CollectingPost
+ */
+final class CollectsThroughCalleesResource extends JsonResource
+{
+    /**
+     * @return array<string, mixed>
+     */
+    public function toArray(Request $request): array
+    {
+        $series = new CollectingSeries($this->id > 1, ['a' => 1]);
+
+        return [
+            'series' => $series->items(),
+            'made' => CollectingSeries::of(['a' => 1])->items(),
+            'built' => new CollectingPost()->forceFill(['options' => ['a' => 'y']])->optionList(),
+            'listed' => $this->resource->optionList(),
+            'bagged' => $this->resource->option_bag,
+            'bagged_old' => $this->resource->option_bag_old,
+            'other' => new CollectingOptionsResource($this->resource)->optionList(),
+            'shown' => $this->when($this->title === 'x', 1),
+        ];
+    }
+}
+
+/**
+ * Writes a `when()` value two keys deep, through an array holding a series by name (M1).
+ *
+ * @mixin Post
+ */
+final class EscapeTwoKeysDeepResource extends JsonResource
+{
+    /**
+     * @return array<string, mixed>
+     */
+    public function toArray(Request $request): array
+    {
+        $series = new KeyedSeries(['a' => 1]);
+        $rows = ['s' => $series];
+        $rows['s']['a'] = $this->when($this->title === 'x', 1);
+
+        return ['kept' => collect($this->id > 1 ? $series->series : [])];
+    }
+}
+
+/**
+ * Writes a `when()` value two keys deep, through a list holding a series (M1).
+ *
+ * @mixin Post
+ */
+final class EscapeTwoIndexesDeepResource extends JsonResource
+{
+    /**
+     * @return array<string, mixed>
+     */
+    public function toArray(Request $request): array
+    {
+        $series = new KeyedSeries(['a' => 1]);
+        $rows = [$series];
+        $rows[0]['a'] = $this->when($this->title === 'x', 1);
+
+        return ['kept' => collect($this->id > 1 ? $series->series : [])];
+    }
+}
+
+/**
+ * Writes a `when()` value two keys deep, through an array holding a post (M1).
+ *
+ * @mixin Post
+ */
+final class EscapeTwoKeysIntoPostResource extends JsonResource
+{
+    /**
+     * @return array<string, mixed>
+     */
+    public function toArray(Request $request): array
+    {
+        $post = new Post;
+        $rows = ['p' => $post];
+        $rows['p']['options'] = ['a' => $this->when($this->title === 'x', 'y')];
+
+        return ['kept' => collect($this->id > 1 ? $post->options : [])];
+    }
+}
+
+/**
+ * Makes a `when()` value through a local holding itself (M2).
+ *
+ * @mixin Post
+ */
+final class EscapeThroughSelfAliasResource extends JsonResource
+{
+    /**
+     * @return array<string, mixed>
+     */
+    public function toArray(Request $request): array
+    {
+        $self = $this;
+        $series = new CollectedSeries(['a' => $self->when($this->title === 'x', 1)]);
+
+        return ['kept' => collect($this->id > 1 ? $series->series : [])];
+    }
+}
+
+/**
+ * Makes a missing value of an anonymous class (M2).
+ *
+ * @mixin Post
+ */
+final class EscapeAnonymousMissingResource extends JsonResource
+{
+    /**
+     * @return array<string, mixed>
+     */
+    public function toArray(Request $request): array
+    {
+        $series = new CollectedSeries(['a' => $this->id > 7 ? 1 : new class extends MissingValue {}]);
+
+        return ['kept' => collect($this->id > 1 ? $series->series : [])];
+    }
+}
+
+/**
+ * Makes a `when()` value through call_user_func() (M2).
+ *
+ * @mixin Post
+ */
+final class EscapeCalledWhenResource extends JsonResource
+{
+    /**
+     * @return array<string, mixed>
+     */
+    public function toArray(Request $request): array
+    {
+        $series = new CollectedSeries(['a' => call_user_func([$this, 'when'], $this->title === 'x', 1)]);
+
+        return ['kept' => collect($this->id > 1 ? $series->series : [])];
+    }
+}
+
+/**
+ * Makes a `when()` value by a method name read at runtime (M2).
+ *
+ * @mixin Post
+ */
+final class EscapeNamedWhenResource extends JsonResource
+{
+    /**
+     * @return array<string, mixed>
+     */
+    public function toArray(Request $request): array
+    {
+        $series = new CollectedSeries(['a' => $this->{'when'}($this->title === 'x', 1)]);
+
+        return ['kept' => collect($this->id > 1 ? $series->series : [])];
+    }
+}
+
+/**
+ * Hands a copy of itself to a presenter, which reads a `when()` value its helper returns, though toArray() calls the
+ * helper too (M3).
+ *
+ * @mixin Post
+ */
+final class EscapeCloneHandedResource extends JsonResource implements CollectedSeriesSource
+{
+    /**
+     * @return array<string, mixed>
+     */
+    public function toArray(Request $request): array
+    {
+        return [
+            'pairs' => $this->seriesPairs(),
+            'presented' => collect($this->id > 1 ? new CollectedSeriesPresenter(clone $this)->series : []),
+        ];
+    }
+
+    /**
+     * The pair, its key shown only for one title.
+     *
+     * @return array{a: int}
+     */
+    public function seriesPairs(): array
+    {
+        return ['a' => $this->when($this->title === 'x', 1)];
+    }
+}
+
+/**
+ * Hands a new instance of itself to a presenter, which reads a `when()` value its helper returns, though toArray()
+ * calls the helper too (M3).
+ *
+ * @mixin Post
+ */
+final class EscapeNewSelfHandedResource extends JsonResource implements CollectedSeriesSource
+{
+    /**
+     * @return array<string, mixed>
+     */
+    public function toArray(Request $request): array
+    {
+        return [
+            'pairs' => $this->seriesPairs(),
+            'presented' => collect($this->id > 1 ? new CollectedSeriesPresenter(new self($this->resource))->series : []),
+        ];
+    }
+
+    /**
+     * The pair, its key shown only for one title.
+     *
+     * @return array{a: int}
+     */
+    public function seriesPairs(): array
+    {
+        return ['a' => $this->when($this->title === 'x', 1)];
+    }
+}
+
+/**
+ * Hands a new instance of itself, through a fluent method, to a presenter, which reads a `when()` value its helper
+ * returns, though toArray() calls the helper too (M3).
+ *
+ * @mixin Post
+ */
+final class EscapeChainedSelfHandedResource extends JsonResource implements CollectedSeriesSource
+{
+    /**
+     * @return array<string, mixed>
+     */
+    public function toArray(Request $request): array
+    {
+        return [
+            'pairs' => $this->seriesPairs(),
+            'presented' => collect($this->id > 1 ? new CollectedSeriesPresenter(new self($this->resource)->marked())->series : []),
+        ];
+    }
+
+    /**
+     * Hand back the same instance.
+     */
+    public function marked(): static
+    {
+        return $this;
+    }
+
+    /**
+     * The pair, its key shown only for one title.
+     *
+     * @return array{a: int}
+     */
+    public function seriesPairs(): array
+    {
+        return ['a' => $this->when($this->title === 'x', 1)];
+    }
+}
+
+/**
+ * Sends new instances of itself, through chains of its fluent methods, only as its own `when()` values (M3).
+ *
+ * @mixin Post
+ */
+final class SendsChainedSelvesResource extends JsonResource
+{
+    /**
+     * @return array<string, mixed>
+     */
+    public function toArray(Request $request): array
+    {
+        return [
+            'id' => $this->id,
+            'built' => $this->when($this->id > 99, fn () => new self($this->resource)->marked()->marked()),
+            'made' => $this->when($this->id > 99, fn () => self::make($this->resource)->marked()),
+        ];
+    }
+
+    /**
+     * Hand back the same instance.
+     *
+     * @return $this
+     */
+    public function marked()
+    {
+        return $this;
+    }
+}
+
+/**
+ * Hands an instance of itself make() builds to a presenter, which reads a `when()` value its helper returns, though
+ * toArray() calls the helper too (M3).
+ *
+ * @mixin Post
+ */
+final class EscapeMadeSelfHandedResource extends JsonResource implements CollectedSeriesSource
+{
+    /**
+     * @return array<string, mixed>
+     */
+    public function toArray(Request $request): array
+    {
+        return [
+            'pairs' => $this->seriesPairs(),
+            'presented' => collect($this->id > 1 ? new CollectedSeriesPresenter(self::make($this->resource))->series : []),
+        ];
+    }
+
+    /**
+     * The pair, its key shown only for one title.
+     *
+     * @return array{a: int}
+     */
+    public function seriesPairs(): array
+    {
+        return ['a' => $this->when($this->title === 'x', 1)];
+    }
+}
+
+/**
+ * Hands copies and new instances of itself to presenters, making no placeholder anywhere (the M3 twins).
+ *
+ * @mixin Post
+ */
+final class HandsPlainSelvesResource extends JsonResource implements CollectedSeriesSource
+{
+    /**
+     * @return array<string, mixed>
+     */
+    public function toArray(Request $request): array
+    {
+        return [
+            'pairs' => $this->seriesPairs(),
+            'cloned' => collect($this->id > 1 ? new CollectedSeriesPresenter(clone $this)->series : []),
+            'built' => collect($this->id > 1 ? new CollectedSeriesPresenter(new self($this->resource))->series : []),
+            'made' => collect($this->id > 1 ? new CollectedSeriesPresenter(self::make($this->resource))->series : []),
+        ];
+    }
+
+    /**
+     * The pair.
+     *
+     * @return array{a: int}
+     */
+    public function seriesPairs(): array
+    {
+        return ['a' => 1];
     }
 }

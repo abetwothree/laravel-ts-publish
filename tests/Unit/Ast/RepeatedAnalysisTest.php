@@ -130,8 +130,11 @@ test('a body is analyzed once per reading, apart', function () use ($countLookup
         $readings,
     );
 
-    expect($types)->toBe([...$once = ['Record<string, never>', 'never[]', 'Record<string, never>', 'string', 'string'], ...$once])
-        ->and($lookups['own:'.HelperCallablePropsController::class.'::meta'] ?? 0)->toBe(5);
+    // A leaky twin reads its values as its base does, under its own memo key.
+    $base = ['Record<string, never>', 'never[]', 'Record<string, never>', 'string', 'string'];
+
+    expect($types)->toBe([...$once = [...$base, ...$base], ...$once])
+        ->and($lookups['own:'.HelperCallablePropsController::class.'::meta'] ?? 0)->toBe(10);
 });
 
 test('an accessor body is analyzed once per model, attribute and import mode', function () use ($countLookups) {

@@ -54,7 +54,7 @@ trait ReadsCollectedItems
         $read = ValueResult::unsplit($engine->resolve($items));
 
         // A gap is an arm no rule typed: the items are read as without it, and it stays beside them.
-        return ValueResult::gapTransparent($read, static function (array $result) use ($items, $scope): ?array {
+        return ValueResult::gapTransparent($read, static function (array $result) use ($items, $scope, $engine): ?array {
             $type = $result['type'];
 
             if ($type === 'unknown') {
@@ -86,7 +86,7 @@ trait ReadsCollectedItems
             // Laravel's filter never enters a Collection, so beside a `[]` arm only items it leaves alone are read; a
             // null arm's read stands, as docs/known-gaps.md records.
             if ($kept !== [] && in_array('never[]', $arms, true)
-                && (($result['unnamedKeys'] ?? false) || ! SentAsRead::items($items, $scope))
+                && (($result['unnamedKeys'] ?? false) || ! SentAsRead::items($items, $scope, $engine->reading()))
             ) {
                 return null;
             }

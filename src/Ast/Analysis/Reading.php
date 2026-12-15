@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace AbeTwoThree\LaravelTsPublish\Ast\Analysis;
 
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionHandler;
+use AbeTwoThree\LaravelTsPublish\Ast\Effects\PlaceholderEscapes;
 use AbeTwoThree\LaravelTsPublish\Ast\Values\ValueResult;
 use Illuminate\Http\Resources\Json\JsonResource;
 use ReflectionClass;
@@ -12,7 +13,9 @@ use ReflectionClass;
 /**
  * How the values a body returns reach the client, which decides how they are read: as `json_encode()` sends them, with
  * or without a JsonResource's `filter()` over them, as Inertia sends a page's props and shared data, or as Inertia
- * sends them once `filter()` ran. A call's body takes its caller's reading by calledFrom().
+ * sends them once `filter()` ran. A call's body takes its caller's reading by calledFrom(), and its leaky twin where a
+ * resource letting a placeholder escape into an object sends it (AnalysisMemo::readSent()), so an object it reads may
+ * hold one.
  *
  * @phpstan-import-type ValueExpressionResult from ExpressionHandler
  *
@@ -35,18 +38,81 @@ enum Reading
     /** Inertia sends them once `filter()` ran: an API resource's `toArray()` that `resolve()` returns, and below it. */
     case InertiaFiltered;
 
+    /** Encoded, in a body a leaky resource sends. */
+    case EncodedLeaky;
+
+    /** EncodedUnfiltered, in a body a leaky resource sends. */
+    case EncodedUnfilteredLeaky;
+
+    /** EncodedFiltered, in a body a leaky resource sends. */
+    case EncodedFilteredLeaky;
+
+    /** Inertia, in a body a leaky resource sends. */
+    case InertiaLeaky;
+
+    /** InertiaFiltered, in a body a leaky resource sends. */
+    case InertiaFilteredLeaky;
+
     /**
      * The memo key suffix of a body read this way; none for the encoded reading.
      */
     public function memoKey(): string
     {
-        return match ($this) {
-            self::Encoded => '',
+        $key = match ($this->base()) {
             self::EncodedUnfiltered => '@unfiltered',
             self::EncodedFiltered => '@filtered',
             self::Inertia => '@inertia',
             self::InertiaFiltered => '@inertia@filtered',
+            default => '',
         };
+
+        return $this->isLeaky() ? $key.'@leaky' : $key;
+    }
+
+    /**
+     * This reading, however its body is sent: the values reach the client alike whichever resource sends them.
+     */
+    public function base(): self
+    {
+        return match ($this) {
+            self::EncodedLeaky => self::Encoded,
+            self::EncodedUnfilteredLeaky => self::EncodedUnfiltered,
+            self::EncodedFilteredLeaky => self::EncodedFiltered,
+            self::InertiaLeaky => self::Inertia,
+            self::InertiaFilteredLeaky => self::InertiaFiltered,
+            default => $this,
+        };
+    }
+
+    /**
+     * Whether a resource letting a `when*()`, `merge*()` or `MissingValue` placeholder escape into an object sends the
+     * body, whose reads of an object may then find one.
+     */
+    public function isLeaky(): bool
+    {
+        return $this !== $this->base();
+    }
+
+    /**
+     * This reading, in a body a leaky resource sends.
+     */
+    public function leaky(): self
+    {
+        return match ($this->base()) {
+            self::EncodedUnfiltered => self::EncodedUnfilteredLeaky,
+            self::EncodedFiltered => self::EncodedFilteredLeaky,
+            self::Inertia => self::InertiaLeaky,
+            self::InertiaFiltered => self::InertiaFilteredLeaky,
+            default => self::EncodedLeaky,
+        };
+    }
+
+    /**
+     * Another reading, leaky where this one is.
+     */
+    public function sending(self $reading): self
+    {
+        return $this->isLeaky() ? $reading->leaky() : $reading->base();
     }
 
     /**
@@ -60,9 +126,9 @@ enum Reading
             return $this;
         }
 
-        return match ($this) {
-            self::Inertia => self::InertiaFiltered,
-            self::EncodedUnfiltered => self::Encoded,
+        return match ($this->base()) {
+            self::Inertia => $this->sending(self::InertiaFiltered),
+            self::EncodedUnfiltered => $this->sending(self::Encoded),
             default => $this,
         };
     }
@@ -75,7 +141,9 @@ enum Reading
      */
     public function over(string $class): self
     {
-        return $this === self::EncodedFiltered && is_subclass_of($class, JsonResource::class) ? self::Encoded : $this;
+        return $this->base() === self::EncodedFiltered && is_subclass_of($class, JsonResource::class)
+            ? $this->sending(self::Encoded)
+            : $this;
     }
 
     /**
@@ -87,7 +155,7 @@ enum Reading
      */
     public function arrayValue(array $result): array
     {
-        return $this === self::EncodedUnfiltered ? ValueResult::heldObjectAsDecoded($result) : $result;
+        return $this->base() === self::EncodedUnfiltered ? ValueResult::heldObjectAsDecoded($result) : $result;
     }
 
     /**
@@ -95,20 +163,33 @@ enum Reading
      */
     public function encodes(): bool
     {
-        return $this === self::Encoded || $this === self::EncodedUnfiltered || $this === self::EncodedFiltered;
+        $base = $this->base();
+
+        return $base === self::Encoded || $base === self::EncodedUnfiltered || $base === self::EncodedFiltered;
     }
 
     /**
      * The reading a call's body takes from a value read in the scope: filtered where the scope's filter() reaches the
-     * value, which a body on another class cannot tell from its own subject, and unfiltered inside a kept Collection.
+     * value, which a body on another class cannot tell from its own subject, and unfiltered inside a kept Collection;
+     * leaky where this body is.
      */
     public function calledFrom(AnalysisScope $scope): self
     {
-        return match ($this) {
-            self::InertiaFiltered => $this->filterReaches($scope) ? $this : self::Inertia,
+        $called = match ($this->base()) {
+            self::InertiaFiltered => $this->filterReaches($scope) ? self::InertiaFiltered : self::Inertia,
             self::Encoded, self::EncodedFiltered => $this->filterReaches($scope) ? self::EncodedFiltered : self::Encoded,
-            default => $this,
+            default => $this->base(),
         };
+
+        return $this->sending($called);
+    }
+
+    /**
+     * Whether a leaky resource sends what the scope reads: the one sending this body, or the scope's own.
+     */
+    public function leaksFrom(AnalysisScope $scope): bool
+    {
+        return $this->isLeaky() || PlaceholderEscapes::letsEscape($scope->runtime->class->getName());
     }
 
     /**
@@ -124,10 +205,10 @@ enum Reading
      */
     public function filtersBodyOf(AnalysisScope $scope): bool
     {
-        return match ($this) {
+        return match ($this->base()) {
             self::Encoded => $scope->subjectReflection->isSubclassOf(JsonResource::class),
-            self::EncodedUnfiltered, self::Inertia => false,
             self::EncodedFiltered, self::InertiaFiltered => true,
+            default => false,
         };
     }
 }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisMemo;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\DroppedUnionArms;
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\Reading;
 use AbeTwoThree\LaravelTsPublish\Ast\Members\MethodReturnTypeResolver;
 use AbeTwoThree\LaravelTsPublish\Ast\Values\ValueResult;
 use AbeTwoThree\LaravelTsPublish\Cache\DependencyRecorder;
@@ -29,6 +30,22 @@ $counting = fn (ArrayObject $runs): Closure => function () use ($runs): int {
 
     return count($runs);
 };
+
+/**
+ * A sent body's read, answering the reading it ran under, that trusts a member under a reading not leaky where $trusts.
+ *
+ * @return Closure(Reading): string
+ */
+$sentBody = fn (AnalysisMemo $memo, bool $trusts): Closure => fn (Reading $reading): string => $memo->remember(
+    'sent'.($trusts ? '@trusts' : '').$reading->memoKey(),
+    function () use ($memo, $trusts, $reading): string {
+        if ($trusts && ! $reading->isLeaky()) {
+            $memo->trustMember();
+        }
+
+        return $reading->name;
+    },
+);
 
 test('reuses a stored answer instead of computing it again', function () use ($counting) {
     $memo = new AnalysisMemo;
@@ -659,3 +676,26 @@ test('keys a static call through a class\'s name that forwards nothing as a read
         ->and($memo->computations())->toBe($computed)
         ->and(new SevenHelperLevelResource(new Post)->resolve(request())['static_named'])->toBe('base');
 })->group('gap-mode');
+
+// Only an answer that trusted a member can differ for a leaky resource, so only that one is read again, stored or not.
+test('reads a sent body again under its leaky twin only where its answer trusted a member and its sender leaks', function () use ($sentBody) {
+    $memo = new AnalysisMemo;
+    $leaks = static fn (): bool => true;
+
+    expect($memo->readSent(Reading::Encoded, $leaks, $sentBody($memo, false)))->toBe('Encoded')
+        ->and($memo->readSent(Reading::Encoded, static fn (): bool => false, $sentBody($memo, true)))->toBe('Encoded')
+        ->and($memo->readSent(Reading::Encoded, $leaks, $sentBody($memo, true)))->toBe('EncodedLeaky')
+        ->and($memo->readSent(Reading::Encoded, $leaks, $sentBody($memo, true)))->toBe('EncodedLeaky')
+        ->and($memo->readSent(Reading::EncodedFilteredLeaky, $leaks, $sentBody($memo, true)))->toBe('EncodedFilteredLeaky');
+});
+
+// The answer read again stands alone: the one thrown away leaves no trust in the answer around it.
+test('keeps no trust from a sent answer it throws away in the answer around it', function () use ($sentBody) {
+    $memo = new AnalysisMemo;
+    $leaks = static fn (): bool => true;
+    $outer = fn (): string => $memo->remember('outer', fn (): string => $memo->readSent(Reading::Encoded, $leaks, $sentBody($memo, true)));
+    $outer();
+
+    expect($memo->readSent(Reading::Encoded, $leaks, fn (Reading $reading): string => $reading->isLeaky() ? 'read again' : $outer()))
+        ->toBe('EncodedLeaky');
+});

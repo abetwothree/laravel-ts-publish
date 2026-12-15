@@ -554,7 +554,7 @@ final class InlineArrayHandler implements ExpressionHandler
             return ['type' => 'never[]', 'optional' => false];
         }
 
-        $merges = $engine->reading() !== Reading::EncodedUnfiltered && $this->holdsMergeCall($array);
+        $merges = $engine->reading()->base() !== Reading::EncodedUnfiltered && $this->holdsMergeCall($array);
         $list = $merges ? null : new ValueResolver()->resolveListLiteral($array, $scope, $engine);
 
         if ($list !== null) {

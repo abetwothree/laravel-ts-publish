@@ -27,6 +27,7 @@ use PhpParser\Node\Expr\BinaryOp\Coalesce;
 use PhpParser\Node\Expr\BinaryOp\Plus;
 use PhpParser\Node\Expr\CallLike;
 use PhpParser\Node\Expr\ClassConstFetch;
+use PhpParser\Node\Expr\Clone_;
 use PhpParser\Node\Expr\Closure;
 use PhpParser\Node\Expr\ConstFetch;
 use PhpParser\Node\Expr\FuncCall;
@@ -75,12 +76,15 @@ use ReflectionParameter;
  */
 final class PlaceholderEscapes
 {
-    /** The methods ConditionallyLoadsAttributes makes placeholders in, alike in Laravel 11, 12 and 13, lowercased. */
+    /** The methods ConditionallyLoadsAttributes makes placeholders in, lowercased; a test pins them to the trait. */
     public const array PRODUCERS = [
         'attributes', 'merge', 'mergeunless', 'mergewhen', 'transform', 'unless', 'when', 'whenaggregated',
         'whenappended', 'whencounted', 'whenexistsloaded', 'whenhas', 'whenloaded', 'whennotnull', 'whennull',
         'whenpivotloaded', 'whenpivotloadedas',
     ];
+
+    /** The functions that read or write a local by a name no variable node spells, lowercased. */
+    public const array NAMED_LOCALS = ['compact', 'extract', 'get_defined_vars', 'func_get_args', 'func_get_arg'];
 
     /** The method whose returns Laravel's filter enters, lowercased. */
     private const string ROOT = 'toarray';
@@ -88,11 +92,8 @@ final class PlaceholderEscapes
     /** The atom no value holds. */
     private const string ESCAPE = '!';
 
-    /** The atom `$this` holds where it is handed on as a value, from which any caller may run any of its methods. */
+    /** The atom an instance of the class, `$this` or one it builds, holds where handed on, for any caller to run. */
     private const string HANDED = 'T:this';
-
-    /** The functions that read or write a local by a name no variable node spells. */
-    private const array NAMED_LOCALS = ['compact', 'extract', 'get_defined_vars', 'func_get_args', 'func_get_arg'];
 
     /** The variables PHP shares between every scope. */
     private const array SUPERGLOBALS = [
@@ -120,6 +121,13 @@ final class PlaceholderEscapes
     /** Whether a call names a `$this` method at runtime, which may be any of them. */
     private bool $dynamic = false;
 
+    /** @var array<string, true> the locals an instance of the class is written to, by their atom */
+    private array $selves = [];
+
+    /** @var list<array{string, Position, ?string}> each method a local's call runs, by the local's atom, the call's
+     * position and the lowercased name, null where read at runtime */
+    private array $localCalls = [];
+
     /**
      * Start a scan of the class `$this` and `static` are.
      *
@@ -135,6 +143,18 @@ final class PlaceholderEscapes
         return resolve(AnalysisMemo::class)->rememberFact(
             'placeholder-escapes:'.$class,
             static fn (): bool => self::scan($class),
+        );
+    }
+
+    /**
+     * Whether a class making `when*()` and `merge*()` placeholders, as a resource does, lets one escape into an object;
+     * once a run.
+     */
+    public static function letsEscape(string $class): bool
+    {
+        return resolve(AnalysisMemo::class)->rememberFact(
+            'placeholder-lets-escape:'.$class,
+            static fn (): bool => self::makesPlaceholders($class) && self::leaks($class),
         );
     }
 
@@ -302,11 +322,11 @@ final class PlaceholderEscapes
     }
 
     /**
-     * Whether a node, or any other value a node holds, is `$this`.
+     * Whether a node, or any other value a node holds, is `$this` or a copy of it, which runs the same methods.
      */
     private static function isThis(mixed $expr): bool
     {
-        return $expr instanceof Variable && $expr->name === 'this';
+        return ($expr instanceof Variable && $expr->name === 'this') || ($expr instanceof Clone_ && self::isThis($expr->expr));
     }
 
     /**
@@ -534,6 +554,7 @@ final class PlaceholderEscapes
 
         match (true) {
             $expr instanceof Variable => $this->walkVariable($expr, $position, $body, $returns, $declaring),
+            $expr instanceof Clone_ && self::isThis($expr) => $this->walkExpr($expr->expr, $position, $body, $returns, $declaring),
             $expr instanceof Array_ => $this->walkArray($expr, $position, $body, $returns, $declaring),
             $expr instanceof Ternary => $this->walkAll(
                 [[$expr->cond, $expr->if === null ? $position : $escape], [$expr->if, $position], [$expr->else, $position]],
@@ -608,10 +629,7 @@ final class PlaceholderEscapes
         }
 
         if ($name === 'this') {
-            $this->uses[self::HANDED][] = array_map(
-                static fn (string $atom): string => str_starts_with($atom, 'R:') ? 'C:'.substr($atom, 2) : $atom,
-                $position,
-            );
+            $this->landsSelf($position);
 
             return;
         }
@@ -637,10 +655,20 @@ final class PlaceholderEscapes
     {
         $items = $array->items;
 
-        if (count($items) === 2 && $items[1]->value instanceof String_
-            && (self::isThis($items[0]->value) || $items[0]->value instanceof ClassConstFetch)
-        ) {
-            $this->broken['R:'.strtolower($items[1]->value->value)] = true;
+        $method = count($items) === 2 && $items[1]->value instanceof String_ ? strtolower($items[1]->value->value) : null;
+        $receiver = $method === null ? null : $items[0]->value;
+
+        if ($receiver instanceof Variable && is_string($receiver->name) && ! self::isThis($receiver)) {
+            $this->localCalls[] = [$this->local($body, $receiver->name), [self::ESCAPE], $method];
+        }
+
+        if ($method !== null && (self::isThis($receiver) || $receiver instanceof ClassConstFetch)) {
+            $this->broken['R:'.$method] = true;
+
+            if ($this->makes && in_array($method, self::PRODUCERS, true)) {
+                $this->made[] = [self::ESCAPE];
+            }
+
             $items = [$items[1]];
         }
 
@@ -756,7 +784,8 @@ final class PlaceholderEscapes
     }
 
     /**
-     * The atom of a key write's target rooted at a local, its keys walked as escaping; null for any other target.
+     * The atom of a key write's target rooted at a local, its keys walked as escaping; none holds past the first key,
+     * which may hold an object; null for any other target.
      *
      * @param  Position  $returns
      * @param  ReflectionClass<object>  $declaring
@@ -778,7 +807,7 @@ final class PlaceholderEscapes
             $this->walkExpr($key, [self::ESCAPE], $body, $returns, $declaring);
         }
 
-        return 'K'.substr($this->local($body, $target->name), 1);
+        return count($keys) > 1 ? self::ESCAPE : 'K'.substr($this->local($body, $target->name), 1);
     }
 
     /**
@@ -855,19 +884,33 @@ final class PlaceholderEscapes
         $own = $this->ownMethod($call, $declaring);
         $produces = $own !== null && $this->makes && in_array($own, self::PRODUCERS, true);
 
-        if ($produces || $this->declaresPlaceholder($call, $declaring)) {
+        // A `$this` method named at runtime may be any producer.
+        if ($produces || $this->declaresPlaceholder($call, $declaring)
+            || ($this->makes && $this->callsByName($call, $declaring))
+        ) {
             $this->made[] = $position;
+        }
+
+        if (($call instanceof MethodCall || $call instanceof NullsafeMethodCall) && $call->var instanceof Variable
+            && is_string($call->var->name) && ! self::isThis($call->var)
+        ) {
+            $name = $call->name instanceof Identifier ? $call->name->toLowerString() : null;
+            $this->localCalls[] = [$this->local($body, $call->var->name), $position, $name];
+        }
+
+        if ($this->buildsSelf($call, $declaring)) {
+            $this->landsSelf($position);
         }
 
         if ($own !== null && ! $produces) {
             $this->calls[$own][] = $call->isFirstClassCallable() ? [self::ESCAPE] : $position;
         }
 
-        if ($this->callsByName($call)) {
+        if ($this->callsByName($call, $declaring)) {
             $this->dynamic = true;
         }
 
-        $this->walkCallee($call, $body, $returns, $declaring);
+        $this->walkCallee($call, $position, $body, $returns, $declaring);
 
         $runs = $produces || $this->runsOver($call);
         $holds = $runs || $this->buildsOf($call, $declaring);
@@ -877,12 +920,14 @@ final class PlaceholderEscapes
 
     /**
      * Walk what a call is made on: its receiver other than `$this`, a name or class read at runtime, and an anonymous
-     * class's body, all escaping; a function reading locals by name breaks every local of the body.
+     * class's body, all escaping, but an instance of the class built to run one of its methods, which lands where the
+     * call does; a function reading locals by name breaks every local of the body.
      *
+     * @param  Position  $position
      * @param  Position  $returns
      * @param  ReflectionClass<object>  $declaring
      */
-    private function walkCallee(CallLike $call, int $body, array $returns, ReflectionClass $declaring): void
+    private function walkCallee(CallLike $call, array $position, int $body, array $returns, ReflectionClass $declaring): void
     {
         $escape = [self::ESCAPE];
         $parts = match (true) {
@@ -892,12 +937,14 @@ final class PlaceholderEscapes
             $call instanceof New_ => [$call->class],
             default => [],
         };
+        $built = ($call instanceof MethodCall || $call instanceof NullsafeMethodCall) && ! self::isThis($call->var)
+            && $this->runsOnSelf($call, $declaring);
 
-        foreach ($parts as $part) {
+        foreach ($parts as $index => $part) {
             match (true) {
                 $part instanceof Class_ => $this->walkNode($part, ++$this->bodies, $escape, $declaring),
                 self::isThis($part) => null,
-                $part instanceof Expr => $this->walkExpr($part, $escape, $body, $returns, $declaring),
+                $part instanceof Expr => $this->walkExpr($part, $built && $index === 0 ? $position : $escape, $body, $returns, $declaring),
                 default => null,
             };
         }
@@ -963,7 +1010,7 @@ final class PlaceholderEscapes
     private function ownMethod(CallLike $call, ReflectionClass $declaring): ?string
     {
         $name = match (true) {
-            $call instanceof MethodCall, $call instanceof NullsafeMethodCall => self::isThis($call->var)
+            $call instanceof MethodCall, $call instanceof NullsafeMethodCall => $this->runsOnSelf($call, $declaring)
                 ? $call->name
                 : null,
             $call instanceof StaticCall => $call->class instanceof Name && $this->namesOwn($call->class, $declaring)
@@ -993,12 +1040,46 @@ final class PlaceholderEscapes
     }
 
     /**
-     * Whether a call names a `$this` method only at runtime.
+     * Whether a call names a method of the class only at runtime.
+     *
+     * @param  ReflectionClass<object>  $declaring
      */
-    private function callsByName(CallLike $call): bool
+    private function callsByName(CallLike $call, ReflectionClass $declaring): bool
     {
-        return ($call instanceof MethodCall || $call instanceof NullsafeMethodCall)
-            && self::isThis($call->var) && ! $call->name instanceof Identifier;
+        return ($call instanceof MethodCall || $call instanceof NullsafeMethodCall) && ! $call->name instanceof Identifier
+            && $this->runsOnSelf($call, $declaring);
+    }
+
+    /**
+     * Whether a method call runs on an instance of the class's code: `$this`, a copy of it, a `new` or `make()` of
+     * the class, a parent or a child, or an own method declared to return the instance it runs on.
+     *
+     * @param  ReflectionClass<object>  $declaring
+     */
+    private function runsOnSelf(CallLike $call, ReflectionClass $declaring): bool
+    {
+        if (! $call instanceof MethodCall && ! $call instanceof NullsafeMethodCall) {
+            return false;
+        }
+
+        $receiver = $call->var;
+        $collects = $receiver instanceof StaticCall && $receiver->name instanceof Identifier
+            && $receiver->name->toLowerString() === 'collection';
+
+        return self::isThis($receiver) || ($receiver instanceof CallLike && ! $collects && $this->buildsSelf($receiver, $declaring))
+            || (($receiver instanceof MethodCall || $receiver instanceof NullsafeMethodCall)
+                && $this->runsOnSelf($receiver, $declaring) && $this->returnsSelf($receiver));
+    }
+
+    /**
+     * Whether a method call on an instance of the class runs a method declared to return `static` or `$this`.
+     */
+    private function returnsSelf(MethodCall|NullsafeMethodCall $call): bool
+    {
+        $class = $this->runtime->getName();
+
+        return $call->name instanceof Identifier && method_exists($class, $call->name->toString())
+            && DeclaredClasses::returnsStatic($class, $call->name->toString());
     }
 
     /**
@@ -1009,6 +1090,13 @@ final class PlaceholderEscapes
      */
     private function declaresPlaceholder(CallLike $call, ReflectionClass $declaring): bool
     {
+        if ($call instanceof New_ && $call->class instanceof Class_) {
+            return array_any(
+                array_filter([$call->class->extends, ...$call->class->implements]),
+                fn (Name $name): bool => self::isPlaceholder($this->className($name, $declaring)),
+            );
+        }
+
         if ($call instanceof New_) {
             return $call->class instanceof Name && self::isPlaceholder($this->className($call->class, $declaring));
         }
@@ -1049,6 +1137,29 @@ final class PlaceholderEscapes
                 && self::makesResource($this->className($call->class, $declaring), $call->name->toLowerString()),
             default => false,
         };
+    }
+
+    /**
+     * Whether a call builds instances of the class's code: a `new`, `make()` or `collection()` of it, a parent or a
+     * child, Laravel's own aside, whose methods the scan skips.
+     *
+     * @param  ReflectionClass<object>  $declaring
+     */
+    private function buildsSelf(CallLike $call, ReflectionClass $declaring): bool
+    {
+        $class = match (true) {
+            $call instanceof New_ && $call->class instanceof Name => $this->className($call->class, $declaring),
+            $call instanceof StaticCall && $call->class instanceof Name && $call->name instanceof Identifier
+                && in_array($call->name->toLowerString(), ['make', 'collection'], true) => $this->className(
+                    $call->class,
+                    $declaring,
+                ),
+            default => '',
+        };
+        $runtime = $this->runtime->getName();
+
+        return class_exists($class) && ! str_starts_with($class, 'Illuminate\\')
+            && (is_a($runtime, $class, true) || is_a($class, $runtime, true));
     }
 
     /**
@@ -1127,10 +1238,63 @@ final class PlaceholderEscapes
     }
 
     /**
+     * Record an instance of the class, itself or one it builds, landing at a position: a local it lands in may call
+     * its producers, and anywhere else it is handed on, except as a method's return, which that method's calls judge.
+     *
+     * @param  Position  $position
+     */
+    private function landsSelf(array $position): void
+    {
+        foreach ($position as $atom) {
+            if (str_starts_with($atom, 'L:')) {
+                $this->selves[$atom] = true;
+            }
+        }
+
+        $this->uses[self::HANDED][] = array_map(
+            static fn (string $atom): string => str_starts_with($atom, 'R:') ? 'C:'.substr($atom, 2) : $atom,
+            $position,
+        );
+    }
+
+    /**
+     * Record each producer a local holding an instance of the class calls, through any chain of locals it is copied
+     * to, or a method it names at runtime, as a placeholder made where the call lands.
+     */
+    private function madeThroughSelves(): void
+    {
+        $selves = $this->selves;
+
+        do {
+            $count = count($selves);
+
+            foreach (array_keys($selves) as $local) {
+                foreach ($this->uses[$local] ?? [] as $position) {
+                    foreach ($position as $atom) {
+                        if (str_starts_with($atom, 'L:')) {
+                            $selves[$atom] = true;
+                        }
+                    }
+                }
+            }
+        } while (count($selves) > $count);
+
+        foreach ($this->localCalls as [$local, $position, $method]) {
+            if (isset($selves[$local]) && ($method === null || in_array($method, self::PRODUCERS, true))) {
+                $this->made[] = $position;
+            }
+        }
+    }
+
+    /**
      * Whether any placeholder the class makes lands outside the largest set of atoms that hold.
      */
     private function escapes(): bool
     {
+        if ($this->makes) {
+            $this->madeThroughSelves();
+        }
+
         $false = [];
 
         do {

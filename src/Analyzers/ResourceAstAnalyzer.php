@@ -344,7 +344,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
             context: $this->context,
             passed: $this->passed,
             readsCall: $this->readsCall,
-            reading: Reading::EncodedUnfiltered,
+            reading: $this->reading->sending(Reading::EncodedUnfiltered),
         );
         $analyzer->sharedDataShareClass = $this->sharedDataShareClass();
         $analyzer->methodsOnStack = $this->methodsOnStack;
@@ -596,7 +596,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
     protected function analyzeMergeExpression(MethodCall $call): ResourceAnalysis
     {
         // Nothing filters a response's `with()` and `additional()` keys, so each MergeValue is sent whole, as a value.
-        if ($this->reading === Reading::EncodedUnfiltered) {
+        if ($this->reading->base() === Reading::EncodedUnfiltered) {
             return new ResourceAnalysis;
         }
 

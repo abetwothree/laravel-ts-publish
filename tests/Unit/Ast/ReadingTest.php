@@ -6,6 +6,12 @@ use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\Reading;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\UserCardResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Services\CardPropsBuilder;
+use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\EscapeIntoNewResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\PlaceholdersKeptResource;
+
+beforeEach(function () {
+    require_once __DIR__.'/Fixtures/PlaceholderEscapeResources.php';
+});
 
 /** A scope over the subject, inside a map() kept as a Collection when $inCollection is set. */
 function readingScope(string $subject, bool $inCollection = false): AnalysisScope
@@ -19,7 +25,10 @@ function readingScope(string $subject, bool $inCollection = false): AnalysisScop
 // A body read for anything but Inertia keeps its key, so a resource publishing itself never splits its memo entries.
 it('spells each reading\'s memo key suffix', function () {
     expect(array_map(fn (Reading $reading): string => $reading->memoKey(), Reading::cases()))
-        ->toBe(['', '@unfiltered', '@filtered', '@inertia', '@inertia@filtered']);
+        ->toBe([
+            '', '@unfiltered', '@filtered', '@inertia', '@inertia@filtered',
+            '@leaky', '@unfiltered@leaky', '@filtered@leaky', '@inertia@leaky', '@inertia@filtered@leaky',
+        ]);
 });
 
 // resolve() runs filter() over an API resource's toArray() read whole, and over nothing a call to it returns.
@@ -81,5 +90,46 @@ it('reads a body over an API resource filtered as the encoded reading does', fun
 
 // The encoded readings send a held callable as `{}` and read with the subject's own profile; neither Inertia one does.
 it('groups the readings json_encode() sends', function () {
-    expect(array_map(fn (Reading $reading): bool => $reading->encodes(), Reading::cases()))->toBe([true, true, true, false, false]);
+    expect(array_map(fn (Reading $reading): bool => $reading->encodes(), Reading::cases()))
+        ->toBe([true, true, true, false, false, true, true, true, false, false]);
 });
+
+// A body a leaky resource sends passes the mark to every body it calls; where the mark starts, AnalysisMemo::readSent()
+// decides, asking leaksFrom() of the resource sending it only once an answer trusted a member.
+it('keeps a leaky reading through each call and marks none itself', function (Reading $reading, string $subject, Reading $called, bool $leaks) {
+    $scope = readingScope($subject);
+
+    expect($reading->calledFrom($scope))->toBe($called)
+        ->and($reading->leaksFrom($scope))->toBe($leaks);
+})->with([
+    'an encoded leaky resource value' => [Reading::Encoded, EscapeIntoNewResource::class, Reading::EncodedFiltered, true],
+    'an encoded clean resource value' => [Reading::Encoded, PlaceholdersKeptResource::class, Reading::EncodedFiltered, false],
+    'a filtered Inertia leaky resource value' => [Reading::InertiaFiltered, EscapeIntoNewResource::class, Reading::InertiaFiltered, true],
+    'a leaky service value' => [Reading::EncodedFilteredLeaky, CardPropsBuilder::class, Reading::EncodedFilteredLeaky, true],
+    'a leaky unfiltered value' => [Reading::EncodedUnfilteredLeaky, CardPropsBuilder::class, Reading::EncodedUnfilteredLeaky, true],
+    'a leaky Inertia value' => [Reading::InertiaLeaky, CardPropsBuilder::class, Reading::InertiaLeaky, true],
+    'a clean service value' => [Reading::Encoded, CardPropsBuilder::class, Reading::Encoded, false],
+]);
+
+// The mark says only who sends a body: each reading reads its values as its unmarked twin does.
+it('reads a leaky reading as its unmarked twin', function (Reading $reading) {
+    $base = $reading->base();
+    $scope = readingScope(CardPropsBuilder::class);
+
+    expect($base->isLeaky())->toBeFalse()
+        ->and($reading->isLeaky())->toBeTrue()
+        ->and($base->leaky())->toBe($reading)
+        ->and($reading->encodes())->toBe($base->encodes())
+        ->and($reading->filterReaches($scope))->toBe($base->filterReaches($scope))
+        ->and($reading->over(UserCardResource::class))->toBe($base->over(UserCardResource::class)->leaky())
+        ->and($reading->entering(new ReflectionClass(UserCardResource::class), 'toArray', false))
+        ->toBe($base->entering(new ReflectionClass(UserCardResource::class), 'toArray', false)->leaky())
+        ->and($reading->sending(Reading::EncodedUnfiltered))->toBe(Reading::EncodedUnfilteredLeaky)
+        ->and($base->sending(Reading::EncodedUnfilteredLeaky))->toBe(Reading::EncodedUnfiltered);
+})->with([
+    'encoded' => [Reading::EncodedLeaky],
+    'unfiltered encoded' => [Reading::EncodedUnfilteredLeaky],
+    'filtered encoded' => [Reading::EncodedFilteredLeaky],
+    'Inertia' => [Reading::InertiaLeaky],
+    'filtered Inertia' => [Reading::InertiaFilteredLeaky],
+]);

@@ -79,18 +79,21 @@ final class MethodReturnTypeResolver
 
         // Read before the memo opens the callee's frame, so what the arguments record belongs to the caller's.
         $passed = $site === null ? [] : $this->passedToBody($class, $methodName, $site);
-        $reading = ($site?->reading() ?? Reading::Encoded)->over($class);
         $memo = resolve(AnalysisMemo::class);
         $literals = ! $memo->readsCasesAsEnums();
 
-        return $memo->remember(
-            'method-return:'.$class.'@'.$methodName.CallSite::signature($passed).($backing === null ? '' : '@backing:'.$backing)
-                .($runtime?->memoKey($class) ?? '').$reading->memoKey(),
-            function () use ($class, $methodName, $passed, $backing, $runtime, $reading, $literals): ?array {
-                $result = $this->reflectOrReadBody($class, $methodName, $passed, $backing, $runtime, $reading, $literals);
+        return $memo->readSent(
+            ($site?->reading() ?? Reading::Encoded)->over($class),
+            static fn (): bool => $site !== null && $site->leaks(),
+            fn (Reading $reading): ?array => $memo->remember(
+                'method-return:'.$class.'@'.$methodName.CallSite::signature($passed).($backing === null ? '' : '@backing:'.$backing)
+                    .($runtime?->memoKey($class) ?? '').$reading->memoKey(),
+                function () use ($class, $methodName, $passed, $backing, $runtime, $reading, $literals): ?array {
+                    $result = $this->reflectOrReadBody($class, $methodName, $passed, $backing, $runtime, $reading, $literals);
 
-                return $result !== null && ValueResult::namesOnlyPublishedModels($result) ? $result : null;
-            },
+                    return $result !== null && ValueResult::namesOnlyPublishedModels($result) ? $result : null;
+                },
+            ),
         );
     }
 
