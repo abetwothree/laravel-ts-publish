@@ -7,6 +7,8 @@ use AbeTwoThree\LaravelTsPublish\Ast\Analysis\VariableWrites;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\AstParser;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\WalkReadsEveryResource;
 use PhpParser\Node;
+use PhpParser\Node\Expr\Variable;
+use PhpParser\NodeFinder;
 use PhpParser\PrettyPrinter\Standard;
 
 /**
@@ -169,3 +171,22 @@ test('each write the walk does not read is plain, a reference, or unseen', funct
             'unseen' => ['\\extract([])'],
         ]);
 });
+
+// A write the walk does not read counts against a read only where it may run first; a plain one never does.
+test('finds an unseen or reference write that may run before a read', function (string $body, bool $runs) {
+    $source = '<?php '.$body;
+    $stmts = resolve(AstParser::class)->parseSource($source);
+    $read = new NodeFinder()->findFirst(
+        $stmts,
+        static fn (Node $node): bool => $node instanceof Variable && $node->name === 'd'
+            && $node->getStartFilePos() > strpos($source, 'return'),
+    );
+
+    expect($read)->toBeInstanceOf(Variable::class)
+        ->and(VariableWrites::unreadWriteRunsBefore($stmts, $read, 'd', walkReadsScope()))->toBe($runs);
+})->with([
+    'extract() before the read' => ['extract([]); return $d;', true],
+    'a reference before the read' => ['$r = &$d; return $d;', true],
+    'extract() after the read' => ['if ($c) { return $d; } extract([]);', false],
+    'a plain write before the read' => ['$d = []; return $d;', false],
+]);

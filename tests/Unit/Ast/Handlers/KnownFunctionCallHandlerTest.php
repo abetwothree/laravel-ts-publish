@@ -329,16 +329,22 @@ it('leaves collect() of a resource\'s own array beside the empty array to unknow
         ->toBe('{"child":{"a":{},"b":2},"child_param":{"a":{},"b":2}}');
 });
 
-// A value object's method proves its array holds no when*() value only by declaring a type none fits.
-it('reads collect() of a held value object\'s array beside the empty array only where its declaration types it', function () {
+// A held object's array holds no when*() value only where the body building it is read, whatever its `@return` says.
+it('reads collect() of a held object\'s array beside the empty array only where a body it reads builds it', function () {
     $post = new Post;
     $post->forceFill(['id' => 7, 'title' => 'Banana']);
 
     expect(publishedResourceKeyTypes(CollectedPairsResource::class, Post::class))->toBe([
         'declared' => '{ a: number } | never[]',
         'built' => 'unknown',
+        'lied' => 'unknown',
+        'wrapped' => '{ a: number } | never[]',
+        'wrapped_when' => 'unknown',
+        'presented' => 'unknown',
+        'bag' => 'unknown',
     ])->and(json_encode(new CollectedPairsResource($post)->resolve(Request::create('/'))))
-        ->toBe('{"declared":{"a":1},"built":{"a":{},"b":2}}');
+        ->toBe('{"declared":{"a":1},"built":{"a":{},"b":2},"lied":{"a":{},"b":2},"wrapped":{"a":1},'
+            .'"wrapped_when":{"a":{}},"presented":{"a":{},"b":2},"bag":{"a":{},"b":2}}');
 });
 
 it('keeps the element type through array_values()', function () {

@@ -6,7 +6,10 @@ namespace AbeTwoThree\LaravelTsPublish\Tests\Fixtures\ValueObjects;
 
 use Illuminate\Http\Resources\MissingValue;
 
-/** A value object whose arrays a resource collects: one its declaration types, one holding a MissingValue. */
+/**
+ * A value object whose arrays a resource collects: one its body builds of fixed values, one holding a MissingValue
+ * its declaration leaves open or contradicts, and one passing on what its caller hands it.
+ */
 final class CollectedPairs
 {
     /**
@@ -27,5 +30,26 @@ final class CollectedPairs
     public function built(): array
     {
         return ['a' => new MissingValue, 'b' => 2];
+    }
+
+    /**
+     * The pair with a key left missing, under a declaration that says otherwise.
+     *
+     * @return array{a: int, b: int}
+     */
+    public function lied(): array
+    {
+        return ['a' => new MissingValue, 'b' => 2];
+    }
+
+    /**
+     * The array its caller passes, under the declaration of what callers should pass.
+     *
+     * @param  array<string, mixed>  $pair
+     * @return array{a: int}
+     */
+    public function wrap(array $pair): array
+    {
+        return $pair;
     }
 }

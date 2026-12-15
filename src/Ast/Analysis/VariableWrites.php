@@ -261,6 +261,22 @@ final class VariableWrites
     }
 
     /**
+     * Whether a write no scan records, such as a call the engine cannot name passing the local, or one through a
+     * reference to it, such as an `&` array item, may run before a read of the local.
+     *
+     * @param  array<Node\Stmt>  $body  the body holding the read
+     */
+    public static function unreadWriteRunsBefore(array $body, Variable $read, string $var, AnalysisScope $scope): bool
+    {
+        $unread = self::unreadWrites($body, $var, $scope);
+
+        return array_any(
+            [...$unread['unseen'], ...$unread['references']],
+            static fn (Node $write): bool => StatementBlocks::mayRunBefore($body, $write, $read),
+        );
+    }
+
+    /**
      * Each place a body may write a local that the walk does not read, sorted into plain, reference and unseen writes.
      * The walk reads only the statement forms walkReadsEvery() allows.
      *

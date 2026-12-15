@@ -1394,6 +1394,14 @@ for the second literal, `{ a?: number } | never[]`. The filter never enters a `C
 `MissingValue` in place, which `json_encode()` writes as `{}`: Laravel sends `{"a":{}}`. With `[]` for the second
 literal the key publishes `unknown`. Keep conditional values out of a literal you collect.
 
+### A `collect()` beside `[]` publishes `unknown` for items it cannot trace to what builds them
+
+The filter never enters a `Collection`, so `collect($c ? $value : [])` keeps a typed arm only where every value it
+collects is traced to its source. Its value publishes `unknown` where that source is a method whose body is not read (an
+interface or abstract method, or a local it returns; its `@return` alone does not count), a function other than PHP's
+own and `collect()`, such as `data_get()` or a `cache()` read under an inline `@var`, an object other than a model or a
+collection, or a property with no type or `@var`.
+
 ### An untyped property's default ignores writes the scan cannot see
 
 An untyped property publishes its default's type joined with each value its class, an ancestor, a trait or the published
