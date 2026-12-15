@@ -1397,10 +1397,22 @@ literal the key publishes `unknown`. Keep conditional values out of a literal yo
 ### A `collect()` beside `[]` publishes `unknown` for items it cannot trace to what builds them
 
 The filter never enters a `Collection`, so `collect($c ? $value : [])` keeps a typed arm only where every value it
-collects is traced to its source. Its value publishes `unknown` where that source is a method whose body is not read (an
-interface or abstract method, or a local it returns; its `@return` alone does not count), a function other than PHP's
-own and `collect()`, such as `data_get()` or a `cache()` read under an inline `@var`, an object other than a model or a
-collection, or a property with no type or `@var`.
+collects is traced to its source. Its value publishes `unknown` where that source is:
+
+- a method whose body is not read: an interface or abstract method, or one a subclass may override, neither final nor
+  private, off a receiver other than a model or a `new` of its class; its `@return` alone does not count;
+- a method returning a local, though its body is read;
+- a function other than PHP's own and `collect()`, such as `data_get()` or a `cache()` read under an inline `@var`;
+- an object other than a model or a collection;
+- a property with no type or `@var`, or one declared by a class making `when*()` values.
+
+### A `collect()` beside `[]` trusts a declared property and a model's methods to hold no `MissingValue`
+
+`collect($c ? $holder->pair : [])` publishes the type a plain class declares for `$pair`, and over a model, the type its
+accessor or method builds, which a subclass model may override. A `MissingValue` either holds reaches the client as
+`{}`, since the filter never enters a `Collection`: one a class constructs into an `@var array<string, int>` property,
+one a subclass making `when*()` values writes there, or one a model's accessor, method or override returns. Keep
+missing values out of what a declaration types closed.
 
 ### An untyped property's default ignores writes the scan cannot see
 

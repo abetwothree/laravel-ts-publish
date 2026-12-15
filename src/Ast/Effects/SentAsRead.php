@@ -50,6 +50,7 @@ use PhpParser\Node\Expr\Instanceof_;
 use PhpParser\Node\Expr\Isset_;
 use PhpParser\Node\Expr\Match_;
 use PhpParser\Node\Expr\MethodCall;
+use PhpParser\Node\Expr\New_;
 use PhpParser\Node\Expr\NullsafeMethodCall;
 use PhpParser\Node\Expr\NullsafePropertyFetch;
 use PhpParser\Node\Expr\PropertyFetch;
@@ -463,7 +464,7 @@ final readonly class SentAsRead
     /**
      * Whether a method's body, run on one class, returns only values that send what their reads type, each read in the
      * callee's scope with its parameters judged by what the call passes them; false for a body it cannot read: an
-     * abstract or interface method's, a generator's, one past BODY_DEPTH, or one already followed.
+     * abstract or interface method's, one a subclass may override, a generator's, one past BODY_DEPTH, or one followed.
      *
      * @param  class-string  $class
      * @param  array<string, true>  $followed
@@ -488,6 +489,10 @@ final readonly class SentAsRead
 
         $reflection = new ReflectionMethod($class, $method);
         $arguments = CallArguments::for($call, $reflection);
+
+        if (! self::runsAsWritten($call, $class, $reflection)) {
+            return false;
+        }
 
         if ($reflection->isGenerator() || $arguments->hasUnpack()) {
             return false;
@@ -520,6 +525,24 @@ final readonly class SentAsRead
     }
 
     /**
+     * Whether a call runs the body its receiver's class holds, or one making no placeholder: the class or the method is
+     * final, the method is private, the receiver is a `new` of the class itself, or a model, whose overrides make none.
+     *
+     * @param  class-string  $class
+     */
+    private static function runsAsWritten(
+        MethodCall|NullsafeMethodCall $call,
+        string $class,
+        ReflectionMethod $method,
+    ): bool {
+        $created = $call->var instanceof New_ && $call->var->class instanceof Name
+            && $call->var->class->toLowerString() !== 'static';
+
+        return $created || $method->isFinal() || $method->isPrivate() || is_a($class, Model::class, true)
+            || new ReflectionClass($class)->isFinal();
+    }
+
+    /**
      * Whether a body may hold a parameter's value other than the one its call passes: it writes it, by name, through a
      * reference or by a write no scan sees, or the parameter takes it by reference or gathers several.
      *
@@ -537,8 +560,7 @@ final readonly class SentAsRead
 
     /**
      * Whether a property read sends what its read types: a model, or a collection or value whose read names no object
-     * (namesNoObject()), off a receiver declaring the property's type where it declares the property, so no write a
-     * `when*()` value fills stands behind the read.
+     * (namesNoObject()), off a receiver whose declaration of the property bounds what it holds (declaresOpen()).
      */
     private static function fetchSends(PropertyFetch|NullsafePropertyFetch $fetch, AnalysisScope $scope): bool
     {
@@ -560,7 +582,7 @@ final readonly class SentAsRead
         $collected = static fn (string $class): bool => is_a($class, Collection::class, true);
 
         if ($name === null || $held === null || ($values !== null && ! array_all($values, $collected))
-            || array_any($held->classes, static fn (string $class): bool => self::declaresUntyped($class, $name))
+            || array_any($held->classes, static fn (string $class): bool => self::declaresOpen($class, $name))
         ) {
             return false;
         }
@@ -571,14 +593,19 @@ final readonly class SentAsRead
     }
 
     /**
-     * Whether a class declares a property with no native type and no `@var`, whose writes alone say what it holds.
+     * Whether a class declares a property its declaration does not bound: one with no native type and no `@var`, whose
+     * writes alone say what it holds, or any in a class making the `when*()` values a write may store in it.
      *
      * @param  class-string  $class
      */
-    private static function declaresUntyped(string $class, string $name): bool
+    private static function declaresOpen(string $class, string $name): bool
     {
         if (! property_exists($class, $name)) {
             return false;
+        }
+
+        if (self::makesPlaceholders($class)) {
+            return true;
         }
 
         $property = new ReflectionProperty($class, $name);
@@ -626,8 +653,16 @@ final readonly class SentAsRead
      */
     private static function mayHoldPlaceholders(string $class): bool
     {
-        return in_array(ConditionallyLoadsAttributes::class, class_uses_recursive($class), true)
+        return self::makesPlaceholders($class)
             || (is_a($class, Arrayable::class, true) && ! is_a($class, Model::class, true));
+    }
+
+    /**
+     * Whether a class uses the trait making `when*()` and `merge*()` placeholders, as every resource does.
+     */
+    private static function makesPlaceholders(string $class): bool
+    {
+        return in_array(ConditionallyLoadsAttributes::class, class_uses_recursive($class), true);
     }
 
     /**

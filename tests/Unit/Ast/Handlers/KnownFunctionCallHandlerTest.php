@@ -15,6 +15,7 @@ use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ArrayFilterShapes
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ArrayKeysSourcesResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ArrayMapSourcesResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CollectedChildResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CollectedOverridesResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CollectedPairsResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CollectedParameterResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CollectedParametersResource;
@@ -345,6 +346,23 @@ it('reads collect() of a held object\'s array beside the empty array only where 
     ])->and(json_encode(new CollectedPairsResource($post)->resolve(Request::create('/'))))
         ->toBe('{"declared":{"a":1},"built":{"a":{},"b":2},"lied":{"a":{},"b":2},"wrapped":{"a":1},'
             .'"wrapped_when":{"a":{}},"presented":{"a":{},"b":2},"bag":{"a":{},"b":2}}');
+});
+
+// A subclass may override an open receiver's method, and a class making when*() values may store one in a typed
+// property, so neither vouches for the array it holds; a final method or an exact `new` receiver does.
+it('reads collect() of a held object\'s array beside the empty array only from a body no subclass overrides', function () {
+    $post = new Post;
+    $post->forceFill(['id' => 7, 'title' => 'Banana']);
+
+    expect(publishedResourceKeyTypes(CollectedOverridesResource::class, Post::class))->toBe([
+        'overridden' => 'unknown',
+        'defaulted' => 'unknown',
+        'held' => 'unknown',
+        'fixed' => '{ a: number } | never[]',
+        'created' => '{ a: number; b: number } | never[]',
+    ])->and(json_encode(new CollectedOverridesResource($post)->resolve(Request::create('/'))))
+        ->toBe('{"overridden":{"a":{},"b":2},"defaulted":{"a":{},"b":2},"held":{"a":{},"b":2},"fixed":{"a":1},'
+            .'"created":{"a":1,"b":2}}');
 });
 
 it('keeps the element type through array_values()', function () {
