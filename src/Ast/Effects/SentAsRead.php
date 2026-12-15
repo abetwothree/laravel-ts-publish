@@ -54,6 +54,7 @@ use PhpParser\Node\Expr\New_;
 use PhpParser\Node\Expr\NullsafeMethodCall;
 use PhpParser\Node\Expr\NullsafePropertyFetch;
 use PhpParser\Node\Expr\PropertyFetch;
+use PhpParser\Node\Expr\StaticCall;
 use PhpParser\Node\Expr\Ternary;
 use PhpParser\Node\Expr\UnaryMinus;
 use PhpParser\Node\Expr\UnaryPlus;
@@ -263,7 +264,7 @@ final readonly class SentAsRead
         }
 
         if ($expr instanceof PropertyFetch || $expr instanceof NullsafePropertyFetch) {
-            return self::fetchSends($expr, $scope);
+            return self::fetchSends($expr, $scope, $atCall, $followed, $passed);
         }
 
         $parts = self::parts($expr);
@@ -412,8 +413,9 @@ final readonly class SentAsRead
 
     /**
      * Whether a method call's result, on a receiver other than `$this`, sends what its read types: each class the
-     * receiver resolves to returns a scalar natively, or makes no placeholder and runs a method Model declares over a
-     * receiver and arguments that send so, or a body whose every return sends so (bodySends()).
+     * receiver resolves to returns a scalar natively, or makes no placeholder, holds none it was built from
+     * (builtUnsent()), and runs a method Model declares over a receiver and arguments that send so, or a body whose
+     * every return sends so (bodySends()).
      *
      * @param  array<string, true>  $followed
      * @param  Passed|null  $passed
@@ -439,7 +441,9 @@ final readonly class SentAsRead
             return true;
         }
 
-        if (array_any($classes, self::mayHoldPlaceholders(...))) {
+        if (array_any($classes, self::mayHoldPlaceholders(...))
+            || self::builtUnsent($call->var, $scope, $atCall, $followed, $passed)
+        ) {
             return false;
         }
 
@@ -464,7 +468,8 @@ final readonly class SentAsRead
     /**
      * Whether a method's body, run on one class, returns only values that send what their reads type, each read in the
      * callee's scope with its parameters judged by what the call passes them; false for a body it cannot read: an
-     * abstract or interface method's, one a subclass may override, a generator's, one past BODY_DEPTH, or one followed.
+     * abstract or interface method's, one a subclass other than a model's may override (runsAsWritten()), a
+     * generator's, one past BODY_DEPTH, or one followed.
      *
      * @param  class-string  $class
      * @param  array<string, true>  $followed
@@ -560,10 +565,19 @@ final readonly class SentAsRead
 
     /**
      * Whether a property read sends what its read types: a model, or a collection or value whose read names no object
-     * (namesNoObject()), off a receiver whose declaration of the property bounds what it holds (declaresOpen()).
+     * (namesNoObject()), off a receiver whose declaration of the property bounds what it holds (declaresOpen()) and
+     * that holds no placeholder it was built from (builtUnsent()).
+     *
+     * @param  array<string, true>  $followed
+     * @param  Passed|null  $passed
      */
-    private static function fetchSends(PropertyFetch|NullsafePropertyFetch $fetch, AnalysisScope $scope): bool
-    {
+    private static function fetchSends(
+        PropertyFetch|NullsafePropertyFetch $fetch,
+        AnalysisScope $scope,
+        bool $atCall,
+        array $followed,
+        ?array $passed,
+    ): bool {
         $resolver = resolve(ReceiverClassResolver::class);
         $values = $resolver->resolve($fetch, $scope)?->classes;
         $isModel = static fn (string $class): bool => is_a($class, Model::class, true);
@@ -574,6 +588,11 @@ final readonly class SentAsRead
 
         $name = $fetch->name instanceof Identifier ? $fetch->name->toString() : null;
         $onThis = $fetch->var instanceof Variable && $fetch->var->name === 'this';
+
+        if (! $onThis && self::builtUnsent($fetch->var, $scope, $atCall, $followed, $passed)) {
+            return false;
+        }
+
         $held = match (true) {
             $name === null => null,
             $onThis => ReceiverType::of($scope->runtime->class->getName()),
@@ -590,6 +609,83 @@ final readonly class SentAsRead
         $read = ReceiverMemberReader::value($held, $name, $scope);
 
         return $read !== null && self::namesNoObject($read);
+    }
+
+    /**
+     * Whether a receiver may hold a placeholder it was built from, which its declarations do not type: a `new` or a
+     * static call passed a value that does not send what its read types, a `$this` helper whose body is not read, or
+     * a local, parameter, member or item holding one.
+     *
+     * @param  array<string, true>  $followed
+     * @param  Passed|null  $passed
+     */
+    private static function builtUnsent(
+        Expr $receiver,
+        AnalysisScope $scope,
+        bool $atCall,
+        array $followed,
+        ?array $passed,
+    ): bool {
+        $built = static fn (Expr $part): bool => self::builtUnsent($part, $scope, $atCall, $followed, $passed);
+        $unsent = static fn (Expr $argument): bool => ! self::sends($argument, $scope, $atCall, $followed, $passed);
+        $onThis = static fn (Expr $var): bool => $var instanceof Variable && $var->name === 'this';
+        $builds = $receiver instanceof New_ || $receiver instanceof StaticCall;
+        $arguments = $builds ? self::argumentsOf($receiver, []) : null;
+
+        return match (true) {
+            $receiver instanceof Variable => self::heldUnsent($receiver, $scope, $atCall, $followed, $passed),
+            $builds => array_any($arguments ?? [], $unsent),
+            $receiver instanceof MethodCall, $receiver instanceof NullsafeMethodCall => $onThis($receiver->var)
+                || $built($receiver->var),
+            $receiver instanceof PropertyFetch, $receiver instanceof NullsafePropertyFetch => ! $onThis($receiver->var)
+                && $built($receiver->var),
+            default => array_any(self::parts($receiver) ?? [], $built),
+        };
+    }
+
+    /**
+     * Whether a variable may hold a placeholder an object was built from: in a callee's body, any but a parameter
+     * whose call passed a value that sends what its read types; else a parameter its call judged otherwise, or a local
+     * a write it sees built so (builtUnsent()).
+     *
+     * @param  array<string, true>  $followed
+     * @param  Passed|null  $passed
+     */
+    private static function heldUnsent(
+        Variable $held,
+        AnalysisScope $scope,
+        bool $atCall,
+        array $followed,
+        ?array $passed,
+    ): bool {
+        $name = $held->name;
+
+        if (! is_string($name)) {
+            return true;
+        }
+
+        if ($name === 'this') {
+            return false;
+        }
+
+        if ($passed !== null) {
+            return ! isset($passed[$name]) || ! $passed[$name]();
+        }
+
+        if (isset($followed[$name])) {
+            return false;
+        }
+
+        if (array_key_exists($name, $scope->argumentSends) && ! $scope->argumentSends[$name]) {
+            return true;
+        }
+
+        $followed[$name] = true;
+
+        return array_any(
+            $scope->writesSeenBy($held) ?? [],
+            static fn (Expr $write): bool => self::builtUnsent($write, $scope, $atCall, $followed, $passed),
+        );
     }
 
     /**

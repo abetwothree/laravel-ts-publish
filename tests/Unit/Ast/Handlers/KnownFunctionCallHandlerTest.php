@@ -14,6 +14,7 @@ use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Events\ArrayMapKeysEvent;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ArrayFilterShapesResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ArrayKeysSourcesResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ArrayMapSourcesResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CollectedBuiltResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CollectedChildResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CollectedOverridesResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CollectedPairsResource;
@@ -212,6 +213,8 @@ it('reads collect() of a keyed array or the empty one as array_values() reads it
     'a keyed local or null' => ['$keyed ?? []', 'string[]', '{ x: string } | never[]'],
     'a Record or null' => ['$this->options ?? []', 'string[]', 'Record<string, string> | never[]'],
     'a keyed literal or the empty one' => ['$c ? ["x" => "a"] : []', 'string[]', '{ x: string } | never[]'],
+    'the empty array or a keyed literal' => ['$c ? [] : ["x" => "a"]', 'string[]', '{ x: string } | never[]'],
+    'a keyed local or the empty one by ?:' => ['$keyed ?: []', 'string[]', '{ x: string } | never[]'],
     'two element types' => ['$mixed ?? []', '(string | number)[]', '{ x: string; y: number } | never[]'],
     'a parameter passed a keyed literal or null' => ['$passed ?? []', 'string[]', '{ x: string } | never[]'],
     'a parameter declared a Record or null' => ['$declared ?? []', 'string[]', 'Record<string, string> | never[]'],
@@ -363,6 +366,26 @@ it('reads collect() of a held object\'s array beside the empty array only from a
     ])->and(json_encode(new CollectedOverridesResource($post)->resolve(Request::create('/'))))
         ->toBe('{"overridden":{"a":{},"b":2},"defaulted":{"a":{},"b":2},"held":{"a":{},"b":2},"fixed":{"a":1},'
             .'"created":{"a":1,"b":2}}');
+});
+
+// An object the resource builds holds what its builder passed, so a `when()` value it was handed breaks the type its
+// declaration gives a property, or a body returning it; one built of plain values keeps it.
+it('reads collect() of a built object\'s array beside the empty array only where what built it sends as read', function () {
+    $post = new Post;
+    $post->forceFill(['id' => 7, 'title' => 'Banana']);
+
+    expect(publishedResourceKeyTypes(CollectedBuiltResource::class, Post::class))->toBe([
+        'built' => 'unknown',
+        'held' => 'unknown',
+        'returned' => 'unknown',
+        'coalesced' => 'unknown',
+        'helped' => 'unknown',
+        'passed' => 'unknown',
+        'plain' => '{ a: number } | never[]',
+        'plain_returned' => '{ a: number } | never[]',
+    ])->and(json_encode(new CollectedBuiltResource($post)->resolve(Request::create('/'))))
+        ->toBe('{"built":{"a":{}},"held":{"a":{}},"returned":{"a":{}},"coalesced":{"a":{}},"helped":{"a":{}},'
+            .'"passed":{"a":{}},"plain":{"a":1},"plain_returned":{"a":1}}');
 });
 
 it('keeps the element type through array_values()', function () {
