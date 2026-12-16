@@ -705,6 +705,86 @@ final class EscapeThroughSelfAliasResource extends JsonResource
 }
 
 /**
+ * Makes a `when()` value through a local its own method declared `static` hands back (N1).
+ *
+ * @mixin Post
+ */
+final class EscapeThroughFluentLocalResource extends JsonResource
+{
+    /**
+     * @return array<string, mixed>
+     */
+    public function toArray(Request $request): array
+    {
+        $copy = $this->marked();
+        $series = new CollectedSeries(['a' => $copy->when($this->title === 'x', 1)]);
+
+        return ['kept' => collect($this->id > 1 ? $series->series : [])];
+    }
+
+    /**
+     * Hand back the same instance.
+     */
+    public function marked(): static
+    {
+        return $this;
+    }
+}
+
+/**
+ * Makes a `when()` value through a local its own untyped method hands back (N1).
+ *
+ * @mixin Post
+ */
+final class EscapeThroughUntypedLocalResource extends JsonResource
+{
+    /**
+     * @return array<string, mixed>
+     */
+    public function toArray(Request $request): array
+    {
+        $copy = $this->selfish();
+        $series = new CollectedSeries(['a' => $copy->when($this->title === 'x', 1)]);
+
+        return ['kept' => collect($this->id > 1 ? $series->series : [])];
+    }
+
+    /**
+     * Hand back the same instance, no return type declared.
+     */
+    public function selfish()
+    {
+        return $this;
+    }
+}
+
+/**
+ * Makes a `when()` value on what its own untyped method hands back (N1).
+ *
+ * @mixin Post
+ */
+final class EscapeThroughUntypedChainResource extends JsonResource
+{
+    /**
+     * @return array<string, mixed>
+     */
+    public function toArray(Request $request): array
+    {
+        $series = new CollectedSeries(['a' => $this->selfish()->when($this->title === 'x', 1)]);
+
+        return ['kept' => collect($this->id > 1 ? $series->series : [])];
+    }
+
+    /**
+     * Hand back the same instance, no return type declared.
+     */
+    public function selfish()
+    {
+        return $this;
+    }
+}
+
+/**
  * Makes a missing value of an anonymous class (M2).
  *
  * @mixin Post
@@ -843,6 +923,68 @@ final class EscapeChainedSelfHandedResource extends JsonResource implements Coll
     public function marked(): static
     {
         return $this;
+    }
+
+    /**
+     * The pair, its key shown only for one title.
+     *
+     * @return array{a: int}
+     */
+    public function seriesPairs(): array
+    {
+        return ['a' => $this->when($this->title === 'x', 1)];
+    }
+}
+
+/**
+ * Hands an instance of itself, built by `new (static::class)`, to a presenter, which reads a `when()` value its helper
+ * returns, though toArray() calls the helper too (N1).
+ *
+ * @mixin Post
+ */
+class EscapeNewStaticHandedResource extends JsonResource implements CollectedSeriesSource
+{
+    /**
+     * @return array<string, mixed>
+     */
+    public function toArray(Request $request): array
+    {
+        return [
+            'pairs' => $this->seriesPairs(),
+            'presented' => collect($this->id > 1 ? new CollectedSeriesPresenter(new (static::class)($this->resource))->series : []),
+        ];
+    }
+
+    /**
+     * The pair, its key shown only for one title.
+     *
+     * @return array{a: int}
+     */
+    public function seriesPairs(): array
+    {
+        return ['a' => $this->when($this->title === 'x', 1)];
+    }
+}
+
+/**
+ * Hands an instance of itself, built by `new` of a class name in a local, to a presenter, which reads a `when()` value
+ * its helper returns, though toArray() calls the helper too (N1).
+ *
+ * @mixin Post
+ */
+class EscapeNewVariableHandedResource extends JsonResource implements CollectedSeriesSource
+{
+    /**
+     * @return array<string, mixed>
+     */
+    public function toArray(Request $request): array
+    {
+        $class = static::class;
+
+        return [
+            'pairs' => $this->seriesPairs(),
+            'presented' => collect($this->id > 1 ? new CollectedSeriesPresenter(new $class($this->resource))->series : []),
+        ];
     }
 
     /**

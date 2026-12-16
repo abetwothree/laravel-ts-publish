@@ -128,6 +128,13 @@ final class PlaceholderEscapes
      * position and the lowercased name, null where read at runtime */
     private array $localCalls = [];
 
+    /** @var array<string, true> the own methods a return of which holds an instance of the class, lowercased */
+    private array $selfReturns = [];
+
+    /** @var list<array{string, Position, ?string}> each method a call runs on an own method's result, by that method,
+     * the call's position and the lowercased name, null where read at runtime */
+    private array $chainCalls = [];
+
     /**
      * Start a scan of the class `$this` and `static` are.
      *
@@ -898,8 +905,19 @@ final class PlaceholderEscapes
             $this->localCalls[] = [$this->local($body, $call->var->name), $position, $name];
         }
 
-        if ($this->buildsSelf($call, $declaring)) {
+        // A class named at runtime may be this one.
+        if ($this->buildsSelf($call, $declaring) || ($call instanceof New_ && $call->class instanceof Expr)) {
             $this->landsSelf($position);
+        }
+
+        if (($call instanceof MethodCall || $call instanceof NullsafeMethodCall) && $call->var instanceof CallLike
+            && ! $this->runsOnSelf($call, $declaring)
+        ) {
+            $receiver = $this->ownMethod($call->var, $declaring);
+
+            if ($receiver !== null) {
+                $this->chainCalls[] = [$receiver, $position, $call->name instanceof Identifier ? $call->name->toLowerString() : null];
+            }
         }
 
         if ($own !== null && ! $produces) {
@@ -1238,8 +1256,9 @@ final class PlaceholderEscapes
     }
 
     /**
-     * Record an instance of the class, itself or one it builds, landing at a position: a local it lands in may call
-     * its producers, and anywhere else it is handed on, except as a method's return, which that method's calls judge.
+     * Record an instance of the class, itself or one it builds, landing at a position: a local it lands in, or one a
+     * method returning it lands in, may call its producers; anywhere else it is handed on, except as a method's return,
+     * which that method's calls judge.
      *
      * @param  Position  $position
      */
@@ -1248,6 +1267,10 @@ final class PlaceholderEscapes
         foreach ($position as $atom) {
             if (str_starts_with($atom, 'L:')) {
                 $this->selves[$atom] = true;
+            }
+
+            if (str_starts_with($atom, 'R:')) {
+                $this->selfReturns[substr($atom, 2)] = true;
             }
         }
 
@@ -1258,12 +1281,44 @@ final class PlaceholderEscapes
     }
 
     /**
-     * Record each producer a local holding an instance of the class calls, through any chain of locals it is copied
-     * to, or a method it names at runtime, as a placeholder made where the call lands.
+     * Record each producer, or method named at runtime, called on an instance of the class as a placeholder made where
+     * the call lands: one a local holds, or any local it is copied to, or one an own method returns, through any chain
+     * of such methods.
      */
     private function madeThroughSelves(): void
     {
         $selves = $this->selves;
+        $returning = $this->selfReturns;
+
+        do {
+            $count = count($returning);
+
+            foreach ($this->calls as $method => $positions) {
+                foreach (isset($returning[$method]) ? $positions : [] as $position) {
+                    foreach ($position as $atom) {
+                        if (str_starts_with($atom, 'R:')) {
+                            $returning[substr($atom, 2)] = true;
+                        }
+                    }
+                }
+            }
+        } while (count($returning) > $count);
+
+        foreach (array_keys($returning) as $method) {
+            foreach ($this->calls[$method] ?? [] as $position) {
+                foreach ($position as $atom) {
+                    if (str_starts_with($atom, 'L:')) {
+                        $selves[$atom] = true;
+                    }
+                }
+            }
+        }
+
+        foreach ($this->chainCalls as [$method, $position, $name]) {
+            if (isset($returning[$method]) && ($name === null || in_array($name, self::PRODUCERS, true))) {
+                $this->made[] = $position;
+            }
+        }
 
         do {
             $count = count($selves);

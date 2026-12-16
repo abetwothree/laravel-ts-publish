@@ -617,10 +617,9 @@ final readonly class SentAsRead
     }
 
     /**
-     * Whether a member read holds no placeholder a resource lets escape into an object, neither the one whose code the
-     * read is in nor one sending the body (Reading::leaksFrom()), and reads through no object of another resource that
-     * does: a placeholder another class makes is left to its declarations. A read it trusts is counted, so a body
-     * sending it is read again for a leaky resource (AnalysisMemo::readSent()).
+     * Whether a member read holds no placeholder a resource lets escape into an object, neither one sending its body
+     * nor another whose object it reads; another class's own placeholder is left to its declarations. A trusted read
+     * is counted, so AnalysisMemo::readSent() reads the body again for a leaky sender.
      */
     private static function heldClean(Expr $read, AnalysisScope $scope, Reading $reading): bool
     {

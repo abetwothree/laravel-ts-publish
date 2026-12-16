@@ -25,12 +25,17 @@ use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\EscapeIntoSubjectResour
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\EscapeMadeSelfHandedResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\EscapeNamedWhenResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\EscapeNewSelfHandedResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\EscapeNewStaticHandedResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\EscapeNewVariableHandedResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\EscapeThisHandedResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\EscapeThroughAliasResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\EscapeThroughFluentLocalResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\EscapeThroughOtherHelperResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\EscapeThroughPresenterResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\EscapeThroughSelfAliasResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\EscapeThroughSharedModelResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\EscapeThroughUntypedChainResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\EscapeThroughUntypedLocalResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\EscapeTwoIndexesDeepResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\EscapeTwoKeysDeepResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\EscapeTwoKeysIntoPostResource;
@@ -196,6 +201,21 @@ it('leaves every collected member read to unknown in a resource letting a when()
         ['kept' => 'unknown'],
         '{"kept":{"a":{}}}',
     ],
+    'a when() called through a local an own `static` method hands back (N1)' => [
+        EscapeThroughFluentLocalResource::class,
+        ['kept' => 'unknown'],
+        '{"kept":{"a":{}}}',
+    ],
+    'a when() called through a local an own untyped method hands back (N1)' => [
+        EscapeThroughUntypedLocalResource::class,
+        ['kept' => 'unknown'],
+        '{"kept":{"a":{}}}',
+    ],
+    'a when() called on what an own untyped method hands back (N1)' => [
+        EscapeThroughUntypedChainResource::class,
+        ['kept' => 'unknown'],
+        '{"kept":{"a":{}}}',
+    ],
     'an anonymous missing value (M2)' => [
         EscapeAnonymousMissingResource::class,
         ['kept' => 'unknown'],
@@ -218,6 +238,16 @@ it('leaves every collected member read to unknown in a resource letting a when()
     ],
     'a new instance of the resource handed to a presenter (M3)' => [
         EscapeNewSelfHandedResource::class,
+        ['presented' => 'unknown'],
+        '{"pairs":[],"presented":{"a":{}}}',
+    ],
+    'an instance new (static::class) builds handed to a presenter (N1)' => [
+        EscapeNewStaticHandedResource::class,
+        ['presented' => 'unknown'],
+        '{"pairs":[],"presented":{"a":{}}}',
+    ],
+    'an instance new of a class name in a local builds handed to a presenter (N1)' => [
+        EscapeNewVariableHandedResource::class,
         ['presented' => 'unknown'],
         '{"pairs":[],"presented":{"a":{}}}',
     ],

@@ -11,11 +11,9 @@ use Illuminate\Http\Resources\Json\JsonResource;
 use ReflectionClass;
 
 /**
- * How the values a body returns reach the client, which decides how they are read: as `json_encode()` sends them, with
- * or without a JsonResource's `filter()` over them, as Inertia sends a page's props and shared data, or as Inertia
- * sends them once `filter()` ran. A call's body takes its caller's reading by calledFrom(), and its leaky twin where a
- * resource letting a placeholder escape into an object sends it (AnalysisMemo::readSent()), so an object it reads may
- * hold one.
+ * How a body's values reach the client, which decides how they are read: as `json_encode()` sends them, with or
+ * without a JsonResource's `filter()`, or as Inertia does, before or after it. A leaky twin marks a body a resource
+ * sends after letting a placeholder escape into an object, since any object the body reads may hold one.
  *
  * @phpstan-import-type ValueExpressionResult from ExpressionHandler
  *

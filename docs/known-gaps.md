@@ -1418,11 +1418,16 @@ collects is traced to its source. Its value publishes `unknown` where that sourc
 accessor or method builds, which a subclass model may override. A `MissingValue` either holds reaches the client as
 `{}`, since the filter never enters a `Collection`: one a class constructs into an `@var array<string, int>` property,
 one a subclass making `when*()` values writes there, or one a model's accessor, method or override returns. Only the
-resource's own code is scanned for such a value: a `MissingValue` another class, such as a service or a value object,
-builds into an object the resource reads is trusted the same way, and so is one another resource writes into a model
-this one reads, such as a subject a resource sent earlier in the same response changed. A macro's body, and a
-placeholder made through `$this` held in a property, are trusted too. Keep missing values out of what a declaration
-types closed.
+resource's own code is scanned for such a value, so these are trusted the same way:
+
+- one another class, such as a service or a value object, builds into an object the resource reads;
+- one another resource writes into a model this one reads, such as a subject a resource sent earlier in the same
+  response changed;
+- one a macro's body makes;
+- one made through `$this` held in a property;
+- one made by an instance of the resource the container builds, such as `app(static::class)`, handed to another class.
+
+Keep missing values out of what a declaration types closed.
 
 ### An untyped property's default ignores writes the scan cannot see
 
