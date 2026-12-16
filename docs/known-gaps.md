@@ -1425,7 +1425,7 @@ resource's own code is scanned for such a value, so these are trusted the same w
   response changed;
 - one a macro's body makes;
 - one made through `$this` held in a property;
-- one made by an instance of the resource the container builds, such as `app(static::class)`, handed to another class.
+- one made by an instance of the resource the container builds, such as `app(static::class)`.
 
 Keep missing values out of what a declaration types closed.
 
