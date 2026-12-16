@@ -4,13 +4,13 @@ declare(strict_types=1);
 
 namespace Workbench\App\Models;
 
-use AbeTwoThree\LaravelTsPublish\Attributes\TsDefaultResource;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
-use Workbench\App\Http\Resources\SharedModelResource;
+use Workbench\App\Models\Concerns\HasSharedModelResource;
 
-#[TsDefaultResource(SharedModelResource::class)]
 class SerializedPost extends Post
 {
+    use HasSharedModelResource;
+
     protected $table = 'posts';
 
     protected $hidden = ['content'];

@@ -6,7 +6,7 @@ namespace AbeTwoThree\LaravelTsPublish\Attributes;
 
 use Attribute;
 
-/** Declares a shared fallback serializer for a model and its descendants. */
+/** Declares a shared fallback serializer on a model or reusable model trait. */
 #[Attribute(Attribute::TARGET_CLASS)]
 class TsDefaultResource
 {

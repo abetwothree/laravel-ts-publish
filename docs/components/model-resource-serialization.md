@@ -1,7 +1,11 @@
 # Model resource serialization
 
 Applications can keep one default serializer while publishing a separate `{Model}Resource` payload for each model.
-Put `#[TsDefaultResource(DefaultModelResource::class)]` on a model or its base class. This is publishing metadata:
+Put `#[TsDefaultResource(DefaultModelResource::class)]` on a model, its base class, or its fallback-resource trait.
+Trait declarations are discovered through nested traits and model inheritance, so adding the runtime trait is enough.
+Explicit model declarations (nearest class first) override trait defaults. Otherwise, the nearest model's trait
+defaults win; conflicting trait defaults require an explicit model declaration rather than depending on trait order.
+This is publishing metadata:
 the application still owns runtime resource selection and serialization.
 
 The resource collector includes opted-in models from the configured model collector, subject to resource filters

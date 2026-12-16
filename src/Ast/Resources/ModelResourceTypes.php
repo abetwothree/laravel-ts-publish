@@ -29,29 +29,25 @@ final class ModelResourceTypes
             }
 
             DependencyRecorder::recordClass($model);
-            $reflection = new ReflectionClass($model);
+            $declaration = self::declaration(new ReflectionClass($model));
 
-            do {
-                $attributes = $reflection->getAttributes(TsDefaultResource::class);
+            if ($declaration === null) {
+                return null;
+            }
 
-                if ($attributes !== []) {
-                    $resource = $attributes[0]->newInstance()->resource;
+            $resource = $declaration->resource;
 
-                    if (! is_a($resource, JsonResource::class, true)) {
-                        throw new InvalidArgumentException("The default resource for {$model} must extend JsonResource.");
-                    }
+            if (! is_a($resource, JsonResource::class, true)) {
+                throw new InvalidArgumentException("The default resource for {$model} must extend JsonResource.");
+            }
 
-                    if (is_a($resource, ResourceCollection::class, true) || JsonApiResources::is($resource)) {
-                        throw new InvalidArgumentException("The default resource for {$model} must be an ordinary model resource.");
-                    }
+            if (is_a($resource, ResourceCollection::class, true) || JsonApiResources::is($resource)) {
+                throw new InvalidArgumentException("The default resource for {$model} must be an ordinary model resource.");
+            }
 
-                    DependencyRecorder::recordClass($resource);
+            DependencyRecorder::recordClass($resource);
 
-                    return $resource;
-                }
-            } while ($reflection = $reflection->getParentClass());
-
-            return null;
+            return $resource;
         });
     }
 
@@ -83,5 +79,66 @@ final class ModelResourceTypes
         return self::serializer($fqcn) !== null && $name === class_basename($fqcn).'Resource'
             ? self::identity($fqcn)
             : $fqcn;
+    }
+
+    /**
+     * Prefer explicit class declarations over trait defaults, nearest model first.
+     *
+     * @template T of object
+     *
+     * @param  ReflectionClass<T>  $model
+     */
+    private static function declaration(ReflectionClass $model): ?TsDefaultResource
+    {
+        $hierarchy = [];
+
+        do {
+            $hierarchy[] = $model;
+            $attributes = $model->getAttributes(TsDefaultResource::class);
+
+            if ($attributes !== []) {
+                return $attributes[0]->newInstance();
+            }
+        } while ($model = $model->getParentClass());
+
+        foreach ($hierarchy as $owner) {
+            $defaults = self::traitDefaults($owner);
+            $resources = array_unique(array_map(static fn (TsDefaultResource $default): string => $default->resource, $defaults));
+
+            if (count($resources) > 1) {
+                throw new InvalidArgumentException("Conflicting default resources for {$owner->getName()}: ".implode(', ', $resources).'. Declare TsDefaultResource on the model.');
+            }
+
+            if ($defaults !== []) {
+                return $defaults[0];
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Read composed traits without overriding a trait's own declaration.
+     *
+     * @template T of object
+     *
+     * @param  ReflectionClass<T>  $owner
+     * @return list<TsDefaultResource>
+     */
+    private static function traitDefaults(ReflectionClass $owner): array
+    {
+        $defaults = [];
+
+        foreach ($owner->getTraits() as $trait) {
+            $attributes = $trait->getAttributes(TsDefaultResource::class);
+
+            if ($attributes !== []) {
+                $defaults[] = $attributes[0]->newInstance();
+            } else {
+                array_push($defaults, ...self::traitDefaults($trait));
+            }
+        }
+
+        return $defaults;
     }
 }

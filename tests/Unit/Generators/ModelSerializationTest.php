@@ -14,13 +14,19 @@ use AbeTwoThree\LaravelTsPublish\EnumResource;
 use AbeTwoThree\LaravelTsPublish\Generators\ResourceGenerator;
 use AbeTwoThree\LaravelTsPublish\Runners\Runner;
 use AbeTwoThree\LaravelTsPublish\Runners\RunnerForSource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\NamedPostResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Models\Concerns\HasNestedSharedModelResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Models\Concerns\HasProjectionModelResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Models\ExplicitDefaultSerializedPost;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Models\ExplicitSerializedPost;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Models\NamedPost;
 use Illuminate\Http\Request;
 use Workbench\App\Enums\Visibility;
 use Workbench\App\Http\Resources\ModelAttributesResource;
 use Workbench\App\Http\Resources\PostResource;
 use Workbench\App\Http\Resources\Projections\SerializedPostProjection;
 use Workbench\App\Http\Resources\SharedModelResource;
+use Workbench\App\Models\Concerns\HasSharedModelResource;
 use Workbench\App\Models\Post;
 use Workbench\App\Models\SerializedChildPost;
 use Workbench\App\Models\SerializedPost;
@@ -247,7 +253,7 @@ test('records model and serializer dependencies after discovery has memoized the
         DependencyRecorder::stop();
     }
 
-    foreach ([SerializedPost::class, SerializedChildPost::class, SharedModelResource::class, ModelAttributesResource::class] as $class) {
+    foreach ([SerializedPost::class, SerializedChildPost::class, HasSharedModelResource::class, SharedModelResource::class, ModelAttributesResource::class] as $class) {
         expect($paths)->toContain(new ReflectionClass($class)->getFileName());
     }
 });
@@ -266,4 +272,84 @@ test('supports except for loaded relationships and required all relationship con
         ->and($all->properties[0]['optional'])->toBeFalse()
         ->and(array_column($both->properties, 'name'))->toBe(['author'])
         ->and($empty->properties)->toBe([]);
+});
+
+test('finds defaults through nested and repeated trait composition', function () {
+    $model = new class extends Post
+    {
+        use HasNestedSharedModelResource;
+        use HasSharedModelResource;
+    };
+
+    ModelResourceTypes::serializer($model::class);
+    DependencyRecorder::start();
+
+    try {
+        $serializer = ModelResourceTypes::serializer($model::class);
+        $paths = DependencyRecorder::paths();
+    } finally {
+        DependencyRecorder::stop();
+    }
+
+    expect($serializer)->toBe(SharedModelResource::class)
+        ->and($paths)->toContain(
+            new ReflectionClass(HasNestedSharedModelResource::class)->getFileName(),
+            new ReflectionClass(HasSharedModelResource::class)->getFileName(),
+        );
+});
+
+test('an explicit model declaration overrides trait defaults and is inherited by children', function () {
+    $child = new class extends ExplicitDefaultSerializedPost
+    {
+        use HasSharedModelResource;
+    };
+    $generator = new ResourceGenerator(ExplicitDefaultSerializedPost::class);
+
+    expect(ModelResourceTypes::serializer($child::class))->toBe(ModelAttributesResource::class)
+        ->and($generator->content)->toContain('export interface ExplicitDefaultSerializedPostResource', 'title: string;')
+        ->not->toContain('meta:');
+});
+
+test('a trait declaration overrides the defaults of traits it composes', function () {
+    $model = new class extends Post
+    {
+        use HasProjectionModelResource;
+    };
+
+    expect(ModelResourceTypes::serializer($model::class))->toBe(ModelAttributesResource::class);
+});
+
+test('the nearest model trait overrides inherited trait defaults', function () {
+    $model = new class extends SerializedPost
+    {
+        use HasProjectionModelResource;
+    };
+
+    expect(ModelResourceTypes::serializer($model::class))->toBe(ModelAttributesResource::class);
+});
+
+test('rejects conflicting trait defaults rather than choosing by trait order', function () {
+    $model = new class extends Post
+    {
+        use HasProjectionModelResource;
+        use HasSharedModelResource;
+    };
+
+    expect(fn () => ModelResourceTypes::serializer($model::class))
+        ->toThrow(InvalidArgumentException::class, 'Conflicting default resources');
+});
+
+test('also publishes a real resource subclass from its concrete generic and inherited serializer', function () {
+    $generator = new ResourceGenerator(NamedPostResource::class);
+
+    expect($generator->content)->toContain('export interface NamedPostResource', 'id: number;', 'title: string;', 'content: string;')
+        ->and($generator->transformer->modelClass)->toBe(Post::class);
+});
+
+test('a conventional resource replaces the trait fallback at the same payload identity', function () {
+    $resolver = resolve(ModelSerialization::class);
+
+    expect(ModelResourceTypes::identity(NamedPost::class))->toBe(NamedPostResource::class)
+        ->and($resolver->usesDefaultResource(NamedPost::class))->toBeFalse()
+        ->and($resolver->resourceForModel(NamedPost::class))->toBe(NamedPostResource::class);
 });
