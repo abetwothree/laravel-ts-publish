@@ -10,6 +10,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Resources\ResourceResponseType;
 use AbeTwoThree\LaravelTsPublish\Cache\DependencyRecorder;
 use AbeTwoThree\LaravelTsPublish\Cache\PublishedResourceRegistry;
 use AbeTwoThree\LaravelTsPublish\Collectors\ResourcesCollector;
+use AbeTwoThree\LaravelTsPublish\Concerns\SerializesModelAttributes;
 use AbeTwoThree\LaravelTsPublish\EnumResource;
 use AbeTwoThree\LaravelTsPublish\Generators\ResourceGenerator;
 use AbeTwoThree\LaravelTsPublish\Runners\Runner;
@@ -311,7 +312,7 @@ test('records model and serializer dependencies after discovery has memoized the
         DependencyRecorder::stop();
     }
 
-    foreach ([SerializedPost::class, SerializedChildPost::class, HasSharedModelResource::class, SharedModelResource::class, ModelAttributesResource::class] as $class) {
+    foreach ([SerializedPost::class, SerializedChildPost::class, HasSharedModelResource::class, SharedModelResource::class, ModelAttributesResource::class, SerializesModelAttributes::class] as $class) {
         expect($paths)->toContain(new ReflectionClass($class)->getFileName());
     }
 });

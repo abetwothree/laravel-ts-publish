@@ -4,22 +4,21 @@ declare(strict_types=1);
 
 namespace Workbench\App\Http\Resources;
 
-use AbeTwoThree\LaravelTsPublish\Attributes\TsModelAttributes;
 use AbeTwoThree\LaravelTsPublish\Attributes\TsModelRelationships;
 use AbeTwoThree\LaravelTsPublish\Attributes\TsResource;
-use AbeTwoThree\LaravelTsPublish\EnumResource;
+use AbeTwoThree\LaravelTsPublish\Concerns\SerializesModelAttributes;
 use AbeTwoThree\LaravelTsPublish\ModelAttributeResolver;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Illuminate\Support\Str;
-use InvalidArgumentException;
-use UnitEnum;
 use Workbench\App\Models\Post;
 
 #[TsResource(model: Post::class)]
 class ModelAttributesResource extends JsonResource
 {
+    use SerializesModelAttributes;
+
     public function toArray(Request $request): array
     {
         return [
@@ -119,48 +118,6 @@ class ModelAttributesResource extends JsonResource
     public function emptyRelationships(Request $request): array
     {
         return $this->relationships($request, only: []);
-    }
-
-    #[TsModelAttributes(only: 'only', except: 'except', append: 'append')]
-    protected function resourceAttributes(?array $only = null, array $except = [], array $append = []): array
-    {
-        if ($only !== null && ($except !== [] || $append !== [])) {
-            throw new InvalidArgumentException('only cannot be combined with append or except.');
-        }
-
-        $model = clone $this->resource;
-
-        foreach ($only ?? $append as $name) {
-            if ($model->hasGetMutator($name) || $model->hasAttributeGetMutator($name)) {
-                $model->append($name);
-            }
-        }
-
-        if ($only !== null) {
-            $names = $model->getVisible() === [] ? $only : array_intersect($only, $model->getVisible());
-
-            if ($names === []) {
-                return [];
-            }
-
-            $model->setVisible($names);
-        }
-
-        $attributes = $model->makeHidden($except)->attributesToArray();
-
-        foreach ($attributes as $name => $value) {
-            if ($value instanceof UnitEnum) {
-                $attributes[$name] = new EnumResource($value);
-            }
-        }
-
-        foreach ($model->getCasts() as $name => $cast) {
-            if (array_key_exists($name, $attributes) && enum_exists($cast) && $model->$name instanceof UnitEnum) {
-                $attributes[$name] = new EnumResource($model->$name);
-            }
-        }
-
-        return array_diff_key($attributes, array_flip($except));
     }
 
     #[TsModelRelationships(only: 'only', except: 'except')]

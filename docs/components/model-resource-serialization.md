@@ -16,7 +16,15 @@ Payloads live under the corresponding `Http/Resources` namespace, separate from 
 enum-resolved `{Model}Resource` variants. A model outside a `Models` namespace uses a `Resources` child namespace.
 The shared serializer must be an ordinary `JsonResource`, not a collection or JSON:API resource.
 
-## Helper contracts
+## Runtime attribute serialization
+
+Use `AbeTwoThree\LaravelTsPublish\Concerns\SerializesModelAttributes` on an ordinary Laravel `JsonResource` to get
+`resourceAttributes()` and its publishing contract together. No application-side attribute annotation is needed.
+The concern owns selection, visibility, resource-local appends, scalar enum wrapping, and model validation.
+Override `reservedResourceAttributes(): array` to reserve names for application-owned resource metadata.
+Metadata generation, resource selection, relationship traversal, authorization, and redaction remain application-owned.
+
+## Custom helper contracts
 
 Annotate the application's existing helper implementations:
 
@@ -38,6 +46,7 @@ Dynamic selections publish possible keys as optional; dynamic appends leave exis
 Eloquent attribute serialization instead of enum objects.
 
 The attributes describe behavior; they do not add runtime helpers, load relationships, or change Eloquent visibility.
+Applications using the package concern do not need to reimplement or annotate its attribute helper.
 An all-relationships helper must itself guarantee its selected relationships are serialized.
 Existing resource fields, metadata, casts and contextual overrides continue through normal resource analysis.
 
