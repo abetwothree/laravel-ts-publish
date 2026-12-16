@@ -14,6 +14,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Enums\EnumNames;
 use AbeTwoThree\LaravelTsPublish\Ast\Enums\EnumWrapImports;
 use AbeTwoThree\LaravelTsPublish\Ast\Resources\JsonApiResources;
 use AbeTwoThree\LaravelTsPublish\Ast\Resources\ModelClassResolver;
+use AbeTwoThree\LaravelTsPublish\Ast\Resources\ModelResourceTypes;
 use AbeTwoThree\LaravelTsPublish\Ast\Values\ClassIdentity;
 use AbeTwoThree\LaravelTsPublish\Ast\Variants\VariantUnions;
 use AbeTwoThree\LaravelTsPublish\Attributes\TsExtends;
@@ -40,6 +41,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Str;
+use InvalidArgumentException;
 use Override;
 use ReflectionClass;
 
@@ -53,7 +55,7 @@ use ReflectionClass;
  * @phpstan-import-type Slots from TokenSlots
  * @phpstan-import-type ClauseEntry from ParsesTsExtends
  *
- * @extends CoreTransformer<JsonResource>
+ * @extends CoreTransformer<JsonResource|Model>
  */
 class ResourceTransformer extends CoreTransformer
 {
@@ -240,6 +242,12 @@ class ResourceTransformer extends CoreTransformer
         return Str::kebab($this->resourceName);
     }
 
+    #[Override]
+    public function globalNamespace(): string
+    {
+        return TsNaming::globalNamespace(ModelResourceTypes::importedIdentity($this->findable, $this->resourceName));
+    }
+
     /**
      * The composed classes whose module this resource's file imports, read from its custom imports.
      *
@@ -287,7 +295,7 @@ class ResourceTransformer extends CoreTransformer
                 $ns = TsNaming::globalNamespace($fqcn);
                 $map[$alias] = $ns.'.'.$this->enumFqcnMap[$fqcn];
             } elseif (isset($this->resourceFqcnMap[$fqcn])) {
-                $ns = TsNaming::globalNamespace($fqcn);
+                $ns = TsNaming::globalNamespace(ModelResourceTypes::importedIdentity($fqcn, $this->resourceFqcnMap[$fqcn]));
                 $map[$alias] = $ns.'.'.$this->resourceFqcnMap[$fqcn];
             } elseif (isset($this->modelFqcnMap[$fqcn])) {
                 $ns = TsNaming::globalNamespace($fqcn);
@@ -311,9 +319,16 @@ class ResourceTransformer extends CoreTransformer
 
     protected function initReflection(): self
     {
-        $this->reflectionResource = new ReflectionClass($this->findable);
+        $serializer = ModelResourceTypes::serializer($this->findable);
+        if ($serializer !== null) {
+            $this->reflectionResource = new ReflectionClass($serializer);
+        } elseif (is_a($this->findable, JsonResource::class, true)) {
+            $this->reflectionResource = new ReflectionClass($this->findable);
+        } else {
+            throw new InvalidArgumentException("{$this->findable} must be a resource or declare a default resource.");
+        }
         $this->filePath = $this->resolveRelativePath((string) $this->reflectionResource->getFileName());
-        $this->namespacePath = TsNaming::namespaceToPath($this->findable);
+        $this->namespacePath = TsNaming::namespaceToPath($serializer === null ? $this->findable : ModelResourceTypes::identity($this->findable));
 
         $tsResourceAttrs = $this->reflectionResource->getAttributes(TsResource::class);
 
@@ -327,6 +342,10 @@ class ResourceTransformer extends CoreTransformer
         } else {
             $this->resourceName = $this->reflectionResource->getShortName();
             $this->description = JsEmitter::parseDocBlockDescription($this->reflectionResource->getDocComment());
+        }
+
+        if ($serializer !== null) {
+            $this->resourceName = TsNaming::resourceTypeName($this->findable);
         }
 
         return $this;
@@ -413,7 +432,9 @@ class ResourceTransformer extends CoreTransformer
      */
     protected function resolveModelClass(): self
     {
-        $this->modelClass = resolve(ModelClassResolver::class)->resolve($this->reflectionResource);
+        $this->modelClass = is_a($this->findable, Model::class, true)
+            ? $this->findable
+            : resolve(ModelClassResolver::class)->resolve($this->reflectionResource);
 
         return $this;
     }

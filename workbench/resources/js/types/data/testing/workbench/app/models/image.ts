@@ -4,7 +4,7 @@ import { Size, Status } from '../enums';
 import type { MenuSettingsType } from '@js/types/settings';
 import type { User as CrmUser } from '../../crm/models';
 import type { SizeType, StatusType } from '../enums';
-import type { Post, Product, User as WorkbenchUser } from '.';
+import type { Post, Product, SerializedChildPost, SerializedPost, User as WorkbenchUser } from '.';
 
 /** @see Workbench\App\Models\Image */
 export interface Image
@@ -68,7 +68,7 @@ export interface ImageRelations
 {
     // Relations
     /** Polymorphic parent (Product, Post, User, etc.) */
-    imageable: Post | Product | WorkbenchUser | CrmUser;
+    imageable: Post | Product | SerializedChildPost | SerializedPost | WorkbenchUser | CrmUser;
     reviewable: CrmUser | WorkbenchUser | null;
     // Counts
     imageable_count: number;

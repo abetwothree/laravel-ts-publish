@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace AbeTwoThree\LaravelTsPublish\Transformers\Concerns;
 
 use AbeTwoThree\LaravelTsPublish\Ast\Enums\EnumNames;
+use AbeTwoThree\LaravelTsPublish\Ast\Resources\ModelResourceTypes;
 use AbeTwoThree\LaravelTsPublish\Facades\TsNaming;
 use AbeTwoThree\LaravelTsPublish\Facades\TsTypeString;
 use AbeTwoThree\LaravelTsPublish\Support\ImportNameRegistry;
@@ -103,7 +104,8 @@ trait ResolvesImportConflicts
 
         foreach ($fqcnMaps as $fqcnMap) {
             foreach ($fqcnMap as $fqcn => $typeName) {
-                $map[$this->localImportName($fqcn, $typeName)] = TsNaming::globalNamespace($fqcn).'.'.$typeName;
+                $identity = ModelResourceTypes::importedIdentity($fqcn, $typeName);
+                $map[$this->localImportName($fqcn, $typeName)] = TsNaming::globalNamespace($identity).'.'.$typeName;
 
                 foreach ($this->siblingImportNames[$fqcn] ?? [] as $name => $local) {
                     $map[$local] = TsNaming::globalNamespace($fqcn).'.'.$name;

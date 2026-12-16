@@ -7,12 +7,13 @@ namespace AbeTwoThree\LaravelTsPublish\Generators;
 use AbeTwoThree\LaravelTsPublish\Generators\Concerns\RehydratesFromCache;
 use AbeTwoThree\LaravelTsPublish\Transformers\ResourceTransformer;
 use AbeTwoThree\LaravelTsPublish\Writers\ResourceWriter;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Illuminate\Support\Facades\Config;
 use Override;
 
 /**
- * @extends CoreGenerator<JsonResource>
+ * @extends CoreGenerator<JsonResource|Model>
  */
 class ResourceGenerator extends CoreGenerator
 {

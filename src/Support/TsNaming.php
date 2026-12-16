@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace AbeTwoThree\LaravelTsPublish\Support;
 
+use AbeTwoThree\LaravelTsPublish\Ast\Resources\ModelResourceTypes;
 use AbeTwoThree\LaravelTsPublish\Attributes\TsEnum;
 use AbeTwoThree\LaravelTsPublish\Attributes\TsResource;
 use AbeTwoThree\LaravelTsPublish\Facades\JsEmitter;
@@ -72,6 +73,10 @@ class TsNaming
         }
 
         $name = class_basename($fqcn);
+
+        if (ModelResourceTypes::serializer($fqcn) !== null) {
+            return $this->resourceTypeNames[$fqcn] = $name.'Resource';
+        }
 
         if (class_exists($fqcn)) {
             $attributes = (new ReflectionClass($fqcn))->getAttributes(TsResource::class);

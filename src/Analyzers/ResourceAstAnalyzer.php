@@ -51,6 +51,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Parsing\ParentCallChain;
 use AbeTwoThree\LaravelTsPublish\Ast\Receivers\ReceiverClassResolver;
 use AbeTwoThree\LaravelTsPublish\Ast\Receivers\ReceiverMethodReturnResolver;
 use AbeTwoThree\LaravelTsPublish\Ast\Resources\JsonApiResources;
+use AbeTwoThree\LaravelTsPublish\Ast\Resources\ModelSerialization;
 use AbeTwoThree\LaravelTsPublish\Ast\Resources\ResourceCollectionBody;
 use AbeTwoThree\LaravelTsPublish\Ast\Resources\ResourceCollections;
 use AbeTwoThree\LaravelTsPublish\Ast\Values\InlineObjectResult;
@@ -801,6 +802,15 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
         }
 
         $method = $class->getMethod($methodName);
+
+        $serialization = resolve(ModelSerialization::class)->analyze($method, $call, $this->scope);
+
+        if ($serialization !== null) {
+            $analysis = new ResourceAnalysis;
+            $analysis->merge($serialization);
+
+            return $analysis;
+        }
 
         if ($this->scope->readsSpreadMethod($method)) {
             return null;

@@ -272,6 +272,8 @@ Key capabilities include:
 
 For every supported `toArray()` pattern and the attribute reference, see the [API Resources documentation](https://tolki.abe.dev/ts/api-resources.html).
 
+Shared serializers can publish distinct model payloads without empty resource classes. Opt-in helper contracts support `only` and `except` projections for attributes and relationships; see [model resource serialization](docs/components/model-resource-serialization.md).
+
 ## Routes
 
 Every routed controller action gets a helper that builds its URL, binds its parameters, adds query strings, and spoofs form methods. The helpers follow [Laravel Wayfinder](https://github.com/laravel/wayfinder)'s conventions, and their logic lives once in `defineRoute()` from [`@tolki/ts`](https://tolki.abe.dev/ts/). A controller's generated file holds one call per action:

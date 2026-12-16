@@ -1,5 +1,5 @@
 import type { User as CrmUser } from '../../../crm/models';
-import type { Post, Product, User as WorkbenchUser } from '../../models';
+import type { Post, Product, SerializedChildPost, SerializedPost, User as WorkbenchUser } from '../../models';
 
 /**
  * A whenLoaded() closure whose variadic parameter collects a morphTo. The list holds whichever target loaded, never
@@ -12,5 +12,5 @@ import type { Post, Product, User as WorkbenchUser } from '../../models';
 export interface ImageSubjectsResource
 {
     subjects?: (CrmUser | WorkbenchUser)[] | null;
-    owners?: (Post | Product | WorkbenchUser | CrmUser)[];
+    owners?: (Post | Product | SerializedChildPost | SerializedPost | WorkbenchUser | CrmUser)[];
 }

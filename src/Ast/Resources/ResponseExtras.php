@@ -64,9 +64,11 @@ final readonly class ResponseExtras
         // The prop's type depends on this class's with(), which no file the page records holds.
         DependencyRecorder::recordClass($resource);
 
-        $reflection = self::reflect($resource);
+        $serializer = ModelResourceTypes::serializer($resource);
+        $class = $serializer ?? $resource;
+        $reflection = self::reflect($class);
 
-        if (new ReflectionMethod($resource, 'with')->getDeclaringClass()->getName() === JsonResource::class) {
+        if (new ReflectionMethod($class, 'with')->getDeclaringClass()->getName() === JsonResource::class) {
             if (! resolve(SubjectPropertyTypeResolver::class)->holdsDefault($reflection, 'with')) {
                 return new self(null, null, false);
             }
@@ -76,7 +78,12 @@ final readonly class ResponseExtras
             }
         }
 
-        return self::ofAnalysis(resolve(AstEngine::class)->analyzeMethod($resource, 'with', reading: Reading::EncodedUnfiltered));
+        return self::ofAnalysis(resolve(AstEngine::class)->analyzeMethod(
+            $class,
+            'with',
+            modelClass: ModelResourceTypes::model($resource),
+            reading: Reading::EncodedUnfiltered,
+        ));
     }
 
     /**
