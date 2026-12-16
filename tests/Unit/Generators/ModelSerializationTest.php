@@ -15,6 +15,7 @@ use AbeTwoThree\LaravelTsPublish\Generators\ResourceGenerator;
 use AbeTwoThree\LaravelTsPublish\Runners\Runner;
 use AbeTwoThree\LaravelTsPublish\Runners\RunnerForSource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\NamedPostResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Models\ComputedSerializedPost;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Models\Concerns\HasNestedSharedModelResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Models\Concerns\HasProjectionModelResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Models\ExplicitDefaultSerializedPost;
@@ -215,16 +216,73 @@ test('source publishing refreshes a model payload and all payloads of a shared s
         ->toContain('shared-model-resource', 'serialized-post-resource', 'serialized-child-post-resource');
 });
 
-test('supports except and combined only and except attribute selections', function () {
+test('supports except attribute selections', function () {
     $engine = resolve(AstEngine::class);
     $except = $engine->analyze(ModelAttributesResource::class, 'exceptAttributes', Post::class);
-    $both = $engine->analyze(ModelAttributesResource::class, 'onlyAndExceptAttributes', Post::class);
 
     expect(array_column($except->properties, 'name'))->toContain('id', 'title', 'status')
         ->not->toContain('content', 'visibility')
-        ->and(array_column($both->properties, 'name'))->toBe(['id'])
         ->and(array_merge(...array_values($except->valueImports)))->not->toContain('Visibility');
 });
+
+test('publishes selected and appended computed attributes with enum objects', function () {
+    $engine = resolve(AstEngine::class);
+    $appended = $engine->analyze(ModelAttributesResource::class, 'appendedAttributes', ComputedSerializedPost::class);
+    $selected = $engine->analyze(ModelAttributesResource::class, 'selectedComputedAttributes', ComputedSerializedPost::class);
+    $excluded = $engine->analyze(ModelAttributesResource::class, 'excludedAppendedAttributes', ComputedSerializedPost::class);
+    $properties = array_column($appended->properties, null, 'name');
+
+    expect($properties)->toHaveKeys(['id', 'title', 'computed_visibility', 'legacy_visibility', 'failed_names'])
+        ->and($properties['computed_visibility']['type'])->toBe('AsEnum<typeof Visibility> | null')
+        ->and($properties['legacy_visibility']['type'])->toBe('AsEnum<typeof Visibility> | null')
+        ->and($properties['failed_names']['type'])->toBe('string[]')
+        ->and(array_column($selected->properties, 'name'))->toBe(['id', 'computed_visibility', 'failed_names'])
+        ->and(array_column($excluded->properties, 'name'))->toContain('id', 'failed_names')
+        ->not->toContain('computed_visibility', 'title');
+});
+
+test('dynamic appends keep defaults required and possible computed attributes optional', function () {
+    $analysis = resolve(AstEngine::class)->analyze(ModelAttributesResource::class, 'dynamicAppendedAttributes', ComputedSerializedPost::class);
+    $properties = array_column($analysis->properties, null, 'name');
+
+    expect($properties['id']['optional'])->toBeFalse()
+        ->and($properties['computed_visibility']['optional'])->toBeTrue()
+        ->and($properties['failed_names']['optional'])->toBeTrue();
+});
+
+test('computed appends respect visibility and are absent from defaults', function () {
+    $model = new class extends ComputedSerializedPost
+    {
+        protected $visible = ['id', 'computed_visibility'];
+
+        protected $hidden = ['computed_visibility'];
+    };
+    $engine = resolve(AstEngine::class);
+    $visible = $engine->analyze(ModelAttributesResource::class, 'appendedAttributes', $model::class);
+    $defaults = $engine->analyze(ModelAttributesResource::class, 'allAttributes', ComputedSerializedPost::class);
+
+    expect(array_column($visible->properties, 'name'))->toBe(['id'])
+        ->and(array_column($defaults->properties, 'name'))
+        ->not->toContain('computed_visibility', 'legacy_visibility', 'failed_names');
+});
+
+test('the appended accessor contract matches runtime without changing model appends', function () {
+    $post = new ComputedSerializedPost;
+    $post->forceFill(['id' => 7, 'title' => 'Hello', 'visibility' => Visibility::Public]);
+
+    $payload = new ModelAttributesResource($post)->appendedAttributes();
+
+    expect($payload)->toHaveKeys(['id', 'computed_visibility', 'legacy_visibility', 'failed_names'])
+        ->and($payload['computed_visibility'])->toBeInstanceOf(EnumResource::class)
+        ->and($payload['legacy_visibility'])->toBeInstanceOf(EnumResource::class)
+        ->and($payload['failed_names'])->toBe(['Alpha', 'Beta'])
+        ->and($post->getAppends())->toBe([]);
+});
+
+test('rejects only mixed with attribute append or exclusion selectors', function (string $method) {
+    expect(fn () => resolve(AstEngine::class)->analyze(ModelAttributesResource::class, $method, ComputedSerializedPost::class))
+        ->toThrow(InvalidArgumentException::class, 'only cannot be combined');
+})->with(['onlyAndExceptAttributes', 'onlyAndAppendAttributes']);
 
 test('model payload responses use the shared serializers wrapping and body', function () {
     $responses = resolve(ResourceResponseType::class);

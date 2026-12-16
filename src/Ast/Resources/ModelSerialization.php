@@ -83,14 +83,29 @@ final class ModelSerialization
         $instance = $resolver->getInstance($scope->modelClass);
 
         if ($contract instanceof TsModelAttributes) {
-            foreach ($resolver->serializedAttributeNames($scope->modelClass) as $name) {
+            $appended = $this->selection($method, $call, $contract->append, $scope);
+
+            if (is_array($keys) && ((is_array($appended) && $appended !== []) || (is_array($excluded) && $excluded !== []))) {
+                throw new InvalidArgumentException('only cannot be combined with append or except.');
+            }
+
+            $defaults = $resolver->serializedAttributeNames($scope->modelClass);
+            $extra = [...(is_array($keys) ? $keys : []), ...(is_array($appended) ? $appended : [])];
+
+            if ($keys === false || $appended === false) {
+                foreach ($resolver->getAttributes($scope->modelClass) ?? [] as $attribute) {
+                    $extra[] = $attribute['name'];
+                }
+            }
+
+            foreach ($resolver->serializedAttributeNames($scope->modelClass, $extra) as $name) {
                 if ((is_array($keys) && ! in_array($name, $keys, true))
                     || (is_array($excluded) && in_array($name, $excluded, true))) {
                     continue;
                 }
 
-                $cast = $instance?->getCasts()[$name] ?? '';
-                $wrapEnum = $contract->wrapEnums && enum_exists($cast);
+                $enum = $resolver->resolveAttributeClass($scope->modelClass, $name);
+                $wrapEnum = $contract->wrapEnums && $enum !== null && enum_exists($enum);
                 $value = resolve(ReflectedTypeAcceptor::class)->accept(
                     $wrapEnum
                         ? $resolver->resolveAttributeValue($scope->modelClass, $name, $scope->carriesImports)
@@ -98,7 +113,6 @@ final class ModelSerialization
                 ) ?? ValueResult::unknown();
 
                 if ($wrapEnum) {
-                    $enum = $cast;
                     $nullable = TsTypeString::hasNullArm($value['type']);
 
                     if (EnumWrapSpelling::enabled()) {
@@ -110,7 +124,8 @@ final class ModelSerialization
                     $value[EnumWrapSpelling::enabled() ? 'embeddedEnumResourceFqcns' : 'embeddedEnumFqcns'] = [$enum];
                 }
 
-                $value['optional'] = $keys === false || $excluded === false;
+                $value['optional'] = $keys === false || $excluded === false
+                    || ($appended === false && ! in_array($name, $defaults, true));
                 $analysis->addProperty($name, $value);
             }
 

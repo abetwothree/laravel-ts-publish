@@ -6,7 +6,7 @@ namespace AbeTwoThree\LaravelTsPublish\Attributes;
 
 use Attribute;
 
-/** Describes a helper that serializes visible stored attributes and appends. */
+/** Describes visible model attributes and resource-local computed selections. */
 #[Attribute(Attribute::TARGET_METHOD)]
 class TsModelAttributes
 {
@@ -14,5 +14,6 @@ class TsModelAttributes
         public ?string $only = null,
         public ?string $except = null,
         public bool $wrapEnums = true,
+        public ?string $append = null,
     ) {}
 }

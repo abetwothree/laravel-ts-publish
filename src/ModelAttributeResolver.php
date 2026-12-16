@@ -658,9 +658,10 @@ class ModelAttributeResolver
      * drops those `$hidden` lists, for columns and appends alike, whatever `exclude_hidden` says.
      *
      * @param  class-string  $modelFqcn
+     * @param  list<string>  $append
      * @return list<string>
      */
-    public function serializedAttributeNames(string $modelFqcn): array
+    public function serializedAttributeNames(string $modelFqcn, array $append = []): array
     {
         $instance = $this->getInstance($modelFqcn);
 
@@ -670,9 +671,13 @@ class ModelAttributeResolver
 
         /** @var list<string> $appends */
         $appends = $instance->getAppends();
+        $selected = array_filter(
+            $append,
+            fn (string $name): bool => $instance->hasGetMutator($name) || $instance->hasAttributeGetMutator($name),
+        );
 
         return array_values(array_unique(array_filter(
-            [...$this->publishedColumnNames($modelFqcn), ...$appends],
+            [...$this->publishedColumnNames($modelFqcn), ...$appends, ...$selected],
             fn (string $name): bool => self::isArrayable($instance, $name),
         )));
     }

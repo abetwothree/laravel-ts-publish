@@ -22,15 +22,19 @@ Annotate the application's existing helper implementations:
 
 | Attribute | Promised output |
 | --- | --- |
-| `#[TsModelAttributes(only: 'only', except: 'except')]` | Visible stored attributes and appends; direct enum casts become enum resource objects. |
+| `#[TsModelAttributes(only: 'only', except: 'except', append: 'append')]` | Visible stored attributes and model appends, plus selected accessors; scalar enums from casts or accessors become enum resource objects. |
 | `#[TsModelRelationships(only: 'only', except: 'except')]` | Loaded canonical relationships, under Eloquent's serialized keys; every key is optional. |
 | `#[TsModelRelationships(only: 'only', except: 'except', loadedOnly: false)]` | All selected canonical relationships; every selected key is required. |
 
-`only` and `except` name the helper's parameters, not fixed attribute lists. Both are optional.
+Selectors name the helper's parameters, not fixed attribute lists. All are optional.
+`resourceAttributes()` describes defaults; `append: ['status']` adds a computed accessor without changing model appends.
+`only` is a strict selection supporting stored and computed attributes; it cannot be combined with nonempty `append`
+or `except`. Exclusions win over appended attributes, and neither selection mode bypasses model visibility.
 For example, `resourceAttributes(except: ['internal_note'])` keeps every visible attribute except `internal_note`;
 `loadedRelationships($request, only: ['owner', 'comments'], except: ['comments'])` keeps only `owner`.
-When both are supplied, `except` wins. Empty `only` stays empty; it never resets visibility.
-Dynamic selections publish possible keys as optional. `wrapEnums: false` on `TsModelAttributes` uses normal
+For relationships, `only` and `except` may be combined and `except` wins. Empty `only` stays empty.
+Dynamic selections publish possible keys as optional; dynamic appends leave existing defaults required.
+`wrapEnums: false` on `TsModelAttributes` uses normal
 Eloquent attribute serialization instead of enum objects.
 
 The attributes describe behavior; they do not add runtime helpers, load relationships, or change Eloquent visibility.

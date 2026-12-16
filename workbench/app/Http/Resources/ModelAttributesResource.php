@@ -13,6 +13,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Illuminate\Support\Str;
+use InvalidArgumentException;
 use UnitEnum;
 use Workbench\App\Models\Post;
 
@@ -75,6 +76,31 @@ class ModelAttributesResource extends JsonResource
         return $this->resourceAttributes(only: ['id', 'title'], except: ['title']);
     }
 
+    public function appendedAttributes(): array
+    {
+        return $this->resourceAttributes(append: ['computed_visibility', 'legacy_visibility', 'failed_names']);
+    }
+
+    public function selectedComputedAttributes(): array
+    {
+        return $this->resourceAttributes(only: ['id', 'computed_visibility', 'failed_names']);
+    }
+
+    public function excludedAppendedAttributes(): array
+    {
+        return $this->resourceAttributes(append: ['computed_visibility', 'failed_names'], except: ['computed_visibility', 'title']);
+    }
+
+    public function dynamicAppendedAttributes(array $names): array
+    {
+        return $this->resourceAttributes(append: $names);
+    }
+
+    public function onlyAndAppendAttributes(): array
+    {
+        return $this->resourceAttributes(only: ['id'], append: ['computed_visibility']);
+    }
+
     public function exceptRelationships(Request $request): array
     {
         return $this->relationships($request, except: ['comments']);
@@ -95,10 +121,20 @@ class ModelAttributesResource extends JsonResource
         return $this->relationships($request, only: []);
     }
 
-    #[TsModelAttributes(only: 'only', except: 'except')]
-    protected function resourceAttributes(?array $only = null, array $except = []): array
+    #[TsModelAttributes(only: 'only', except: 'except', append: 'append')]
+    protected function resourceAttributes(?array $only = null, array $except = [], array $append = []): array
     {
+        if ($only !== null && ($except !== [] || $append !== [])) {
+            throw new InvalidArgumentException('only cannot be combined with append or except.');
+        }
+
         $model = clone $this->resource;
+
+        foreach ($only ?? $append as $name) {
+            if ($model->hasGetMutator($name) || $model->hasAttributeGetMutator($name)) {
+                $model->append($name);
+            }
+        }
 
         if ($only !== null) {
             $names = $model->getVisible() === [] ? $only : array_intersect($only, $model->getVisible());
@@ -110,7 +146,13 @@ class ModelAttributesResource extends JsonResource
             $model->setVisible($names);
         }
 
-        $attributes = $model->attributesToArray();
+        $attributes = $model->makeHidden($except)->attributesToArray();
+
+        foreach ($attributes as $name => $value) {
+            if ($value instanceof UnitEnum) {
+                $attributes[$name] = new EnumResource($value);
+            }
+        }
 
         foreach ($model->getCasts() as $name => $cast) {
             if (array_key_exists($name, $attributes) && enum_exists($cast) && $model->$name instanceof UnitEnum) {
