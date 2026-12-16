@@ -1,4 +1,4 @@
-import type { Attachment, Post } from '../../models';
+import type { Attachment, Post, SerializedChildPost, SerializedPost } from '../../models';
 
 /**
  * Exercises a morphTo reached through a relation filter, where the union lands inside an inline shape.
@@ -15,7 +15,7 @@ import type { Attachment, Post } from '../../models';
 export interface PostAttachmentFilterResource
 {
     id: number;
-    attachment: { id: number; filename: string; attachable: Post };
+    attachment: { id: number; filename: string; attachable: Post | SerializedChildPost | SerializedPost };
     attachment_public: Pick<Attachment, 'id' | 'filename'>;
     attachment_hidden: Pick<Attachment, 'id' | 'internal_notes'>;
 }

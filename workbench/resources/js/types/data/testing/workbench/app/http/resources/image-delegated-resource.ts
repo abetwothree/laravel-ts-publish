@@ -1,5 +1,5 @@
 import type { User as CrmUser } from '../../../crm/models';
-import type { Post, Product, User as WorkbenchUser } from '../../models';
+import type { Post, Product, SerializedChildPost, SerializedPost, User as WorkbenchUser } from '../../models';
 
 /**
  * Same morphTo union, reached through the model-delegated analysis rather than an array literal.
@@ -23,6 +23,6 @@ export interface ImageDelegatedResource
     metadata: unknown[] | null;
     created_at: string | null;
     updated_at: string | null;
-    imageable?: Post | Product | WorkbenchUser | CrmUser;
+    imageable?: Post | Product | SerializedChildPost | SerializedPost | WorkbenchUser | CrmUser;
     reviewable?: CrmUser | WorkbenchUser | null;
 }

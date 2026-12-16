@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace AbeTwoThree\LaravelTsPublish\Support;
 
+use AbeTwoThree\LaravelTsPublish\Ast\Resources\ModelResourceTypes;
 use Illuminate\Http\Resources\Json\JsonResource;
 use ReflectionProperty;
 
@@ -24,6 +25,7 @@ final class ResourceWrapping
      */
     public static function key(string $class): ?string
     {
+        $class = ModelResourceTypes::serializer($class) ?? $class;
         $wrap = $class::$wrap;
 
         return is_string($wrap) && $wrap !== '' ? $wrap : null;
@@ -36,6 +38,7 @@ final class ResourceWrapping
      */
     public static function responseKey(string $class, bool $extras): ?string
     {
+        $class = ModelResourceTypes::serializer($class) ?? $class;
         $wrap = $class::$wrap;
 
         return self::key($class) ?? ($extras ? (is_string($wrap) ? $wrap : 'data') : null);

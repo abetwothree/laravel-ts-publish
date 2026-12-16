@@ -1,4 +1,4 @@
-import type { Post } from '.';
+import type { Post, SerializedChildPost, SerializedPost } from '.';
 
 /** @see Workbench\App\Models\Attachment */
 export interface Attachment
@@ -17,7 +17,7 @@ export interface AttachmentRelations
 {
     // Relations
     /** Polymorphic parent (Post and friends) */
-    attachable: Post;
+    attachable: Post | SerializedChildPost | SerializedPost;
     // Counts
     attachable_count: number;
     // Exists

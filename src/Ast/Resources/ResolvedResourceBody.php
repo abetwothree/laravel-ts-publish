@@ -54,8 +54,11 @@ final class ResolvedResourceBody
         DependencyRecorder::recordClass($resource);
 
         $engine = resolve(AstEngine::class);
-        $sent = $this->resolved($engine->analyzeMethod($resource, reading: Reading::InertiaFiltered), $resource);
-        $own = $this->resolved($engine->analyzeMethod($resource, reading: Reading::Encoded), $resource);
+        $serializer = ModelResourceTypes::serializer($resource);
+        $class = $serializer ?? $resource;
+        $model = ModelResourceTypes::model($resource);
+        $sent = $this->resolved($engine->analyzeMethod($class, modelClass: $model, reading: Reading::InertiaFiltered), $class);
+        $own = $this->resolved($engine->analyzeMethod($class, modelClass: $model, reading: Reading::Encoded), $class);
         $restated = $this->restatedKeys($own, $sent, $resource);
 
         if ($restated === []) {
@@ -131,8 +134,9 @@ final class ResolvedResourceBody
      */
     private function castKeys(string $resource, MethodAnalysis $analysis): array
     {
-        $reflection = new ReflectionClass($resource);
-        $model = resolve(ModelClassResolver::class)->resolve($reflection);
+        $serializer = ModelResourceTypes::serializer($resource);
+        $reflection = new ReflectionClass($serializer ?? $resource);
+        $model = ModelResourceTypes::model($resource) ?? resolve(ModelClassResolver::class)->resolve($reflection);
 
         return array_map(strval(...), [
             ...array_keys($analysis->casts),

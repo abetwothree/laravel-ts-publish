@@ -226,7 +226,7 @@ final class ResourceResponseType
      */
     private static function reflect(string $className): ReflectionClass
     {
-        return new ReflectionClass($className);
+        return new ReflectionClass(ModelResourceTypes::serializer($className) ?? $className);
     }
 
     /**

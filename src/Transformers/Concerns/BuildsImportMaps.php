@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace AbeTwoThree\LaravelTsPublish\Transformers\Concerns;
 
 use AbeTwoThree\LaravelTsPublish\Ast\Enums\EnumWrapImports;
+use AbeTwoThree\LaravelTsPublish\Ast\Resources\ModelResourceTypes;
 use AbeTwoThree\LaravelTsPublish\Dtos\Contracts\Datable;
 use AbeTwoThree\LaravelTsPublish\Facades\TsNaming;
 use AbeTwoThree\LaravelTsPublish\Facades\TsTypeString;
@@ -45,7 +46,7 @@ trait BuildsImportMaps
         $imports = [];
 
         foreach ($fqcnMap as $fqcn => $typeName) {
-            $targetPath = TsNaming::namespaceToPath($fqcn);
+            $targetPath = TsNaming::namespaceToPath(ModelResourceTypes::importedIdentity($fqcn, $typeName));
             $importPath = TsNaming::relativeImportPath($this->namespacePath, $targetPath);
             $names = [$this->formatImportName($fqcn, $typeName)];
 

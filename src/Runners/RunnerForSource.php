@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace AbeTwoThree\LaravelTsPublish\Runners;
 
+use AbeTwoThree\LaravelTsPublish\Ast\Resources\ModelResourceTypes;
 use AbeTwoThree\LaravelTsPublish\Collectors\Concerns\ValidatesCollectorFiles;
 use AbeTwoThree\LaravelTsPublish\Collectors\ModelMetadataCollector;
 use AbeTwoThree\LaravelTsPublish\Collectors\ModelsCollector;
+use AbeTwoThree\LaravelTsPublish\Collectors\ResourcesCollector;
 use AbeTwoThree\LaravelTsPublish\Facades\TsNaming;
 use AbeTwoThree\LaravelTsPublish\Generators\BroadcastEventGenerator;
 use AbeTwoThree\LaravelTsPublish\Generators\ClassTypeGenerator;
@@ -17,6 +19,7 @@ use AbeTwoThree\LaravelTsPublish\Generators\ModelMetadataGenerator;
 use AbeTwoThree\LaravelTsPublish\Generators\ResourceGenerator;
 use AbeTwoThree\LaravelTsPublish\Generators\RouteGenerator;
 use AbeTwoThree\LaravelTsPublish\Support\ComposedClassTypes;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Config;
 use InvalidArgumentException;
@@ -110,8 +113,11 @@ class RunnerForSource extends BaseRunner
                 $publishModel = $this->shouldPublishModels && $modelCollector->allows($fqcn);
                 // A model published on demand is outside the collected list, and a full run writes it no companion.
                 $publishMetadata = $this->shouldPublishModelMetadata && $metadataCollector->collect()->contains($fqcn);
+                $publishResource = $this->shouldPublishResources
+                    && ModelResourceTypes::serializer($fqcn) !== null
+                    && $this->collectedModelResources()->contains($fqcn);
 
-                if (! $publishModel && ! $publishMetadata) {
+                if (! $publishModel && ! $publishMetadata && ! $publishResource) {
                     $modelReason = $this->shouldPublishModels ? 'are excluded by filters' : 'are disabled';
                     $metadataReason = $this->shouldPublishModelMetadata ? 'is excluded by filters' : 'is disabled';
 
@@ -127,12 +133,29 @@ class RunnerForSource extends BaseRunner
                 if ($publishMetadata) {
                     $this->generateModelMetadata($fqcn);
                 }
+
+                if ($publishResource) {
+                    $this->generateResource($fqcn);
+                }
             } elseif ($this->validateResource($reflection)) {
                 if (! $this->shouldPublishResources) {
                     throw new InvalidArgumentException("Nothing to publish for {$fqcn}: resources are disabled");
                 }
 
                 $this->generateResource($fqcn);
+
+                foreach ($this->collectedModelResources() as $model) {
+                    $serializer = ModelResourceTypes::serializer($model);
+
+                    if ($serializer !== null && is_a($serializer, $fqcn, true)) {
+                        /** @var ResourceGenerator $generator */
+                        $generator = resolve(
+                            Config::string('ts-publish.resources.generator_class', ResourceGenerator::class),
+                            ['findable' => $model],
+                        );
+                        $this->resourceGenerators->push($generator);
+                    }
+                }
             } elseif ($this->validateController($reflection)) {
                 if (! $this->shouldPublishRoutes) {
                     throw new InvalidArgumentException("Nothing to publish for {$fqcn}: routes are disabled");
@@ -238,6 +261,17 @@ class RunnerForSource extends BaseRunner
         );
 
         $this->resourceGenerators = collect([$generator]);
+    }
+
+    /** @return Collection<int, class-string<Model>> */
+    protected function collectedModelResources(): Collection
+    {
+        /** @var ResourcesCollector $collector */
+        $collector = resolve(Config::string('ts-publish.resources.collector_class', ResourcesCollector::class));
+
+        return $collector->collect()->filter(
+            fn (string $class): bool => is_a($class, Model::class, true),
+        )->values();
     }
 
     /**

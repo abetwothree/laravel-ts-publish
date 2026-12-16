@@ -31,11 +31,14 @@ final class ResourceResponseBody
             // The caller's type follows this body; the memo replays the files recorded here on every later read.
             DependencyRecorder::recordClass($resource);
 
-            if (resolve(ResourceCollectionBody::class)->sendsCollectedList(new ReflectionClass($resource))) {
+            $serializer = ModelResourceTypes::serializer($resource);
+            $class = $serializer ?? $resource;
+
+            if (resolve(ResourceCollectionBody::class)->sendsCollectedList(new ReflectionClass($class))) {
                 return true;
             }
 
-            foreach (resolve(AstEngine::class)->analyzeMethod($resource)->properties as $property) {
+            foreach (resolve(AstEngine::class)->analyzeMethod($class, modelClass: ModelResourceTypes::model($resource))->properties as $property) {
                 if ($property['name'] === $key) {
                     return $property['optional'] ? null : true;
                 }

@@ -9,7 +9,6 @@ use AbeTwoThree\LaravelTsPublish\Ast\Values\ValueResult;
 use AbeTwoThree\LaravelTsPublish\Cache\DependencyRecorder;
 use AbeTwoThree\LaravelTsPublish\Cache\PublishedClasses;
 use AbeTwoThree\LaravelTsPublish\Cache\PublishedResourceRegistry;
-use AbeTwoThree\LaravelTsPublish\Facades\TsNaming;
 use AbeTwoThree\LaravelTsPublish\Support\AnalysisWarnings;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -85,7 +84,7 @@ final class ResourceCollections
 
         return [
             ...ValueResult::unknown(),
-            'type' => $element['model'] ? TsNaming::resourceTypeName($element['fqcn']) : JsonApiResources::instanceType($element['fqcn']),
+            'type' => $element['model'] ? class_basename($element['fqcn']) : JsonApiResources::instanceType($element['fqcn']),
             ...($element['model'] ? ['modelFqcn' => $element['fqcn']] : ['resourceFqcn' => $element['fqcn']]),
         ];
     }
@@ -114,6 +113,12 @@ final class ResourceCollections
      */
     public static function preservesKeys(ReflectionClass $collection): bool
     {
+        $serializer = ModelResourceTypes::serializer($collection->getName());
+
+        if ($serializer !== null) {
+            return self::preservesKeys(new ReflectionClass($serializer));
+        }
+
         $attribute = 'Illuminate\Http\Resources\Attributes\PreserveKeys';
 
         if (class_exists($attribute) && $collection->getAttributes($attribute) !== []) {

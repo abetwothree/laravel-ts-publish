@@ -116,6 +116,8 @@ export * from './review';
 export * from './review_meta';
 export * from './roster-slot';
 export * from './roster-slot_meta';
+export * from './serialized-child-post';
+export * from './serialized-post';
 export * from './service-desk';
 export * from './service-desk_meta';
 export * from './shift';
