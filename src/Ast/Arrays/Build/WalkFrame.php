@@ -25,7 +25,7 @@ final class WalkFrame
     /** What may carry the variable to a value through a local; null until asked. */
     public ?CarriedReads $carried = null;
 
-    /** Whether the walk stands in a `try`'s own body, whose writes a `catch` sees wherever it stopped. */
+    /** Whether the walk stands where a `catch` or a `finally` runs wherever it stops, and so sees what it wrote. */
     public bool $inTry = false;
 
     /** Whether a doubt stood before a statement past the walk's first, so a local made then may hold what it left. */

@@ -82,7 +82,7 @@ final class ArrayWalk
      * @param  Closure(Expr): ?string  $namedKey  the key a literal's item names, as the host names one
      */
     private function __construct(
-        private readonly ArrayObject $vanishing,
+        private ArrayObject $vanishing,
         private readonly string $varName,
         private readonly Closure $fresh,
         private readonly Closure $arrayValue,
@@ -218,7 +218,21 @@ final class ArrayWalk
     public function leaves(Node $site, int $levels, bool $unread = false): void
     {
         $record = $unread ? $this->provenance->doubted(new WalkDoubt($site, DoubtEffect::Whole)) : $this->provenance;
-        $this->exits[] = new WalkExit($site, $levels, $this->held, $record);
+        $this->exits[] = new WalkExit($site, $levels, $this->held, $this->paths, $record);
+    }
+
+    /**
+     * A copy of the walk to read a write with and throw away: the one thing a clone shares that a write changes, the
+     * keys marked as removable, is its own.
+     *
+     * @return self<TAnalysis>
+     */
+    public function apart(): self
+    {
+        $copy = clone $this;
+        $copy->vanishing = clone $this->vanishing;
+
+        return $copy;
     }
 
     /**
@@ -292,6 +306,7 @@ final class ArrayWalk
         }
 
         $skipped = $this->held;
+        $paths = $this->paths;
         $kept = self::spreadsVariable($value, $this->varName) ? $skipped : new ArrayShape;
 
         if (! $conditional) {
@@ -304,7 +319,7 @@ final class ArrayWalk
 
         if ($conditional) {
             $ran = ShapeWrites::merged($kept, $whole, false);
-            $this->takeIn(new WalkExit($value, 0, $skipped), new WalkExit($value, 0, $ran));
+            $this->takeIn(new WalkExit($value, 0, $skipped, $paths), new WalkExit($value, 0, $ran, $this->paths));
         }
     }
 
@@ -341,7 +356,7 @@ final class ArrayWalk
         ?bool $readsVar = null,
     ): void {
         if (! IndexSignatureKey::is($key)) {
-            $skipped = $this->held;
+            [$skipped, $paths] = [$this->held, $this->paths];
             $this->writeName($key, $result, $conditional, $written);
 
             if ($readsVar === null) {
@@ -349,7 +364,7 @@ final class ArrayWalk
             }
 
             if ($conditional) {
-                $this->takeIn(new WalkExit($written ?? new Variable($this->varName), 0, $skipped));
+                $this->takeIn(new WalkExit($written ?? new Variable($this->varName), 0, $skipped, $paths));
             } else {
                 $this->provenance = $this->provenance->sparing($key, $readsVar);
             }
@@ -394,7 +409,7 @@ final class ArrayWalk
         $heldType = $this->held->entries[$at]->value->type();
         $heldOptional = ShapeWrites::presenceOf($this->held->entries[$at])->optional;
         $signature = IndexSignatureKey::is($key);
-        $paths = self::pathsIn($this->paths, $key, $heldType);
+        $paths = WalkKeyState::in($this->paths, $key, $heldType);
         $leftOut = isset($this->vanishing[$key]);
         // PHP holds an object, never null, where Inertia later resolves it, so only a plain value's null runs `??=`.
         $nullLands = $paths->object ? $paths->plainNull : ValueResult::mayBeNull($heldType);
@@ -494,11 +509,13 @@ final class ArrayWalk
      */
     public function reread(self $again, self $start, Node $site): bool
     {
-        $landed = new WalkExit($site, 0, $again->held, $again->provenance)->within($this->held);
-        // A key the write leaves out may be one the body sets after it.
+        $landed = new WalkExit($site, 0, $again->held, $again->paths, $again->provenance)->within($this->held, $this->paths);
+        $held = ShapeWrites::typesOf($again->held);
+        // A key the write leaves out, not one whose value may be removed, may be one the body sets after it.
         $more = new WalkProvenance(array_values(array_filter(
             $landed->doubts,
-            fn (WalkDoubt $doubt): bool => $doubt->effect !== DoubtEffect::Removes
+            fn (WalkDoubt $doubt): bool => ($doubt->effect !== DoubtEffect::Removes || $doubt->key === null
+                    || isset($held[$doubt->key]))
                 && ! array_any($this->provenance->doubts, $doubt->repeats(...)),
         )));
 
@@ -508,8 +525,8 @@ final class ArrayWalk
 
         $this->provenance = WalkProvenance::joined($this->provenance, $more);
         $left = array_map(
-            static fn (WalkExit $exit): WalkExit => new WalkExit(
-                $exit->site, $exit->levels, $exit->held, WalkProvenance::joined($exit->provenance, $more),
+            static fn (WalkExit $exit): WalkExit => $exit->leaving(
+                $exit->levels, WalkProvenance::joined($exit->provenance, $more),
             ),
             array_slice($this->exits, count($start->exits)),
         );
@@ -675,16 +692,6 @@ final class ArrayWalk
     }
 
     /**
-     * What some path leaves a key holding in a record, or, for a key no write recorded, what its own type says.
-     *
-     * @param  array<string, WalkKeyState>  $record
-     */
-    private static function pathsIn(array $record, string $key, string $type): WalkKeyState
-    {
-        return $record[$key] ?? WalkKeyState::ofType($type);
-    }
-
-    /**
      * What a body that may run again leaves the next pass, its end first, then each path that left it early. A later
      * pass starts from any of them, so each may leave as far as the one that goes furthest.
      *
@@ -697,15 +704,16 @@ final class ArrayWalk
     private static function passes(self $body, self $start): array
     {
         $exits = array_slice($body->exits, count($start->exits));
-        $ends = [new WalkExit(new Variable($body->varName), 0, $body->held, $body->provenance), ...$exits];
+        $end = new WalkExit(new Variable($body->varName), 0, $body->held, $body->paths, $body->provenance);
+        $ends = [$end, ...$exits];
         $levels = max(array_map(static fn (WalkExit $exit): int => $exit->levels, $ends));
         $certain = array_values(array_intersect(...array_map(
             static fn (WalkExit $end): array => $end->provenance->certainKeys($end->held),
             $ends,
         )));
 
-        return array_map(static fn (WalkExit $end): WalkExit => new WalkExit(
-            $end->site, $levels, $end->held, $end->provenance->repeating($start->provenance, $certain),
+        return array_map(static fn (WalkExit $end): WalkExit => $end->leaving(
+            $levels, $end->provenance->repeating($start->provenance, $certain),
         ), $ends);
     }
 
@@ -769,7 +777,7 @@ final class ArrayWalk
     private function takeIn(WalkExit ...$exits): void
     {
         foreach ($exits as $exit) {
-            $this->provenance = WalkProvenance::joined($this->provenance, $exit->within($this->held));
+            $this->provenance = WalkProvenance::joined($this->provenance, $exit->within($this->held, $this->paths));
         }
     }
 
@@ -874,7 +882,7 @@ final class ArrayWalk
 
             foreach ($types as $index => $held) {
                 $paths = $paths->either(isset($held[$name])
-                    ? self::pathsIn($records[$index], $name, $held[$name])
+                    ? WalkKeyState::in($records[$index], $name, $held[$name])
                     : WalkKeyState::neverSet());
             }
 
@@ -889,7 +897,7 @@ final class ArrayWalk
      */
     private function markUnset(string $key, string $type): void
     {
-        $this->paths[$key] = self::pathsIn($this->paths, $key, $type)->withUnset();
+        $this->paths[$key] = WalkKeyState::in($this->paths, $key, $type)->withUnset();
     }
 
     /**
@@ -909,7 +917,7 @@ final class ArrayWalk
         $paths = WalkKeyState::ofValue($held, $type, $unset);
 
         if ($conditional) {
-            $before = $heldType === null ? WalkKeyState::neverSet() : self::pathsIn($this->paths, $key, $heldType);
+            $before = $heldType === null ? WalkKeyState::neverSet() : WalkKeyState::in($this->paths, $key, $heldType);
             $paths = $paths->either($before);
         }
 
@@ -951,7 +959,7 @@ final class ArrayWalk
 
         foreach ($laid as $entry) {
             $name = $entry->writtenName();
-            $before = isset($types[$name]) ? self::pathsIn($this->paths, $name, $types[$name]) : WalkKeyState::neverSet();
+            $before = isset($types[$name]) ? WalkKeyState::in($this->paths, $name, $types[$name]) : WalkKeyState::neverSet();
             // A path that held the key keeps its value, and one that lacked it holds the right's, unless the right lacks
             // it too.
             $paths = WalkKeyState::ofValue(

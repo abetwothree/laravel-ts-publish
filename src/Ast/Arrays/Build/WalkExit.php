@@ -27,11 +27,13 @@ final readonly class WalkExit
      * Hold where the path leaves, how many loops and `switch`es it leaves, and its keys beside what it could not read.
      *
      * @param  int  $levels  PHP_INT_MAX, less those already left, for a `return`
+     * @param  array<string, WalkKeyState>  $paths  what the walk knows of each key's value that its type does not say
      */
     public function __construct(
         public Node $site,
         public int $levels,
         public ArrayShape $held,
+        public array $paths,
         public WalkProvenance $provenance = new WalkProvenance,
     ) {}
 
@@ -46,16 +48,26 @@ final readonly class WalkExit
         $further = array_filter($exits, static fn (self $exit): bool => $exit->levels > 1);
 
         return array_map(
-            static fn (self $exit): self => new self($exit->site, $exit->levels - 1, $exit->held, $exit->provenance),
+            static fn (self $exit): self => $exit->leaving($exit->levels - 1, $exit->provenance),
             array_values($further),
         );
     }
 
     /**
+     * The same path with another record, leaving as many loops and `switch`es as given.
+     */
+    public function leaving(int $levels, WalkProvenance $provenance): self
+    {
+        return new self($this->site, $levels, $this->held, $this->paths, $provenance);
+    }
+
+    /**
      * The path's record where the walk claims $claimed: what the path could not read, and a doubt on each key it holds
      * otherwise than claimed. The walk dropped that value, or that absence, for a write the path never ran.
+     *
+     * @param  array<string, WalkKeyState>  $paths  what the walk knows of each key there
      */
-    public function within(ArrayShape $claimed): WalkProvenance
+    public function within(ArrayShape $claimed, array $paths): WalkProvenance
     {
         if ($claimed === $this->held) {
             return $this->provenance;
@@ -65,10 +77,14 @@ final readonly class WalkExit
         $held = self::byName($this->held);
         $doubts = [];
 
-        foreach ($held as $name => $entry) {
+        foreach ($held as $entry) {
+            $name = $entry->writtenName();
             $claim = $claims[$name] ?? null;
 
-            if ($claim === null || ! self::admits($claim->value, $entry->value)) {
+            if ($claim === null || ! self::admits($claim->value, $entry->value)
+                || ! WalkKeyState::in($paths, $name, $claim->value->type())->admits(
+                    WalkKeyState::in($this->paths, $name, $entry->value->type()),
+                )) {
                 $doubts[] = $entry instanceof ShapeSignature
                     ? new WalkDoubt($this->site, DoubtEffect::Whole)
                     : new WalkDoubt(

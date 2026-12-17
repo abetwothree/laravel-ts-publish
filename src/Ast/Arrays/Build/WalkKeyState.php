@@ -44,6 +44,16 @@ final readonly class WalkKeyState
     }
 
     /**
+     * What some path leaves a key holding in a walk's record, or, for a key no write recorded, what its own type says.
+     *
+     * @param  array<string, self>  $record
+     */
+    public static function in(array $record, string $key, string $type): self
+    {
+        return $record[$key] ?? self::ofType($type);
+    }
+
+    /**
      * What a value leaves a key holding. A plain value's null `??=` replaces; an object on some arm resolves to the
      * null Inertia sends, beside the plain arms' (ValueResult::heldNullsOf()).
      *
@@ -70,6 +80,15 @@ final readonly class WalkKeyState
             $this->objectNull || $other->objectNull,
             $this->plainNull || $other->plainNull,
         );
+    }
+
+    /**
+     * Whether these paths say each kind of null another set may leave the key holding, as `??=` replaces one kind and
+     * keeps the other. The key's presence says whether a path leaves it none.
+     */
+    public function admits(self $other): bool
+    {
+        return ($this->objectNull || ! $other->objectNull) && ($this->plainNull || ! $other->plainNull);
     }
 
     /**

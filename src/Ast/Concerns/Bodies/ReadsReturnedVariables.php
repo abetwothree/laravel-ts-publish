@@ -1775,7 +1775,7 @@ trait ReadsReturnedVariables
                 $more = false;
 
                 foreach ($writes as $write) {
-                    $again = clone $walk;
+                    $again = $walk->apart();
                     $this->readStatement($write, $varName, $isConditional, $again, $topLevel, nested: true);
                     $this->doubtValue($write, $varName, $walk->provenance(), $again, again: true);
                     $more = $walk->reread($again, $start, $write) || $more;
@@ -1833,7 +1833,7 @@ trait ReadsReturnedVariables
         $names = CarriedReads::names($value, $varName);
         $reads = ! $clean && isset($names[$varName]);
         $carried = $reads ? null : $this->carriedInto($value, $names, $varName);
-        $reads = $reads || ($carried !== null && ($frame->doubted || ! $clean || $again
+        $reads = $reads || ($carried !== null && ($frame->doubted || $again
             || $carried->readBefore($value, static fn (Node $read): bool => ! $frame->reads($read))));
         $key = $reads && $dim !== null ? $this->namedKey($dim) : null;
 
@@ -2122,11 +2122,13 @@ trait ReadsReturnedVariables
         $inTry = $frame->inTry;
         $frame->inTry = true;
         $this->collectVariableArrayAssignments($stmt->stmts, $varName, true, $walk, $topLevel, nested: true);
-        $frame->inTry = $inTry;
+        $frame->inTry = $inTry || $stmt->finally !== null;
 
         foreach ($stmt->catches as $catch) {
             $this->collectVariableArrayAssignments($catch->stmts, $varName, true, $walk, $topLevel, nested: true);
         }
+
+        $frame->inTry = $inTry;
 
         if ($stmt->finally !== null) {
             $finally = $stmt->finally->stmts;

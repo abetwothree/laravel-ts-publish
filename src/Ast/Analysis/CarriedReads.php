@@ -17,7 +17,10 @@ use PhpParser\Node\Expr\NullsafePropertyFetch;
 use PhpParser\Node\Expr\PropertyFetch;
 use PhpParser\Node\Expr\Variable;
 use PhpParser\Node\Name;
+use PhpParser\Node\Stmt\Do_;
+use PhpParser\Node\Stmt\For_;
 use PhpParser\Node\Stmt\Foreach_;
+use PhpParser\Node\Stmt\While_;
 use PhpParser\NodeFinder;
 
 /**
@@ -37,15 +40,15 @@ final readonly class CarriedReads
     /**
      * Hold each write of another local with the names it reads, null where nothing says them, and the variable's reads.
      *
-     * @param  array<Node\Stmt>  $body
      * @param  list<SourcedWrite>  $writes
      * @param  list<Node>  $reads
+     * @param  list<Node>  $loops  each loop of the body, an outer one before those it holds
      */
     private function __construct(
         private string $var,
-        private array $body,
         private array $writes,
         private array $reads,
+        private array $loops,
     ) {}
 
     /**
@@ -86,7 +89,10 @@ final readonly class CarriedReads
             }
         }
 
-        return new self($var, $body, $writes, $reads);
+        $loops = new NodeFinder()->find($body, static fn (Node $node): bool => $node instanceof Foreach_
+            || $node instanceof For_ || $node instanceof While_ || $node instanceof Do_);
+
+        return new self($var, $writes, $reads, array_values($loops));
     }
 
     /**
@@ -113,9 +119,11 @@ final readonly class CarriedReads
      */
     public function readBefore(Expr $value, Closure $counts): bool
     {
+        $end = $this->endOfBefore($value);
+
         return array_any(
             $this->reads,
-            fn (Node $read): bool => $counts($read) && StatementBlocks::mayRunBefore($this->body, $read, $value),
+            fn (Node $read): bool => $counts($read) && $read->getStartFilePos() < $end,
         );
     }
 
@@ -126,15 +134,8 @@ final readonly class CarriedReads
      */
     public function reaches(array $locals, Expr $value): bool
     {
-        // Placing a write walks the body, so only a value whose locals may carry the variable at all pays for it.
-        if (array_intersect_key($locals, $this->carriers($this->writes)) === []) {
-            return false;
-        }
-
-        $before = array_values(array_filter(
-            $this->writes,
-            fn (array $write): bool => StatementBlocks::mayRunBefore($this->body, $write[1], $value),
-        ));
+        $end = $this->endOfBefore($value);
+        $before = array_filter($this->writes, static fn (array $write): bool => $write[1]->getStartFilePos() < $end);
 
         return $this->readBefore($value, static fn (): bool => true)
             && array_intersect_key($locals, $this->carriers($before)) !== [];
@@ -170,9 +171,20 @@ final readonly class CarriedReads
     }
 
     /**
+     * Where what may run before a value ends: at the value, or, as a later pass runs it again, at the end of the
+     * outermost loop around it.
+     */
+    private function endOfBefore(Expr $value): int
+    {
+        $loop = array_find($this->loops, static fn (Node $loop): bool => StatementBlocks::encloses($loop, $value));
+
+        return $loop === null ? $value->getStartFilePos() : $loop->getEndFilePos();
+    }
+
+    /**
      * The variable, and each local writes make from it or from another such local.
      *
-     * @param  list<SourcedWrite>  $writes
+     * @param  array<SourcedWrite>  $writes
      * @return NameSet
      */
     private function carriers(array $writes): array
