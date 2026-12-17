@@ -667,10 +667,12 @@ order as `Record<number, T>`, except where `AnalysisScope::$reindexesNumericKeys
 back to the list it was, a tuple to the list of its members; a count out-parameter a number; `array_push()` and
 `array_splice()` a list of the values they add; `array_walk()` or a by-reference `foreach` each element its writes stay
 within, and `array_walk_recursive()` each leaf. A written value's [gaps](#visible-gaps) are set aside as the effect
-decides and carried into the element it lands in. A walk's callback values are read in the callback's own scope, its
-parameters bound to the element and its key, and `.=` or an arithmetic operator as the operation it performs. A
-`foreach` element written before the loop counts only when a loop around both can run it again. A call on a literal key
-of a local, such as `sort($groups['x'])`, needs the member at that key to keep the form. `preg_match()` and
+decides and carried into the element it lands in, unless the text misses what one of the calls on the local wrote: a
+value of another class of a name the local spells, or one under a key another arm of the local holds another member at.
+The local is given up there, and the `@return` answers whole. A walk's callback values are read in the callback's own
+scope, its parameters bound to the element and its key, and `.=` or an arithmetic operator as the operation it performs.
+A `foreach` element written before the loop counts only when a loop around both can run it again. A call on a literal
+key of a local, such as `sort($groups['x'])`, needs the member at that key to keep the form. `preg_match()` and
 `preg_match_all()` with a literal pattern and constant flags write their `$matches` variable the type
 [`PregMatches`](../../src/Ast/Calls/PregMatches.php) reads, `WritesMatches`, carried as the form's `matches`: PCRE
 itself names the pattern's groups, from a probe that wraps the pattern in a `(?(DEFINE)…)` group PCRE never enters. The

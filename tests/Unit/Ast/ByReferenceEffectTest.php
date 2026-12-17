@@ -187,7 +187,12 @@ it('decides on a written value with its gaps set aside, and carries each to wher
     'a recursive walk of two lists one value makes alike' => [ByReferenceEffect::WritesLeaves, '((string | null)[] | (string | $declNull)[])[]', ['null'], '(string | null)[][]'],
     'a recursive walk' => [ByReferenceEffect::WritesLeaves, '{ a: { b: string }; c: string | string[] }', ['string | $gap1'], '{ a: { b: string | $gap1 }; c: string | (string | $gap1)[] | $gap1 }'],
     'a key of an object, its other keys as they were' => [ByReferenceEffect::Appends, '{ n: string[]; t: string[] }', ['string | $gap1'], '{ n: (string | $gap1)[]; t: string[] }', ['n']],
-    'a key of an object beside another that holds it' => [ByReferenceEffect::Appends, '{ n: string[] } | { n: number[] }', ['string | $gap1'], '{ n: (string | $gap1)[] } | { n: number[] }', ['n']],
+    'a key of an object beside another that holds it alike' => [ByReferenceEffect::Appends, '{ n: string[]; a: null } | { n: string[]; a: string }', ['string | $gap1'], '{ n: (string | $gap1)[]; a: null } | { n: (string | $gap1)[]; a: string }', ['n']],
+    'a key of an object beside another that holds it alike but for a gap' => [ByReferenceEffect::Appends, '{ n: string[] } | { n: (string | $gap2)[]; a: string }', ['string | $gap1'], '{ n: (string | $gap1)[] } | { n: (string | $gap2 | $gap1)[]; a: string }', ['n']],
+    'a key of an object beside another without it' => [ByReferenceEffect::Appends, '{ n: string[] } | { m: number[] }', ['string | $gap1'], '{ n: (string | $gap1)[] } | { m: number[] }', ['n']],
+    'a key of an object beside arms that hold no key' => [ByReferenceEffect::Appends, '{ n: string[] } | number[] | [number] | string | null | $gap2', ['string | $gap1'], '{ n: (string | $gap1)[] } | number[] | [number] | string | null | $gap2', ['n']],
+    'a key of an object beside an empty list' => [ByReferenceEffect::Appends, '{ n: string[] } | never[]', ['string | $gap1'], '{ n: (string | $gap1)[] } | never[]', ['n']],
+    'a key of a list beside an empty one' => [ByReferenceEffect::Appends, 'string[][] | never[]', ['string | $gap1'], '(string | $gap1)[][] | never[]', ['0']],
     'a key below a key' => [ByReferenceEffect::Appends, '{ a: { n: string[] } }', ['string | $gap1'], '{ a: { n: (string | $gap1)[] } }', ['a', 'n']],
     'a key of a list' => [ByReferenceEffect::Appends, 'string[][]', ['string | $gap1'], '(string | $gap1)[][]', ['0']],
     'a key of a tuple' => [ByReferenceEffect::Appends, '[string[], string[]]', ['string | $gap1'], '[string[], (string | $gap1)[]]', ['1']],
@@ -195,6 +200,51 @@ it('decides on a written value with its gaps set aside, and carries each to wher
     'a key an index signature answers' => [ByReferenceEffect::Appends, '{ [key: string]: string[] }', ['string | $gap1'], '{ [key: string]: (string | $gap1)[] }', ['k']],
     'a key of a value beside a gap' => [ByReferenceEffect::Appends, '{ n: string[] } | $gap2', ['string | $gap1'], '{ n: (string | $gap1)[] } | $gap2', ['n']],
 ]);
+
+// The effect reads the key of the first arm alone, so a gap filled there would hide that another arm lacks the value.
+it('reads one arm alone of a key another arm holds another member under, and carries no gap there', function (ByReferenceEffect $effect, string $type, string $value, array $path = ['n']) {
+    expect(ByReferenceEffect::readsOneArm($type, $path))->toBeTrue()
+        ->and(byReferenceLeft($effect, $type, [$value], $path))->toBeNull();
+})->with([
+    'an empty list' => [ByReferenceEffect::Appends, '{ n: string[]; a: null } | { n: never[]; a: string }', 'string | $gap1'],
+    'a list of another type' => [ByReferenceEffect::Appends, '{ n: string[] } | { n: number[] }', 'string | $gap1'],
+    'a list of a null' => [ByReferenceEffect::Appends, '{ n: string[] } | { n: null[] }', 'string | $gap1'],
+    'a gap inside the value' => [ByReferenceEffect::Appends, '{ n: { a: string }[] } | { n: never[] }', '{ a: string | $gap1 }'],
+    'a Record' => [ByReferenceEffect::Appends, '{ n: string[] } | Record<string, number[]>', 'string | $gap1'],
+    'an intersection' => [ByReferenceEffect::Appends, "{ n: string[] } | Omit<User, 'n'> & { n: never[] }", 'string | $gap1'],
+    'a class' => [ByReferenceEffect::Appends, '{ n: string[] } | User', 'string | $gap1'],
+    'a key below a key' => [ByReferenceEffect::Appends, '{ a: { n: string[] } | { n: never[] } }', 'string | $gap1', ['a', 'n']],
+    'a key below a key of two arms' => [ByReferenceEffect::Appends, '{ a: { n: string[] } } | { a: { n: never[] } }', 'string | $gap1', ['a', 'n']],
+    'a row of a list of two' => [ByReferenceEffect::Appends, '({ n: string[] } | { n: never[] })[]', 'string | $gap1', ['1', 'n']],
+    'a walk' => [ByReferenceEffect::WritesElements, '{ n: string[] } | { n: number[] }', 'string | $gap1'],
+    'a recursive walk' => [ByReferenceEffect::WritesLeaves, '{ n: { b: string } } | { n: { b: number } }', 'string | $gap1'],
+]);
+
+it('reads every arm that holds a key where they hold it alike', function (string $type, array $path = ['n']) {
+    expect(ByReferenceEffect::readsOneArm($type, $path))->toBeFalse();
+})->with([
+    'the value itself' => ['string[] | never[]', []],
+    'one arm' => ['{ n: string[] }'],
+    'two arms alike' => ['{ n: string[]; a: null } | { n: string[]; a: string }'],
+    'two arms alike but for a gap' => ['{ n: string[] } | { n: (string | $gap2)[] }'],
+    'an arm without the key' => ['{ n: string[] } | { m: number[] }'],
+    'arms that hold no key' => ['{ n: string[] } | number[] | [number] | string | null | $declNull | $gap2'],
+    'a list beside an empty one' => ['string[][] | never[]', ['0']],
+    'no arm with the key' => ['{ m: string[] } | { m: never[] }'],
+]);
+
+it('keeps a value the key holds as spelled, whatever another arm holds there', function (string $type, string $value) {
+    expect(byReferenceLeft(ByReferenceEffect::Appends, $type, [$value], ['n']))->toBe($type);
+})->with([
+    'no gap' => ['{ n: string[]; a: null } | { n: never[]; a: string }', 'string'],
+    'a value without the gap the key has' => ['{ n: (string | $gap1)[] } | { n: never[] }', 'string'],
+    'the gap the key has' => ['{ n: (string | $gap1)[] } | { n: never[] }', 'string | $gap1'],
+    'a gap into an unknown element' => ['{ n: unknown[] } | { n: never[] }', 'string | $gap1'],
+]);
+
+it('declines a gap under a key of a form it cannot rebuild', function () {
+    expect(byReferenceLeft(ByReferenceEffect::Appends, 'readonly [string[]]', ['string | $gap1'], ['0']))->toBeNull();
+});
 
 // A `null` only a declaration produced yields to an outer one that has none; one the body proves never does.
 it('keeps a null a written value or the element proves over the mark of a declared one', function (string $type, string $value, string $left) {

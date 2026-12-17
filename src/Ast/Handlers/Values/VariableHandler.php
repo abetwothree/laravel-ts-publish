@@ -31,6 +31,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Receivers\CollectionSteps;
 use AbeTwoThree\LaravelTsPublish\Ast\Receivers\ReceiverClassResolver;
 use AbeTwoThree\LaravelTsPublish\Ast\Receivers\ReceiverMethodReturnResolver;
 use AbeTwoThree\LaravelTsPublish\Ast\Receivers\ReceiverType;
+use AbeTwoThree\LaravelTsPublish\Ast\Values\ClassIdentity;
 use AbeTwoThree\LaravelTsPublish\Ast\Values\ValueResult;
 use AbeTwoThree\LaravelTsPublish\Facades\TsTypeString;
 use AbeTwoThree\LaravelTsPublish\Support\ImportMaps;
@@ -837,24 +838,38 @@ final class VariableHandler implements ExpressionHandler, KeepsHeldObjects
         return $scope->resolvingName($name, function () use ($forms, $value, $scope, $engine): ?array {
             $type = $value['type'];
             $matched = false;
+            $setsAside = false;
+            $missed = false;
 
             foreach ($forms as $form) {
                 $read = [];
-                $written = function (string $element, string $key) use ($form, &$read, $scope, $engine): array {
+                $written = function (string $element, string $key) use ($form, $value, &$read, &$setsAside, &$missed, $scope, $engine): array {
                     $callback = $form['callback'];
                     $at = $callback === null ? '' : $element."\0".$key;
-
-                    return $read[$at] ??= $callback === null
-                        ? array_map(fn (Expr $written): string => $this->writtenType($written, $engine), $form['values'])
+                    $read[$at] ??= $callback === null
+                        ? array_map(fn (Expr $written): array => $this->writtenResult($written, $engine), $form['values'])
                         : $this->writtenByCallback($callback, $form['values'], $element, $key, $scope, $engine);
-                };
-                $type = $form['effect']->left($type, $written, $form['path'], $scope->reindexesNumericKeys, $form['matches']);
+                    $types = array_column($read[$at], 'type');
+                    $setsAside = $setsAside || ! array_all($types, fn (string $type): bool => ByReferenceEffect::within($type, $element));
+                    $missed = $missed || array_any($read[$at], fn (array $written): bool => ClassIdentity::namesAnother($value, $written));
 
-                if ($type === null) {
+                    return $types;
+                };
+                $left = $form['effect']->left($type, $written, $form['path'], $scope->reindexesNumericKeys, $form['matches']);
+
+                if ($left === null) {
                     return null;
                 }
 
+                $missed = $missed || (($read !== [] || $left !== $type) && ByReferenceEffect::readsOneArm($type, $form['path']));
+                $type = $left;
                 $matched = $form['effect'] === ByReferenceEffect::WritesMatches;
+            }
+
+            // A declared type fills a gap set aside and takes its warning away, so it must not hide a write the text
+            // misses: a value of another class of one name, or one under a key another arm holds apart.
+            if ($setsAside && $missed) {
+                return null;
             }
 
             return [...$value, 'type' => $type, ...($matched ? ['absentKeys' => true] : [])];
@@ -880,12 +895,12 @@ final class VariableHandler implements ExpressionHandler, KeepsHeldObjects
     }
 
     /**
-     * The types a walk's callback writes into an element of one type under a key of another, each read in the
+     * The values a walk's callback writes into an element of one type under a key of another, each read in the
      * callback's own scope: its first parameter bound to the element and its second to the key, beside what a closure
      * imports, or all an arrow function captures, and the body's own locals. No other outer binding reaches it.
      *
      * @param  list<Expr>  $values
-     * @return list<string>
+     * @return list<ValueExpressionResult>
      */
     private function writtenByCallback(
         ArrowFunction|ClosureExpr $callback,
@@ -908,17 +923,19 @@ final class VariableHandler implements ExpressionHandler, KeepsHeldObjects
             if ($callback instanceof ClosureExpr) {
                 $this->seedBody($callback->stmts, $scope);
             }
-        }, fn (): array => array_map(fn (Expr $written): string => $this->writtenType($written, $engine), $values));
+        }, fn (): array => array_map(fn (Expr $written): array => $this->writtenResult($written, $engine), $values));
     }
 
     /**
-     * The type a write puts in an element: an increment or a decrement leaves a number, any other value its own type.
+     * The value a write puts in an element: an increment or a decrement leaves a number, any other value itself.
+     *
+     * @return ValueExpressionResult
      */
-    private function writtenType(Expr $written, ExpressionEngine $engine): string
+    private function writtenResult(Expr $written, ExpressionEngine $engine): array
     {
         return $written instanceof PreInc || $written instanceof PostInc || $written instanceof PreDec || $written instanceof PostDec
-            ? 'number'
-            : $engine->resolve($written)['type'];
+            ? ['type' => 'number', 'optional' => false]
+            : $engine->resolve($written);
     }
 
     /**

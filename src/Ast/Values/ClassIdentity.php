@@ -86,10 +86,25 @@ final class ClassIdentity
      */
     public static function spellsTwoClassesAlike(array $results): bool
     {
-        return array_any(self::NAME_SPACES, static fn (array $kinds): bool => self::sharesAName(array_merge(...array_map(
-            static fn (TokenKind $kind): array => self::named($kind, array_merge(...array_map($kind->channelFqcns(...), $results))),
-            $kinds,
-        ))));
+        return array_any(self::NAME_SPACES, static fn (array $kinds): bool => self::sharesAName(self::namedIn($kinds, $results)));
+    }
+
+    /**
+     * Whether a result names a class by a name that spells another class in a result holding it, of one kind or of a
+     * model and a resource, so no text can tell the two apart.
+     *
+     * @param  ValueExpressionResult  $holder
+     * @param  ValueExpressionResult  $result
+     */
+    public static function namesAnother(array $holder, array $result): bool
+    {
+        return array_any(self::NAME_SPACES, static fn (array $kinds): bool => array_any(
+            self::namedIn($kinds, [$result]),
+            static fn (array $own): bool => array_any(
+                self::namedIn($kinds, [$holder]),
+                static fn (array $held): bool => $held[1] === $own[1] && $held[0] !== $own[0],
+            ),
+        ));
     }
 
     /**
@@ -546,6 +561,21 @@ final class ClassIdentity
             array_map(TokenKind::Model->nameOf(...), $models),
             array_map(TokenKind::Resource->nameOf(...), $resources),
         )));
+    }
+
+    /**
+     * Each class the results queue for these kinds beside the name its token is spelled with, kind by kind.
+     *
+     * @param  list<TokenKind>  $kinds
+     * @param  list<ValueExpressionResult>  $results
+     * @return list<TokenSpelling>
+     */
+    private static function namedIn(array $kinds, array $results): array
+    {
+        return array_merge(...array_map(
+            static fn (TokenKind $kind): array => self::named($kind, array_merge(...array_map($kind->channelFqcns(...), $results))),
+            $kinds,
+        ));
     }
 
     /**
