@@ -492,8 +492,8 @@ Only a caller that calls every callable it reads, as Inertia does (`ExpressionEn
 value read binds nothing for a first-class callable either; a spread binds it to the `Closure` it creates, which Laravel
 sends as `{}`. A method a parameter of which reaches a `collect()` in its body (`SentAsRead::collectedParameters()`)
 has its body read per call too, where no declared return answers (`MethodReturnTypeResolver::passedToBody()`): each
-such parameter carries the verdict on whether its argument sends what its read types, or is the resource's own member
-holding an object no placeholder fills (`CallSite::passedTo()`), and the memo keys on it.
+such parameter carries the verdict on whether its argument sends what its read types (`CallSite::passedTo()`), and the
+memo keys on it.
 
 ### Narrowing
 
