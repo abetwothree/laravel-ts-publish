@@ -666,7 +666,8 @@ keys; `sort()`, `array_pop()` and `array_shift()` a list; `asort()` and `uksort(
 order as `Record<number, T>`, except where `AnalysisScope::$reindexesNumericKeys` says an API resource re-indexes it
 back to the list it was, a tuple to the list of its members; a count out-parameter a number; `array_push()` and
 `array_splice()` a list of the values they add; `array_walk()` or a by-reference `foreach` each element its writes stay
-within, and `array_walk_recursive()` each leaf. A walk's callback values are read in the callback's own scope, its
+within, and `array_walk_recursive()` each leaf. A written value's [gaps](#visible-gaps) are set aside as the effect
+decides and carried into the element it lands in. A walk's callback values are read in the callback's own scope, its
 parameters bound to the element and its key, and `.=` or an arithmetic operator as the operation it performs. A
 `foreach` element written before the loop counts only when a loop around both can run it again. A call on a literal key
 of a local, such as `sort($groups['x'])`, needs the member at that key to keep the form. `preg_match()` and

@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use AbeTwoThree\LaravelTsPublish\Ast\Calls\ByReferenceEffect;
+use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\VisibleGaps;
 
 /**
  * What an effect leaves in a value of a type, when the call writes the given value types whatever the element.
@@ -135,6 +136,7 @@ it('keeps a value a recursive walk writes while every leaf it visits holds each 
     'a leaf of a union holding the value' => ['{ a: number | null }', ['number'], '{ a: number | null }'],
     'a leaf of another type' => ['{ a: { b: string } }', ['number'], null],
     'a null leaf beside a nested array' => ['{ a: number[] | null }', ['number'], null],
+    'a list written into a leaf beside a list that would hold it' => ['{ a: string | unknown[] }', ['unknown[]'], null],
     'a walk that writes nothing' => ['{ a: { b: string } }', [], '{ a: { b: string } }'],
     'a value that is no array' => ['User', [], null],
 ]);
@@ -144,3 +146,66 @@ it('leaves a gap arm beside the arms a call leaves, and decides on those arms al
         ->and(byReferenceLeft(ByReferenceEffect::KeepsNumber, 'number | $gap1'))->toBe('number | $gap1')
         ->and(byReferenceLeft(ByReferenceEffect::KeepsList, 'null | $gap1'))->toBe(byReferenceLeft(ByReferenceEffect::KeepsList, 'null'));
 });
+
+// Out of the gap mode the drop leaves the arm out, so the write decides on the arms beside it, at any depth.
+it('decides on a written value with its gaps set aside, and carries each to where the call writes it', function (ByReferenceEffect $effect, string $type, array $values, ?string $left, array $path = []) {
+    $bare = fn (?string $type): ?string => $type === null ? null : VisibleGaps::stripped($type)[0];
+
+    expect(byReferenceLeft($effect, $type, $values, $path))->toBe($left)
+        ->and($bare($left))->toBe(byReferenceLeft($effect, $bare($type), array_map($bare, $values), $path));
+})->with([
+    'a gap beside the element type' => [ByReferenceEffect::Appends, 'string[]', ['string | $gap1'], '(string | $gap1)[]'],
+    'a gap of each value' => [ByReferenceEffect::Appends, 'string[]', ['string | $gap1', 'string | $gap2'], '(string | $gap1 | $gap2)[]'],
+    'a gap beside another type' => [ByReferenceEffect::Appends, 'string[]', ['number | $gap1'], null],
+    'a gap alone' => [ByReferenceEffect::Appends, 'string[]', ['$gap1'], null],
+    'a gap the element has too' => [ByReferenceEffect::Appends, '(string | $gap1)[]', ['string | $gap1'], '(string | $gap1)[]'],
+    'a value without the gap the element has' => [ByReferenceEffect::Appends, '(string | $gap1)[]', ['string'], '(string | $gap1)[]'],
+    'a gap into an unknown element' => [ByReferenceEffect::Appends, 'unknown[]', ['string | $gap1'], 'unknown[]'],
+    'a gap inside an object' => [ByReferenceEffect::Appends, '{ a: string; b: number }[]', ['{ a: string | $gap1; b: number }'], '{ a: string | $gap1; b: number }[]'],
+    'a gap inside each of two objects' => [ByReferenceEffect::Appends, '{ a: string | $gap1 }[]', ['{ a: string | $gap2 }'], '{ a: string | $gap1 | $gap2 }[]'],
+    'a gap inside a list, a tuple and a Record' => [
+        ByReferenceEffect::Appends,
+        '(number[] | [string, number?] | Record<string, boolean>)[]',
+        ['(number | $gap1)[]', '[string, (number | $gap2)?]', 'Record<string, boolean | $gap3>'],
+        '((number | $gap1)[] | [string, (number | $gap2)?] | Record<string, boolean | $gap3>)[]',
+    ],
+    'a gap inside an intersection' => [ByReferenceEffect::Appends, '(User & { a: string })[]', ['User & { a: string | $gap1 }'], '(User & { a: string | $gap1 })[]'],
+    'a gap inside each of two intersections, the written one beside its arm' => [
+        ByReferenceEffect::Appends,
+        '(User & { a: string | $gap1 })[]',
+        ['User & { a: string | $gap2 }'],
+        '(User & { a: string | $gap1 } | $gap2)[]',
+    ],
+    'an open object into a closed one' => [ByReferenceEffect::Appends, '{ a: string }[]', ['{ a: string; #$open: unknown }'], '{ a: string; #$open: unknown }[]'],
+    'a closed object into an open one' => [ByReferenceEffect::Appends, '{ a: string; #$open: unknown }[]', ['{ a: string }'], '{ a: string; #$open: unknown }[]'],
+    'an open object below' => [ByReferenceEffect::Appends, '{ x: { a: string } }[]', ['{ x: { a: string; #$open: unknown } }'], '{ x: { a: string; #$open: unknown } }[]'],
+    'a walk of a list' => [ByReferenceEffect::WritesElements, 'string[]', ['string | $gap1'], '(string | $gap1)[]'],
+    'a walk of an object' => [ByReferenceEffect::WritesElements, '{ a: string; b?: string }', ['string | $gap1'], '{ a: string | $gap1; b?: string | $gap1 }'],
+    'a walk of an open object' => [ByReferenceEffect::WritesElements, '{ a: string; #$open: unknown }', ['string | $gap1'], '{ a: string | $gap1; #$open: unknown }'],
+    'a walk of a tuple' => [ByReferenceEffect::WritesElements, '[string, string?]', ['string | $gap1'], '[string | $gap1, (string | $gap1)?]'],
+    'a walk of a Record' => [ByReferenceEffect::WritesElements, 'Record<string, string>', ['string | $gap1'], 'Record<string, string | $gap1>'],
+    'a recursive walk of two lists one value makes alike' => [ByReferenceEffect::WritesLeaves, '((string | null)[] | (string | $declNull)[])[]', ['null'], '(string | null)[][]'],
+    'a recursive walk' => [ByReferenceEffect::WritesLeaves, '{ a: { b: string }; c: string | string[] }', ['string | $gap1'], '{ a: { b: string | $gap1 }; c: string | (string | $gap1)[] | $gap1 }'],
+    'a key of an object, its other keys as they were' => [ByReferenceEffect::Appends, '{ n: string[]; t: string[] }', ['string | $gap1'], '{ n: (string | $gap1)[]; t: string[] }', ['n']],
+    'a key of an object beside another that holds it' => [ByReferenceEffect::Appends, '{ n: string[] } | { n: number[] }', ['string | $gap1'], '{ n: (string | $gap1)[] } | { n: number[] }', ['n']],
+    'a key below a key' => [ByReferenceEffect::Appends, '{ a: { n: string[] } }', ['string | $gap1'], '{ a: { n: (string | $gap1)[] } }', ['a', 'n']],
+    'a key of a list' => [ByReferenceEffect::Appends, 'string[][]', ['string | $gap1'], '(string | $gap1)[][]', ['0']],
+    'a key of a tuple' => [ByReferenceEffect::Appends, '[string[], string[]]', ['string | $gap1'], '[string[], (string | $gap1)[]]', ['1']],
+    'a key of a Record' => [ByReferenceEffect::Appends, 'Record<string, string[]>', ['string | $gap1'], 'Record<string, (string | $gap1)[]>', ['k']],
+    'a key an index signature answers' => [ByReferenceEffect::Appends, '{ [key: string]: string[] }', ['string | $gap1'], '{ [key: string]: (string | $gap1)[] }', ['k']],
+    'a key of a value beside a gap' => [ByReferenceEffect::Appends, '{ n: string[] } | $gap2', ['string | $gap1'], '{ n: (string | $gap1)[] } | $gap2', ['n']],
+]);
+
+// A `null` only a declaration produced yields to an outer one that has none; one the body proves never does.
+it('keeps a null a written value or the element proves over the mark of a declared one', function (string $type, string $value, string $left) {
+    expect(byReferenceLeft(ByReferenceEffect::Appends, $type, [$value]))->toBe($left);
+})->with([
+    'a declared null into a declared one' => ['(string | $declNull)[]', 'string | $declNull', '(string | $declNull)[]'],
+    'a proven null into a declared one' => ['(string | $declNull)[]', 'null', '(string | null)[]'],
+    'a proven null into both' => ['(string | $declNull | null)[]', 'null', '(string | $declNull | null)[]'],
+    'a proven null into one of two lists' => ['((string | $declNull)[] | (string | null)[])[]', '(string | null)[]', '((string | $declNull)[] | (string | null)[])[]'],
+    'a declared null into a proven one' => ['(string | null)[]', 'string | $declNull', '(string | null)[]'],
+    'a proven null into a declared one below' => ['{ a: string | $declNull }[]', '{ a: string | null }', '{ a: string | null }[]'],
+    'a declared null into a proven one below' => ['{ a: string | null }[]', '{ a: string | $declNull }', '{ a: string | null }[]'],
+    'a declared null and a gap into a proven one' => ['(string | null)[]', 'string | $declNull | $gap1', '(string | null | $gap1)[]'],
+]);
