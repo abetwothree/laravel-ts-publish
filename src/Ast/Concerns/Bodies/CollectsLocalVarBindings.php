@@ -112,6 +112,13 @@ trait CollectsLocalVarBindings
             $this->endCapturedBindings($closure, $stmts, $scope, $binding);
         }
 
+        // A value read of a parameter the body writes cannot vouch for the keys its argument held (boundValue()).
+        foreach (array_keys($scope->sealTemplates) as $name) {
+            if (VariableWrites::mayWrite($stmts, $name, $writes, $scope)) {
+                $scope->writtenTemplates[$name] = true;
+            }
+        }
+
         // A name no write but preg_match() reaches holds the matches past a call that surely replaced what it held.
         $written = array_column([...$binding, ...array_filter(
             $kept,

@@ -261,6 +261,18 @@ final class VariableWrites
     }
 
     /**
+     * Whether a body may write a local in any form: a write the scan records, or one it cannot see (unseenWrites()).
+     *
+     * @param  array<Node>  $body
+     * @param  NamedWrites  $writes  the body's writes, as of() scans them
+     */
+    public static function mayWrite(array $body, string $var, array $writes, AnalysisScope $scope): bool
+    {
+        return array_any($writes, static fn (array $write): bool => $write[0] === $var)
+            || self::unseenWrites($body, $var, $scope) !== [];
+    }
+
+    /**
      * Whether a write no scan records, such as a call the engine cannot name passing the local, or one through a
      * reference to it, such as an `&` array item, may run before a read of the local.
      *

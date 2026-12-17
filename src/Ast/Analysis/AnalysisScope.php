@@ -130,7 +130,8 @@ use ReflectionMethod;
  *      leftOutParameters: LeftOutParametersMap,
  *      declaredParameters: VarValueBindingsMap,
  *      argumentSends: array<string, bool>,
- *      sealTemplates: array<string, KeyMark>
+ *      sealTemplates: array<string, KeyMark>,
+ *      writtenTemplates: array<string, true>
  * }
  * @phpstan-type ScopeState array{
  *      bindings: NameBindingsSnapshot,
@@ -187,6 +188,7 @@ final class AnalysisScope
         'declaredParameters' => [],
         'argumentSends' => [],
         'sealTemplates' => [],
+        'writtenTemplates' => [],
     ];
 
     /**
@@ -441,6 +443,14 @@ final class AnalysisScope
      * @var array<string, KeyMark>
      */
     public array $sealTemplates = [];
+
+    /**
+     * Each templated name the body being read writes in some form: a value read of it takes no mark back, since the
+     * body may have changed the keys it holds, while a walk that starts from it reads those writes (seedValue()).
+     *
+     * @var array<string, true>
+     */
+    public array $writtenTemplates = [];
 
     /**
      * Top-level `$var = expr;` bindings for the method last analyzed, so a bare `Variable` value
@@ -1486,7 +1496,8 @@ final class AnalysisScope
 
     /**
      * Bind a name to a value, which the binding holds without its mark. A template's mark, a call's argument's, stays
-     * beside it for each read to take back (boundValue()); any other binding drops the name's template.
+     * beside it for each read to take back (boundValue()) until the body seeded next notes it writes the name; any
+     * other binding drops the name's template.
      *
      * @param  ValueExpressionResult  $value
      */
@@ -1494,6 +1505,7 @@ final class AnalysisScope
     {
         $mark = $template ? KeyMarks::ofValue($value) : null;
         $this->varValueBindings[$name] = KeyMarks::withoutMark($value);
+        unset($this->writtenTemplates[$name]);
 
         if ($mark !== null) {
             $this->sealTemplates[$name] = $mark;
@@ -1515,12 +1527,23 @@ final class AnalysisScope
     }
 
     /**
-     * The value a name is bound to, with its template's mark while the binding's text is the one it was stamped for;
-     * null where the name holds no value binding.
+     * The value a name is bound to, as a read of it sees it: with its template's mark where the body writes the name in
+     * no form (writtenTemplates) and the binding's text is the one the mark was stamped for; null where none is bound.
      *
      * @return ValueExpressionResult|null
      */
     public function boundValue(string $name): ?array
+    {
+        return isset($this->writtenTemplates[$name]) ? $this->varValueBindings[$name] ?? null : $this->seedValue($name);
+    }
+
+    /**
+     * The value a name is bound to, as a walk of it starts from it: with its template's mark while the binding's
+     * text is the one it was stamped for, whatever the body writes, since the walk reads those writes itself.
+     *
+     * @return ValueExpressionResult|null
+     */
+    public function seedValue(string $name): ?array
     {
         $value = $this->varValueBindings[$name] ?? null;
         $template = $this->sealTemplates[$name] ?? null;
@@ -1588,6 +1611,7 @@ final class AnalysisScope
             'declaredParameters' => $this->declaredParameters,
             'argumentSends' => $this->argumentSends,
             'sealTemplates' => $this->sealTemplates,
+            'writtenTemplates' => $this->writtenTemplates,
         ];
     }
 
@@ -1623,6 +1647,7 @@ final class AnalysisScope
         $this->declaredParameters = $snapshot['declaredParameters'];
         $this->argumentSends = $snapshot['argumentSends'];
         $this->sealTemplates = $snapshot['sealTemplates'];
+        $this->writtenTemplates = $snapshot['writtenTemplates'];
     }
 
     /**
@@ -2178,6 +2203,7 @@ final class AnalysisScope
                 $this->declaredParameters[$name],
                 $this->argumentSends[$name],
                 $this->sealTemplates[$name],
+                $this->writtenTemplates[$name],
             );
         }
     }

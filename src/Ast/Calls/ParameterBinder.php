@@ -552,6 +552,7 @@ final class ParameterBinder
                     $scope->varCollectionBindings[$name],
                     $scope->varValueBindings[$name],
                     $scope->sealTemplates[$name],
+                    $scope->writtenTemplates[$name],
                 );
             } elseif ($unsaved && $classes !== null && $declaredModel !== null && is_a($classes[0], $declaredModel, true)) {
                 // A declared concrete model binds as a saved row, so a passed one no row backs yet replaces it.

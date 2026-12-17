@@ -736,8 +736,10 @@ text that names every key it may hold (`KeyMarks::closedByText()`) is complete w
 - **Who may trust it.** Only the walk, for a parameter's start, a whole write and a `+=` operand. Nothing published
   reads a mark yet, so a mark changes no type.
 - **Where it may not go.** `AnalysisScope::bindValue()` is the one writer of `varValueBindings` and strips the mark. A
-  passed argument's mark stays as a template in `$sealTemplates`, which `boundValue()` puts back while it holds, and a
-  closure capture copies it as incomplete. A memo key reads `KeyMarks::fingerprint()`, never the object
+  passed argument's mark stays as a template in `$sealTemplates`. A value read (`boundValue()`) takes it back only
+  while it holds and the body writes the name in no form (`$writtenTemplates`, noted once as the body is seeded); a
+  walk's start (`seedValue()`) takes it whatever the body writes, since the walk reads those writes. A closure capture
+  copies it as incomplete. A memo key reads `KeyMarks::fingerprint()`, never the object
   (`CallSite::signature()`), and a fixpoint seed is stored without its mark.
 
 ## Subject mode

@@ -663,7 +663,7 @@ trait ReadsReturnedVariables
     protected function parameterSeed(string $varName): ?MethodAnalysis
     {
         $scope = $this->analysisScope();
-        $bound = $scope->boundValue($varName);
+        $bound = $scope->seedValue($varName);
 
         if ($bound === null) {
             return null;

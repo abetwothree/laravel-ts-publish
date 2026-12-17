@@ -28,6 +28,23 @@ class KeyMarksResource extends JsonResource
     protected array $cfg = ['c' => 1];
 
     /**
+     * Fill a key with a default the engine cannot type, on the path past an early return of another literal.
+     *
+     * @return array<string, mixed>
+     */
+    public function coalescedBesideReturn(): array
+    {
+        if ($this->resource->on) {
+            return ['b' => true];
+        }
+
+        $m = ['b' => null];
+        $m['b'] ??= $this->resource->x;
+
+        return $m;
+    }
+
+    /**
      * Build an array whose every key the body writes from a literal.
      *
      * @return array<string, int|string>
@@ -51,6 +68,177 @@ class KeyMarksResource extends JsonResource
         $m['z'] = 1;
 
         return $m;
+    }
+
+    /**
+     * Write a key into what a caller passes, then nest it under `data`.
+     *
+     * @param  array<string, mixed>  $row
+     * @return array<string, mixed>
+     */
+    protected function keyed(array $row): array
+    {
+        $row['kind'] = 'user';
+        $out = [];
+        $out['data'] = $row;
+
+        return $out;
+    }
+
+    /**
+     * Retype a key of what a caller passes, then nest it under `data`.
+     *
+     * @param  array<string, mixed>  $row
+     * @return array<string, mixed>
+     */
+    protected function retyped(array $row): array
+    {
+        $row['b'] = 'now a string';
+        $out = [];
+        $out['data'] = $row;
+
+        return $out;
+    }
+
+    /**
+     * Remove a key from what a caller passes, then nest it under `data`.
+     *
+     * @param  array<string, mixed>  $row
+     * @return array<string, mixed>
+     */
+    protected function unkeyed(array $row): array
+    {
+        unset($row['b']);
+        $out = [];
+        $out['data'] = $row;
+
+        return $out;
+    }
+
+    /**
+     * Write a key the engine cannot type into what a caller passes, then nest it under `data`.
+     *
+     * @param  array<string, mixed>  $row
+     * @return array<string, mixed>
+     */
+    protected function keyedUntyped(array $row): array
+    {
+        $row['z'] = $this->resource->x;
+        $out = [];
+        $out['data'] = $row;
+
+        return $out;
+    }
+
+    /**
+     * Write a key into what a caller passes on one path, then nest it under `data`.
+     *
+     * @param  array<string, mixed>  $row
+     * @return array<string, mixed>
+     */
+    protected function keyedInBranch(array $row): array
+    {
+        if ($this->resource->on) {
+            $row['z'] = $this->resource->x;
+        }
+
+        $out = [];
+        $out['data'] = $row;
+
+        return $out;
+    }
+
+    /**
+     * Push an element onto what a caller passes, then nest it under `data`.
+     *
+     * @param  array<string, mixed>  $row
+     * @return array<string, mixed>
+     */
+    protected function pushed(array $row): array
+    {
+        $row[] = 1;
+        $out = [];
+        $out['data'] = $row;
+
+        return $out;
+    }
+
+    /**
+     * Add keys to what a caller passes with `+=`, then nest it under `data`.
+     *
+     * @param  array<string, mixed>  $row
+     * @return array<string, mixed>
+     */
+    protected function added(array $row): array
+    {
+        $row += ['z' => 1];
+        $out = [];
+        $out['data'] = $row;
+
+        return $out;
+    }
+
+    /**
+     * Write a nested key into what a caller passes, then nest it under `data`.
+     *
+     * @param  array<string, mixed>  $row
+     * @return array<string, mixed>
+     */
+    protected function nestedKey(array $row): array
+    {
+        $row['a']['b'] = 1;
+        $out = [];
+        $out['data'] = $row;
+
+        return $out;
+    }
+
+    /**
+     * Sort what a caller passes in place, then nest it under `data`.
+     *
+     * @param  array<string, mixed>  $row
+     * @return array<string, mixed>
+     */
+    protected function sorted(array $row): array
+    {
+        sort($row);
+        $out = [];
+        $out['data'] = $row;
+
+        return $out;
+    }
+
+    /**
+     * Write a key into what a caller passes through a closure that captures it by reference, then nest it under `data`.
+     *
+     * @param  array<string, mixed>  $row
+     * @return array<string, mixed>
+     */
+    protected function closedOver(array $row): array
+    {
+        $f = function () use (&$row): void {
+            $row['z'] = 1;
+        };
+        $f();
+
+        $out = [];
+        $out['data'] = $row;
+
+        return $out;
+    }
+
+    /**
+     * Write nothing to what a caller passes, then nest it under `data`.
+     *
+     * @param  array<string, mixed>  $row
+     * @return array<string, mixed>
+     */
+    protected function asIs(array $row): array
+    {
+        $out = [];
+        $out['data'] = $row;
+
+        return $out;
     }
 }
 
@@ -448,4 +636,45 @@ it('holds a fixpoint check\'s seed without its mark', function () {
 
     expect($held)->toHaveKey('type', '{ a: string }')
         ->and($held)->not->toHaveKey('keyMark');
+});
+
+// C7b: a value read of a parameter takes its argument's mark back only where the body writes the name in no form.
+it('reads a parameter its helper writes as incomplete, whatever its argument held', function (string $helper, bool $complete) {
+    expect(keyMarksLoweredComplete("\$row = []; \$row['id'] = 1; \$row['b'] = 2; \$m = \$this->{$helper}(\$row); return \$m;"))
+        ->toBe($complete);
+})->with([
+    'a key write' => ['keyed', false],
+    'a retype' => ['retyped', false],
+    'an unset()' => ['unkeyed', false],
+    'a key write the engine cannot type' => ['keyedUntyped', false],
+    'a key write on one path' => ['keyedInBranch', false],
+    'a push' => ['pushed', false],
+    'a +=' => ['added', false],
+    'a nested key write' => ['nestedKey', false],
+    'a by-reference pass' => ['sorted', false],
+    'a by-reference capture' => ['closedOver', false],
+    'no write' => ['asIs', true],
+]);
+
+// The note is the body's, from one scan of its writes, and counts a write the scan cannot see.
+it('notes a templated parameter the body writes in any form', function (string $body, bool $written) {
+    $host = keyMarksHost();
+    $host->scope()->bindValue('row', KeyMarks::onValue(['type' => '{ a: number }', 'optional' => false], true, []), template: true);
+    $host->lowered($body.' $m = []; return $m;');
+
+    expect(isset($host->scope()->writtenTemplates['row']))->toBe($written);
+})->with([
+    'a key write' => ['$row[\'k\'] = 1;', true],
+    'a call the engine cannot name' => ['$f = $this->resource->f; $f($row);', true],
+    'a read only' => ['$x = $row;', false],
+]);
+
+// The ??= note names the default it leaves out, which the return join's warning named only as the variable.
+it('warns of a ??= default a return join leaves out by the default itself', function () {
+    AnalysisWarnings::reset();
+    $analysis = resolve(AstEngine::class)->analyzeMethod(KeyMarksResource::class, 'coalescedBesideReturn');
+
+    expect(array_column($analysis->properties, 'type', 'name'))->toBe(['b' => 'boolean'])
+        ->and(array_column(AnalysisWarnings::all(), 'message'))->toHaveCount(1)
+        ->and(AnalysisWarnings::all()[0]['message'] ?? '')->toContain('leaves out `$this->resource->x`, which could not be typed');
 });

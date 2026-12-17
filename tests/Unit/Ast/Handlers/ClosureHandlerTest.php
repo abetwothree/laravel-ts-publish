@@ -497,6 +497,7 @@ it('releases an unclaimed parameter from every name-keyed table, then restores e
         $scope->declaredParameters[$name] = ['type' => 'string', 'optional' => false];
         $scope->argumentSends[$name] = true;
         $scope->sealTemplates[$name] = KeyMarks::mark('string', true);
+        $scope->writtenTemplates[$name] = true;
     }
 
     $before = $scope->nameBindings();

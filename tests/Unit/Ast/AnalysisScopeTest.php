@@ -157,6 +157,7 @@ function analysisScopeWithEveryTableBound(): AnalysisScope
         $scope->declaredParameters[$name] = ['type' => 'string', 'optional' => false];
         $scope->argumentSends[$name] = true;
         $scope->sealTemplates[$name] = KeyMarks::mark('string', true);
+        $scope->writtenTemplates[$name] = true;
     }
 
     return $scope;
@@ -207,15 +208,17 @@ it('releases an unclaimed closure parameter and leaves a claimed closure paramet
 
 // A proof spells the read it proves, `$item` here, so it never holds for a read of another name; a binding's end is an
 // offset in the caller's body, which the parameter's body never reaches, as a walk-first span is, a key-built local
-// walks the caller's body, and a by-reference mark is the parameter's own declaration's.
-it('copies every entry a variable held in a capture onto a parameter, in every name-keyed table but the proofs, ends, gaps, key-built locals, walk-first spans and reference marks', function () {
+// walks the caller's body, a by-reference mark is the parameter's own declaration's, and a write note is the caller
+// body's, which the closure's body notes again as it is seeded.
+it('copies every entry a variable held in a capture onto a parameter, in every name-keyed table but the proofs, ends, gaps, key-built locals, walk-first spans, reference marks and write notes', function () {
     $captured = analysisScopeWithEveryTableBound()->nameBindings();
     $scope = new AnalysisScope(new ReflectionClass(stdClass::class));
 
     $scope->copyBindings(new Variable('item'), 'param', $captured);
 
-    expect(array_map(array_keys(...), array_diff_key($scope->nameBindings(), ['claimedClosures' => true, 'nonNullReads' => true, 'bindingEnds' => true, 'bindingGaps' => true, 'keyBuiltLocals' => true, 'walkFirstSpans' => true, 'referenceParameters' => true])))->each->toBe(['param'])
+    expect(array_map(array_keys(...), array_diff_key($scope->nameBindings(), ['claimedClosures' => true, 'nonNullReads' => true, 'bindingEnds' => true, 'bindingGaps' => true, 'keyBuiltLocals' => true, 'walkFirstSpans' => true, 'referenceParameters' => true, 'writtenTemplates' => true])))->each->toBe(['param'])
         ->and($scope->nonNullReads)->toBe([])
+        ->and($scope->writtenTemplates)->toBe([])
         ->and($scope->referenceParameters)->toBe([])
         ->and($scope->bindingEnds)->toBe([])
         ->and($scope->bindingGaps)->toBe([])
@@ -258,6 +261,23 @@ it('binds a value without its mark, and keeps a template\'s mark beside it for a
     $scope->varValueBindings['kept'] = ['type' => '{ a: string }', 'optional' => false];
 
     expect($scope->boundValue('kept'))->toBe(['type' => '{ a: string }', 'optional' => false]);
+});
+
+// C7b: a value read takes a template back only where the body writes the name in no form; a walk's start always does.
+it('gives a written parameter\'s template to a walk\'s start but not to a value read, until the name is bound again', function () {
+    $scope = new AnalysisScope(new ReflectionClass(stdClass::class));
+    $value = ['type' => '{ a: number }', 'optional' => false];
+    $marked = KeyMarks::onValue($value, true, []);
+    $scope->bindValue('row', $marked, template: true);
+    $scope->writtenTemplates['row'] = true;
+
+    expect($scope->boundValue('row'))->toBe($value)
+        ->and($scope->seedValue('row'))->toBe($marked);
+
+    $scope->bindValue('row', $marked, template: true);
+
+    expect($scope->writtenTemplates)->toBe([])
+        ->and($scope->boundValue('row'))->toBe($marked);
 });
 
 // SentAsRead::binding() tells a declaration's own value by `===` of the two tables, so both hold it alike.
