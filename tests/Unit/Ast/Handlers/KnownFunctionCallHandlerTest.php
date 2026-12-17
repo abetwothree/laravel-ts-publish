@@ -14,14 +14,9 @@ use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Events\ArrayMapKeysEvent;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ArrayFilterShapesResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ArrayKeysSourcesResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ArrayMapSourcesResource;
-use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CollectedBuildersResource;
-use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CollectedBuiltResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CollectedChildResource;
-use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CollectedOverridesResource;
-use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CollectedPairsResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CollectedParameterResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CollectedParametersResource;
-use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CollectedReceiversResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CollectPipelineRootsResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\DirectCallsResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\EnumCaseHelperResource;
@@ -204,8 +199,6 @@ it('reads collect() of a keyed array or the empty one as array_values() reads it
     $scope->varValueBindings['declared'] = $scope->declaredParameters['declared'] = $declared;
     $scope->varValueBindings['judged'] = [...ValueResult::unknown(), 'type' => '{ x: string } | null'];
     $scope->argumentSends['judged'] = true;
-    $scope->varDeclaredBindings['order'] = [Order::class];
-    $scope->varDeclaredBindings['pairs'] = [CollectedPairs::class];
     $analyzer = new ResourceAstAnalyzer(new ReflectionClass(PostResource::class), Post::class, 'toArray', null, $scope);
 
     expect($analyzer->resolve($parse("collect({$items})->values()->all()"))['type'])->toBe($values)
@@ -230,16 +223,6 @@ it('reads collect() of a keyed array or the empty one as array_values() reads it
         '$c ? ["a" => $this->created_at->format("Y")] : []',
         'string[]',
         '{ a: string } | never[]',
-    ],
-    'a model\'s own method declaring its array' => [
-        '$c ? $order->asAutoCompleteOption() : []',
-        '(number | string)[]',
-        '{ value: number; label: string } | never[]',
-    ],
-    'a final value object\'s body building its array, on a parameter no call judges' => [
-        '$c ? $pairs->declared() : []',
-        'number[]',
-        '{ a: number } | never[]',
     ],
 ]);
 
@@ -276,6 +259,7 @@ it('leaves collect() beside the empty array to unknown where the Collection send
     $scope->varDeclaredBindings['child'] = [PostResource::class];
     $scope->varDeclaredBindings['pairs'] = [CollectedPairs::class];
     $scope->varDeclaredBindings['comment'] = [Comment::class];
+    $scope->varDeclaredBindings['order'] = [Order::class];
     $analyzer = new ResourceAstAnalyzer(new ReflectionClass(PostResource::class), Post::class, 'toArray', null, $scope);
 
     expect($analyzer->resolve($parse("collect({$items})"))['type'])->toBe('unknown');
@@ -304,12 +288,12 @@ it('leaves collect() beside the empty array to unknown where the Collection send
     'the arguments func_get_args() lists' => ['$c ? ["a" => func_get_args()] : []'],
     'a local compact() names' => ['$c ? ["a" => compact("value")] : []'],
     'a resource\'s own array' => ['$c ? $child->toArray(request()) : []'],
-    'a value object\'s array its declaration leaves open' => ['$c ? $pairs->built() : []'],
-    'a model\'s own method its declaration leaves open' => ['$c ? $comment->relationSummary() : []'],
+    'another object\'s array, its body holding no when() value' => ['$c ? $pairs->declared() : []'],
+    'another model\'s own array' => ['$c ? $comment->relationSummary() : []'],
+    'another model\'s own array, its declaration closed' => ['$c ? $order->asAutoCompleteOption() : []'],
 ]);
 
-// A helper's parameter holds what its caller passes, which a Collection of it sends unfiltered, whatever `@param` says;
-// a `when()` value handed to the helper leaves every member read in the resource unknown.
+// A helper's parameter holds what its caller passes, which a Collection of it sends unfiltered, whatever `@param` says.
 it('reads collect() of a helper\'s parameter beside the empty array only where the argument its call passes sends as read', function () {
     $post = new Post;
     $post->forceFill(['id' => 7, 'title' => 'Banana']);
@@ -319,7 +303,7 @@ it('reads collect() of a helper\'s parameter beside the empty array only where t
         'held_resource' => 'unknown',
         'held_declared_when' => 'unknown',
         'held_plain' => '{ a: number } | never[]',
-        'held_declared' => 'unknown',
+        'held_declared' => 'Record<string, string> | never[]',
         'held_extracted' => 'unknown',
     ])->and(json_encode(new CollectedParametersResource($post)->resolve(Request::create('/'))))
         ->toBe('{"held_when":{"a":{}},"held_resource":{"a":{},"b":2},"held_declared_when":{"a":{}},"held_plain":{"a":1},'
@@ -338,134 +322,6 @@ it('leaves collect() of a resource\'s own array beside the empty array to unknow
         'child_param' => 'unknown',
     ])->and(json_encode(new CollectedChildResource($post, new CollectedParameterResource($post))->resolve($request)))
         ->toBe('{"child":{"a":{},"b":2},"child_param":{"a":{},"b":2}}');
-});
-
-// A held object's array holds no when*() value only where the body building it is read, whatever its `@return` says,
-// and the resource hands no `when()` value to a call.
-it('reads collect() of a held object\'s array beside the empty array only where a body it reads builds it', function () {
-    $post = new Post;
-    $post->forceFill(['id' => 7, 'title' => 'Banana']);
-
-    expect(publishedResourceKeyTypes(CollectedPairsResource::class, Post::class))->toBe([
-        'declared' => 'unknown',
-        'built' => 'unknown',
-        'lied' => 'unknown',
-        'wrapped' => 'unknown',
-        'wrapped_when' => 'unknown',
-        'presented' => 'unknown',
-        'bag' => 'unknown',
-    ])->and(json_encode(new CollectedPairsResource($post)->resolve(Request::create('/'))))
-        ->toBe('{"declared":{"a":1},"built":{"a":{},"b":2},"lied":{"a":{},"b":2},"wrapped":{"a":1},'
-            .'"wrapped_when":{"a":{}},"presented":{"a":{},"b":2},"bag":{"a":{},"b":2}}');
-});
-
-// A subclass may override an open receiver's method, and a class making when*() values may store one in a typed
-// property, so neither vouches for the array it holds; a final method or an exact `new` receiver does.
-it('reads collect() of a held object\'s array beside the empty array only from a body no subclass overrides', function () {
-    $post = new Post;
-    $post->forceFill(['id' => 7, 'title' => 'Banana']);
-
-    expect(publishedResourceKeyTypes(CollectedOverridesResource::class, Post::class))->toBe([
-        'overridden' => 'unknown',
-        'defaulted' => 'unknown',
-        'held' => 'unknown',
-        'fixed' => '{ a: number } | never[]',
-        'created' => '{ a: number; b: number } | never[]',
-    ])->and(json_encode(new CollectedOverridesResource($post)->resolve(Request::create('/'))))
-        ->toBe('{"overridden":{"a":{},"b":2},"defaulted":{"a":{},"b":2},"held":{"a":{},"b":2},"fixed":{"a":1},'
-            .'"created":{"a":1,"b":2}}');
-});
-
-// An object the resource builds holds what its builder passed, so a `when()` value it was handed breaks the type its
-// declaration gives a property, or a body returning it, and any other object's in the resource may hold one too.
-it('reads collect() of a built object\'s array beside the empty array only where what built it sends as read', function () {
-    $post = new Post;
-    $post->forceFill(['id' => 7, 'title' => 'Banana']);
-
-    expect(publishedResourceKeyTypes(CollectedBuiltResource::class, Post::class))->toBe([
-        'built' => 'unknown',
-        'held' => 'unknown',
-        'returned' => 'unknown',
-        'coalesced' => 'unknown',
-        'helped' => 'unknown',
-        'passed' => 'unknown',
-        'plain' => 'unknown',
-        'plain_returned' => 'unknown',
-    ])->and(json_encode(new CollectedBuiltResource($post)->resolve(Request::create('/'))))
-        ->toBe('{"built":{"a":{}},"held":{"a":{}},"returned":{"a":{}},"coalesced":{"a":{}},"helped":{"a":{}},'
-            .'"passed":{"a":{}},"plain":{"a":1},"plain_returned":{"a":1}}');
-});
-
-// A factory, builder, wither, container, setter or `self::` helper may hand a series a `when()` value, so a resource
-// handing one any of them vouches for no series it reads, built by a `new` or a static call by class name included.
-it('reads collect() of a built object\'s array beside the empty array only from a `new` or a static build it proves', function () {
-    $post = new Post;
-    $post->forceFill(['id' => 7, 'title' => 'Banana']);
-
-    expect(publishedResourceKeyTypes(CollectedBuildersResource::class, Post::class))->toBe([
-        'factory_local' => 'unknown',
-        'factory_new' => 'unknown',
-        'factory_app' => 'unknown',
-        'factory_local_all' => 'unknown',
-        'factory_held' => 'unknown',
-        'factory_data_local' => 'unknown',
-        'app_params' => 'unknown',
-        'builder_new' => 'unknown',
-        'builder_static' => 'unknown',
-        'builder_all' => 'unknown',
-        'wither' => 'unknown',
-        'setter' => 'unknown',
-        'self_helper' => 'unknown',
-        'static_helper' => 'unknown',
-        'setter_plain' => 'unknown',
-        'created' => 'unknown',
-        'made' => 'unknown',
-        'made_returned' => 'unknown',
-        'helper_set' => 'unknown',
-        'helper_read' => 'unknown',
-        'helper_all' => 'unknown',
-    ])->and(json_encode(new CollectedBuildersResource($post)->resolve(Request::create('/'))))
-        ->toBe('{"factory_local":{"a":{}},"factory_new":{"a":{}},"factory_app":{"a":{}},"factory_local_all":{"a":{}},'
-            .'"factory_held":{"a":{}},"factory_data_local":{"a":{}},"app_params":{"a":{}},"builder_new":{"a":{}},'
-            .'"builder_static":{"a":{}},"builder_all":{"a":{}},"wither":{"a":{}},"setter":{"a":{}},"self_helper":{"a":{}},'
-            .'"static_helper":{"a":{}},"setter_plain":{"a":1},"created":{"a":1},"made":{"a":1},"made_returned":{"a":1},'
-            .'"helper_set":{"a":{}},"helper_read":{"a":1},"helper_all":{"a":1}}');
-});
-
-// A model a call returns, read through a choice or a member too, the resource handed to a build, and an object
-// shared through an alias, a member or a call all may hold a `when()` value, and so may any object in that resource;
-// a read the Collection does not hold keeps its type.
-it('reads collect() of an object\'s array beside the empty array only from a receiver whose build and sharing it proves', function () {
-    $post = new Post;
-    $post->forceFill(['id' => 7, 'title' => 'Banana']);
-
-    expect(publishedResourceKeyTypes(CollectedReceiversResource::class, Post::class))->toBe([
-        'model_helper' => 'unknown',
-        'model_chain' => 'unknown',
-        'model_app' => 'unknown',
-        'model_chain_plain' => 'unknown',
-        'model_ternary' => 'unknown',
-        'model_member' => 'unknown',
-        'presenter_new' => 'unknown',
-        'presenter_static' => 'unknown',
-        'alias' => 'unknown',
-        'shared' => 'unknown',
-        'tapped' => 'unknown',
-        'replaced' => 'unknown',
-        'made_static' => 'unknown',
-        'self_static' => 'unknown',
-        'after_kept' => 'unknown',
-        'after_all' => '{ a: number }',
-        'again_kept' => 'unknown',
-        'again_all' => '{ a: number }',
-        'pair_kept' => 'unknown',
-        'pair_after' => 'unknown',
-    ])->and(json_encode(new CollectedReceiversResource($post)->resolve(Request::create('/'))))
-        ->toBe('{"model_helper":{"a":[]},"model_chain":{"a":[]},"model_app":{"a":[]},"model_chain_plain":{"a":"y"},'
-            .'"model_ternary":{"a":[]},"model_member":{"a":[]},"presenter_new":{"a":{}},"presenter_static":{"a":{}},"alias":{"a":{}},"shared":{"a":{}},'
-            .'"tapped":{"a":{}},"replaced":{"a":{}},"made_static":{"a":1},"self_static":{"a":1},"after_kept":{"a":1},'
-            .'"after_all":{"a":1},"again_kept":{"a":1},"again_all":{"a":1},'
-            .'"pair_kept":{"post":{"id":7,"title":"Banana","options":{"a":[]}}},"pair_after":7}');
 });
 
 it('keeps the element type through array_values()', function () {

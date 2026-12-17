@@ -799,7 +799,7 @@ final class ConditionalMethodHandler implements ExpressionHandler, SplitsOnCondi
      */
     private function missingValueSent(ExpressionEngine $engine): ?array
     {
-        return $engine->reading()->base() === Reading::EncodedUnfiltered ? ['type' => 'never[]', 'optional' => false] : null;
+        return $engine->reading() === Reading::EncodedUnfiltered ? ['type' => 'never[]', 'optional' => false] : null;
     }
 
     /**

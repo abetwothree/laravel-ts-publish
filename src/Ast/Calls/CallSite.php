@@ -96,14 +96,6 @@ final readonly class CallSite
     }
 
     /**
-     * Whether a resource letting a placeholder escape into an object sends what the call returns.
-     */
-    public function leaks(): bool
-    {
-        return $this->engine->reading()->leaksFrom($this->scope);
-    }
-
-    /**
      * Whether the call writes any argument a parameter could take, a first-class callable's `...` being none.
      */
     public function passesArguments(): bool
@@ -167,11 +159,7 @@ final readonly class CallSite
 
         return $taken === []
             ? null
-            : array_all($taken, fn (Arg $argument): bool => SentAsRead::argument(
-                $argument->value,
-                $this->scope,
-                $this->engine->reading(),
-            ));
+            : array_all($taken, fn (Arg $argument): bool => SentAsRead::argument($argument->value, $this->scope));
     }
 
     /**

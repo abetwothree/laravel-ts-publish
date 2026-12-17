@@ -533,7 +533,7 @@ function analysisScopeSetOnceFields(): array
 {
     return [
         'subjectReflection', 'declaredHeld', 'instanceOfWrappedClass', 'carriesImports', 'casesAsLiterals',
-        'reindexesNumericKeys',
+        'reindexesNumericKeys', 'trustsThis',
     ];
 }
 

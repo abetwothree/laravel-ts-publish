@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace AbeTwoThree\LaravelTsPublish;
 
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisMemo;
-use AbeTwoThree\LaravelTsPublish\Ast\Analysis\Reading;
 use AbeTwoThree\LaravelTsPublish\Ast\Docblocks\DocblockNames;
 use AbeTwoThree\LaravelTsPublish\Ast\Docblocks\DocblockTags;
 use AbeTwoThree\LaravelTsPublish\Ast\Members\CastCasters;
@@ -1589,7 +1588,7 @@ class ModelAttributeResolver
     }
 
     /**
-     * An accessor's waterfall type, worked out once per model, attribute, import mode, case reading and body reading
+     * An accessor's waterfall type, worked out once per model, attribute, import mode, case reading and filter() reach
      * for the run: a wrap its body builds sends null where filter() reaches its reader's value, else `[]`.
      *
      * An import-less read refines its spelling against the type with imports, so the two share this one memo.
@@ -1605,13 +1604,13 @@ class ModelAttributeResolver
     ): array {
         $memo = resolve(AnalysisMemo::class);
 
-        return $memo->readValueSent(fn (Reading $reading): array => $memo->remember(
+        return $memo->remember(
             'accessor-type:'.$ctx['reflection']->getName().'@'.$attributeName.($carriesImports ? '' : '@importless')
-                .($casesAsLiterals ? '@casesAsLiterals' : '').$reading->memoKey(),
+                .($casesAsLiterals ? '@casesAsLiterals' : '').($memo->filterReachesValue() ? '@filtered' : ''),
             fn (): array => $casesAsLiterals
                 ? $this->readAccessorType($attributeName, $ctx['instance'], $ctx['reflection'], $carriesImports, true)
                 : $this->resolveAccessorType($attributeName, $ctx['instance'], $ctx['reflection'], $carriesImports),
-        ));
+        );
     }
 
     /**

@@ -222,6 +222,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
         if ($scope === null) {
             $this->scope->carriesImports = $carriesImports;
             $this->scope->casesAsLiterals = $casesAsLiterals;
+            $this->scope->trustsThis = $runtime === null && ! $readsCall;
         }
 
         if ($runtime !== null) {
@@ -344,7 +345,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
             context: $this->context,
             passed: $this->passed,
             readsCall: $this->readsCall,
-            reading: $this->reading->sending(Reading::EncodedUnfiltered),
+            reading: Reading::EncodedUnfiltered,
         );
         $analyzer->sharedDataShareClass = $this->sharedDataShareClass();
         $analyzer->methodsOnStack = $this->methodsOnStack;
@@ -596,7 +597,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
     protected function analyzeMergeExpression(MethodCall $call): ResourceAnalysis
     {
         // Nothing filters a response's `with()` and `additional()` keys, so each MergeValue is sent whole, as a value.
-        if ($this->reading->base() === Reading::EncodedUnfiltered) {
+        if ($this->reading === Reading::EncodedUnfiltered) {
             return new ResourceAnalysis;
         }
 
@@ -2228,6 +2229,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
         );
         $analyzer->sharedDataShareClass = $this->sharedDataShareClass();
         $analyzer->methodsOnStack = $this->methodsOnStack + [$this->methodName => true];
+        $analyzer->scope->trustsThis = $this->scope->trustsThis;
 
         return $analyzer;
     }

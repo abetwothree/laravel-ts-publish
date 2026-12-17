@@ -64,7 +64,7 @@ final class AccessorBodyAnalyzer
     ): ?array {
         // Keyed per import mode, case reading and filter() reach, so no other reading's analysis stands in for this
         // one. Its guard can still cut short the check with imports that an import-less read makes of a vague spelling.
-        $reading = resolve(AnalysisMemo::class)->valueReading();
+        $reading = resolve(AnalysisMemo::class)->filterReachesValue() ? Reading::EncodedFiltered : Reading::Encoded;
         $key = 'accessor-body:'.$modelFqcn.'@'.$attributeName.($carriesImports ? '' : '@importless')
             .($casesAsLiterals ? '@casesAsLiterals' : '').$reading->memoKey();
 

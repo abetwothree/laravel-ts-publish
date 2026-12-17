@@ -567,6 +567,12 @@ final class AnalysisScope
     public RuntimeClass $runtime;
 
     /**
+     * Whether SentAsRead trusts what `$this` holds in a body no resource runs: one a class publishes for itself, or a
+     * method of the resource's own subject. A body read for a call is neither, since a resource may be its caller.
+     */
+    public bool $trustsThis = false;
+
+    /**
      * The bodies seeded around the read under way, outermost first: a method's, then each closure's read inside it.
      *
      * @var list<array<Node\Stmt>>
