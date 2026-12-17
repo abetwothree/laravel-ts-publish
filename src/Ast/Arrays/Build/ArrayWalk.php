@@ -13,6 +13,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Print\ShapeLowering;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\ArrayShapes;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ArrayShape;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyPresence;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\OpaqueKind;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\OpaquePart;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeKey;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeObserver;
@@ -24,10 +25,13 @@ use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\IndexSignatureKey;
 use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\VisibleGaps;
 use ArrayObject;
 use Closure;
+use PhpParser\Node;
 use PhpParser\Node\ArrayItem;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\Array_;
 use PhpParser\Node\Expr\Variable;
+use PhpParser\Node\Scalar\Int_;
+use PhpParser\Node\Scalar\String_;
 
 /**
  * The keys a returned variable holds as its walk lands each write, after PHPStan's constant array builder, held as an
@@ -59,8 +63,14 @@ final class ArrayWalk
     /** Whether a join of bodies that each held a key proves the walk holds one, until a write may leave one unsent. */
     private bool $nonEmptyProof = false;
 
+    /** @var array<int, true> each write an arm read, by node id, which the default doubt skips */
+    private array $landed = [];
+
     /** The keys the walk holds and what it holds beside them; its opaque parts are kept apart, in $opaque. */
     private ArrayShape $held;
+
+    /** What a path that leaves the body early may hold: the record it started from and all it recorded, none ended. */
+    private WalkProvenance $early;
 
     /**
      * Hold a walk's reads beside the host's. Every branch of the walk shares $vanishing: a mark any path makes stays
@@ -77,8 +87,18 @@ final class ArrayWalk
         private readonly Closure $fresh,
         private readonly Closure $arrayValue,
         private readonly Closure $namedKey,
+        private WalkProvenance $provenance,
     ) {
         $this->held = new ArrayShape;
+        $this->early = $provenance;
+    }
+
+    /**
+     * Start a body's copy of the walk from what the walk has recorded where the body starts.
+     */
+    public function __clone()
+    {
+        $this->early = $this->provenance;
     }
 
     /**
@@ -89,6 +109,7 @@ final class ArrayWalk
      * @param  Closure(): T  $fresh
      * @param  Closure(ValueExpressionResult): ValueExpressionResult  $arrayValue
      * @param  Closure(Expr): ?string  $namedKey
+     * @param  WalkProvenance  $provenance  what no read says of the variable where the walk starts
      * @return self<T>
      */
     public static function from(
@@ -97,8 +118,9 @@ final class ArrayWalk
         Closure $fresh,
         Closure $arrayValue,
         Closure $namedKey,
+        WalkProvenance $provenance = new WalkProvenance,
     ): self {
-        $walk = new self(new ArrayObject, $varName, $fresh, $arrayValue, $namedKey);
+        $walk = new self(new ArrayObject, $varName, $fresh, $arrayValue, $namedKey, $provenance);
 
         if ($seed !== null) {
             $walk->held = ShapeWrites::seeded($seed);
@@ -181,12 +203,83 @@ final class ArrayWalk
     }
 
     /**
+     * What the walk could not read, and the claims it made because nothing unread could touch a key.
+     */
+    public function provenance(): WalkProvenance
+    {
+        return $this->provenance;
+    }
+
+    /**
+     * Record a write the walk could not fully read.
+     */
+    public function doubt(WalkDoubt $doubt): void
+    {
+        $this->provenance = $this->provenance->doubted($doubt);
+        $this->early = $this->early->doubted($doubt);
+    }
+
+    /**
+     * Mark a plain write site as read by the statement's arm, so the default doubt skips it.
+     */
+    public function landed(Node $write): void
+    {
+        $this->landed[spl_object_id($write)] = true;
+    }
+
+    /**
+     * Mark a write that builds on a named key's own value as read, as `??=`, `.=` and `++` do. Where an unread write
+     * may have set that value, the key may keep its type.
+     */
+    public function landedOn(string $key, Node $write): void
+    {
+        $this->landed($write);
+
+        if ($this->mayHoldUnread($key)) {
+            $this->doubt(new WalkDoubt($write, DoubtEffect::Retypes, $key));
+        }
+    }
+
+    /**
+     * Doubt everything at each plain write site of a statement that no arm landed.
+     *
+     * @param  list<Node>  $sites
+     */
+    public function doubtUnread(array $sites): void
+    {
+        foreach ($sites as $site) {
+            if (! isset($this->landed[spl_object_id($site)])) {
+                $this->doubt(new WalkDoubt($site, DoubtEffect::Whole));
+            }
+        }
+    }
+
+    /**
+     * End each doubt before a whole write that always runs, and drop each seal, which stays to be delivered where the
+     * written value names the variable ($readsVar).
+     */
+    public function replaced(bool $readsVar): void
+    {
+        $this->provenance = $this->provenance->replaced($readsVar);
+    }
+
+    /**
      * Land a whole write `$var = value` of a value read as $whole. A write that always runs replaces every key held
      * before it, and every part held unread, unless its value spreads the variable into itself.
+     *
+     * @param  bool  $readsVar  whether the value names the variable
      */
-    public function assign(ArrayShape $whole, bool $conditional, Expr $value): void
+    public function assign(ArrayShape $whole, bool $conditional, Expr $value, bool $readsVar = true): void
     {
         $this->nonEmptyProof = false;
+
+        if (! $conditional) {
+            $this->replaced($readsVar);
+        }
+
+        if (! $this->namesEveryKey($value, $whole)) {
+            $this->doubt(new WalkDoubt($value, DoubtEffect::Whole));
+        }
 
         if (! $conditional && ! self::spreadsVariable($value, $this->varName)) {
             $this->held = new ArrayShape;
@@ -206,6 +299,7 @@ final class ArrayWalk
      */
     public function plus(ArrayShape $added, bool $conditional, Expr $value, ?Closure $leftOut = null): void
     {
+        $this->doubtAdded($added, $value);
         $this->layOnUnset($added, $conditional, $value, $leftOut);
         $write = ShapeWrites::withoutKeys($added, array_map(static fn (ShapeKey|ShapeSignature $entry): string => $entry->writtenName(), $this->held->entries));
         $this->noteUntypedItems($value, $write);
@@ -218,11 +312,22 @@ final class ArrayWalk
      * type it.
      *
      * @param  ValueExpressionResult  $result
+     * @param  bool|null  $readsVar  whether the value or the key names the variable; null where the write builds on the
+     *                               key's own value, so what was recorded of the key still holds
      */
-    public function write(string $key, array $result, bool $conditional, ?Expr $written = null): void
-    {
+    public function write(
+        string $key,
+        array $result,
+        bool $conditional,
+        ?Expr $written = null,
+        ?bool $readsVar = null,
+    ): void {
         if (! IndexSignatureKey::is($key)) {
             $this->writeName($key, $result, $conditional, $written);
+
+            if (! $conditional && $readsVar !== null) {
+                $this->provenance = $this->provenance->sparing($key, $readsVar);
+            }
 
             return;
         }
@@ -329,18 +434,33 @@ final class ArrayWalk
     }
 
     /**
-     * Forget the keys a join named as sent unless the walk is `[]`, read on a loop body's first pass only.
+     * Forget the keys a join named as sent unless the walk is `[]`, read on a loop body's first pass only, and the keys
+     * a doubt spares that the body may leave unset for the next.
      */
     public function repeated(): void
     {
         $this->held = $this->held->withPresentUnlessEmpty([]);
+        $certain = $this->certainKeys();
+        $this->provenance = self::narrowed($this->provenance, [], $certain);
+        $this->early = self::narrowed($this->early, [], $certain);
     }
 
     /**
-     * Hold the keys a part brings that no name the walk reads names, so the walk is not read completely.
+     * Hold the keys a part brings that no name the walk reads names, so the walk is not read completely. An unnamed key
+     * write may also set a held key, to a value of type $stored where it is known.
+     *
+     * @param  DoubtEffect  $effect  Whole where the write may take or replace the keys held, too
      */
-    public function holdOpaque(OpaquePart $part): void
+    public function holdOpaque(OpaquePart $part, DoubtEffect $effect = DoubtEffect::Adds, ?string $stored = null): void
     {
+        $numbered = $part->kind === OpaqueKind::ByReferenceAppend;
+        $spares = $effect === DoubtEffect::Adds && ! $numbered ? $this->certainKeys() : [];
+        $this->doubt(new WalkDoubt($part->site, $effect, spares: $spares, numbered: $numbered));
+
+        if ($part->kind === OpaqueKind::UnnamedKeyWrite) {
+            $this->doubt(new WalkDoubt($part->site, DoubtEffect::Retypes, stored: $stored));
+        }
+
         $this->opaque[] = $part;
         $this->held = ShapeWrites::withFlags($this->held, readsCompletely: false, holdsUnreadKeys: true);
     }
@@ -348,12 +468,15 @@ final class ArrayWalk
     /**
      * Take a key an unset() names from the walk, with its channels and cast, or make it optional where the unset() may
      * not run. One that names no key may take any, so the walk is no longer read completely, though it brings none.
+     *
+     * @param  Node|null  $site  where it stands; null for the variable
      */
-    public function unset(?string $key, bool $conditional): void
+    public function unset(?string $key, bool $conditional, ?Node $site = null): void
     {
         $this->nonEmptyProof = false;
 
         if ($key === null) {
+            $this->doubtRemoval($site);
             $this->held = ShapeWrites::withFlags($this->held, readsCompletely: false);
 
             return;
@@ -377,8 +500,10 @@ final class ArrayWalk
     /**
      * Make each key the walk holds optional before a whole write it cannot read, which may replace them all, and hold
      * the keys $brought brings unread; an unset() brings none.
+     *
+     * @param  Node|null  $site  where an unset() stands; null for the variable
      */
-    public function loosen(?OpaquePart $brought): void
+    public function loosen(?OpaquePart $brought, ?Node $site = null): void
     {
         $this->nonEmptyProof = false;
         $this->held = ShapeWrites::mapped($this->held, null, self::mayLose(...));
@@ -387,8 +512,10 @@ final class ArrayWalk
             $this->markUnset($entry->writtenName(), $entry->value->type());
         }
 
-        if ($brought !== null) {
-            $this->holdOpaque($brought);
+        if ($brought === null) {
+            $this->doubtRemoval($site);
+        } else {
+            $this->holdOpaque($brought, DoubtEffect::Whole);
         }
     }
 
@@ -445,6 +572,7 @@ final class ArrayWalk
         $this->paths = $paths;
         $this->opaque = $opaque;
         $this->nonEmptyProof = $proven;
+        $this->joinRecords($bodies, $mayRunNone, $mayLeaveEarly, $repeats);
     }
 
     /**
@@ -484,6 +612,25 @@ final class ArrayWalk
     }
 
     /**
+     * A record whose doubts spare only the keys given, those of $before aside: a body that runs again writes again
+     * past the keys it took, while a write before it does not.
+     *
+     * @param  list<WalkDoubt>  $before
+     * @param  list<string>  $certain
+     */
+    private static function narrowed(WalkProvenance $record, array $before, array $certain): WalkProvenance
+    {
+        $doubts = array_map(
+            static fn (WalkDoubt $doubt): WalkDoubt => array_any($before, $doubt->repeats(...))
+                ? $doubt
+                : $doubt->sparingOnly(array_values(array_intersect($doubt->spares, $certain))),
+            $record->doubts,
+        );
+
+        return new WalkProvenance($doubts, $record->seals, $record->minted, $record->inherited, $record->carried);
+    }
+
+    /**
      * How the walk joins a key's values across paths, as a ternary's arms join: an untypable value drops out beside a
      * typed one, and a lone `null` stays.
      */
@@ -503,6 +650,100 @@ final class ArrayWalk
         $lost = KeyPresence::join([ShapeWrites::presenceOf($entry)], inEveryBranch: false);
 
         return ShapeWrites::withValue($entry, $entry->value, $lost);
+    }
+
+    /**
+     * Join the bodies' records as their keys join. A body that may run again narrows what its doubts spare, and one
+     * that may stop early joins what it recorded before any later write of it ended or spared a doubt.
+     *
+     * @param  non-empty-list<self<TAnalysis>>  $bodies
+     */
+    private function joinRecords(array $bodies, bool $mayRunNone, bool $mayLeaveEarly, bool $repeats): void
+    {
+        $before = $this->provenance->doubts;
+        $records = $mayRunNone ? [$this->provenance] : [];
+        $early = [];
+
+        foreach ($bodies as $body) {
+            // Where a pass may stop is unknown, and so are the keys the next one then starts from.
+            $certain = $mayLeaveEarly ? [] : $body->certainKeys();
+            $records[] = $repeats ? self::narrowed($body->provenance, $before, $certain) : $body->provenance;
+            $early[] = $repeats ? self::narrowed($body->early, $before, $certain) : $body->early;
+        }
+
+        $this->early = WalkProvenance::joined($this->early, ...$early);
+        $this->provenance = WalkProvenance::joined(...$records, ...($mayLeaveEarly ? $early : []));
+    }
+
+    /**
+     * The keys held on every path, which no doubt says a write may have taken.
+     *
+     * @return list<string>
+     */
+    private function certainKeys(): array
+    {
+        $taking = array_filter($this->provenance->doubts, static fn (WalkDoubt $doubt): bool => $doubt->effect === DoubtEffect::Removes
+            || $doubt->effect === DoubtEffect::Whole);
+        $certain = [];
+
+        foreach ($this->held->entries as $entry) {
+            if ($entry instanceof ShapeKey && $entry->presence->isSure()
+                && ! array_any($taking, static fn (WalkDoubt $doubt): bool => $doubt->covers($entry->name))) {
+                $certain[] = $entry->name;
+            }
+        }
+
+        return $certain;
+    }
+
+    /**
+     * Whether an unread write may have set a key, or given it another value.
+     */
+    private function mayHoldUnread(string $key): bool
+    {
+        return array_any($this->provenance->doubtsOn($key), static fn (WalkDoubt $doubt): bool => $doubt->effect === DoubtEffect::Adds
+            || $doubt->effect === DoubtEffect::Whole);
+    }
+
+    /**
+     * Record that an unset() may take any key.
+     */
+    private function doubtRemoval(?Node $site): void
+    {
+        $this->doubt(new WalkDoubt($site ?? new Variable($this->varName), DoubtEffect::Removes));
+    }
+
+    /**
+     * Record what a `+=` of a value whose every key the walk does not know may do: add a key none held names, and leave
+     * a key it names holding what an earlier unread write set.
+     */
+    private function doubtAdded(ArrayShape $added, Expr $value): void
+    {
+        if ($this->namesEveryKey($value, $added)) {
+            return;
+        }
+
+        $certain = $this->certainKeys();
+        $retyped = array_filter($added->entries, fn (ShapeKey|ShapeSignature $entry): bool => $entry instanceof ShapeKey
+            && ! in_array($entry->name, $certain, true) && $this->mayHoldUnread($entry->name));
+
+        foreach ($retyped as $entry) {
+            $this->doubt(new WalkDoubt($value, DoubtEffect::Retypes, $entry->writtenName()));
+        }
+
+        $this->doubt(new WalkDoubt($value, DoubtEffect::Adds, spares: $certain));
+    }
+
+    /**
+     * Whether a written value is an array literal whose every key the host names, read completely.
+     */
+    private function namesEveryKey(Expr $value, ArrayShape $shape): bool
+    {
+        return $value instanceof Array_ && $shape->isSealed() && $shape->wide->readsCompletely && array_all(
+            $value->items,
+            fn (ArrayItem $item): bool => $item->key !== null && ! $item->unpack && ! $item->byRef
+                && ($item->key instanceof String_ || $item->key instanceof Int_ || ($this->namedKey)($item->key) !== null),
+        );
     }
 
     /**

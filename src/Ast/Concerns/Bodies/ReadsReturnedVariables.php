@@ -10,6 +10,9 @@ use AbeTwoThree\LaravelTsPublish\Ast\Analysis\MethodAnalysis;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\Reading;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\VariableWrites;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Build\ArrayWalk;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Build\DoubtEffect;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Build\WalkDoubt;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Build\WalkProvenance;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Ops\ArrayUnion;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\ArrayShapes;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ArrayShape;
@@ -50,6 +53,7 @@ use PhpParser\Node\Expr\BinaryOp\Concat;
 use PhpParser\Node\Expr\CallLike;
 use PhpParser\Node\Expr\ClassConstFetch;
 use PhpParser\Node\Expr\Closure as ClosureExpr;
+use PhpParser\Node\Expr\ConstFetch;
 use PhpParser\Node\Expr\FuncCall;
 use PhpParser\Node\Expr\PostDec;
 use PhpParser\Node\Expr\PostInc;
@@ -61,6 +65,7 @@ use PhpParser\Node\Expr\Variable;
 use PhpParser\Node\FunctionLike;
 use PhpParser\Node\Identifier;
 use PhpParser\Node\Name;
+use PhpParser\Node\Scalar\Float_;
 use PhpParser\Node\Scalar\Int_;
 use PhpParser\Node\Scalar\InterpolatedString;
 use PhpParser\Node\Scalar\String_;
@@ -98,8 +103,14 @@ use WeakMap;
  * @phpstan-import-type UntypedKeyWrite from ArrayWalk
  * @phpstan-import-type PlusLeftOut from ArrayUnion
  * @phpstan-import-type TypePath from ShadowedArms
+ * @phpstan-import-type UnreadWrites from VariableWrites
  *
- * @phpstan-type WalkFrame = array{stmts: array<Node\Stmt>, var: string, flatFrom: int|null}
+ * @phpstan-type WalkFrame = array{
+ *      stmts: array<Node\Stmt>,
+ *      var: string,
+ *      flatFrom: int|null,
+ *      unreadSites: array<int, list<Node>>|null
+ * }
  * @phpstan-type CompoundKeyWrite = array{string, AssignOp|PreInc|PostInc|PreDec|PostDec}
  *
  * @internal
@@ -458,6 +469,7 @@ trait ReadsReturnedVariables
     ): void {
         foreach ($stmts as $stmt) {
             $this->readStatement($stmt, $varName, $isConditional, $walk, $topLevel, $nested);
+            $walk->doubtUnread($this->unreadSitesIn($stmt));
         }
     }
 
@@ -1105,12 +1117,14 @@ trait ReadsReturnedVariables
         ?MethodAnalysis $seed,
         bool $readsAfter = false,
     ): MethodAnalysis {
+        $unread = $this->unreadAround($stmts, $varName);
         $walk = ArrayWalk::from(
             $seed === null ? null : ArrayShapes::ofAnalysis($seed),
             $varName,
             $this->newVariableAnalysis(...),
             fn (array $result): array => $this->reading()->arrayValue($result),
             $this->namedKey(...),
+            $this->startingRecord($varName, $unread),
         );
         $live = $this->fromLastReplacement($stmts, $varName, readsBefore: true);
         $collect = fn () => $this->collectVariableArrayAssignments($live, $varName, false, $walk, $topLevel);
@@ -1118,6 +1132,7 @@ trait ReadsReturnedVariables
             'stmts' => $stmts,
             'var' => $varName,
             'flatFrom' => $readsAfter ? PHP_INT_MAX : null,
+            'unreadSites' => $unread['plain'] === [] ? [] : null,
         ];
 
         try {
@@ -1135,6 +1150,48 @@ trait ReadsReturnedVariables
         resolve(ShapeObserver::class)->observed($analysis);
 
         return $analysis;
+    }
+
+    /**
+     * What the walk cannot know of a variable where it starts: its value, until a write replaces it, as a caller or an
+     * enclosing body may have set it, and each reference or unseen write of the body, which may run at any time.
+     *
+     * @param  UnreadWrites  $unread
+     */
+    private function startingRecord(string $varName, array $unread): WalkProvenance
+    {
+        $record = WalkProvenance::unknownStart(new Variable($varName));
+
+        foreach ([...$unread['references'], ...$unread['unseen']] as $write) {
+            $record = $record->doubted(new WalkDoubt($write, DoubtEffect::Whole, sticky: true));
+        }
+
+        return $record;
+    }
+
+    /**
+     * The unread writes of a variable in the body the statements a walk reads sit in: a read in a block walks fewer of
+     * them than the body holds, and a reference made outside those reaches it too.
+     *
+     * @param  array<Node\Stmt>  $stmts
+     * @return UnreadWrites
+     */
+    private function unreadAround(array $stmts, string $varName): array
+    {
+        $scope = $this->analysisScope();
+        $first = Arr::first($stmts);
+        $bodies = $first === null ? [] : $scope->bodiesHolding($first);
+        // A body that holds the first statement as its own holds the rest too.
+        $own = array_find($bodies, static fn (array $body): bool => in_array($first, $body, true));
+        $unread = VariableWrites::unreadWrites($own ?? $stmts, $varName, $scope);
+
+        foreach ($own === null ? $bodies : [] as $body) {
+            $around = VariableWrites::unreadWrites($body, $varName, $scope);
+            array_push($unread['references'], ...$around['references']);
+            array_push($unread['unseen'], ...$around['unseen']);
+        }
+
+        return $unread;
     }
 
     /**
@@ -1372,13 +1429,13 @@ trait ReadsReturnedVariables
 
         // An unset() of the whole variable brings no key.
         if ($rewrites) {
-            $walk->loosen($stmt instanceof Unset_ ? null : new OpaquePart($stmt, OpaqueKind::UnreadWholeWrite));
+            $walk->loosen($stmt instanceof Unset_ ? null : new OpaquePart($stmt, OpaqueKind::UnreadWholeWrite), $stmt);
         }
 
         // The key would take the stale type that value's binding spells, so the walk holds the write unread, which
         // declines the block read, as the value's own read declines.
         if ($this->writesUnreadBase($stmt, $varName)) {
-            $walk->holdOpaque(new OpaquePart($stmt, OpaqueKind::UnreadWholeWrite));
+            $walk->holdOpaque(new OpaquePart($stmt, OpaqueKind::UnreadWholeWrite), DoubtEffect::Whole);
 
             return null;
         }
@@ -1393,8 +1450,9 @@ trait ReadsReturnedVariables
             return $read;
         }
 
-        if ($this->writesUnreadKey($stmt, $varName, $walk)) {
-            $walk->holdOpaque(new OpaquePart($stmt, OpaqueKind::UnnamedKeyWrite));
+        if ($stmt instanceof ExpressionStmt && $this->writesUnreadKey($stmt, $varName, $walk)) {
+            $walk->holdOpaque(new OpaquePart($stmt, OpaqueKind::UnnamedKeyWrite), stored: $this->storedLiteral($stmt->expr));
+            $walk->landed($stmt->expr);
 
             return null;
         }
@@ -1403,6 +1461,12 @@ trait ReadsReturnedVariables
         if ($this->appendsByReference($stmt, $varName)) {
             $walk->holdOpaque(new OpaquePart($stmt, OpaqueKind::ByReferenceAppend));
             $read = null;
+
+            // Its siblings may also move or take a key held, so only array_push() itself is read here.
+            if ($stmt instanceof ExpressionStmt && $stmt->expr instanceof FuncCall && $stmt->expr->name instanceof Name
+                && $stmt->expr->name->toLowerString() === 'array_push') {
+                $walk->landed($stmt->expr);
+            }
         }
 
         // A write in a `return` or an unset() never reaches the statements after it.
@@ -1431,20 +1495,31 @@ trait ReadsReturnedVariables
                 fn (Expr $value): ?MethodAnalysis => $this->analyzeArrayExpression($value, $topLevel),
             ));
 
+            $readsVar = $isConditional || $this->readsVariableIn($assigned, $varName);
+
             if ($baseAnalysis === null) {
                 $keepsKeys = $stmt instanceof ExpressionStmt && $this->keepsEveryKey($stmt->expr, $varName);
+                // Only a `+` the variable leads keeps each key's value too; a merge may give a held key another.
+                $adds = $keepsKeys && $assigned instanceof BinaryOp\Plus;
+
+                if (! $isConditional && ! $adds) {
+                    $walk->replaced($readsVar);
+                }
 
                 if ($nested && ! $keepsKeys) {
                     $walk->loosen(new OpaquePart($stmt, OpaqueKind::UnreadWholeWrite));
                 } else {
-                    $walk->holdOpaque(new OpaquePart($stmt, OpaqueKind::UnreadWholeWrite));
+                    $walk->holdOpaque(
+                        new OpaquePart($stmt, OpaqueKind::UnreadWholeWrite),
+                        $adds ? DoubtEffect::Adds : DoubtEffect::Whole,
+                    );
                 }
 
                 return null;
             }
 
             // A write that always runs replaces every key held before it, as fromLastReplacement() does at the top.
-            $walk->assign(ArrayShapes::ofAnalysis($baseAnalysis), $isConditional, $assigned);
+            $walk->assign(ArrayShapes::ofAnalysis($baseAnalysis), $isConditional, $assigned, $readsVar);
 
             return $read;
         }
@@ -1490,7 +1565,14 @@ trait ReadsReturnedVariables
                 $keyName,
                 fn (): array => $this->readAgainstWalk($written, $varName, $walk->state(...), $this->analyzeValueExpression(...)),
             );
-            $walk->write($keyName, $result, $isConditional, $written);
+            $readsVar = $isConditional || $this->readsVariableIn($written, $varName)
+                || $this->readsVariableIn($stmt->expr->var->dim, $varName);
+            $walk->write($keyName, $result, $isConditional, $written, $readsVar);
+
+            // A signature key is no one key, so its write stays one the walk has not read.
+            if (! IndexSignatureKey::is($keyName)) {
+                $walk->landed($stmt->expr);
+            }
 
             return $read;
         }
@@ -1514,6 +1596,10 @@ trait ReadsReturnedVariables
                 ),
             ), $isConditional);
 
+            if (! IndexSignatureKey::is($keyName)) {
+                $walk->landedOn($keyName, $stmt->expr);
+            }
+
             return $read;
         }
 
@@ -1525,6 +1611,11 @@ trait ReadsReturnedVariables
             // Read in sequence, the write may not run on a path that reaches the read, so the held value stays beside.
             $flat = $isConditional || $stmt->getStartFilePos() > $this->flatFrom();
             $result = $this->compoundResult($write, $keyName, $varName, $walk, $flat);
+
+            // A write no rule types leaves the key its old type, so it stays one the walk has not read.
+            if ($result !== null && ! IndexSignatureKey::is($keyName)) {
+                $walk->landedOn($keyName, $write);
+            }
 
             $written = $flat ? clone $walk : $walk;
 
@@ -1977,6 +2068,23 @@ trait ReadsReturnedVariables
     }
 
     /**
+     * The type a write under a key the walk cannot name stores where its value is a literal, whose read raises no
+     * warning; null for a nested or compound write, or any other value.
+     */
+    private function storedLiteral(Expr $write): ?string
+    {
+        if (! $write instanceof Assign || ! $write->var instanceof ArrayDimFetch || ! $write->var->var instanceof Variable) {
+            return null;
+        }
+
+        $value = $write->expr;
+        $literal = $value instanceof String_ || $value instanceof Int_ || $value instanceof Float_
+            || ($value instanceof ConstFetch && in_array($value->name->toLowerString(), ['true', 'false', 'null'], true));
+
+        return $literal ? $this->analyzeValueExpression($value)['type'] : null;
+    }
+
+    /**
      * Take each named key an unset() takes from the variable, or make it optional where the unset() may not run. An
      * unset() of a key namedUnsetKey() cannot name may take any key, and one of the variable itself takes them all, so
      * either leaves the variable not read completely.
@@ -1989,8 +2097,14 @@ trait ReadsReturnedVariables
             $key = $this->namedUnsetKey($unset, $varName);
 
             if ($key !== null || $this->keyRoot($unset) === $varName) {
-                $walk->unset($key, $isConditional);
+                $walk->unset($key, $isConditional, $unset);
             }
+        }
+
+        // One inside a key changes that key's value, which no removal says.
+        if (! array_any($stmt->vars, fn (Expr $unset): bool => $unset instanceof ArrayDimFetch
+            && $unset->var instanceof ArrayDimFetch && $this->keyRoot($unset) === $varName)) {
+            $walk->landed($stmt);
         }
     }
 
@@ -2169,6 +2283,26 @@ trait ReadsReturnedVariables
         }
 
         return new InlineObjectResult()->of(ArrayUnion::plusAnalyses($left, $right, $this->newVariableAnalysis()));
+    }
+
+    /**
+     * The plain writes of its variable the innermost walk's own arms may not read that a statement holds outside its
+     * blocks, whose statements hold their own.
+     *
+     * @return list<Node>
+     */
+    private function unreadSitesIn(Node\Stmt $stmt): array
+    {
+        $at = array_key_last($this->walkFrames);
+
+        if ($at === null) {
+            return []; // @codeCoverageIgnore
+        }
+
+        ['stmts' => $stmts, 'var' => $varName] = $this->walkFrames[$at];
+        $this->walkFrames[$at]['unreadSites'] ??= VariableWrites::unreadSites($stmts, $varName, $this->analysisScope());
+
+        return $this->walkFrames[$at]['unreadSites'][$stmt->getStartFilePos()] ?? [];
     }
 
     /**

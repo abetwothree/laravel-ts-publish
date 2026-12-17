@@ -1,0 +1,189 @@
+<?php
+
+declare(strict_types=1);
+
+namespace AbeTwoThree\LaravelTsPublish\Ast\Arrays\Build;
+
+use PhpParser\Node;
+
+/**
+ * What the walk could not read, and the claims it made because nothing unread could touch a key.
+ *
+ * @phpstan-type DoubtList = list<WalkDoubt>
+ * @phpstan-type SealKeys = array<int, string>
+ *
+ * @internal
+ */
+final readonly class WalkProvenance
+{
+    /**
+     * Hold a walk's doubts and the seals it minted or took from a value it consumed.
+     *
+     * @param  DoubtList  $doubts
+     * @param  SealKeys  $seals  held seal id => the key it claims, `*` for the whole value
+     * @param  list<int>  $minted  every id this walk minted, held or dropped
+     * @param  list<int>  $inherited  every id that entered from a value the walk consumed, held or dropped
+     * @param  list<int>  $carried  dropped ids a dropping statement may have read on, as it names the variable
+     */
+    public function __construct(
+        public array $doubts = [],
+        public array $seals = [],
+        public array $minted = [],
+        public array $inherited = [],
+        public array $carried = [],
+    ) {}
+
+    /**
+     * A start no read can name: a Whole doubt sparing nothing.
+     */
+    public static function unknownStart(Node $site): self
+    {
+        return new self([new WalkDoubt($site, DoubtEffect::Whole)]);
+    }
+
+    /**
+     * Joined paths: every doubt of each, sparing what each path that holds it spares, the seals any path holds, and
+     * the union of the rest.
+     */
+    public static function joined(self ...$records): self
+    {
+        $first = array_shift($records) ?? new self;
+
+        return array_reduce($records, static fn (self $joined, self $record): self => $joined->with($record), $first);
+    }
+
+    /**
+     * The record with one more doubt.
+     */
+    public function doubted(WalkDoubt $doubt): self
+    {
+        return $this->with(new self([$doubt]));
+    }
+
+    /**
+     * An unconditional write of $key: each doubt spares it; its seals are dropped, and carried where $readsVar.
+     */
+    public function sparing(string $key, bool $readsVar): self
+    {
+        return $this->dropping(
+            array_map(static fn (WalkDoubt $doubt): WalkDoubt => $doubt->sparing($key), $this->doubts),
+            array_filter($this->seals, static fn (string $claims): bool => $claims !== $key),
+            $readsVar,
+        );
+    }
+
+    /**
+     * An unconditional replacement: only sticky doubts outlive it; every seal is dropped, carried where $readsVar.
+     */
+    public function replaced(bool $readsVar): self
+    {
+        $sticky = array_filter($this->doubts, static fn (WalkDoubt $doubt): bool => $doubt->sticky);
+
+        return $this->dropping(array_values($sticky), [], $readsVar);
+    }
+
+    /**
+     * One more seal, minted or inherited, tied to $key.
+     */
+    public function sealed(int $seal, string $key, bool $inherited): self
+    {
+        return $this->with(new self([], [$seal => $key], $inherited ? [] : [$seal], $inherited ? [$seal] : []));
+    }
+
+    /**
+     * The ids to register where the walk's result leaves it: the minted ones held or carried.
+     *
+     * @return list<int>
+     */
+    public function toRegister(): array
+    {
+        return array_values(array_filter($this->minted, $this->stands(...)));
+    }
+
+    /**
+     * The inherited ids to retire where the walk's result leaves it: those every path dropped and none carried.
+     *
+     * @return list<int>
+     */
+    public function toRetire(): array
+    {
+        return array_values(array_filter($this->inherited, fn (int $seal): bool => ! $this->stands($seal)));
+    }
+
+    /**
+     * The doubts that may touch a key.
+     *
+     * @return DoubtList
+     */
+    public function doubtsOn(string $key): array
+    {
+        return array_values(array_filter($this->doubts, static fn (WalkDoubt $doubt): bool => $doubt->covers($key)));
+    }
+
+    /**
+     * Whether no unread write may add or replace a key.
+     */
+    public function lacksUnread(string $key): bool
+    {
+        return array_all($this->doubtsOn($key), static fn (WalkDoubt $doubt): bool => $doubt->effect === DoubtEffect::Removes);
+    }
+
+    /**
+     * Whether no doubt remains.
+     */
+    public function complete(): bool
+    {
+        return $this->doubts === [];
+    }
+
+    /**
+     * Whether a seal is held, or was dropped by a statement that may have read it on.
+     */
+    private function stands(int $seal): bool
+    {
+        return isset($this->seals[$seal]) || in_array($seal, $this->carried, true);
+    }
+
+    /**
+     * The record with other doubts and fewer seals, the dropped ones carried where $readsVar.
+     *
+     * @param  DoubtList  $doubts
+     * @param  SealKeys  $seals
+     */
+    private function dropping(array $doubts, array $seals, bool $readsVar): self
+    {
+        $dropped = $readsVar ? array_keys(array_diff_key($this->seals, $seals)) : [];
+
+        return new self($doubts, $seals, $this->minted, $this->inherited, [...$this->carried, ...$dropped]);
+    }
+
+    /**
+     * This record joined with another path's.
+     */
+    private function with(self $other): self
+    {
+        if ($other === $this) {
+            return $this;
+        }
+
+        $doubts = $this->doubts;
+
+        foreach ($other->doubts as $doubt) {
+            $at = array_find_key($doubts, $doubt->repeats(...));
+
+            if ($at === null) {
+                $doubts[] = $doubt;
+            } else {
+                $doubts[$at] = $doubt->sparingOnly(array_values(array_intersect($doubts[$at]->spares, $doubt->spares)));
+            }
+        }
+
+        return new self(
+            $doubts,
+            $this->seals + $other->seals,
+            array_values(array_unique([...$this->minted, ...$other->minted])),
+            array_values(array_unique([...$this->inherited, ...$other->inherited])),
+            array_values(array_unique([...$this->carried, ...$other->carried])),
+        );
+    }
+}

@@ -47,6 +47,14 @@ classes, the read flags, the flat type alias, variants and each channel map's or
   `continue` may leave names none, and past a loop only a key its body sends on every path is named, since the walk
   reads the body once while a later pass may enter it holding keys. An in-block read prints them required beside the
   `| never[]`, as PHPStan reads `array{}|array{k: 1}`.
+- **The walk's provenance.** [`WalkProvenance`](../../src/Ast/Arrays/Build/WalkProvenance.php), from
+  `ArrayWalk::provenance()`, records what the walk could not read: a `WalkDoubt` per cause, with its site, its
+  `DoubtEffect`, the key it may touch and the keys it spares. Nothing reads it yet, and no seal is minted. A walk starts
+  with a `Whole` doubt, which the first unconditional replacement ends; a reference or an unseen write makes a sticky
+  one, which no later write ends. The default is doubt: each plain write `unreadWrites()` sorts out that no arm marks
+  with `landed()` records `Whole` at its statement (`VariableWrites::unreadSites()`), so a new arm marks the writes it
+  reads. A spared key is one held on every path, or written whole after; past a loop, only one the body still holds at
+  its end, and a body a `break` or `continue` may leave also joins what it recorded before its later writes.
 - **What the walk reads.** [`VariableWrites::walkReadsEvery()`](../../src/Ast/Analysis/VariableWrites.php) is the one
   fail-closed allowlist of the writes the walk reads, over the same scan; `unreadWrites()` sorts the rest into plain,
   reference and unseen writes. A read the walk adds gates on it. A write it does not read keeps the walk's earlier
