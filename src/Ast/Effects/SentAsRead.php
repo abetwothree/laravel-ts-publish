@@ -79,9 +79,9 @@ use ReflectionType;
 use ReflectionUnionType;
 
 /**
- * Whether a Collection of a value sends what the value's read types, which Laravel's filter, skipping a Collection,
- * may not: asked of a `collect()` beside `[]`, and of each argument a call passes a parameter its callee collects,
- * where the caller's scope can still follow it.
+ * Decides whether a `collect()` beside `[]`, and each argument a helper collects, sends what its read types. It must,
+ * because Laravel's filter strips a missing `when()` value from arrays but never from a Collection, which sends it as
+ * `{}`; so only values no such placeholder can reach are trusted.
  *
  * @phpstan-import-type ValueExpressionResult from ExpressionHandler
  *
@@ -162,7 +162,7 @@ final readonly class SentAsRead
             return [];
         }
 
-        $flows = array_map(self::flowEnds(...), $finder->find($stmts, self::flows(...)));
+        $flows = array_filter(array_map(self::flowEnds(...), $finder->findInstanceOf($stmts, Node::class)));
 
         do {
             $count = count($reached);
@@ -184,11 +184,12 @@ final readonly class SentAsRead
 
     /**
      * What a node writes and what it writes from: a write's target and value, a loop's variables and subject, and a
-     * call's receiver and arguments, any of which a by-reference parameter may write from another; nothing otherwise.
+     * call's receiver and arguments, any of which a by-reference parameter may write from another; null for a node that
+     * moves no value from one variable to another.
      *
-     * @return array{array<Node>, array<Node>}
+     * @return array{array<Node>, array<Node>}|null
      */
-    private static function flowEnds(Node $flow): array
+    private static function flowEnds(Node $flow): ?array
     {
         return match (true) {
             $flow instanceof Assign, $flow instanceof AssignRef, $flow instanceof AssignOp => [
@@ -201,17 +202,8 @@ final readonly class SentAsRead
                 [$flow->var, ...$flow->getRawArgs()],
             ],
             $flow instanceof CallLike => [$flow->getRawArgs(), $flow->getRawArgs()],
-            default => [[], []],
+            default => null,
         };
-    }
-
-    /**
-     * Whether a node may move a value from one variable to another: a write, a loop, or a call.
-     */
-    private static function flows(Node $node): bool
-    {
-        return $node instanceof Assign || $node instanceof AssignRef || $node instanceof AssignOp
-            || $node instanceof Foreach_ || $node instanceof CallLike;
     }
 
     /**
@@ -245,8 +237,8 @@ final readonly class SentAsRead
 
     /**
      * Whether a value sends what its read types from a Collection, as each of its sent parts does; $followed names the
-     * locals and bodies already followed, so a cycle sends nothing known. In a callee's body, $passed judges each
-     * parameter by what its call passed, and no other local is followed.
+     * locals already followed, so a cycle sends nothing known. In a callee's body, $passed judges each parameter by
+     * what its call passed, and no other local is followed.
      *
      * @param  array<string, true>  $followed
      * @param  Passed|null  $passed
@@ -550,14 +542,13 @@ final readonly class SentAsRead
 
     /**
      * Whether a call on an object of a class runs the body the class holds, or one making no placeholder: the class or
-     * the method is final, the method is private, or it is a model, whose overrides make none.
+     * the method is final, or it is a model, whose overrides make none.
      *
      * @param  class-string  $class
      */
     private static function runsAsWritten(string $class, ReflectionMethod $method): bool
     {
-        return $method->isFinal() || $method->isPrivate() || is_a($class, Model::class, true)
-            || new ReflectionClass($class)->isFinal();
+        return $method->isFinal() || is_a($class, Model::class, true) || new ReflectionClass($class)->isFinal();
     }
 
     /**
