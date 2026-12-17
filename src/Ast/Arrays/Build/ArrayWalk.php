@@ -222,7 +222,7 @@ final class ArrayWalk
     }
 
     /**
-     * A copy of the walk to read a write with and throw away: the one thing a clone shares that a write changes, the
+     * A copy of the walk to read a body with and throw away: the one thing a clone shares that a write changes, the
      * keys marked as removable, is its own.
      *
      * @return self<TAnalysis>
@@ -501,26 +501,33 @@ final class ArrayWalk
     }
 
     /**
-     * Take what a write of a loop lands, or doubts, once more from where the loop leaves the variable into the record,
-     * and into each path that left the loop early; whether it said anything the first reading did not.
+     * Take what a write of a loop lands, or doubts, as a later pass reads it, into the record and into each path that
+     * left the loop early, where the first reading did not say it.
      *
-     * @param  self<TAnalysis>  $again  this walk past the write
+     * @param  self<TAnalysis>  $before  the later pass before the write
+     * @param  self<TAnalysis>  $past  the later pass past it
      * @param  self<TAnalysis>  $start  the walk before the loop
      */
-    public function reread(self $again, self $start, Node $site): bool
+    public function reread(self $before, self $past, self $start, Node $site): void
     {
-        $landed = new WalkExit($site, 0, $again->held, $again->paths, $again->provenance)->within($this->held, $this->paths);
-        $held = ShapeWrites::typesOf($again->held);
+        // The body may still overwrite a key this write left alone, so only what it landed is held to the claims here.
+        $stood = array_flip(array_map(spl_object_id(...), $before->held->entries));
+        $landed = new ArrayShape(array_values(array_filter(
+            $past->held->entries,
+            static fn (ShapeKey|ShapeSignature $entry): bool => ! isset($stood[spl_object_id($entry)]),
+        )));
+        $held = ShapeWrites::typesOf($landed);
+        $known = [...$this->provenance->doubts, ...$before->provenance->doubts];
         // A key the write leaves out, not one whose value may be removed, may be one the body sets after it.
         $more = new WalkProvenance(array_values(array_filter(
-            $landed->doubts,
-            fn (WalkDoubt $doubt): bool => ($doubt->effect !== DoubtEffect::Removes || $doubt->key === null
+            new WalkExit($site, 0, $landed, $past->paths, $past->provenance)->within($this->held, $this->paths)->doubts,
+            static fn (WalkDoubt $doubt): bool => ($doubt->effect !== DoubtEffect::Removes || $doubt->key === null
                     || isset($held[$doubt->key]))
-                && ! array_any($this->provenance->doubts, $doubt->repeats(...)),
+                && ! array_any($known, $doubt->repeats(...)),
         )));
 
         if ($more->complete()) {
-            return false;
+            return;
         }
 
         $this->provenance = WalkProvenance::joined($this->provenance, $more);
@@ -531,8 +538,6 @@ final class ArrayWalk
             array_slice($this->exits, count($start->exits)),
         );
         $this->exits = [...$start->exits, ...$left];
-
-        return true;
     }
 
     /**

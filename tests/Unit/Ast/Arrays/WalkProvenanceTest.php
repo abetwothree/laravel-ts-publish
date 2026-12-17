@@ -1115,6 +1115,62 @@ it('doubts a write in a loop that builds on what an earlier pass left', function
         '$m = [\'j\' => null, \'k\' => null]; foreach ($this->cfg as $v) { $m[\'j\'] = $m[\'k\']; $m += $this->cfg; }',
         ['Adds but j,k', 'Retypes j', 'Retypes j to unknown'],
     ],
+    'a key the body clears and fills again' => [
+        '$m = [\'b\' => true, \'k\' => \'s\']; foreach ($this->cfg as $v) { $m[\'b\'] = null; $m[\'b\'] ??= $m[\'k\']; $m[\'k\'] = 1; }',
+        ['Retypes b to string | number', 'Retypes b'],
+    ],
+    'a key a block unsets and the body fills again' => [
+        '$m = [\'b\' => true, \'k\' => \'s\']; foreach ($this->cfg as $v) { if ($v) { unset($m[\'b\']); } $m[\'b\'] ??= $m[\'k\']; $m[\'k\'] = 1; }',
+        ['Retypes b to boolean | string | number', 'Retypes b'],
+    ],
+    'a key a block clears and the body fills again' => [
+        '$m = [\'b\' => true, \'k\' => \'s\']; foreach ($this->cfg as $v) { if ($v) { $m[\'b\'] = null; } $m[\'b\'] ??= $m[\'k\']; $m[\'k\'] = 1; }',
+        ['Retypes b to boolean | string | number', 'Retypes b'],
+    ],
+    'a key the body unsets and a += sets again' => [
+        '$m = [\'b\' => true, \'k\' => \'s\']; foreach ($this->cfg as $v) { unset($m[\'b\']); $m += [\'b\' => $m[\'k\']]; $m[\'k\'] = 1; }',
+        ['Retypes b to string | number', 'Whole'],
+    ],
+    'a key a whole write leaves out and a += sets again' => [
+        '$m = [\'a\' => true, \'b\' => \'s\']; foreach ($this->cfg as $v) { $m = [\'b\' => $m[\'b\']]; $m += [\'a\' => $m[\'b\']]; $m[\'b\'] = 1; }',
+        ['Retypes a to string | number', 'Whole'],
+    ],
+    'a key a block of the body clears and fills again' => [
+        '$m = [\'b\' => true, \'k\' => \'s\']; foreach ($this->cfg as $v) { if ($v) { $m[\'b\'] = null; $m[\'b\'] ??= $m[\'k\']; } $m[\'k\'] = 1; }',
+        ['Retypes b to string | number', 'Retypes b'],
+    ],
+    'a key a loop of the body clears and fills again' => [
+        '$m = [\'b\' => true, \'k\' => \'s\']; foreach ($this->cfg as $u) { foreach ($this->cfg as $v) { $m[\'b\'] = null; $m[\'b\'] ??= $m[\'k\']; } $m[\'k\'] = 1; }',
+        ['Retypes b to string | number', 'Retypes b'],
+    ],
+    'a key a do body clears and fills again' => [
+        '$m = [\'b\' => true, \'k\' => \'s\']; do { $m[\'b\'] = null; $m[\'b\'] ??= $m[\'k\']; $m[\'k\'] = 1; } while ($this->resource->on);',
+        ['Retypes b to number', 'Retypes b'],
+    ],
+    'a value only a later pass of both loops changes' => [
+        '$m = [\'b\' => \'s\', \'x\' => \'s\', \'z\' => \'s\']; foreach ($this->cfg as $u) { $m[\'x\'] = \'s\'; foreach ($this->cfg as $v) { $m[\'b\'] = $m[\'x\']; $m[\'x\'] = $m[\'z\']; } $m[\'z\'] = 1; $m[\'x\'] = 5; }',
+        ['Retypes b to string | number', 'Retypes b', 'Retypes x'],
+    ],
+    'a key the body sets again past a write that reads another' => [
+        '$m = [\'a\' => 1, \'b\' => \'s\']; foreach ($this->cfg as $v) { $m[\'b\'] = null; $m[\'a\'] = $m[\'a\'] + 1; $m[\'b\'] = \'t\'; }',
+        [],
+    ],
+    'a key the body sets again past a +=' => [
+        '$m = [\'a\' => 1, \'b\' => \'s\']; foreach ($this->cfg as $v) { $m[\'b\'] = null; $m += [\'a\' => 2]; $m[\'b\'] = \'t\'; }',
+        [],
+    ],
+    'a value through a local made past a loop read again' => [
+        '$m = [\'a\' => 1]; foreach ($this->cfg as $v) { $m[\'a\'] = $m[\'a\'] + 1; } $n = count($m); $m[\'n\'] = $n;',
+        [],
+    ],
+    'an unread write a replacement in the body ends' => [
+        '$m = [\'a\' => 1, \'q\' => 1]; foreach ($this->cfg as $v) { $m[$this->resource->pick] = 1; $m[\'q\'] = $m[\'q\'] + 1; $m = [\'a\' => 2]; $m[\'b\'] = $m[\'a\']; }',
+        ['Retypes q'],
+    ],
+    'a key the body clears and fills from one that keeps its type' => [
+        '$m = [\'b\' => true, \'k\' => \'s\']; foreach ($this->cfg as $v) { $m[\'b\'] = null; $m[\'b\'] ??= $m[\'k\']; $m[\'k\'] = \'t\'; }',
+        [],
+    ],
 ]);
 
 it('doubts everything for good past a value holding a reference at any depth', function (string $write) {

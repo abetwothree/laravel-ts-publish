@@ -465,8 +465,10 @@ trait ReadsReturnedVariables
         bool $topLevel = true,
         bool $nested = false,
     ): void {
+        $again = $this->frame()->again;
+
         foreach ($stmts as $stmt) {
-            $before = $walk->provenance();
+            $before = clone $walk;
             $unread = $this->unreadSitesIn($stmt);
 
             // What a block's condition writes is there for a path that leaves the block early.
@@ -476,7 +478,11 @@ trait ReadsReturnedVariables
 
             $this->readStatement($stmt, $varName, $isConditional, $walk, $topLevel, $nested);
             $walk->doubtUnread($unread);
-            $this->doubtValue($stmt, $varName, $before, $walk);
+            $this->doubtValue($stmt, $varName, $before->provenance(), $walk);
+
+            if ($again !== null) {
+                $again($stmt, $before, $walk);
+            }
 
             if ($stmt instanceof Break_ || $stmt instanceof Continue_ || $stmt instanceof Return_) {
                 $this->leaveEarly([$stmt], $varName, $walk);
@@ -1747,8 +1753,8 @@ trait ReadsReturnedVariables
     }
 
     /**
-     * Read each write of a loop that builds on what the variable holds once more, from where the loop leaves it, as a
-     * later pass does. The walk reads a body from what stood before the loop only, so what such a write lands then, or
+     * Read a loop's body in turn once more, from where the loop leaves the variable, as a later pass does. The walk
+     * reads a body from what stood before the loop only, so what a write that builds on the variable lands then, or
      * reads of a write the walk could not read, is a doubt. The reading itself is thrown away.
      *
      * @param  array<Node\Stmt>  $body
@@ -1770,18 +1776,29 @@ trait ReadsReturnedVariables
         }
 
         $missed = $this->selfReadsMissed;
-        DroppedUnionArms::provisional(function () use ($writes, $varName, $isConditional, $walk, $start, $topLevel): void {
-            do {
-                $more = false;
+        $frame = $this->frame();
+        $outer = $frame->again;
+        // A write of a loop in the body answers to each loop around it, as each claims what stands past its own end.
+        $frame->again = static function (Node\Stmt $stmt, ArrayWalk $before, ArrayWalk $past) use (
+            $writes, $walk, $start, $outer,
+        ): void {
+            if (in_array($stmt, $writes, true)) {
+                $walk->reread($before, $past, $start, $stmt);
+            }
 
-                foreach ($writes as $write) {
-                    $again = $walk->apart();
-                    $this->readStatement($write, $varName, $isConditional, $again, $topLevel, nested: true);
-                    $this->doubtValue($write, $varName, $walk->provenance(), $again, again: true);
-                    $more = $walk->reread($again, $start, $write) || $more;
-                }
-            } while ($more);
+            if ($outer !== null) {
+                $outer($stmt, $before, $past);
+            }
+        };
+        DroppedUnionArms::provisional(function () use ($body, $varName, $isConditional, $walk, $topLevel): void {
+            do {
+                $known = $walk->provenance();
+                $this->collectVariableArrayAssignments(
+                    $body, $varName, $isConditional, $walk->apart(), $topLevel, nested: true,
+                );
+            } while ($walk->provenance() !== $known);
         }, static fn (): bool => false);
+        $frame->again = $outer;
         $this->selfReadsMissed = $missed;
     }
 
@@ -1816,9 +1833,8 @@ trait ReadsReturnedVariables
      * its name, where a doubt stood before the statement, or through a local made while one did, or before the walk.
      *
      * @param  ArrayWalk<TAnalysis>  $walk
-     * @param  bool  $again  whether a loop runs the statement again, past whatever a local it reads was made from
      */
-    private function doubtValue(Node\Stmt $stmt, string $varName, WalkProvenance $before, ArrayWalk $walk, bool $again = false): void
+    private function doubtValue(Node\Stmt $stmt, string $varName, WalkProvenance $before, ArrayWalk $walk): void
     {
         $frame = $this->frame();
         $clean = $before->complete();
@@ -1833,7 +1849,8 @@ trait ReadsReturnedVariables
         $names = CarriedReads::names($value, $varName);
         $reads = ! $clean && isset($names[$varName]);
         $carried = $reads ? null : $this->carriedInto($value, $names, $varName);
-        $reads = $reads || ($carried !== null && ($frame->doubted || $again
+        // A loop runs the statement again past whatever a local it reads was made from.
+        $reads = $reads || ($carried !== null && ($frame->doubted || $frame->again !== null
             || $carried->readBefore($value, static fn (Node $read): bool => ! $frame->reads($read))));
         $key = $reads && $dim !== null ? $this->namedKey($dim) : null;
 

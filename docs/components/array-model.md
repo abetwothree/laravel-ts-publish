@@ -59,8 +59,8 @@ classes, the read flags, the flat type alias, variants and each channel map's or
   left, by the variable's name or through a local (`CarriedReads`); past a loop, only one each pass starts from. A path
   that leaves early (`break`, `continue`, a `return` of the variable), or skips a write that may not run, is kept as a
   [`WalkExit`](../../src/Ast/Arrays/Build/WalkExit.php) where it leaves, and where it lands each key it holds otherwise
-  than the walk then claims gets a doubt. A loop's writes that build on the variable are read once more from where the
-  loop leaves it, for their doubts only.
+  than the walk then claims gets a doubt. A loop's body is read again in turn from where the loop leaves the variable,
+  for doubts only: each write that builds on it is held to what the walk claims past the loop.
 - **What the walk reads.** [`VariableWrites::walkReadsEvery()`](../../src/Ast/Analysis/VariableWrites.php) is the one
   fail-closed allowlist of the writes the walk reads, over the same scan; `unreadWrites()` sorts the rest into plain,
   reference and unseen writes. A read the walk adds gates on it. A write it does not read keeps the walk's earlier

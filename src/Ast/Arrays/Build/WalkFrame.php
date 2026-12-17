@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace AbeTwoThree\LaravelTsPublish\Ast\Arrays\Build;
 
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\CarriedReads;
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\MethodAnalysis;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\StatementBlocks;
+use Closure;
 use PhpParser\Node;
 
 /**
@@ -30,6 +32,14 @@ final class WalkFrame
 
     /** Whether a doubt stood before a statement past the walk's first, so a local made then may hold what it left. */
     public bool $doubted = false;
+
+    /**
+     * What hears of each statement of a loop's body as it is read again, beside the walk before it and past it; null
+     * on a first reading.
+     *
+     * @var (Closure(Node\Stmt, ArrayWalk<covariant MethodAnalysis>, ArrayWalk<covariant MethodAnalysis>): void)|null
+     */
+    public ?Closure $again = null;
 
     /**
      * Hold the body, the variable and the statements of the body the walk reads.
