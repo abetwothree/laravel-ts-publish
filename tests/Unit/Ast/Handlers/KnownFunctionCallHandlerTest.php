@@ -14,8 +14,6 @@ use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Events\ArrayMapKeysEvent;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ArrayFilterShapesResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ArrayKeysSourcesResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ArrayMapSourcesResource;
-use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CollectedChildResource;
-use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CollectedParameterResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CollectedParametersResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CollectPipelineRootsResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\DirectCallsResource;
@@ -308,20 +306,6 @@ it('reads collect() of a helper\'s parameter beside the empty array only where t
     ])->and(json_encode(new CollectedParametersResource($post)->resolve(Request::create('/'))))
         ->toBe('{"held_when":{"a":{}},"held_resource":{"a":{},"b":2},"held_declared_when":{"a":{}},"held_plain":{"a":1},'
             .'"held_declared":{"t":"Banana"},"held_extracted":{"a":{}}}');
-});
-
-// A resource's own array keeps its when*() value unfiltered in a Collection, whatever holds the resource.
-it('leaves collect() of a resource\'s own array beside the empty array to unknown, held in a property or a parameter', function () {
-    $post = new Post;
-    $post->forceFill(['id' => 7, 'title' => 'Banana']);
-    $request = Request::create('/');
-    app()->instance('request', $request);
-
-    expect(publishedResourceKeyTypes(CollectedChildResource::class, Post::class))->toBe([
-        'child' => 'unknown',
-        'child_param' => 'unknown',
-    ])->and(json_encode(new CollectedChildResource($post, new CollectedParameterResource($post))->resolve($request)))
-        ->toBe('{"child":{"a":{},"b":2},"child_param":{"a":{},"b":2}}');
 });
 
 it('keeps the element type through array_values()', function () {

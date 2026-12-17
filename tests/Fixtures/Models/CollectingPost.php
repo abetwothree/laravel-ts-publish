@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Workbench\App\Models\Post;
 
-/** A test-only post on the `posts` table, after another, collecting its own options in a method and in two accessors. */
+/** A test-only post on the `posts` table, after another, collecting its options in a method and in two accessors. */
 class CollectingPost extends Post
 {
     protected $table = 'posts';

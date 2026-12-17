@@ -8,7 +8,7 @@ use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\ValueObjects\CollectedPairs;
 use Illuminate\Broadcasting\Channel;
 use Illuminate\Contracts\Broadcasting\ShouldBroadcast;
 
-/** Broadcasts its own record and another object's, each collected beside `[]`: no resource's filter runs over either. */
+/** Broadcasts its own record and another object's, each collected beside `[]`; no resource filters either. */
 class CollectedRecordEvent implements ShouldBroadcast
 {
     /**
