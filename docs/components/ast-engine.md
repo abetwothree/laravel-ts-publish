@@ -721,6 +721,23 @@ These shapes stay unbound on purpose, so they resolve as `unknown` rather than a
   a write nested in a block the old value or the one written; a `foreach`, `catch` or by-reference write ends it, but
   a call that keeps the value's form.
 
+### Key marks
+
+A [`KeyMark`](../../src/Ast/Arrays/Shape/KeyMark.php) says whether every key a value or an analysis may hold was read.
+[`KeyMarks`](../../src/Ast/Arrays/Read/KeyMarks.php) stamps and reads it. A value's mark holds while its `of` is still
+the value's `type`. An analysis's mark holds while its rows and read flags hash to `of`, so any later change voids it. A
+text that names every key it may hold (`KeyMarks::closedByText()`) is complete with no mark.
+
+- **Who stamps.** The returned-variable walk stamps its analysis, and the value an inline read of it gives, complete
+  only where `ArrayWalk::readsEveryKey()` holds and no left-out value warned while it ran. `AstEngine::analyzeMethod()`
+  copies the mark onto its clone.
+- **Who may trust it.** Only the walk, for a parameter's start, a whole write and a `+=` operand. Nothing published
+  reads a mark yet, so a mark changes no type.
+- **Where it may not go.** `AnalysisScope::bindValue()` is the one writer of `varValueBindings` and strips the mark. A
+  passed argument's mark stays as a template in `$sealTemplates`, which `boundValue()` puts back while it holds, and a
+  closure capture copies it as incomplete. A memo key reads `KeyMarks::fingerprint()`, never the object
+  (`CallSite::signature()`), and a fixpoint seed is stored without its mark.
+
 ## Subject mode
 
 Subject mode types `$this->prop` from the declaration `thisMemberClass()` reaches, the runtime class's or the declaring

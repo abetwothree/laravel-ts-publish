@@ -6,26 +6,30 @@ namespace AbeTwoThree\LaravelTsPublish\Ast\Arrays\Build;
 
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ArrayShape;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeKey;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeSignature;
 use PhpParser\Node;
 
 /**
- * What the walk could not read, and the claims it made because nothing unread could touch a key.
+ * What the walk could not read, the claims it made because nothing unread could touch a key, and the keys whose held
+ * value may itself hold a key no read named.
  *
  * @phpstan-type DoubtList = list<WalkDoubt>
  * @phpstan-type SealKeys = array<int, string>
+ * @phpstan-type OpenKeys = array<array-key, true>
  *
  * @internal
  */
 final readonly class WalkProvenance
 {
     /**
-     * Hold a walk's doubts and the seals it minted or took from a value it consumed.
+     * Hold a walk's doubts, the seals it minted or took from a value it consumed, and its open keys.
      *
      * @param  DoubtList  $doubts
      * @param  SealKeys  $seals  held seal id => the key it claims, `*` for the whole value
      * @param  list<int>  $minted  every id this walk minted, held or dropped
      * @param  list<int>  $inherited  every id that entered from a value the walk consumed, held or dropped
      * @param  list<int>  $carried  dropped ids a dropping statement may have read on, as it names the variable
+     * @param  OpenKeys  $open  each key some path wrote a value to whose keys were not all read (KeyMarks::complete())
      */
     public function __construct(
         public array $doubts = [],
@@ -33,6 +37,7 @@ final readonly class WalkProvenance
         public array $minted = [],
         public array $inherited = [],
         public array $carried = [],
+        public array $open = [],
     ) {}
 
     /**
@@ -63,25 +68,46 @@ final readonly class WalkProvenance
     }
 
     /**
-     * An unconditional write of $key: each doubt spares it; its seals are dropped, and carried where $readsVar.
+     * An unconditional write of $key: each doubt spares it, and it is no longer open; its seals are dropped, and
+     * carried where $readsVar.
      */
     public function sparing(string $key, bool $readsVar): self
     {
+        $open = $this->open;
+        unset($open[$key]);
+
         return $this->dropping(
             array_map(static fn (WalkDoubt $doubt): WalkDoubt => $doubt->sparing($key), $this->doubts),
             array_filter($this->seals, static fn (string $claims): bool => $claims !== $key),
             $readsVar,
+            $open,
         );
     }
 
     /**
-     * An unconditional replacement: only sticky doubts outlive it; every seal is dropped, carried where $readsVar.
+     * An unconditional replacement: only sticky doubts outlive it, and no key stays open; every seal is dropped,
+     * carried where $readsVar.
      */
     public function replaced(bool $readsVar): self
     {
         $sticky = array_filter($this->doubts, static fn (WalkDoubt $doubt): bool => $doubt->sticky);
 
-        return $this->dropping(array_values($sticky), [], $readsVar);
+        return $this->dropping(array_values($sticky), [], $readsVar, []);
+    }
+
+    /**
+     * The record with a key some path wrote a value to whose keys were not all read.
+     */
+    public function opened(string $key): self
+    {
+        if (isset($this->open[$key])) {
+            return $this;
+        }
+
+        $open = $this->open;
+        $open[$key] = true;
+
+        return new self($this->doubts, $this->seals, $this->minted, $this->inherited, $this->carried, $open);
     }
 
     /**
@@ -107,7 +133,7 @@ final readonly class WalkProvenance
             $this->doubts,
         );
 
-        return new self($doubts, $this->seals, $this->minted, $this->inherited, $this->carried);
+        return new self($doubts, $this->seals, $this->minted, $this->inherited, $this->carried, $this->open);
     }
 
     /**
@@ -184,6 +210,17 @@ final readonly class WalkProvenance
     }
 
     /**
+     * Whether a key a shape holds is open: some path wrote it a value whose keys were not all read.
+     */
+    public function opensAny(ArrayShape $held): bool
+    {
+        return $this->open !== [] && array_any(
+            $held->entries,
+            fn (ShapeKey|ShapeSignature $entry): bool => isset($this->open[$entry->writtenName()]),
+        );
+    }
+
+    /**
      * Whether a seal is held, or was dropped by a statement that may have read it on.
      */
     private function stands(int $seal): bool
@@ -192,16 +229,17 @@ final readonly class WalkProvenance
     }
 
     /**
-     * The record with other doubts and fewer seals, the dropped ones carried where $readsVar.
+     * The record with other doubts, fewer seals and other open keys, the dropped seals carried where $readsVar.
      *
      * @param  DoubtList  $doubts
      * @param  SealKeys  $seals
+     * @param  OpenKeys  $open
      */
-    private function dropping(array $doubts, array $seals, bool $readsVar): self
+    private function dropping(array $doubts, array $seals, bool $readsVar, array $open): self
     {
         $dropped = $readsVar ? array_keys(array_diff_key($this->seals, $seals)) : [];
 
-        return new self($doubts, $seals, $this->minted, $this->inherited, [...$this->carried, ...$dropped]);
+        return new self($doubts, $seals, $this->minted, $this->inherited, [...$this->carried, ...$dropped], $open);
     }
 
     /**
@@ -231,6 +269,7 @@ final readonly class WalkProvenance
             array_values(array_unique([...$this->minted, ...$other->minted])),
             array_values(array_unique([...$this->inherited, ...$other->inherited])),
             array_values(array_unique([...$this->carried, ...$other->carried])),
+            $this->open + $other->open,
         );
     }
 }

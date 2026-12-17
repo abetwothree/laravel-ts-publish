@@ -7,6 +7,7 @@ namespace AbeTwoThree\LaravelTsPublish\Ast\Contracts;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\MethodAnalysis;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ArrayShape;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyMark;
 use AbeTwoThree\LaravelTsPublish\Dtos\Contracts\Datable;
 use Illuminate\Http\Resources\Json\JsonResource;
 use PhpParser\Node\Expr;
@@ -52,7 +53,8 @@ use PhpParser\Node\Expr;
  *      resolvedFqcn?: class-string<JsonResource>,
  *      unsplit?: array{of: string, print: ObjectPrint},
  *      typedByClass?: true,
- *      shape?: ShapeChannel
+ *      shape?: ShapeChannel,
+ *      keyMark?: KeyMark
  * }
  * @phpstan-type ObjectPrint = array{
  *      type: string,
@@ -124,6 +126,10 @@ use PhpParser\Node\Expr;
  * `shape` holds the shape a print whose text loses a fact printed, trusted while `of` is still the value's type, as
  * `unsplit` is (ArrayShapes::carried()). It may hold objects that serialize to no stable key, or to none, so a memo key
  * reads a value without it (ValueResult::withoutChannel()); no row copies it, and no transformer holds a value.
+ *
+ * `keyMark` says whether every key the value may hold was read, trusted while its `of` is still the value's type
+ * (KeyMarks::ofValue()). A binding stores a value without it (AnalysisScope::bindValue()), and a memo key reads its
+ * fingerprint, never the object (CallSite::signature()).
  *
  * @internal
  */

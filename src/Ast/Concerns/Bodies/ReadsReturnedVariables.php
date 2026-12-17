@@ -17,6 +17,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Build\WalkFrame;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Build\WalkProvenance;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Ops\ArrayUnion;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\ArrayShapes;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ArrayShape;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\Certainty;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyPresence;
@@ -314,7 +315,11 @@ trait ReadsReturnedVariables
         $seed = $this->entrySeed($stmts, $varName, $this->parameterSeed($varName));
         $reads = $this->readsVariableArray($stmts, $varName, $seed);
         $analysis = $this->walkVariable($stmts, $varName, $topLevel, $seed);
-        $analysis->readsCompletely = $analysis->readsCompletely && $reads;
+
+        if (! $reads) {
+            $analysis->readsCompletely = false;
+            KeyMarks::onAnalysis($analysis, false, []);
+        }
 
         return $analysis;
     }
@@ -658,9 +663,20 @@ trait ReadsReturnedVariables
     protected function parameterSeed(string $varName): ?MethodAnalysis
     {
         $scope = $this->analysisScope();
-        $bound = $scope->varValueBindings[$varName] ?? null;
+        $bound = $scope->boundValue($varName);
 
-        return $bound === null ? null : ObjectMembers::seed($bound, $scope->carriesImports);
+        if ($bound === null) {
+            return null;
+        }
+
+        $seed = ObjectMembers::seed($bound, $scope->carriesImports);
+
+        // A caller's value whose every key was read gives the walk a start it knows (startingRecord()).
+        if ($seed !== null && KeyMarks::complete($bound)) {
+            KeyMarks::onAnalysis($seed, true, []);
+        }
+
+        return $seed;
     }
 
     /**
@@ -848,6 +864,8 @@ trait ReadsReturnedVariables
             return null;
         }
 
+        // Read before the rows below change, which voids the walk's mark.
+        $complete = KeyMarks::complete($branch);
         $walked = $this->walkedShapes[$branch] ?? null;
         $empty = $mayBeEmpty && ! ($walked?->nonEmpty()->yes() ?? false)
             && ArrayShapes::ofAnalysis($branch)->nonEmpty() !== Certainty::Yes;
@@ -858,8 +876,9 @@ trait ReadsReturnedVariables
 
         resolve(IndexSignatureReconciler::class)->reconcile($branch);
         $value = new InlineObjectResult()->of($branch);
+        $value = $empty ? ValueResult::unionResults([$value, ['type' => 'never[]', 'optional' => false]]) : $value;
 
-        return $empty ? ValueResult::unionResults([$value, ['type' => 'never[]', 'optional' => false]]) : $value;
+        return KeyMarks::onValue($value, $complete, []);
     }
 
     /**
@@ -1134,6 +1153,7 @@ trait ReadsReturnedVariables
         ?MethodAnalysis $seed,
         bool $readsAfter = false,
     ): MethodAnalysis {
+        $warned = DroppedUnionArms::warningMark();
         $unread = $this->unreadAround($stmts, $varName);
         $walk = ArrayWalk::from(
             $seed === null ? null : ArrayShapes::ofAnalysis($seed),
@@ -1141,7 +1161,7 @@ trait ReadsReturnedVariables
             $this->newVariableAnalysis(...),
             fn (array $result): array => $this->reading()->arrayValue($result),
             $this->namedKey(...),
-            $this->startingRecord($stmts, $varName, $unread),
+            $this->startingRecord($stmts, $varName, $unread, $seed !== null && KeyMarks::complete($seed)),
         );
         $live = $this->fromLastReplacement($stmts, $varName, readsBefore: true);
         $passed = array_slice($stmts, 0, count($stmts) - count($live));
@@ -1173,6 +1193,8 @@ trait ReadsReturnedVariables
         $this->walkedShapes ??= new WeakMap;
         $this->walkedShapes[$analysis] = $walk->shape();
         resolve(ShapeObserver::class)->observed($analysis);
+        // A value left out with a warning (W1) leaves no trace in the record: a join drops it, or `??` or `+=` does.
+        KeyMarks::onAnalysis($analysis, $walk->readsEveryKey() && DroppedUnionArms::warningMark() === $warned, []);
 
         return $analysis;
     }
@@ -1184,11 +1206,12 @@ trait ReadsReturnedVariables
      *
      * @param  array<Node\Stmt>  $stmts
      * @param  UnreadWrites  $unread
+     * @param  bool  $known  whether the walk starts from a seed whose every key was read
      */
-    private function startingRecord(array $stmts, string $varName, array $unread): WalkProvenance
+    private function startingRecord(array $stmts, string $varName, array $unread, bool $known = false): WalkProvenance
     {
         $start = new Variable($varName);
-        $record = WalkProvenance::unknownStart($start);
+        $record = $known ? new WalkProvenance : WalkProvenance::unknownStart($start);
         $writes = [
             ...$unread['references'],
             ...$unread['unseen'],
@@ -1553,7 +1576,13 @@ trait ReadsReturnedVariables
             }
 
             // A write that always runs replaces every key held before it, as fromLastReplacement() does at the top.
-            $walk->assign(ArrayShapes::ofAnalysis($baseAnalysis), $isConditional, $assigned, $readsVar);
+            $walk->assign(
+                ArrayShapes::ofAnalysis($baseAnalysis),
+                $isConditional,
+                $assigned,
+                $readsVar,
+                KeyMarks::complete($baseAnalysis),
+            );
 
             return $read;
         }
@@ -1579,7 +1608,11 @@ trait ReadsReturnedVariables
             }
 
             $walk->plus(
-                ArrayShapes::ofAnalysis($addedAnalysis), $isConditional, $added, $this->plusLeftOut($added),
+                ArrayShapes::ofAnalysis($addedAnalysis),
+                $isConditional,
+                $added,
+                $this->plusLeftOut($added),
+                KeyMarks::complete($addedAnalysis),
             );
 
             return $read;
@@ -1628,7 +1661,7 @@ trait ReadsReturnedVariables
                     static fn (): MethodAnalysis => $state,
                     $this->analyzeValueExpression(...),
                 ),
-            ), $isConditional);
+            ), $isConditional, $default);
 
             if (! IndexSignatureKey::is($keyName)) {
                 $walk->landedOn($keyName, $stmt->expr);
@@ -2238,7 +2271,7 @@ trait ReadsReturnedVariables
         // join's drop beside a typed value is no reason to throw it away: it warns of what it leaves.
         $result = DroppedUnionArms::replaceable(fn (): mixed => $this->analysisScope()->within(
             function (AnalysisScope $scope) use ($alias, $bound): void {
-                $scope->varValueBindings[$alias] = $bound;
+                $scope->bindValue($alias, $bound);
             },
             fn (): mixed => $read($copy),
         ), static fn (): bool => DroppedUnionArms::droppedOutsideJoins() === $dropped);

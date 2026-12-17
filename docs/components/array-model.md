@@ -49,7 +49,8 @@ classes, the read flags, the flat type alias, variants and each channel map's or
   `| never[]`, as PHPStan reads `array{}|array{k: 1}`.
 - **The walk's provenance.** [`WalkProvenance`](../../src/Ast/Arrays/Build/WalkProvenance.php), from
   `ArrayWalk::provenance()`, records what the walk could not read: a `WalkDoubt` per cause, with its site, its
-  `DoubtEffect`, the key it may touch and the keys it spares. Nothing reads it yet, and no seal is minted. A walk starts
+  `DoubtEffect`, the key it may touch and the keys it spares, and each key whose value was not read whole (`$open`).
+  Only the walk's [key mark](ast-engine.md#key-marks) reads it, and no seal is minted. A walk starts
   with a `Whole` doubt, which the first unconditional replacement ends; a reference or an unseen write makes a sticky
   one, which no later write ends, as do a by-reference parameter and an `&` item in any array of the body. The default
   is doubt: each plain write `unreadWrites()` sorts out that no arm marks with `landed()` records `Whole` at its

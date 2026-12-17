@@ -445,7 +445,7 @@ final class VariableHandler implements ExpressionHandler, KeepsHeldObjects
 
             return ($scope->declaredParameters[$name] ?? null) === $value
                 ? [...$value, 'type' => DeclaredArms::markedNull($value['type'])]
-                : $value;
+                : $scope->boundValue($name) ?? $value;
         }
 
         // Bound to a closure parameter's expression or a top-level local assignment; the closure param is the narrower

@@ -11,6 +11,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Ops\ShapeJoin;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Ops\ShapeWrites;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Print\ShapeLowering;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\ArrayShapes;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ArrayShape;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyPresence;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\OpaqueKind;
@@ -202,6 +203,18 @@ final class ArrayWalk
     }
 
     /**
+     * Whether every key the walk holds was read, and every value it holds too: no doubt, no open key, and no part,
+     * signature, list or spread arm that brings a key no name names.
+     */
+    public function readsEveryKey(): bool
+    {
+        $held = $this->held;
+
+        return $this->provenance->complete() && $this->opaque === [] && $held->arms === []
+            && $held->wide->readsCompletely && $held->isSealed() && ! $this->provenance->opensAny($held);
+    }
+
+    /**
      * Record a write the walk could not fully read.
      */
     public function doubt(WalkDoubt $doubt): void
@@ -292,17 +305,27 @@ final class ArrayWalk
      * before it, and every part held unread, unless its value spreads the variable into itself.
      *
      * @param  bool  $readsVar  whether the value names the variable
+     * @param  bool  $complete  whether the value's mark says each key and value it holds was read
      */
-    public function assign(ArrayShape $whole, bool $conditional, Expr $value, bool $readsVar = true): void
-    {
+    public function assign(
+        ArrayShape $whole,
+        bool $conditional,
+        Expr $value,
+        bool $readsVar = true,
+        bool $complete = false,
+    ): void {
         $this->nonEmptyProof = false;
 
         if (! $conditional) {
             $this->replaced($readsVar);
         }
 
-        if (! $this->namesEveryKey($value, $whole)) {
+        if (! $complete && ! $this->namesEveryKey($value, $whole)) {
             $this->doubt(new WalkDoubt($value, DoubtEffect::Whole));
+        }
+
+        if (! $complete) {
+            $this->openValues($whole);
         }
 
         $skipped = $this->held;
@@ -329,10 +352,21 @@ final class ArrayWalk
      * entry join. A key every path holds drops the value's channels along with its value.
      *
      * @param  PlusLeftOut|null  $leftOut  hears of each value ArrayUnion::plus() leaves out
+     * @param  bool  $complete  whether the value's mark says each key and value it holds was read
      */
-    public function plus(ArrayShape $added, bool $conditional, Expr $value, ?Closure $leftOut = null): void
-    {
-        $this->doubtAdded($added, $value);
+    public function plus(
+        ArrayShape $added,
+        bool $conditional,
+        Expr $value,
+        ?Closure $leftOut = null,
+        bool $complete = false,
+    ): void {
+        $this->doubtAdded($added, $value, $complete);
+
+        if (! $complete) {
+            $this->openValues($added);
+        }
+
         $this->layOnUnset($added, $conditional, $value, $leftOut);
         $write = ShapeWrites::withoutKeys($added, array_map(static fn (ShapeKey|ShapeSignature $entry): string => $entry->writtenName(), $this->held->entries));
         $this->noteUntypedItems($value, $write);
@@ -357,16 +391,16 @@ final class ArrayWalk
     ): void {
         if (! IndexSignatureKey::is($key)) {
             [$skipped, $paths] = [$this->held, $this->paths];
-            $this->writeName($key, $result, $conditional, $written);
 
-            if ($readsVar === null) {
-                return;
+            // Spared first, so the value written is what decides whether the key stays open.
+            if ($readsVar !== null && ! $conditional) {
+                $this->provenance = $this->provenance->sparing($key, $readsVar);
             }
 
-            if ($conditional) {
+            $this->writeName($key, $result, $conditional, $written);
+
+            if ($readsVar !== null && $conditional) {
                 $this->takeIn(new WalkExit($written ?? new Variable($this->varName), 0, $skipped, $paths));
-            } else {
-                $this->provenance = $this->provenance->sparing($key, $readsVar);
             }
 
             return;
@@ -388,6 +422,10 @@ final class ArrayWalk
     {
         $this->noteUntyped($key, $result, $written);
         $this->held = $this->written($this->held, $key, $result, $conditional);
+
+        if (! KeyMarks::complete($result)) {
+            $this->provenance = $this->provenance->opened($key);
+        }
     }
 
     /**
@@ -397,8 +435,9 @@ final class ArrayWalk
      * published, and the default lands only past a plain null or a path that leaves the key unset.
      *
      * @param  Closure(MethodAnalysis): ValueExpressionResult  $default  the default, read against the keys held
+     * @param  Expr|null  $written  the default's expression, noted where the engine cannot type it, as a write's is
      */
-    public function coalesce(string $key, Closure $default, bool $conditional): void
+    public function coalesce(string $key, Closure $default, bool $conditional, ?Expr $written = null): void
     {
         $at = ShapeWrites::firstOf($this->held->entries, $key);
 
@@ -426,6 +465,13 @@ final class ArrayWalk
             $this->held = ShapeWrites::signatureWritten($this->held, $key, ($this->arrayValue)($filling));
 
             return;
+        }
+
+        // A join that leaves the default out beside a typed value warns of it, as of any untyped write.
+        $this->noteUntyped($key, $filling, $written);
+
+        if (! KeyMarks::complete($filling)) {
+            $this->provenance = $this->provenance->opened($key);
         }
 
         $kept = ShapeWrites::mapped(
@@ -518,15 +564,16 @@ final class ArrayWalk
         )));
         $held = ShapeWrites::typesOf($landed);
         $known = [...$this->provenance->doubts, ...$before->provenance->doubts];
+        $opened = array_intersect_key($past->provenance->open, $held);
         // A key the write leaves out, not one whose value may be removed, may be one the body sets after it.
         $more = new WalkProvenance(array_values(array_filter(
             new WalkExit($site, 0, $landed, $past->paths, $past->provenance)->within($this->held, $this->paths)->doubts,
             static fn (WalkDoubt $doubt): bool => ($doubt->effect !== DoubtEffect::Removes || $doubt->key === null
                     || isset($held[$doubt->key]))
                 && ! array_any($known, $doubt->repeats(...)),
-        )));
+        )), open: array_diff_key($opened, $this->provenance->open));
 
-        if ($more->complete()) {
+        if ($more->complete() && $more->open === []) {
             return;
         }
 
@@ -799,9 +846,9 @@ final class ArrayWalk
      * taken, and, where the walk does not know every key of the value, leave such a key as that write set it, or add
      * another.
      */
-    private function doubtAdded(ArrayShape $added, Expr $value): void
+    private function doubtAdded(ArrayShape $added, Expr $value, bool $complete): void
     {
-        $sealed = $this->namesEveryKey($value, $added);
+        $sealed = $complete || $this->namesEveryKey($value, $added);
         $certain = $this->provenance->certainKeys($this->held);
         $effects = $sealed ? [DoubtEffect::Removes] : [DoubtEffect::Removes, DoubtEffect::Adds, DoubtEffect::Whole];
 
@@ -814,6 +861,18 @@ final class ArrayWalk
 
         if (! $sealed) {
             $this->doubt(new WalkDoubt($value, DoubtEffect::Adds, spares: $certain));
+        }
+    }
+
+    /**
+     * Open each key a whole write lays a value on whose text does not name every key it may hold.
+     */
+    private function openValues(ArrayShape $write): void
+    {
+        foreach ($write->entries as $entry) {
+            if ($entry instanceof ShapeKey && ! KeyMarks::closedByText($entry->value->type())) {
+                $this->provenance = $this->provenance->opened($entry->name);
+            }
         }
     }
 

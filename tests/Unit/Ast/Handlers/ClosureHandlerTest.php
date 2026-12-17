@@ -6,6 +6,7 @@ use AbeTwoThree\LaravelTsPublish\Analyzers\ResourceAstAnalyzer;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\MethodAnalysis;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\Reading;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
 use AbeTwoThree\LaravelTsPublish\Ast\Calls\ByReferenceEffect;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionEngine;
 use AbeTwoThree\LaravelTsPublish\Ast\Handlers\Values\ClosureHandler;
@@ -16,6 +17,7 @@ use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ReassignedPostPar
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use PhpParser\Comment\Doc;
+use PhpParser\Node;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\Array_;
 use PhpParser\Node\Expr\ArrowFunction;
@@ -494,6 +496,7 @@ it('releases an unclaimed parameter from every name-keyed table, then restores e
         $scope->leftOutParameters[$name] = [['name' => 'outerSource', 'value' => $outer]];
         $scope->declaredParameters[$name] = ['type' => 'string', 'optional' => false];
         $scope->argumentSends[$name] = true;
+        $scope->sealTemplates[$name] = KeyMarks::mark('string', true);
     }
 
     $before = $scope->nameBindings();
@@ -503,6 +506,21 @@ it('releases an unclaimed parameter from every name-keyed table, then restores e
 
     expect(array_map(array_keys(...), array_diff_key($engine->seen, ['claimedClosures' => true])))->each->toBe(['kept'])
         ->and($scope->nameBindings())->toBe($before);
+});
+
+// C8: a closure's body reads what it imports with the template's claim, but never with the proof that it was read whole.
+it('reads an imported binding with its template, not complete, and leaves the enclosing template as it was', function () {
+    $scope = closureHandlerTestScope();
+    $value = ['type' => '{ a: number }', 'optional' => false];
+    $scope->bindValue('m', KeyMarks::onValue($value, true, []), template: true);
+    $engine = new ClosureHandlerNameTablesSpyEngine($scope);
+    $closure = new ClosureExpr(['uses' => [new Node\ClosureUse(new Variable('m'))], 'stmts' => [new Return_(new Variable('m'))]]);
+
+    (new ClosureHandler)->resolve($closure, $scope, $engine);
+
+    expect($engine->seen['varValueBindings'] ?? null)->toBe(['m' => $value])
+        ->and($engine->seen['sealTemplates'] ?? null)->toBe(['m' => KeyMarks::mark('{ a: number }', false)])
+        ->and($scope->sealTemplates)->toBe(['m' => KeyMarks::mark('{ a: number }', true)]);
 });
 
 it('declines a non-closure, non-arrow-function expression without calling the engine', function () {

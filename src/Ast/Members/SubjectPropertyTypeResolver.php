@@ -9,6 +9,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\DroppedUnionArms;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\RuntimeClass;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\VariableWrites;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
 use AbeTwoThree\LaravelTsPublish\Ast\AstEngine;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionHandler;
 use AbeTwoThree\LaravelTsPublish\Ast\Docblocks\PropertyDocblockTypeReader;
@@ -397,7 +398,7 @@ final class SubjectPropertyTypeResolver
     private function reachesFixpoint(string $guard, string $seed, array $joined, Closure $again): bool
     {
         $memo = resolve(AnalysisMemo::class);
-        self::$seeds[$seed] = $joined;
+        self::$seeds[$seed] = KeyMarks::withoutMark($joined);
 
         try {
             $rejoined = DroppedUnionArms::provisional(

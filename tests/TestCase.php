@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace AbeTwoThree\LaravelTsPublish\Tests;
 
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\DroppedUnionArms;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
 use AbeTwoThree\LaravelTsPublish\Ast\Calls\CallArguments;
 use AbeTwoThree\LaravelTsPublish\Ast\Docblocks\TypeAliases;
 use AbeTwoThree\LaravelTsPublish\Ast\Enums\EnumNames;
@@ -73,6 +74,7 @@ class TestCase extends Orchestra
         PublishedModelRegistry::reset();
         AnalysisWarnings::reset();
         DroppedUnionArms::reset();
+        KeyMarks::reset();
         ClassTypeOverride::flush();
         ComposedClassTypes::flush();
         RoutedControllers::flush();

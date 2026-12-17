@@ -6,6 +6,7 @@ use AbeTwoThree\LaravelTsPublish\Analyzers\ResourceAstAnalyzer;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisMemo;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\RuntimeClass;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
 use AbeTwoThree\LaravelTsPublish\Ast\Calls\ByReferenceEffect;
 use AbeTwoThree\LaravelTsPublish\Ast\Concerns\Bodies\CollectsLocalVarBindings;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\AstParser;
@@ -155,6 +156,7 @@ function analysisScopeWithEveryTableBound(): AnalysisScope
         $scope->leftOutParameters[$name] = [['name' => 'outer', 'value' => $expr]];
         $scope->declaredParameters[$name] = ['type' => 'string', 'optional' => false];
         $scope->argumentSends[$name] = true;
+        $scope->sealTemplates[$name] = KeyMarks::mark('string', true);
     }
 
     return $scope;
@@ -231,7 +233,76 @@ it('copies every entry a variable held in a capture onto a parameter, in every n
         ->and($scope->localVarBindings['param'])->toBe($captured['localVarBindings']['item'])
         ->and($scope->byReferenceForms['param'])->toBe($captured['byReferenceForms']['item'])
         ->and($scope->requestVarNames['param'])->toBe(Request::class)
-        ->and($scope->argumentSends['param'])->toBeTrue();
+        ->and($scope->argumentSends['param'])->toBeTrue()
+        ->and($scope->sealTemplates['param'])->toBe(KeyMarks::mark('string', false));
+});
+
+// C7a and C8: a binding holds a value without its mark; only a template keeps the mark beside it, for a read to take.
+it('binds a value without its mark, and keeps a template\'s mark beside it for a read while the text holds', function () {
+    $scope = new AnalysisScope(new ReflectionClass(stdClass::class));
+    $value = ['type' => '{ a: number }', 'optional' => false];
+    $marked = KeyMarks::onValue($value, true, []);
+
+    $scope->bindValue('plain', $marked);
+    $scope->bindValue('kept', $marked, template: true);
+    $scope->bindValue('rebound', $marked, template: true);
+    $scope->bindValue('rebound', $value);
+    $scope->bindValue('unmarked', $value, template: true);
+
+    expect($scope->varValueBindings)->toBe(['plain' => $value, 'kept' => $value, 'rebound' => $value, 'unmarked' => $value])
+        ->and($scope->sealTemplates)->toBe(['kept' => KeyMarks::ofValue($marked)])
+        ->and($scope->boundValue('plain'))->toBe($value)
+        ->and($scope->boundValue('kept'))->toBe($marked)
+        ->and($scope->boundValue('missing'))->toBeNull();
+
+    $scope->varValueBindings['kept'] = ['type' => '{ a: string }', 'optional' => false];
+
+    expect($scope->boundValue('kept'))->toBe(['type' => '{ a: string }', 'optional' => false]);
+});
+
+// SentAsRead::binding() tells a declaration's own value by `===` of the two tables, so both hold it alike.
+it('binds a declared parameter\'s value alike in both tables, without its mark', function () {
+    $scope = new AnalysisScope(new ReflectionClass(stdClass::class));
+    $scope->sealTemplates['declared'] = KeyMarks::mark('string', true);
+    $value = ['type' => 'Record<string, string> | null', 'optional' => false];
+
+    $scope->bindDeclared('declared', KeyMarks::onValue($value, true, []));
+
+    expect($scope->varValueBindings['declared'])->toBe($value)
+        ->and($scope->declaredParameters['declared'])->toBe($scope->varValueBindings['declared'])
+        ->and($scope->sealTemplates)->toBe([]);
+});
+
+// C8: a capture carries what a template claims, never that the claim was read whole.
+it('passes a closure the templates it captures without their completeness, an arrow function its enclosing ones', function () {
+    $scope = new AnalysisScope(new ReflectionClass(stdClass::class));
+    $scope->bindValue('m', KeyMarks::onValue(['type' => '{ a: number }', 'optional' => false], true, [], ['string']), template: true);
+    $captured = KeyMarks::mark('{ a: number }', false, [], ['string']);
+
+    $closure = $scope->within(
+        fn (AnalysisScope $entered) => $entered->enterClosureBody(new Closure(['uses' => [new Node\ClosureUse(new Variable('m'))]])),
+        fn (): array => $scope->sealTemplates,
+    );
+    $arrow = $scope->within(
+        fn (AnalysisScope $entered) => $entered->enterClosureBody(new ArrowFunction(['expr' => new Variable('m')])),
+        fn (): array => $scope->sealTemplates,
+    );
+
+    expect($closure)->toBe(['m' => $captured])
+        ->and($arrow)->toBe(['m' => $captured])
+        ->and($scope->sealTemplates['m']->complete)->toBeTrue();
+});
+
+// Every writer of a value binding goes through bindValue(), so a name it rebinds keeps no template of an earlier value.
+it('drops a name\'s template where an unpassed closure parameter binds it to its default', function () {
+    $scope = new AnalysisScope(new ReflectionClass(PostResource::class), Post::class);
+    $scope->sealTemplates['limit'] = KeyMarks::mark('number', true);
+    $closure = new ArrowFunction(['params' => [new Param(new Variable('limit'), new Int_(5))], 'expr' => new Variable('limit')]);
+
+    $scope->bindUnpassedParameters($closure, 0, new ResourceAstAnalyzer(new ReflectionClass(PostResource::class), Post::class, 'toArray', null, $scope));
+
+    expect($scope->varValueBindings)->toBe(['limit' => ['type' => 'number', 'optional' => false]])
+        ->and($scope->sealTemplates)->toBe([]);
 });
 
 it('holds a binding for a read up to its end, and always for a name with no end or a variable with no name', function () {

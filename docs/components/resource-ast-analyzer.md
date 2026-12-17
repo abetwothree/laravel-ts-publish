@@ -94,7 +94,8 @@ answers; see [AST engine § Handler ordering](ast-engine.md#handler-ordering).
   A local whose read sees one write reads as its value (`writtenLocal()`), and the walk names a key such a local holds
   (`literalLocal()`); an `unset()` removes each key it names, and only one it cannot name leaves the variable not read
   completely. A `??=` of a key the walk holds joins the value it keeps with the default, the key optional only where a
-  value it held may be left out itself, as a `when*()` or `Inertia::optional()` value is. A placeholder, a closure and
+  value it held may be left out itself, as a `when*()` or `Inertia::optional()` value is. A default the join leaves out
+  beside a typed value warns, as an untyped key write does. A placeholder, a closure and
   an Inertia prop object (a result's `heldObject`, which `MethodAnalysis::$heldObjectKeys` keeps for a literal's key)
   are set and not null where `??=` runs, so it leaves them, and the `null` a closure or prop resolves to; a ternary,
   `??` or `match` with only some such arms (`mayHoldObject`) keeps the null its objects resolve to, and joins the

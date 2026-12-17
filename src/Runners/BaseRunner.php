@@ -6,6 +6,7 @@ namespace AbeTwoThree\LaravelTsPublish\Runners;
 
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisMemo;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\DroppedUnionArms;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
 use AbeTwoThree\LaravelTsPublish\Ast\Docblocks\TypeAliases;
 use AbeTwoThree\LaravelTsPublish\Ast\Enums\EnumNames;
 use AbeTwoThree\LaravelTsPublish\Ast\Receivers\QueryForwarding;
@@ -184,6 +185,7 @@ abstract class BaseRunner
         PublishedModelRegistry::reset();
         AnalysisWarnings::reset();
         DroppedUnionArms::reset();
+        KeyMarks::reset();
         CoreCollector::flushClassMapCache();
         resolve(AnalysisMemo::class)->reset();
         TsTypeString::forgetQualifiedTypes();

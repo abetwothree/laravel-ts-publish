@@ -255,11 +255,11 @@ final class BinaryOpHandler implements ExpressionHandler
 
         // No PHP variable can be named `+…`, so the binding shadows none.
         $name = '+'.spl_object_id($operand);
-        $scope->varValueBindings[$name] = match (true) {
+        $scope->bindValue($name, match (true) {
             $kind === self::UNTYPED => ['type' => 'Record<string, unknown>', 'optional' => false],
             $nullable => [...$result, 'type' => TsTypeString::withoutNullArm($result['type'])],
             default => $result,
-        };
+        });
 
         return [$kind, [new Variable($name)], $nullable];
     }

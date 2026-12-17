@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use AbeTwoThree\LaravelTsPublish\Analyzers\Inertia\InertiaPageAnalyzer;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
 use AbeTwoThree\LaravelTsPublish\Ast\AstEngine;
 use AbeTwoThree\LaravelTsPublish\Ast\Calls\CallSite;
 use AbeTwoThree\LaravelTsPublish\Ast\Calls\ParameterBinder;
@@ -155,6 +156,25 @@ test('the signature is empty for a call that binds nothing, and one for two argu
         ->and(CallSite::signature(['post' => $held]))->toBe(CallSite::signature(['post' => $typed]))
         ->and(CallSite::signature(['post' => $held]))->not->toBe(CallSite::signature(['post' => $nullable]))
         ->and(CallSite::signature(['post' => $held]))->not->toBe(CallSite::signature(['post' => $guarded]));
+});
+
+// N1: a memo key reads what a mark adds to its text, never the mark object or its seal ids.
+test('the signature splits a complete, sealed or open mark from an unmarked value, never by seal id', function () {
+    $value = ['type' => '{ a: number }', 'optional' => false];
+    $scalar = ['type' => 'string', 'optional' => false];
+    $binding = static fn (array $value): array => ['m' => [
+        'model' => null, 'classes' => null, 'elementModel' => null, 'value' => $value, 'unsaved' => false, 'refines' => false,
+        'declaredOnly' => false, 'guard' => null,
+    ]];
+    $signature = static fn (array $value): string => CallSite::signature($binding($value));
+
+    expect($signature(KeyMarks::onValue($value, false, [])))->toBe($signature($value))
+        ->and($signature(KeyMarks::onValue($value, true, [])))->not->toBe($signature($value))
+        ->and($signature(KeyMarks::onValue($value, true, [1])))->not->toBe($signature(KeyMarks::onValue($value, true, [])))
+        ->and($signature(KeyMarks::onValue($value, true, [1])))->toBe($signature(KeyMarks::onValue($value, true, [2])))
+        ->and($signature(KeyMarks::onValue($value, false, [], ['string'])))->not->toBe($signature($value))
+        ->and($signature(KeyMarks::onValue($scalar, true, [])))->toBe($signature($scalar))
+        ->and($signature(KeyMarks::onValue($value, false, [])))->toBe('@args:'.hash('xxh128', serialize($binding($value))));
 });
 
 test('a call binds nothing in a method whose parameters all declare a type, and resolves none of its arguments', function () {
