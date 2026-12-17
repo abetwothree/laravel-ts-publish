@@ -42,7 +42,7 @@ class WalkProvenanceResource extends JsonResource
 }
 
 /**
- * An analyzer that keeps what the walk of `$m` records: before each top-level statement and after the last.
+ * An analyzer that keeps what the walk of `$m` records: before each top-level statement and once the walk is over.
  */
 final class WalkProvenanceHost extends ResourceAstAnalyzer
 {
@@ -51,6 +51,9 @@ final class WalkProvenanceHost extends ResourceAstAnalyzer
 
     /** Whether each `$m['…'] ??= …` the walk passes at the top level mints a seal, as a fill on a lacking key does. */
     public bool $mints = false;
+
+    /** The outermost walk of `$m`, which ends last. */
+    private ?ArrayWalk $walk = null;
 
     /**
      * Walk `$m` over a body, or over some of its statements, keeping what it records.
@@ -62,6 +65,7 @@ final class WalkProvenanceHost extends ResourceAstAnalyzer
     {
         $this->seedVarBindings(null, $body);
         $this->resolveVariableReturnAnalysis($walked ?? $body, 'm');
+        $this->records[] = $this->walk->provenance();
     }
 
     /**
@@ -73,10 +77,19 @@ final class WalkProvenanceHost extends ResourceAstAnalyzer
     {
         $this->seedVarBindings(null, $body);
         $this->walkedLocal($read, $body);
+        $this->records[] = $this->walk->provenance();
     }
 
     /**
-     * Keep the record before each top-level statement and after the last, minting a seal past each fill where asked.
+     * Mark `$m` a by-reference parameter of the body to walk.
+     */
+    public function takeByReference(): void
+    {
+        $this->analysisScope()->referenceParameters['m'] = true;
+    }
+
+    /**
+     * Keep the record before each top-level statement, minting a seal past each fill where asked.
      */
     protected function collectVariableArrayAssignments(
         array $stmts,
@@ -105,7 +118,7 @@ final class WalkProvenanceHost extends ResourceAstAnalyzer
             }
         }
 
-        $this->records[] = $walk->provenance();
+        $this->walk = $walk;
     }
 }
 
@@ -321,7 +334,7 @@ it('records each write form\'s doubt', function (string $write, array $top, arra
     'a whole write of a helper\'s array' => ['$m = $this->cfg;', ['Whole'], ['Whole']],
     'a whole write of a value that may name no key' => ['$m = [$this->mergeWhen(true, [\'b\' => 1])];', ['Whole'], ['Whole']],
     'a whole write of a key it cannot name' => ['$m = [$this->resource->pick => 2];', ['Whole'], ['Whole']],
-    'a whole write of a reference' => ['$m = [\'b\' => &$x];', ['Whole'], ['Whole']],
+    'a whole write of a reference' => ['$m = [\'b\' => &$x];', ['Whole sticky'], ['Whole sticky']],
     'a whole write it cannot read' => ['$m = $this->resource->toArray();', ['Whole'], ['Whole']],
     'a + the variable follows' => ['$m = $this->resource->toArray() + $m;', ['Whole'], ['Whole']],
     'a call on the variable' => ['$m = $this->handBack($m);', ['Whole'], ['Whole']],
@@ -397,23 +410,24 @@ it('spares each key an unconditional write fixes, and none a write that may not 
         ->and(doubtLabels(walkedRecord($start.'if ($this->resource->on) { '.$fix.' } else { '.$fix.' } return $m;')))->toBe(['Adds but a,k', 'Retypes to number but k']);
 });
 
-it('ends the doubts before a replacement that always runs, and keeps them past one that may not', function (string $replace, array $top) {
+it('ends the doubts before a replacement that always runs, and keeps them past one that may not', function (string $replace, array $top, array $flat) {
     $start = '$m = [\'a\' => 1]; $m[$this->resource->pick] = 1; ';
     $before = ['Adds but a', 'Retypes to number'];
 
     expect(doubtLabels(walkedRecord($start.$replace.' return $m;')))->toBe($top)
         ->and(doubtLabels(walkedRecord($start.'if ($this->resource->on) { '.$replace.' } return $m;')))->toBe([...$before, ...$top])
-        ->and(doubtLabels(walkedRecord($start.'switch ($this->resource->on) { case 1: '.$replace.' } return $m;')))->toBe([...$before, ...$top]);
+        ->and(doubtLabels(walkedRecord($start.'switch ($this->resource->on) { case 1: '.$replace.' } return $m;')))->toBe([...$before, ...$flat]);
 })->with([
-    'named keys' => ['$m = [\'b\' => $m[\'a\']];', []],
-    'a value it reads' => ['$m = $this->handBack([\'b\' => $m[\'a\']]);', ['Whole']],
-    'a value it cannot read' => ['$m = $this->resource->toArray();', ['Whole']],
-    'a merge' => ['$m = array_merge($m, $this->cfg);', ['Whole']],
+    'named keys' => ['$m = [\'b\' => 2];', [], ['Removes a']],
+    'named keys, one read from the variable' => ['$m = [\'b\' => $m[\'a\']];', ['Whole'], ['Removes a', 'Whole']],
+    'a value it reads' => ['$m = $this->handBack([\'b\' => $m[\'a\']]);', ['Whole'], ['Whole', 'Removes a']],
+    'a value it cannot read' => ['$m = $this->resource->toArray();', ['Whole'], ['Whole']],
+    'a merge' => ['$m = array_merge($m, $this->cfg);', ['Whole'], ['Whole']],
 ]);
 
 it('keeps the doubts before a write that keeps every key held', function () {
     expect(doubtLabels(walkedRecord('$m = [\'a\' => 1]; $m[$this->resource->pick] = 1; $m = $m + $this->resource->toArray(); return $m;')))
-        ->toBe(['Adds but a', 'Retypes to number']);
+        ->toBe(['Adds but a', 'Retypes to number', 'Whole']);
 });
 
 // A removal may take a key the walk still holds, which a later write may then add back.
@@ -586,28 +600,32 @@ it('holds a loop body\'s own doubts beside the path that runs none of it', funct
     // A pass that leaves at the `continue` never reaches the write that replaces the doubted value.
     'a replacement a continue may skip' => [
         'foreach ($this->cfg as $v) { $m = $this->resource->toArray(); if ($v) { continue; } $m = [\'a\' => 1]; }',
-        ['Whole'],
+        ['Whole', 'Removes a'],
     ],
     'a key write a break may skip' => [
         'foreach ($this->cfg as $v) { $m[$v] = 1; if ($v) { break; } $m[\'j\'] = 1; }',
-        ['Adds', 'Retypes to number'],
+        ['Adds but a,k', 'Retypes to number'],
     ],
     // The pass that leaves early ends without the key, so the next one may write it.
     'a key a pass may take as it leaves early' => [
         'foreach ($this->cfg as $v) { $m[$v] = 1; if ($v) { unset($m[\'k\']); continue; } $m = [\'k\' => 1]; }',
-        ['Adds', 'Retypes to number'],
+        ['Adds', 'Retypes to number', 'Removes k'],
     ],
     'a replacement past an if that may leave early' => [
         'foreach ($this->cfg as $v) { if ($v) { $m = $this->resource->toArray(); if ($this->resource->on) { continue; } } $m = [\'a\' => 1]; }',
-        ['Whole'],
+        ['Whole', 'Removes a'],
     ],
     'a key the body takes from a write before the loop' => [
         '$m[$this->resource->pick] = 1; foreach ($this->cfg as $v) { unset($m[\'k\']); $m[\'j\'] = 1; }',
         ['Adds but a,k', 'Retypes to number'],
     ],
     'a replacement nothing skips' => [
-        'foreach ($this->cfg as $v) { $m = $this->resource->toArray(); $m = [\'a\' => count($m)]; }',
+        'foreach ($this->cfg as $v) { $m = $this->resource->toArray(); $m = [\'a\' => 1]; }',
         [],
+    ],
+    'a replacement that reads what it replaces' => [
+        'foreach ($this->cfg as $v) { $m = $this->resource->toArray(); $m = [\'a\' => count($m)]; }',
+        ['Whole'],
     ],
 ]);
 
@@ -689,4 +707,481 @@ it('keeps the part of a nested write in a merge closure doubted, and reads the c
     expect(doubtLabels($record))->toBe(['Adds but a', 'Retypes'])
         ->and(array_all($record->doubts, static fn (WalkDoubt $doubt): bool => $doubt->effect === DoubtEffect::Removes))->toBeFalse()
         ->and(gappedValue('[$this->merge(function () { '.$body.' })]', WalkProvenanceResource::class)['type'])->toBe('{ a: null }');
+});
+
+// In the rows below the walk reads `$m`, while PHP may send what the doubt names.
+it('doubts a write whose value may read the variable where a doubt stood before it', function (string $body, array $doubts) {
+    expect(doubtLabels(walkedRecord($body.' return $m;')))->toBe($doubts);
+})->with([
+    'a whole write over one it cannot read' => ['$m = $this->resource->toArray(); $m = [\'k\' => $m[\'k\'] ?? null];', ['Whole']],
+    'a whole write over a by-reference call' => [
+        '$m = []; preg_match(\'/(h)/\', \'h\', $m); $m = [\'year\' => $m[1] ?? null];',
+        ['Whole'],
+    ],
+    'a whole write over one inside an expression' => [
+        '$m = [\'a\' => 1]; $this->resource->on && $m[\'k\'] = 5; $m = [\'k\' => $m[\'k\'] ?? null];',
+        ['Whole'],
+    ],
+    'a key write over a chained one' => [
+        '$m = [\'a\' => 1]; $q = $m[\'k\'] = 5; $m[\'j\'] = $m[\'k\'] ?? null;',
+        ['Whole but j', 'Retypes j'],
+    ],
+    '??= over a chained write of another key' => [
+        '$m = [\'a\' => 1, \'j\' => null]; $q = $m[\'k\'] = 5; $m[\'j\'] = null; $m[\'j\'] ??= $m[\'k\'] ?? null;',
+        ['Whole but j', 'Retypes j'],
+    ],
+    '+= over a chained write of another key' => [
+        '$m = [\'a\' => 1]; array_push($m, 1); $m += [\'j\' => $m[0] ?? null];',
+        ['Adds numbered', 'Whole'],
+    ],
+    'a value through a local' => [
+        '$m = $this->resource->toArray(); $k = $m[\'k\'] ?? null; $m = [\'k\' => $k];',
+        ['Whole'],
+    ],
+    'a value through two locals' => [
+        '$m = $this->resource->toArray(); $j = $m[\'k\'] ?? null; $k = [$j]; $m = [\'k\' => $k];',
+        ['Whole'],
+    ],
+    'a value through a local a loop fills' => [
+        '$m = $this->resource->toArray(); $o = []; foreach ($m as $k => $v) { $o[$k] = $v; } $m = [\'k\' => $o];',
+        ['Whole'],
+    ],
+    'a value through a local a call fills by reference' => [
+        '$m = $this->resource->toArray(); preg_match(\'/h/\', $m[\'k\'], $o); $m = [\'k\' => $o];',
+        ['Whole'],
+    ],
+    'a value a call takes out of it by reference' => [
+        '$m = $this->resource->toArray(); $k = array_shift($m); $m = [\'k\' => $k];',
+        ['Whole'],
+    ],
+    'a value through a closure a call runs over it' => [
+        '$m = $this->resource->toArray(); array_walk($m, function ($v) use (&$o) { $o = $v; }); $m = [\'k\' => $o];',
+        ['Whole'],
+    ],
+    'a value an operator hands on' => [
+        '$m = $this->resource->toArray(); $k = $m[\'k\'] ??= 1; $m = [\'k\' => $k];',
+        ['Whole'],
+    ],
+    'a value through an object a call hands the variable to' => [
+        '$m = $this->resource->toArray(); $o = new ArrayObject; $o->append((string) $m[\'k\']); $m = [\'k\' => $o[0]];',
+        ['Whole'],
+    ],
+    'a value through a local whose writes it cannot follow' => [
+        '$m = $this->resource->toArray(); $n = count($m); global $o; $m = [\'k\' => $o];',
+        ['Whole'],
+    ],
+    'a value through compact()' => [
+        '$m = [\'a\' => 1]; $m[$this->resource->pick] = 1; $k = $m[\'k\'] ?? null; $m[\'j\'] = compact(\'k\');',
+        ['Adds but a,j', 'Retypes to number but j', 'Retypes j'],
+    ],
+    'a value a closure reads' => [
+        '$m = $this->resource->toArray(); $k = fn () => $m[\'k\'] ?? null; $m = [\'k\' => $k()];',
+        ['Whole'],
+    ],
+    'a value through a local made before the walk starts' => [
+        '$m = $this->resource->toArray(); $k = $m[\'k\'] ?? null; $m = [\'a\' => 1]; $m[\'k\'] = $k;',
+        ['Retypes k'],
+    ],
+    'a value through a local made in a block before a replacement' => [
+        '$m = [\'a\' => 1]; if ($this->resource->on) { $m[$this->resource->pick] = \'x\'; $k = $m[\'k\'] ?? null; $m = [\'a\' => 2]; $m[\'k\'] = $k; }',
+        ['Retypes k'],
+    ],
+    'a value through locals a loop hands on' => [
+        '$m = [\'j\' => null]; $m[$this->resource->pick] = 1; $a = $b = null; foreach ($this->cfg as $v) { $m[\'j\'] = $a; $a = $b; $b = $m[\'k\'] ?? null; }',
+        ['Adds but j', 'Retypes to number', 'Retypes j', 'Retypes j to unknown'],
+    ],
+    'a value through an exception' => [
+        '$m = $this->resource->toArray(); try { $this->handBack($m); } catch (Exception $e) {} $m = [\'k\' => $e->getMessage()];',
+        ['Whole'],
+    ],
+    'a value through a variable variable' => [
+        '$m = $this->resource->toArray(); $n = \'m\'; $m = [\'k\' => $$n];',
+        ['Whole sticky', 'Whole'],
+    ],
+    'a key written under a name the walk knows only the form of' => [
+        '$m = [\'a\' => 1]; $m[$this->resource->pick] = 1; $m[\'x_\'.$this->resource->pick] = $m[\'a\'];',
+        ['Adds but a', 'Retypes to number', 'Whole'],
+    ],
+    // Nothing unread came before the value, or the value reads nothing made from the variable.
+    'a value that reads it where no doubt stood' => ['$m = [\'a\' => 1]; $m = [\'k\' => $m[\'a\']];', []],
+    'a value that reads a local it can follow' => [
+        '$k = $this->resource->pick; $n = [$k]; $m = $this->resource->toArray(); $m = [\'k\' => $k, \'n\' => $n];',
+        [],
+    ],
+    'a local made from it only later' => [
+        '$k = 1; $m = [\'a\' => 1]; $m = [\'k\' => $k]; $k = $m[\'k\']; $m[\'j\'] = 1;',
+        [],
+    ],
+    'a local made from it only later, past a doubt' => [
+        '$k = 1; $m = [\'a\' => 1]; $m[$this->resource->pick] = 1; $n = count($m); $m[\'j\'] = $k; $k = $m[\'k\'] ?? null;',
+        ['Adds but a,j', 'Retypes to number but j'],
+    ],
+    'a local a loop over something else fills' => [
+        '$m = [\'a\' => 1]; foreach ($this->cfg as $v) { $m[$this->resource->pick] = 1; $n = count($m); $m[\'j\'] = $v; }',
+        ['Adds but a,j', 'Retypes to number but j'],
+    ],
+    'a member a method was handed it beside' => [
+        '$m = [\'a\' => 1]; $m[$this->resource->pick] = 1; $this->handBack($m); $this->cfg = $m; $q = $this->resource->pick; $m[\'j\'] = [$q, $this->resource->on];',
+        ['Adds but a,j', 'Retypes to number but j'],
+    ],
+    'a local whose writes it cannot follow, where nothing reads the variable' => [
+        'global $o; $m = [\'k\' => $o];',
+        [],
+    ],
+]);
+
+// PHP may send what a path held where it left, which a later write of the body the walk reads then hides.
+it('doubts each key a path that leaves early holds otherwise', function (string $body, array $doubts) {
+    expect(doubtLabels(walkedRecord($body)))->toBe($doubts);
+})->with([
+    'break past a write over a held key' => [
+        '$m = [\'k\' => null]; foreach ($this->cfg as $v) { $m[\'k\'] = 1; if ($v) { break; } $m[\'k\'] = null; } return $m;',
+        ['Retypes k to number'],
+    ],
+    'break past an unset() a later write hides' => [
+        '$m = [\'a\' => 1]; $m[\'k\'] = \'z\'; foreach ($this->cfg as $v) { unset($m[\'k\']); if ($v) { break; } $m[\'k\'] = \'y\'; } return $m;',
+        ['Removes k'],
+    ],
+    'break before an unset()' => [
+        '$m = []; foreach ($this->cfg as $v) { $m[\'k\'] = 1; if ($v) { break; } unset($m[\'k\']); } return $m;',
+        ['Adds k to number'],
+    ],
+    'break before a whole write' => [
+        '$m = [\'a\' => 1]; foreach ($this->cfg as $v) { $m = [\'k\' => \'z\']; if ($v) { break; } $m = [\'a\' => 2]; } return $m;',
+        ['Adds k to string', 'Removes a'],
+    ],
+    'continue past a write over a held key' => [
+        '$m = [\'k\' => null]; foreach ($this->cfg as $v) { $m[\'k\'] = 1; if ($v) { continue; } $m[\'k\'] = null; } return $m;',
+        ['Retypes k to number'],
+    ],
+    'continue out of a switch' => [
+        '$m = [\'k\' => null]; foreach ($this->cfg as $v) { $m[\'k\'] = 1; switch ($v) { case 1: continue 2; } $m[\'k\'] = null; } return $m;',
+        ['Retypes k to number'],
+    ],
+    'continue past an unset() a later write hides' => [
+        '$m = [\'k\' => \'z\']; foreach ($this->cfg as $v) { unset($m[\'k\']); if ($v) { continue; } $m[\'k\'] = \'y\'; } return $m;',
+        ['Removes k'],
+    ],
+    'continue before a whole write' => [
+        '$m = [\'a\' => 1]; foreach ($this->cfg as $v) { $m = [\'k\' => \'z\']; if ($v) { continue; } $m = [\'a\' => 2]; } return $m;',
+        ['Adds k to string', 'Removes a'],
+    ],
+    'continue with a finally that runs past it' => [
+        '$m = [\'a\' => 1]; foreach ($this->cfg as $v) { try { continue; } finally { $m[$this->resource->pick] = \'x\'; } $m = [\'a\' => 2]; } return $m;',
+        ['Adds but a', 'Retypes to string'],
+    ],
+    'return past an unread write' => [
+        '$m = [\'a\' => 1]; $m[\'k\'] = \'z\'; if ($this->resource->on) { $q = $m[\'k\'] = null; if ($this->resource->pick) { return $m; } $m = [\'a\' => 2]; } return $m;',
+        ['Whole'],
+    ],
+    'return inside a loop, past an unread write' => [
+        '$m = [\'a\' => 1]; foreach ($this->cfg as $v) { $m[$this->resource->pick] = null; if ($v) { return $m; } $m = [\'k\' => 1]; } return $m;',
+        ['Adds', 'Retypes to null'],
+    ],
+    'return before the replacement the walk starts at' => [
+        '$m = [\'k\' => 1]; $m[$this->resource->pick] = null; if ($this->resource->on) { return $m; } $m = [\'k\' => 2]; return $m;',
+        ['Whole'],
+    ],
+    'return inside a try, whose finally then writes' => [
+        '$m = [\'a\' => 1]; try { $m[$this->resource->pick] = null; return $m; } finally { $m = [\'k\' => 1]; }',
+        ['Adds but a', 'Retypes to null', 'Adds a to number', 'Removes k'],
+    ],
+    'return before a write of a new key' => [
+        '$m = [\'a\' => 1]; if ($this->resource->on) { return $m; } $m[\'k\'] = 1; return $m;',
+        ['Removes k'],
+    ],
+    'return before a write over a held key' => [
+        '$m = [\'a\' => 1]; if ($this->resource->on) { return $m; } $m[\'a\'] = \'x\'; return $m;',
+        ['Retypes a to number'],
+    ],
+    'return before an unset()' => [
+        '$m = [\'a\' => 1, \'k\' => 1]; if ($this->resource->on) { return $m; } unset($m[\'k\']); return $m;',
+        ['Adds k to number'],
+    ],
+    // A later pass starts from what the pass before it left, so its early return may send that.
+    'return a later pass may reach holding what an earlier one wrote' => [
+        '$m = [\'k\' => \'a\']; foreach ($this->cfg as $v) { if ($v) { return $m; } $m[\'k\'] = 5; } $m[\'k\'] = \'x\'; return $m;',
+        ['Retypes k to number'],
+    ],
+    'a write in a condition, where its block returns' => [
+        '$m = [\'a\' => 1]; if ($m[\'k\'] = $this->resource->pick) { return $m; } $m[\'k\'] = \'x\'; return $m;',
+        ['Whole', 'Removes k'],
+    ],
+    'return inside a do body' => [
+        '$m = [\'k\' => null]; do { $m[\'k\'] = 1; if ($this->resource->on) { return $m; } } while ($this->resource->pick); $m[\'k\'] = \'z\'; return $m;',
+        ['Retypes k to number'],
+    ],
+    'return before a loop that reads its own writes' => [
+        '$m = [\'a\' => 1]; if ($this->resource->on) { return $m; } foreach ($this->cfg as $v) { $m[\'n\'] = $m[\'a\']; $m[\'a\'] = \'x\'; } $m[\'a\'] = \'z\'; return $m;',
+        ['Retypes n to number | string but a', 'Retypes n but a', 'Retypes a to number'],
+    ],
+    'a write in a condition past which a body returns' => [
+        '$m = [\'a\' => 1]; if ($m[\'k\'] = $this->resource->pick) { $m = [\'j\' => $m[\'k\'] ?? null]; return $m; } $m = array_merge([\'a\' => 1]); return $m;',
+        ['Whole'],
+    ],
+]);
+
+it('doubts each key a write that may not run leaves holding otherwise', function (string $body, array $doubts) {
+    expect(doubtLabels(walkedRecord($body.' return $m;')))->toBe($doubts);
+})->with([
+    'a catch' => [
+        '$m = [\'a\' => 1]; $m[\'k\'] = \'z\'; try { $this->resource->toArray(); } catch (Exception $e) { $m[\'k\'] = null; }',
+        ['Retypes k to string'],
+    ],
+    'a try' => [
+        '$m = [\'k\' => \'z\']; try { $m[\'k\'] = null; $this->resource->toArray(); } catch (Exception $e) {}',
+        ['Retypes k to string'],
+    ],
+    'a try that stops between two writes' => [
+        '$m = [\'k\' => null]; try { $m[\'k\'] = 1; $this->resource->toArray(); $m[\'k\'] = null; } catch (Exception $e) {}',
+        ['Retypes k to null', 'Retypes k to number'],
+    ],
+    // The walk reads the key as one the `unset()` may take.
+    'a try that stops past an unset()' => [
+        '$m = [\'k\' => \'x\']; try { unset($m[\'k\']); $this->resource->toArray(); $m[\'k\'] = \'z\'; } catch (Exception $e) {}',
+        [],
+    ],
+    'a switch' => [
+        '$m = [\'k\' => 2]; switch ($this->resource->pick) { case \'a\': $m[\'k\'] = true; break; }',
+        ['Retypes k to number'],
+    ],
+    'a do body past a jump' => [
+        '$m = [\'k\' => 2]; do { if ($this->resource->on) { break; } $m[\'k\'] = true; } while ($this->resource->on);',
+        ['Retypes k to number'],
+    ],
+    'a whole write in a switch' => [
+        '$m = [\'k\' => 1]; switch ($this->resource->pick) { case \'a\': $m = []; break; } $m += $this->resource->toArray();',
+        ['Removes k', 'Adds'],
+    ],
+    'a whole write in a try' => [
+        '$m = [\'a\' => 1]; try { $m = [\'b\' => 1]; } catch (Exception $e) {}',
+        ['Removes a'],
+    ],
+    'a whole write in a try, then a +=' => [
+        '$m = [\'k\' => 1]; try { $m = [\'b\' => 1]; $m += $this->resource->toArray(); } catch (Exception $e) {}',
+        ['Removes k', 'Adds'],
+    ],
+    'a whole write in an if inside a try' => [
+        '$m = [\'k\' => 1]; try { if ($this->resource->on) { $m = []; } } catch (Exception $e) {} $m += $this->resource->toArray();',
+        ['Removes k', 'Adds'],
+    ],
+    'a whole write in a do body past a jump' => [
+        '$m = [\'k\' => 1]; do { if ($this->resource->on) { break; } $m = []; } while ($this->resource->on); $m += $this->resource->toArray();',
+        ['Removes k', 'Adds'],
+    ],
+    'a whole write in a switch that retypes a key' => [
+        '$m = [\'k\' => 1]; switch ($this->resource->pick) { case \'a\': $m = [\'k\' => \'z\']; }',
+        ['Retypes k to number'],
+    ],
+    'a key given a value of no known type' => [
+        '$m = [\'k\' => 1]; switch ($this->resource->pick) { case \'a\': $m[\'k\'] = $this->resource->on; }',
+        [],
+    ],
+    'a whole write beside a whole doubt, then a +=' => [
+        '$m = [\'a\' => 1]; $this->resource->on && $m = []; $m += $this->resource->toArray();',
+        ['Whole', 'Adds'],
+    ],
+    'a key that keeps its type' => [
+        '$m = [\'k\' => \'x\']; switch ($this->resource->pick) { case \'a\': $m[\'k\'] = \'y\'; break; case \'b\': $m[\'k\'] = \'w\'; }',
+        [],
+    ],
+    'a new key' => [
+        '$m = [\'a\' => 1]; switch ($this->resource->pick) { case \'a\': $m[\'k\'] = 1; break; } try { $m[\'j\'] = 1; } catch (Exception $e) {}',
+        [],
+    ],
+]);
+
+it('keeps the record complete where no path holds a key otherwise', function (string $body) {
+    expect(walkedRecord($body)->complete())->toBeTrue();
+})->with([
+    'a straight body' => ['$m = [\'a\' => 1]; $m[\'k\'] = \'z\'; $m[\'k\'] = null; unset($m[\'a\']); $m += [\'b\' => 1]; return $m;'],
+    'an if with an else' => ['$m = [\'k\' => 1]; if ($this->resource->on) { $m[\'k\'] = null; unset($m[\'k\']); } else { $m = [\'k\' => \'z\']; } return $m;'],
+    'a foreach' => ['$m = [\'k\' => 1]; foreach ($this->cfg as $v) { $m[\'k\'] = null; $m[\'k\'] = \'z\'; $m[\'n\'] = 0; } return $m;'],
+    'a foreach that counts' => ['$m = [\'n\' => 0, \'s\' => null, \'last\' => null]; foreach ($this->cfg as $v) { $m[\'n\']++; $m[\'s\'] .= \'x\'; $m[\'last\'] = 5; } return $m;'],
+    'a foreach that counts in a key it also sets' => ['$m = [\'k\' => null]; foreach ($this->cfg as $v) { $m[\'k\']++; if ($v) { $m[\'k\'] = true; } } return $m;'],
+    'a foreach that sums' => ['$m = []; foreach ($this->cfg as $v) { $m[\'sum\'] = ($m[\'sum\'] ?? 0) + 2; $m[\'n\'] = count($m); } return $m;'],
+    'a foreach that fills' => ['$m = [\'k\' => null]; foreach ($this->cfg as $v) { $m[\'k\'] ??= 1; $m += [\'j\' => 1]; } return $m;'],
+    'a guard that skips a pass' => ['$m = [\'a\' => 1]; foreach ($this->cfg as $v) { if ($v) { continue; } $m[\'k\'] = 1; } return $m;'],
+    'a search that stops where it finds' => ['$m = [\'k\' => null]; foreach ($this->cfg as $v) { if ($v) { $m[\'k\'] = \'z\'; break; } } return $m;'],
+    'a switch inside a loop' => ['$m = [\'k\' => \'x\']; foreach ($this->cfg as $v) { switch ($v) { case 1: $m[\'k\'] = \'z\'; break; } $m[\'j\'] = 1; } return $m;'],
+    'a guard that returns something else' => ['$m = [\'a\' => 1]; if ($this->resource->on) { return []; } $m[\'k\'] = 1; return $m;'],
+]);
+
+// A loop body is read once, from what stood before the loop, while a later pass starts from what a pass left.
+it('doubts a write in a loop that builds on what an earlier pass left', function (string $body, array $doubts) {
+    expect(doubtLabels(walkedRecord($body.' return $m;')))->toBe($doubts);
+})->with([
+    'a value that reads a key a later write sets' => [
+        '$m = [\'j\' => null, \'k\' => null]; foreach ($this->cfg as $v) { $m[\'j\'] = $m[\'k\']; $m[\'k\'] = 5; }',
+        ['Retypes j to number | null', 'Retypes j'],
+    ],
+    'a whole write that reads one' => [
+        '$m = [\'k\' => null]; foreach ($this->cfg as $v) { $m = [\'j\' => $m[\'k\'] ?? null, \'k\' => 5]; }',
+        ['Retypes j to number | null', 'Whole'],
+    ],
+    'a value that reads one through a local' => [
+        '$m = [\'j\' => null, \'k\' => null]; foreach ($this->cfg as $v) { $q = $m[\'k\']; $m[\'j\'] = $q; $m[\'k\'] = 5; }',
+        ['Retypes j', 'Retypes j to unknown'],
+    ],
+    '??= on a key a later write makes null' => [
+        '$m = [\'k\' => 1]; foreach ($this->cfg as $v) { $m[\'k\'] ??= \'z\'; if ($v) { $m[\'k\'] = null; } }',
+        ['Retypes k to number | string'],
+    ],
+    '+= on a key a later unset() may take' => [
+        '$m = [\'k\' => 1]; foreach ($this->cfg as $v) { $m += [\'k\' => \'z\']; if ($v) { unset($m[\'k\']); } }',
+        ['Retypes k to number | string'],
+    ],
+    '??= in a do body, on a key a pass takes as it leaves early' => [
+        '$m = [\'k\' => \'s\']; do { $m[\'k\'] ??= true; if ($this->resource->on) { unset($m[\'k\']); continue; } } while ($this->resource->on);',
+        ['Retypes k to string | boolean'],
+    ],
+    '++ on a key a later write makes null' => [
+        '$m = [\'k\' => true]; foreach ($this->cfg as $v) { $m[\'k\']++; if ($v) { $m[\'k\'] = null; } }',
+        ['Retypes k to boolean | number'],
+    ],
+    'a write in a block of the loop' => [
+        '$m = [\'j\' => null, \'k\' => null]; foreach ($this->cfg as $v) { if ($v) { $m[\'j\'] = $m[\'k\']; } $m[\'k\'] = 5; }',
+        ['Retypes j to number | null', 'Retypes j'],
+    ],
+    'a whole write that leaves out a key the body then sets' => [
+        '$m = [\'k\' => null]; foreach ($this->cfg as $v) { $m = [\'j\' => $m[\'k\'] ?? null]; $m[\'k\'] = 5; }',
+        ['Retypes j to number | null', 'Whole'],
+    ],
+    'a write only a third pass changes' => [
+        '$m = [\'i\' => 1, \'j\' => 1, \'k\' => 1]; foreach ($this->cfg as $v) { $m[\'i\'] = $m[\'j\']; $m[\'j\'] = $m[\'k\']; $m[\'k\'] = \'z\'; }',
+        ['Retypes j to number | string', 'Retypes i', 'Retypes j'],
+    ],
+    'a path that returns a pass later' => [
+        '$m = [\'k\' => 1]; foreach ($this->cfg as $v) { $m[\'k\'] ??= \'z\'; if ($v) { return $m; } $m[\'k\'] = null; } $m[\'k\'] = $this->resource->on ? 1 : null;',
+        ['Retypes k to number | string'],
+    ],
+    'a value read before an unread write of the body' => [
+        '$m = [\'j\' => null, \'k\' => null]; foreach ($this->cfg as $v) { $m[\'j\'] = $m[\'k\']; $m += $this->cfg; }',
+        ['Adds but j,k', 'Retypes j', 'Retypes j to unknown'],
+    ],
+]);
+
+it('doubts everything for good past a value holding a reference at any depth', function (string $write) {
+    $record = walkedRecord('$y = 1; $m = [\'a\' => 1]; '.$write.' $y = null; $m[\'k\'] = $m[\'k\'] ?? 1; return $m;');
+
+    expect(array_filter($record->doubts, static fn (WalkDoubt $doubt): bool => $doubt->sticky))->toHaveCount(1)
+        ->and($record->doubtsOn('k'))->not->toBe([]);
+})->with([
+    'a whole write' => ['$m = [\'k\' => [\'b\' => &$y]];'],
+    'an item of a whole write' => ['$m = [\'k\' => &$y];'],
+    'a key write' => ['$m[\'k\'] = [\'b\' => &$y];'],
+    'a +=' => ['$m += [\'k\' => [\'b\' => &$y]];'],
+    'a ??= on a held key' => ['$m[\'a\'] ??= [\'b\' => [&$y]];'],
+    'a key write in a block' => ['if ($this->resource->on) { $m[\'k\'] = [\'b\' => &$y]; }'],
+]);
+
+// What the caller passed may be written at any time through its own name for it.
+it('never ends the doubt over a by-reference parameter', function () {
+    $host = new WalkProvenanceHost(new ReflectionClass(WalkProvenanceResource::class));
+    $host->takeByReference();
+    $host->walk(resolve(AstParser::class)->parseSource('<?php $m = [\'k\' => 1]; $m[\'k\'] = 2; return $m;'));
+
+    expect(doubtLabels($host->records[0]))->toBe(['Whole', 'Whole sticky'])
+        ->and(doubtLabels($host->records[array_key_last($host->records)]))->toBe(['Whole sticky']);
+});
+
+// The walk reads no body that ends in a `throw` or another `return`, yet what it wrote may reach later code.
+it('doubts everything past a body it skips whose writes may reach later code', function (string $body, array $doubts) {
+    expect(doubtLabels(walkedRecord($body.' return $m;')))->toBe($doubts);
+})->with([
+    'break' => [
+        '$m = [\'a\' => 1]; foreach ($this->cfg as $v) { if ($v) { $m[\'k\'] = 1; if ($this->resource->on) { break; } throw new Exception; } $m = [\'a\' => 2]; }',
+        ['Whole'],
+    ],
+    'continue' => [
+        '$m = [\'a\' => 1]; foreach ($this->cfg as $v) { if ($v) { $m[\'k\'] = 1; if ($this->resource->on) { continue; } return 0; } $m = [\'a\' => 2]; }',
+        ['Whole'],
+    ],
+    'continue out of a switch' => [
+        '$m = [\'a\' => 1]; foreach ($this->cfg as $v) { if ($v) { $m[\'k\'] = 1; switch ($v) { case 1: continue 2; } return 0; } $m = [\'a\' => 2]; }',
+        ['Whole'],
+    ],
+    'break out of a switch' => [
+        '$m = [\'a\' => 1]; switch ($this->resource->pick) { case \'a\': if ($this->resource->on) { $m[\'k\'] = 1; if ($m[\'k\']) { break; } throw new Exception; } } $m[\'a\'] = 2;',
+        ['Whole but a'],
+    ],
+    'break out of a do body' => [
+        '$m = [\'a\' => 1]; do { if ($this->resource->on) { $m[\'k\'] = 1; if ($m[\'k\']) { break; } throw new Exception; } } while ($this->resource->pick); $m[\'a\'] = 2;',
+        ['Whole but a'],
+    ],
+    'continue in a loop whose whole body it skips' => [
+        '$m = [\'a\' => 1]; foreach ($this->cfg as $v) { $m[\'k\'] = 1; if ($v) { continue; } return 0; } $m[\'a\'] = 2;',
+        ['Whole but a'],
+    ],
+    'a try around it' => [
+        '$m = [\'a\' => 1]; try { if ($this->resource->on) { $m[\'k\'] = 1; throw new Exception; } } catch (Exception $e) {}',
+        ['Whole'],
+    ],
+    'a return of the variable inside it' => [
+        '$m = [\'a\' => 1]; if ($this->resource->on) { $m[\'k\'] = 1; if ($this->resource->pick) { return $m; } return 0; }',
+        ['Whole'],
+    ],
+    'a try around a loop around it' => [
+        '$m = [\'a\' => 1]; try { foreach ($this->cfg as $v) { if ($v) { $m[\'k\'] = 1; throw new Exception; } } } catch (Exception $e) {}',
+        ['Whole'],
+    ],
+    'no way out' => ['$m = [\'a\' => 1]; if ($this->resource->on) { $m[\'k\'] = 1; throw new Exception; }', []],
+    'no way out of a loop' => [
+        '$m = [\'a\' => 1]; foreach ($this->cfg as $v) { $m[\'k\'] = 1; throw new Exception; }',
+        [],
+    ],
+    'a break that leaves only its own switch' => [
+        '$m = [\'a\' => 1]; if ($this->resource->on) { $m[\'k\'] = 1; switch ($this->resource->pick) { case \'a\': break; } return 0; }',
+        [],
+    ],
+    'no way out of a catch' => [
+        '$m = [\'a\' => 1]; try { $this->resource->toArray(); } catch (Exception $e) { if ($this->resource->on) { $m[\'k\'] = 1; throw $e; } }',
+        [],
+    ],
+    'no write of it in a try' => [
+        '$m = [\'a\' => 1]; try { if (! $m[\'a\']) { throw new Exception(json_encode($m)); } } catch (Exception $e) {}',
+        [],
+    ],
+]);
+
+it('retypes a key a fill names where an earlier removal may have taken it', function (string $fill, array $open = []) {
+    expect(doubtLabels(walkedRecord('$m = [\'a\' => 1, \'k\' => null]; unset($m[$this->resource->pick]); '.$fill.' return $m;')))
+        ->toBe(['Removes', 'Retypes k', ...$open]);
+})->with([
+    '+=' => ['$m += [\'k\' => 1];'],
+    '+= of a value it does not know every key of' => ['$m += [\'k\' => 1, $this->resource->pick => 2];', ['Adds']],
+    '??=' => ['$m[\'k\'] ??= 1;'],
+]);
+
+// A block read walks only the statements on its path, while a later pass brings a local made after it.
+it('doubts a value a block read takes through a local the loop makes after it', function () {
+    $host = new WalkProvenanceHost(new ReflectionClass(WalkProvenanceResource::class));
+    $stmts = resolve(AstParser::class)->parseSource(
+        '<?php $q = null; foreach ($this->cfg as $v) { $m = [\'a\' => 1]; $m[\'j\'] = $q; $r = [$m]; $m[$v] = 5; $q = $m[\'k\'] ?? null; }',
+    );
+    $host->readIn($stmts[1]->stmts[2]->expr->expr->items[0]->value, $stmts);
+
+    expect(doubtLabels($host->records[array_key_last($host->records)]))->toBe(['Retypes j']);
+});
+
+// Such a walk reads what the local holds in one place, which a path that returned before it never reaches.
+it('leaves a read past an early return as clean as the writes before it', function () {
+    $host = new WalkProvenanceHost(new ReflectionClass(WalkProvenanceResource::class));
+    $stmts = resolve(AstParser::class)->parseSource(
+        '<?php $m = [\'a\' => 1]; if ($this->resource->on) { return $m; } $m = [\'k\' => 1]; return [\'v\' => $m];',
+    );
+    $host->readIn($stmts[3]->expr->items[0]->value, $stmts);
+
+    expect($host->records[array_key_last($host->records)]->complete())->toBeTrue();
+});
+
+// A page takes a local's keys only where each value that reads it was read by them, as the first pass reads this one.
+it('keeps a page\'s reading of a local a later pass of its loop could not read', function () {
+    $host = new WalkProvenanceHost(new ReflectionClass(WalkProvenanceResource::class));
+    $stmts = resolve(AstParser::class)->parseSource(
+        '<?php $m = [\'j\' => \'\', \'k\' => 1]; do { $m[\'j\'] = $this->resource->on ? $m[\'k\'] : \'s\'; $m[\'k\'] = $this->resource->pick; } while ($this->resource->on); return [\'v\' => $m];',
+    );
+
+    expect(array_column($host->variableAnalysis($stmts[2]->expr->items[0]->value, $stmts)->properties ?? [], 'type', 'name'))
+        ->toBe(['j' => 'number | string', 'k' => 'unknown']);
 });

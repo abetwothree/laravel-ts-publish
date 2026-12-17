@@ -73,6 +73,24 @@ describe('KeyPresence', function () {
         'absent and removed' => [['optional' => true, 'absent' => true, 'removed' => true], [true, true, true]],
     ]);
 
+    it('admits each way another presence may leave the key unsent, or none', function (KeyPresence $presence, array $admitted) {
+        $others = [
+            'sent' => new KeyPresence,
+            'a bare `?`' => new KeyPresence(true),
+            'absent' => new KeyPresence(true, true),
+            'removed' => new KeyPresence(true, false, true),
+            'both' => new KeyPresence(true, true, true),
+        ];
+
+        expect(array_keys(array_filter($others, $presence->admits(...))))->toBe($admitted);
+    })->with([
+        'sent' => [new KeyPresence, ['sent']],
+        'a bare `?`' => [new KeyPresence(true), ['sent', 'a bare `?`']],
+        'absent' => [new KeyPresence(true, true), ['sent', 'a bare `?`', 'absent']],
+        'removed' => [new KeyPresence(true, false, true), ['sent', 'a bare `?`', 'removed']],
+        'both' => [new KeyPresence(true, true, true), ['sent', 'a bare `?`', 'absent', 'removed', 'both']],
+    ]);
+
     it('lays a key write over what the key held, as the walk writes one key', function (bool $valueOptional, bool $sent, ?KeyPresence $held, bool $conditional, array $presence) {
         expect(presenceOf(KeyPresence::written($valueOptional, $sent, $held, $conditional)))->toBe($presence);
     })->with([

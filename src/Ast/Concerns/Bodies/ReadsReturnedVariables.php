@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace AbeTwoThree\LaravelTsPublish\Ast\Concerns\Bodies;
 
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\CarriedReads;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\DroppedUnionArms;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\MethodAnalysis;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\Reading;
@@ -12,6 +13,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Analysis\VariableWrites;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Build\ArrayWalk;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Build\DoubtEffect;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Build\WalkDoubt;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Build\WalkFrame;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Build\WalkProvenance;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Ops\ArrayUnion;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\ArrayShapes;
@@ -38,6 +40,7 @@ use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\ShadowedArms;
 use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\VisibleGaps;
 use Closure;
 use Illuminate\Support\Arr;
+use LogicException;
 use PhpParser\Node;
 use PhpParser\Node\Arg;
 use PhpParser\Node\ArrayItem;
@@ -104,13 +107,8 @@ use WeakMap;
  * @phpstan-import-type PlusLeftOut from ArrayUnion
  * @phpstan-import-type TypePath from ShadowedArms
  * @phpstan-import-type UnreadWrites from VariableWrites
+ * @phpstan-import-type NameSet from CarriedReads
  *
- * @phpstan-type WalkFrame = array{
- *      stmts: array<Node\Stmt>,
- *      var: string,
- *      flatFrom: int|null,
- *      unreadSites: array<int, list<Node>>|null
- * }
  * @phpstan-type CompoundKeyWrite = array{string, AssignOp|PreInc|PostInc|PreDec|PostDec}
  *
  * @internal
@@ -468,8 +466,21 @@ trait ReadsReturnedVariables
         bool $nested = false,
     ): void {
         foreach ($stmts as $stmt) {
+            $before = $walk->provenance();
+            $unread = $this->unreadSitesIn($stmt);
+
+            // What a block's condition writes is there for a path that leaves the block early.
+            if ($unread !== [] && StatementBlocks::inner($stmt) !== []) {
+                $walk->doubtUnread($unread);
+            }
+
             $this->readStatement($stmt, $varName, $isConditional, $walk, $topLevel, $nested);
-            $walk->doubtUnread($this->unreadSitesIn($stmt));
+            $walk->doubtUnread($unread);
+            $this->doubtValue($stmt, $varName, $before, $walk);
+
+            if ($stmt instanceof Break_ || $stmt instanceof Continue_ || $stmt instanceof Return_) {
+                $this->leaveEarly([$stmt], $varName, $walk);
+            }
         }
     }
 
@@ -1124,20 +1135,28 @@ trait ReadsReturnedVariables
             $this->newVariableAnalysis(...),
             fn (array $result): array => $this->reading()->arrayValue($result),
             $this->namedKey(...),
-            $this->startingRecord($varName, $unread),
+            $this->startingRecord($stmts, $varName, $unread),
         );
         $live = $this->fromLastReplacement($stmts, $varName, readsBefore: true);
+        $passed = array_slice($stmts, 0, count($stmts) - count($live));
         $collect = fn () => $this->collectVariableArrayAssignments($live, $varName, false, $walk, $topLevel);
-        $this->walkFrames[] = [
-            'stmts' => $stmts,
-            'var' => $varName,
-            'flatFrom' => $readsAfter ? PHP_INT_MAX : null,
-            'unreadSites' => $unread['plain'] === [] ? [] : null,
-        ];
+        $frame = new WalkFrame($stmts, $varName, $live, returns: ! $readsAfter);
+        $frame->flatFrom = $readsAfter ? PHP_INT_MAX : null;
+        $frame->unreadSites = $unread['plain'] === [] ? [] : null;
+        $this->walkFrames[] = $frame;
 
         try {
             // A typed key written from the variable reads the keys written before it, so each reads as that key does.
             $this->typedWriteReadsVariable($live, $varName) ? $this->analysisScope()->readingLevel($collect) : $collect();
+
+            if (! $readsAfter) {
+                $walk->returned();
+            }
+
+            // The walk never reads what a `return` before its start sends.
+            if ($passed !== [] && $this->levelsLeft($passed, $varName) === PHP_INT_MAX) {
+                $walk->doubt(new WalkDoubt($passed[array_key_first($passed)], DoubtEffect::Whole));
+            }
         } finally {
             array_pop($this->walkFrames);
         }
@@ -1154,15 +1173,24 @@ trait ReadsReturnedVariables
 
     /**
      * What the walk cannot know of a variable where it starts: its value, until a write replaces it, as a caller or an
-     * enclosing body may have set it, and each reference or unseen write of the body, which may run at any time.
+     * enclosing body may have set it, and each reference or unseen write, which may run at any time: one of the body, a
+     * by-reference parameter's caller, or an `&` item of any array, which the variable may come to hold.
      *
+     * @param  array<Node\Stmt>  $stmts
      * @param  UnreadWrites  $unread
      */
-    private function startingRecord(string $varName, array $unread): WalkProvenance
+    private function startingRecord(array $stmts, string $varName, array $unread): WalkProvenance
     {
-        $record = WalkProvenance::unknownStart(new Variable($varName));
+        $start = new Variable($varName);
+        $record = WalkProvenance::unknownStart($start);
+        $writes = [
+            ...$unread['references'],
+            ...$unread['unseen'],
+            ...new NodeFinder()->find($stmts, static fn (Node $node): bool => $node instanceof ArrayItem && $node->byRef),
+            ...(isset($this->analysisScope()->referenceParameters[$varName]) ? [$start] : []),
+        ];
 
-        foreach ([...$unread['references'], ...$unread['unseen']] as $write) {
+        foreach ($writes as $write) {
             $record = $record->doubted(new WalkDoubt($write, DoubtEffect::Whole, sticky: true));
         }
 
@@ -1687,29 +1715,246 @@ trait ReadsReturnedVariables
     ): void {
         // Bodies that never name the variable leave its keys as they are.
         $names = fn (Node $node): bool => $node instanceof Variable && $node->name === $varName;
+        $reads = new NodeFinder()->findFirst(array_merge(...$bodies), $names) === null
+            ? []
+            : array_filter($bodies, fn (array $body): bool => ! $this->exitsElsewhere($body, $varName));
 
-        if (new NodeFinder()->findFirst(array_merge(...$bodies), $names) === null) {
+        foreach (array_diff_key($bodies, $reads) as $skipped) {
+            $this->leaveEarly($skipped, $varName, $walk, skipped: true, loops: $repeats ? 1 : 0);
+        }
+
+        if ($reads === []) {
             return;
         }
 
         $leavesEarly = array_any($bodies, fn (array $body): bool => array_any($body, $this->holdsBreakOrContinue(...)));
-        $bodies = array_values(array_filter($bodies, fn (array $body): bool => ! $this->exitsElsewhere($body, $varName)));
-
-        if ($bodies === []) {
-            return;
-        }
-
         $walks = [];
 
-        foreach ($bodies as $body) {
+        foreach ($reads as $body) {
             $branch = clone $walk;
             $this->collectVariableArrayAssignments($body, $varName, $isConditional, $branch, $topLevel, nested: true);
             $walks[] = $branch;
         }
 
+        $start = clone $walk;
         $walk->branches($walks, $mayRunNone, function (MethodAnalysis $joined, array $branches, array $notes): void {
             $this->recordJoinDrops($joined, $branches, $notes, fn (Expr $write): array => [$write, 'walk-branch-join']);
         }, mayLeaveEarly: $leavesEarly, repeats: $repeats);
+
+        if ($repeats) {
+            $this->readAgain(array_merge(...$reads), $varName, $isConditional, $walk, $start, $topLevel);
+        }
+    }
+
+    /**
+     * Read each write of a loop that builds on what the variable holds once more, from where the loop leaves it, as a
+     * later pass does. The walk reads a body from what stood before the loop only, so what such a write lands then, or
+     * reads of a write the walk could not read, is a doubt. The reading itself is thrown away.
+     *
+     * @param  array<Node\Stmt>  $body
+     * @param  ArrayWalk<TAnalysis>  $walk
+     * @param  ArrayWalk<TAnalysis>  $start  the walk before the loop
+     */
+    private function readAgain(
+        array $body,
+        string $varName,
+        bool $isConditional,
+        ArrayWalk $walk,
+        ArrayWalk $start,
+        bool $topLevel,
+    ): void {
+        $writes = $this->writesOnItself($body, $varName);
+
+        if ($writes === []) {
+            return;
+        }
+
+        $missed = $this->selfReadsMissed;
+        DroppedUnionArms::provisional(function () use ($writes, $varName, $isConditional, $walk, $start, $topLevel): void {
+            do {
+                $more = false;
+
+                foreach ($writes as $write) {
+                    $again = clone $walk;
+                    $this->readStatement($write, $varName, $isConditional, $again, $topLevel, nested: true);
+                    $this->doubtValue($write, $varName, $walk->provenance(), $again, again: true);
+                    $more = $walk->reread($again, $start, $write) || $more;
+                }
+            } while ($more);
+        }, static fn (): bool => false);
+        $this->selfReadsMissed = $missed;
+    }
+
+    /**
+     * The statements at any depth whose own write builds on what the variable holds: an operator on it or a key of it,
+     * or a value that reads it, by its name or through a local.
+     *
+     * @param  array<Node\Stmt>  $stmts
+     * @return list<Node\Stmt>
+     */
+    private function writesOnItself(array $stmts, string $varName): array
+    {
+        $writes = [];
+
+        foreach ($stmts as $stmt) {
+            [$value] = $this->ownWrite($stmt, $varName) ?? [null];
+
+            if (($stmt instanceof ExpressionStmt && ! $stmt->expr instanceof Assign && $value !== null)
+                || $this->compoundKeyWrite($stmt, $varName) !== null
+                || ($value !== null && $this->mayReadVariable($value, $varName))) {
+                $writes[] = $stmt;
+            }
+
+            array_push($writes, ...$this->writesOnItself(array_merge(...StatementBlocks::inner($stmt)), $varName));
+        }
+
+        return $writes;
+    }
+
+    /**
+     * Doubt what a statement's own write lands where its value may read what an unread write left in the variable: by
+     * its name, where a doubt stood before the statement, or through a local made while one did, or before the walk.
+     *
+     * @param  ArrayWalk<TAnalysis>  $walk
+     * @param  bool  $again  whether a loop runs the statement again, past whatever a local it reads was made from
+     */
+    private function doubtValue(Node\Stmt $stmt, string $varName, WalkProvenance $before, ArrayWalk $walk, bool $again = false): void
+    {
+        $frame = $this->frame();
+        $clean = $before->complete();
+        // Nothing says what the variable held before the walk, which only a local made there carries on.
+        $frame->doubted = $frame->doubted || (! $clean && $stmt !== $frame->live[array_key_first($frame->live)]);
+        [$value, $dim] = $this->ownWrite($stmt, $varName) ?? [null, null];
+
+        if ($value === null) {
+            return;
+        }
+
+        $names = CarriedReads::names($value, $varName);
+        $reads = ! $clean && isset($names[$varName]);
+        $carried = $reads ? null : $this->carriedInto($value, $names, $varName);
+        $reads = $reads || ($carried !== null && ($frame->doubted || ! $clean || $again
+            || $carried->readBefore($value, static fn (Node $read): bool => ! $frame->reads($read))));
+        $key = $reads && $dim !== null ? $this->namedKey($dim) : null;
+
+        // Past a write under a key no one name names, every key is in doubt already.
+        if ($reads && ($dim === null || ($key !== null && ! IndexSignatureKey::is($key)))) {
+            $walk->doubt(new WalkDoubt($value, $key === null ? DoubtEffect::Whole : DoubtEffect::Retypes, $key));
+        }
+    }
+
+    /**
+     * Whether a value reads the variable, by its name or through a local that may carry what it held.
+     */
+    private function mayReadVariable(Expr $value, string $varName): bool
+    {
+        $names = CarriedReads::names($value, $varName);
+
+        return isset($names[$varName]) || $this->carriedInto($value, $names, $varName) !== null;
+    }
+
+    /**
+     * What carries the variable through the body to a value that reads a local; null where none the value reads does.
+     *
+     * @param  NameSet  $names  each variable the value reads
+     */
+    private function carriedInto(Expr $value, array $names, string $varName): ?CarriedReads
+    {
+        unset($names[$varName]);
+
+        if ($names === []) {
+            return null;
+        }
+
+        $frame = $this->frame();
+        $bodies = $this->analysisScope()->bodiesHolding($value);
+        $body = $bodies === [] ? $frame->stmts : $bodies[array_key_last($bodies)];
+        $frame->carried ??= CarriedReads::of($varName, $body, $this->analysisScope());
+
+        return $frame->carried->reaches($names, $value) ? $frame->carried : null;
+    }
+
+    /**
+     * The value a statement's own write lands, with the key it lands on, null for the whole variable; null for any
+     * other statement, an append and a write inside a key included.
+     *
+     * @return array{Expr, Expr|null}|null
+     */
+    private function ownWrite(Node\Stmt $stmt, string $varName): ?array
+    {
+        $value = $this->assignedValue($stmt, $varName);
+        $write = $stmt instanceof ExpressionStmt ? $stmt->expr : null;
+
+        if ($value !== null || (! $write instanceof Assign && ! $write instanceof AssignOp)) {
+            return $value === null ? null : [$value, null];
+        }
+
+        $target = $write->var;
+        $holder = $target instanceof ArrayDimFetch && $target->dim !== null ? $target->var : $target;
+
+        return $holder instanceof Variable && $holder->name === $varName
+            ? [$write->expr, $target instanceof ArrayDimFetch ? $target->dim : null]
+            : null;
+    }
+
+    /**
+     * Keep what the variable holds where statements leave early, as at a `break`, for the code it leaves to. Where the
+     * walk skips them, as they end in a `throw` or another `return`, the writes they make reach that code unread, as
+     * they do from anywhere in a `try`.
+     *
+     * @param  array<Node\Stmt>  $stmts
+     * @param  ArrayWalk<TAnalysis>  $walk
+     * @param  int  $loops  how many loops the statements are the body of
+     */
+    private function leaveEarly(array $stmts, string $varName, ArrayWalk $walk, bool $skipped = false, int $loops = 0): void
+    {
+        $levels = $this->levelsLeft($stmts, $varName);
+        $inTry = $skipped && $this->frame()->inTry;
+
+        if ($stmts === [] || ($levels === 0 && ! $inTry)) {
+            return;
+        }
+
+        $site = $stmts[array_key_first($stmts)];
+        $writes = $skipped && $this->writesVariable($stmts, $varName);
+
+        if ($writes && ($inTry || $loops > 0)) {
+            $walk->doubt(new WalkDoubt($site, DoubtEffect::Whole));
+        }
+
+        if ($levels > $loops) {
+            $walk->leaves($site, $levels - $loops, $writes);
+        }
+    }
+
+    /**
+     * How many loops and `switch`es around statements the furthest path that leaves them early leaves, PHP_INT_MAX for
+     * a `return` that reads the variable where the walk gives one reading for every return; 0 where none leaves.
+     *
+     * @param  array<Node\Stmt>  $stmts
+     */
+    private function levelsLeft(array $stmts, string $varName): int
+    {
+        $levels = 0;
+
+        foreach ($stmts as $stmt) {
+            if ($stmt instanceof Break_ || $stmt instanceof Continue_) {
+                $levels = max($levels, $stmt->num instanceof Int_ ? $stmt->num->value : 1);
+            } elseif ($stmt instanceof Return_) {
+                $returns = $stmt->expr !== null && $this->frame()->returns && $this->readsVariableIn($stmt->expr, $varName);
+                $levels = $returns ? PHP_INT_MAX : $levels;
+            }
+
+            $own = $stmt instanceof Foreach_ || $stmt instanceof For_ || $stmt instanceof While_ || $stmt instanceof Do_
+                || $stmt instanceof Switch_ ? 1 : 0;
+
+            foreach (StatementBlocks::inner($stmt) as $block) {
+                $left = $this->levelsLeft($block, $varName);
+                $levels = max($levels, $left === PHP_INT_MAX ? $left : $left - $own);
+            }
+        }
+
+        return $levels;
     }
 
     /**
@@ -1847,6 +2092,8 @@ trait ReadsReturnedVariables
             return;
         }
 
+        $start = clone $walk;
+
         if ($stmt instanceof Do_) {
             $body = array_values($stmt->stmts);
             $jump = array_find_key($body, $this->holdsBreakOrContinue(...)) ?? count($body);
@@ -1855,7 +2102,8 @@ trait ReadsReturnedVariables
 
             $this->collectVariableArrayAssignments($head, $varName, $isConditional, $walk, $topLevel, nested: true);
             $this->collectVariableArrayAssignments($tail, $varName, true, $walk, $topLevel, nested: true);
-            $walk->repeated();
+            $walk->repeated($start);
+            $this->readAgain($body, $varName, $isConditional, $walk, $start, $topLevel);
 
             return;
         }
@@ -1865,10 +2113,16 @@ trait ReadsReturnedVariables
                 $this->collectVariableArrayAssignments($case->stmts, $varName, true, $walk, $topLevel, nested: true);
             }
 
+            $walk->switched($start);
+
             return;
         }
 
+        $frame = $this->frame();
+        $inTry = $frame->inTry;
+        $frame->inTry = true;
         $this->collectVariableArrayAssignments($stmt->stmts, $varName, true, $walk, $topLevel, nested: true);
+        $frame->inTry = $inTry;
 
         foreach ($stmt->catches as $catch) {
             $this->collectVariableArrayAssignments($catch->stmts, $varName, true, $walk, $topLevel, nested: true);
@@ -1877,6 +2131,8 @@ trait ReadsReturnedVariables
         if ($stmt->finally !== null) {
             $finally = $stmt->finally->stmts;
             $this->collectVariableArrayAssignments($finally, $varName, $isConditional, $walk, $topLevel, nested: true);
+            // A path that leaves the `try` or a `catch` early runs the `finally` on its way.
+            $this->leaveEarly(array_merge($stmt->stmts, ...array_column($stmt->catches, 'stmts')), $varName, $walk);
         }
     }
 
@@ -2293,43 +2549,41 @@ trait ReadsReturnedVariables
      */
     private function unreadSitesIn(Node\Stmt $stmt): array
     {
-        $at = array_key_last($this->walkFrames);
+        $frame = $this->frame();
+        $frame->unreadSites ??= VariableWrites::unreadSites($frame->stmts, $frame->var, $this->analysisScope());
 
-        if ($at === null) {
-            return []; // @codeCoverageIgnore
-        }
-
-        ['stmts' => $stmts, 'var' => $varName] = $this->walkFrames[$at];
-        $this->walkFrames[$at]['unreadSites'] ??= VariableWrites::unreadSites($stmts, $varName, $this->analysisScope());
-
-        return $this->walkFrames[$at]['unreadSites'][$stmt->getStartFilePos()] ?? [];
+        return $frame->unreadSites[$stmt->getStartFilePos()] ?? [];
     }
 
     /**
      * Where the first `return` of its variable the innermost walk's body makes ends, past which the walk reads in
-     * sequence though that path has left; the largest offset where none does, or no walk is under way.
+     * sequence though that path has left; the largest offset where none does.
      */
     private function flatFrom(): int
     {
-        $at = array_key_last($this->walkFrames);
+        $frame = $this->frame();
 
-        if ($at === null) {
-            return PHP_INT_MAX; // @codeCoverageIgnore
+        if ($frame->flatFrom !== null) {
+            return $frame->flatFrom;
         }
 
-        if ($this->walkFrames[$at]['flatFrom'] !== null) {
-            return $this->walkFrames[$at]['flatFrom'];
-        }
-
-        ['stmts' => $stmts, 'var' => $varName] = $this->walkFrames[$at];
         $ends = array_map(
             static fn (Expr $returned): int => $returned->getEndFilePos(),
             array_filter(
-                $this->collectReturnExpressions($stmts),
-                static fn (Expr $returned): bool => $returned instanceof Variable && $returned->name === $varName,
+                $this->collectReturnExpressions($frame->stmts),
+                static fn (Expr $returned): bool => $returned instanceof Variable && $returned->name === $frame->var,
             ),
         );
 
-        return $this->walkFrames[$at]['flatFrom'] = $ends === [] ? PHP_INT_MAX : min($ends);
+        return $frame->flatFrom = $ends === [] ? PHP_INT_MAX : min($ends);
+    }
+
+    /**
+     * The innermost walk under way.
+     */
+    private function frame(): WalkFrame
+    {
+        return $this->walkFrames[array_key_last($this->walkFrames)]
+            ?? throw new LogicException('No walk of a variable is under way.'); // @codeCoverageIgnore
     }
 }

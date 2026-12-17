@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace AbeTwoThree\LaravelTsPublish\Ast\Arrays\Build;
 
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ArrayShape;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeKey;
 use PhpParser\Node;
 
 /**
@@ -91,6 +93,24 @@ final readonly class WalkProvenance
     }
 
     /**
+     * The record of a body that may run again: a doubt of $start, what the walk had recorded before the body, stays,
+     * and any other spares only the keys each pass starts from, as it may write again past the keys a pass took.
+     *
+     * @param  list<string>  $certain
+     */
+    public function repeating(self $start, array $certain): self
+    {
+        $doubts = array_map(
+            static fn (WalkDoubt $doubt): WalkDoubt => array_any($start->doubts, $doubt->repeats(...))
+                ? $doubt
+                : $doubt->sparingOnly(array_values(array_intersect($doubt->spares, $certain))),
+            $this->doubts,
+        );
+
+        return new self($doubts, $this->seals, $this->minted, $this->inherited, $this->carried);
+    }
+
+    /**
      * The ids to register where the walk's result leaves it: the minted ones held or carried.
      *
      * @return list<int>
@@ -118,6 +138,33 @@ final readonly class WalkProvenance
     public function doubtsOn(string $key): array
     {
         return array_values(array_filter($this->doubts, static fn (WalkDoubt $doubt): bool => $doubt->covers($key)));
+    }
+
+    /**
+     * Whether a doubt of one of the effects given may touch a key.
+     */
+    public function doubts(string $key, DoubtEffect ...$effects): bool
+    {
+        return array_any($this->doubtsOn($key), static fn (WalkDoubt $doubt): bool => in_array($doubt->effect, $effects, true));
+    }
+
+    /**
+     * The keys a shape holds on every path that no doubt says a write may have taken.
+     *
+     * @return list<string>
+     */
+    public function certainKeys(ArrayShape $held): array
+    {
+        $certain = [];
+
+        foreach ($held->entries as $entry) {
+            if ($entry instanceof ShapeKey && $entry->presence->isSure()
+                && ! $this->doubts($entry->name, DoubtEffect::Removes, DoubtEffect::Whole)) {
+                $certain[] = $entry->name;
+            }
+        }
+
+        return $certain;
     }
 
     /**

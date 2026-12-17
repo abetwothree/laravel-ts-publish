@@ -129,6 +129,16 @@ final readonly class KeyPresence
     }
 
     /**
+     * Whether this says each way another presence may leave the key unsent.
+     */
+    public function admits(self $other): bool
+    {
+        return ($this->optional || ! $other->optional)
+            && ($this->absent || ! $other->absent)
+            && ($this->removed || ! $other->removed);
+    }
+
+    /**
      * Whether the key is sent on every path.
      */
     public function isSure(): bool

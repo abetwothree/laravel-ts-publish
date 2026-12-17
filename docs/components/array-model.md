@@ -51,10 +51,16 @@ classes, the read flags, the flat type alias, variants and each channel map's or
   `ArrayWalk::provenance()`, records what the walk could not read: a `WalkDoubt` per cause, with its site, its
   `DoubtEffect`, the key it may touch and the keys it spares. Nothing reads it yet, and no seal is minted. A walk starts
   with a `Whole` doubt, which the first unconditional replacement ends; a reference or an unseen write makes a sticky
-  one, which no later write ends. The default is doubt: each plain write `unreadWrites()` sorts out that no arm marks
-  with `landed()` records `Whole` at its statement (`VariableWrites::unreadSites()`), so a new arm marks the writes it
-  reads. A spared key is one held on every path, or written whole after; past a loop, only one the body still holds at
-  its end, and a body a `break` or `continue` may leave also joins what it recorded before its later writes.
+  one, which no later write ends, as do a by-reference parameter and an `&` item in any array of the body. The default
+  is doubt: each plain write `unreadWrites()` sorts out that no arm marks with `landed()` records `Whole` at its
+  statement (`VariableWrites::unreadSites()`), so a new arm marks the writes it reads. Where the record is complete, or
+  a doubt spares a key, no write the walk missed or dropped can have changed that key. A doubt spares a key held on
+  every path that no doubt may have taken, or one written whole after it, from a value that cannot read what the doubt
+  left, by the variable's name or through a local (`CarriedReads`); past a loop, only one each pass starts from. A path
+  that leaves early (`break`, `continue`, a `return` of the variable), or skips a write that may not run, is kept as a
+  [`WalkExit`](../../src/Ast/Arrays/Build/WalkExit.php) where it leaves, and where it lands each key it holds otherwise
+  than the walk then claims gets a doubt. A loop's writes that build on the variable are read once more from where the
+  loop leaves it, for their doubts only.
 - **What the walk reads.** [`VariableWrites::walkReadsEvery()`](../../src/Ast/Analysis/VariableWrites.php) is the one
   fail-closed allowlist of the writes the walk reads, over the same scan; `unreadWrites()` sorts the rest into plain,
   reference and unseen writes. A read the walk adds gates on it. A write it does not read keeps the walk's earlier

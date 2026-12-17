@@ -21,6 +21,8 @@ use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\Array_;
 use PhpParser\Node\Expr\Variable;
 use PhpParser\Node\Scalar\String_;
+use Workbench\App\Http\Resources\AddressResource;
+use Workbench\App\Models\Address;
 
 // Each row's expectation is what the returned-variable walk publishes for the same writes.
 
@@ -368,7 +370,7 @@ it('keeps the empty path a join beside `[]` leaves until a write fills it', func
     ],
     'a loosening' => [static fn (ArrayWalk $walk) => $walk->loosen(null), ['?k' => 'number'], []],
     'a part it holds unread' => [static fn (ArrayWalk $walk) => $walk->holdOpaque(walkPart()), ['?k' => 'number'], []],
-    'a body that repeats, as a `do` body does' => [static fn (ArrayWalk $walk) => $walk->repeated(), ['?k' => 'number'], []],
+    'a body that repeats, as a `do` body does' => [static fn (ArrayWalk $walk) => $walk->repeated(clone $walk), ['?k' => 'number'], []],
     'a body writing nothing' => [
         static fn (ArrayWalk $walk) => $walk->branches([clone $walk], true, static function (): void {}),
         ['?k' => 'number'],
@@ -536,14 +538,73 @@ it('doubts a whole write or a += whose shape names not every key, though its lit
 it('spares no key a `do` body may take, on the path that leaves its body early either', function () {
     $walk = arrayWalk(walkAnalysis(['a' => 'number', 'k' => 'number']));
     $body = clone $walk;
+    $start = clone $body;
     $body->holdOpaque(walkPart());
     $body->unset('k', true);
-    $body->repeated();
+    $body->repeated($start);
+    $body->leaves(new Variable('v'), 1);
     $body->assign(new ArrayShape, false, new Array_);
-    $walk->branches([$body], false, static function (): void {}, mayLeaveEarly: true);
+    $walk->branches([$body], true, static function (): void {}, mayLeaveEarly: true, repeats: true);
 
-    expect(walkedDoubts($walk))->toBe([['Adds', null, ['a']]]);
+    expect(walkedDoubts($walk))->toBe([['Adds', null, []]]);
 });
+
+it('takes a path that left early into the record at the loop it leaves to, or at the end', function (int $levels, array $inner, array $outer, array $end) {
+    $number = ['type' => 'number', 'optional' => false];
+    $walk = arrayWalk(walkAnalysis(['k' => 'string']));
+    $body = clone $walk;
+    $nested = clone $body;
+    $nested->write('k', $number, false);
+    $nested->leaves(new Variable('v'), $levels);
+    $nested->write('k', ['type' => 'string', 'optional' => false], false, readsVar: false);
+    $body->branches([$nested], true, static function (): void {}, repeats: true);
+    $atInner = walkedDoubts($body);
+    $body->write('k', ['type' => 'string', 'optional' => false], false, readsVar: false);
+    $walk->branches([$body], true, static function (): void {}, repeats: true);
+    $atOuter = walkedDoubts($walk);
+    $walk->write('k', ['type' => 'string', 'optional' => false], false, readsVar: false);
+    $walk->returned();
+
+    expect([$atInner, $atOuter, walkedDoubts($walk)])->toBe([$inner, $outer, $end]);
+})->with([
+    'the inner loop' => [1, [['Retypes', 'k', []]], [['Retypes', 'k', ['k']]], [['Retypes', 'k', ['k']]]],
+    'the outer loop' => [2, [['Retypes', 'k', []]], [['Retypes', 'k', []]], [['Retypes', 'k', ['k']]]],
+    'the end' => [PHP_INT_MAX, [['Retypes', 'k', []]], [['Retypes', 'k', []]], [['Retypes', 'k', []]]],
+]);
+
+// Two classes of one name print alike, though each sends its own shape.
+it('doubts a key a skipped write leaves to another class of the same name', function (array $held, array $doubts) {
+    $walk = arrayWalk();
+    $walk->write('k', ['type' => 'Address', 'optional' => false, ...$held], false);
+    $walk->write('k', ['type' => 'Address', 'optional' => false, 'modelFqcn' => Address::class], true, readsVar: false);
+
+    expect(walkedDoubts($walk))->toBe($doubts);
+})->with([
+    'another class' => [['resourceFqcn' => AddressResource::class], [['Retypes', 'k', []]]],
+    'the same class' => [['modelFqcn' => Address::class], []],
+]);
+
+// A fill claims that nothing unread touched its key, and a path that left past the fill still sends what it claims.
+it('keeps a seal a path that left early holds, though the body then drops it', function (string $end) {
+    $walk = arrayWalk();
+    $body = clone $walk;
+    $body->write('k', ['type' => 'number', 'optional' => false], false);
+    (function (): void {
+        $this->provenance = $this->provenance->sealed(7, 'k', false);
+    })->call($body);
+    $body->leaves(new Variable('v'), $end === 'loop' ? 1 : PHP_INT_MAX);
+    $body->assign(new ArrayShape, false, new Array_, readsVar: false);
+
+    if ($end === 'loop') {
+        $walk->branches([$body], true, static function (): void {}, repeats: true);
+    } else {
+        $walk = $body;
+        $walk->returned();
+    }
+
+    expect($walk->provenance()->seals)->toBe([7 => 'k'])
+        ->and($walk->provenance()->toRegister())->toBe([7]);
+})->with(['loop', 'return']);
 
 it('doubts each unread site no arm landed', function () {
     $landed = new Variable('read');
