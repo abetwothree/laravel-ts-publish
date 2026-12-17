@@ -317,6 +317,44 @@ final class VariableWrites
     }
 
     /**
+     * The plain unread writes of a local, by the start offset of the statement the walk reads that holds each: the
+     * innermost one, so a condition, a `foreach` target or a `catch` variable sits with the statement around its block.
+     *
+     * @param  array<Node>  $body
+     * @return array<int, list<Node>>
+     */
+    public static function unreadSites(array $body, string $var, AnalysisScope $scope): array
+    {
+        $sites = [];
+
+        foreach (self::unreadWrites($body, $var, $scope)['plain'] as [$node]) {
+            $sites[(self::statementHolding($body, $node) ?? $node)->getStartFilePos()][] = $node;
+        }
+
+        return $sites;
+    }
+
+    /**
+     * The innermost statement of a body, or of a block one holds, that a node sits in; null where none does.
+     *
+     * @param  array<Node>  $stmts
+     */
+    private static function statementHolding(array $stmts, Node $node): ?Node
+    {
+        $holding = array_find($stmts, static fn (Node $stmt): bool => StatementBlocks::encloses($stmt, $node));
+
+        foreach ($holding instanceof Node\Stmt ? StatementBlocks::inner($holding) : [] as $block) {
+            $inner = self::statementHolding($block, $node);
+
+            if ($inner !== null) {
+                return $inner;
+            }
+        }
+
+        return $holding;
+    }
+
+    /**
      * What a write node does to the variable a target of it names, read once as the scan records the write; the one
      * place writes are told apart.
      */
@@ -565,7 +603,8 @@ final class VariableWrites
                 continue;
             }
 
-            if (! $node instanceof Node || $node instanceof ClassLike || $node instanceof Function_) {
+            if (! $node instanceof Node || $node instanceof ClassLike || $node instanceof Function_
+                || self::isLeaf($node)) {
                 continue;
             }
 
@@ -599,6 +638,16 @@ final class VariableWrites
                 }
             }
         }
+    }
+
+    /**
+     * Whether a node is a name, a literal or a plain variable, which writes nothing and holds no node. Most nodes of a
+     * body are, so the scan skips them first.
+     */
+    private static function isLeaf(Node $node): bool
+    {
+        return $node instanceof Identifier || $node instanceof Name || $node instanceof String_ || $node instanceof Int_
+            || ($node instanceof Variable && is_string($node->name));
     }
 
     /**

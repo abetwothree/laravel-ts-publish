@@ -172,6 +172,55 @@ test('each write the walk does not read is plain, a reference, or unseen', funct
         ]);
 });
 
+// The scan skips a plain variable, which holds no node, but one whose name is computed may hold a write.
+test('finds a write in the name of a variable variable', function () {
+    expect(unreadWritesOf('$d = []; $x = ${$d[\'k\'] = \'n\'};')['plain'])->toBe(['$d[\'k\'] = \'n\'']);
+});
+
+// The walk asks for the writes of one statement once it has read it, so each sits at the innermost it reads.
+test('places each plain unread write at the innermost statement the walk reads', function () {
+    $source = <<<'PHP'
+        <?php
+        sort($d);
+        $d['k'] = 1;
+        if (preg_match('/h/', 'hi', $d['k'])) { $d['k'] .= 'x'; } elseif ($b) { $d[$x] = 1; }
+        foreach ([1] as $d['v']) { rsort($d); }
+        while (array_pop($d)) { { shuffle($d); } }
+        try { $x = $d['k'] = 5; } catch (Exception $d) { usort($d, 'strcmp'); } finally { [$d] = [[]]; }
+        switch (array_shift($d)) { case $d['n']++: $d['n']--; }
+        declare(ticks=1) { settype($d, 'array'); }
+        $r = &$d; $e['k'] .= 'x';
+        PHP;
+    $sites = VariableWrites::unreadSites(resolve(AstParser::class)->parseSource($source), 'd', walkReadsScope());
+    $placed = [];
+
+    foreach ($sites as $offset => $nodes) {
+        foreach ($nodes as $node) {
+            $line = strtok(substr($source, $offset), PHP_EOL);
+            $placed[] = [substr($line, 0, 12), $node instanceof Node\Expr ? new Standard()->prettyPrintExpr($node) : $node->getType()];
+        }
+    }
+
+    expect($placed)->toBe([
+        ['sort($d);', '\\sort($d)'],
+        ['if (preg_mat', '\\preg_match(\'/h/\', \'hi\', $d[\'k\'])'],
+        ['$d[\'k\'] .= \'', '$d[\'k\'] .= \'x\''],
+        ['$d[$x] = 1; ', '$d[$x] = 1'],
+        ['foreach ([1]', 'Stmt_Foreach'],
+        ['rsort($d); }', '\\rsort($d)'],
+        ['while (array', '\\array_pop($d)'],
+        ['shuffle($d);', '\\shuffle($d)'],
+        ['$x = $d[\'k\']', '$d[\'k\'] = 5'],
+        ['try { $x = $', 'Stmt_Catch'],
+        ['usort($d, \'s', '\\usort($d, \'strcmp\')'],
+        ['[$d] = [[]];', '[$d] = [[]]'],
+        ['switch (arra', '\\array_shift($d)'],
+        ['switch (arra', '$d[\'n\']++'],
+        ['$d[\'n\']--; }', '$d[\'n\']--'],
+        ['declare(tick', '\\settype($d, \'array\')'],
+    ]);
+});
+
 // A write the walk does not read counts against a read only where it may run first; a plain one never does.
 test('finds an unseen or reference write that may run before a read', function (string $body, bool $runs) {
     $source = '<?php '.$body;
