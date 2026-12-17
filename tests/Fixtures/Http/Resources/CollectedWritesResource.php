@@ -1,0 +1,57 @@
+<?php
+
+declare(strict_types=1);
+
+namespace AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources;
+
+use Illuminate\Http\Request;
+use Illuminate\Http\Resources\Json\JsonResource;
+use Illuminate\Support\Collection;
+use Workbench\App\Models\Post;
+
+/**
+ * A resource collecting beside `[]` a local array_walk() writes in place, and what a helper's `new Collection()` is
+ * passed, each with and without a `when()` value, which reaches the client as `{}`.
+ *
+ * @mixin Post
+ */
+final class CollectedWritesResource extends JsonResource
+{
+    /**
+     * @return array<string, mixed>
+     */
+    public function toArray(Request $request): array
+    {
+        $walked = ['a' => 'ok'];
+        array_walk($walked, function (string &$value): void {
+            $value = strtoupper($value);
+        });
+        $walkedWhen = ['a' => 'ok'];
+        array_walk($walkedWhen, function (mixed &$value): void {
+            $value = $this->when($this->title === 'x', 'y');
+        });
+
+        $counted = ['a' => 1];
+        array_walk($counted, function (int &$value): void {
+            $value++;
+        });
+
+        return [
+            'walked' => collect($this->id > 1 ? $walked : []),
+            'walked_when' => collect($this->id > 1 ? $walkedWhen : []),
+            'counted' => collect($this->id > 1 ? $counted : []),
+            'constructed' => $this->constructed(['a' => 'ok']),
+            'constructed_when' => $this->constructed(['a' => $this->when($this->title === 'x', 'y')]),
+        ];
+    }
+
+    /**
+     * A Collection of the items a call passes, or of none.
+     *
+     * @param  array<string, string>|null  $items
+     */
+    private function constructed(?array $items)
+    {
+        return new Collection($items ?? []);
+    }
+}

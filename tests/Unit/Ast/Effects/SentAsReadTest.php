@@ -2,6 +2,9 @@
 
 declare(strict_types=1);
 
+use AbeTwoThree\LaravelTsPublish\Analyzers\ResourceAstAnalyzer;
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
+use AbeTwoThree\LaravelTsPublish\Ast\Parsing\AstParser;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Events\CollectedRecordEvent;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Events\ExtendedCollectedRecordEvent;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CollectedEventResource;
@@ -10,18 +13,39 @@ use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CollectedOthersRe
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CollectedOverridesResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CollectedPairsResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CollectedSubjectWriteResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CollectedWritesResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Models\CollectingPost;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\ValueObjects\CollectedPairs;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\ValueObjects\ConditionalHolder;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\ValueObjects\ConditionalOpenPresenter;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
+use PhpParser\Node\Expr;
+use Workbench\App\Http\Resources\PostResource;
 use Workbench\App\Models\Post;
 
 /** What Laravel sends for a resource. */
 function collectedSent(JsonResource $resource): string
 {
     return (string) json_encode($resource->resolve(Request::create('/')));
+}
+
+/**
+ * The type of `collect($c ? $local : [])` after a chain of locals, each reading the one before it in both arms, over
+ * a first one holding $items.
+ */
+function collectedChainType(int $locals, string $items): string
+{
+    $parse = fn (string $source): Expr => new AstParser()->parseSource('<?php '.$source.';')[0]->expr;
+    $scope = new AnalysisScope(new ReflectionClass(PostResource::class), Post::class);
+    $scope->localVarBindings['step1'] = $parse($items);
+
+    foreach (range(2, $locals) as $step) {
+        $scope->localVarBindings['step'.$step] = $parse('$c ? $step'.($step - 1).' : $step'.($step - 1));
+    }
+
+    return new ResourceAstAnalyzer(new ReflectionClass(PostResource::class), Post::class, 'toArray', null, $scope)
+        ->resolve($parse('collect($c ? $step'.$locals.' : [])'))['type'];
 }
 
 // The resource's own subject holds what the application put there, so its members read as they are declared; a method's
@@ -118,6 +142,30 @@ it('reads collect() of an event\'s own property in its payload, and leaves it to
         'extended' => 'unknown',
     ]);
 })->with(['the event first' => false, 'the resource first' => true]);
+
+// array_walk() writes its callback's values into the local, and `new Collection()` sends its items as collect() does.
+it('leaves collect() beside the empty array to unknown where a call in place or a helper\'s new Collection() holds a when() value', function () {
+    $post = new Post;
+    $post->forceFill(['id' => 7, 'title' => 'Banana']);
+
+    expect(publishedResourceKeyTypes(CollectedWritesResource::class, Post::class))->toBe([
+        'walked' => '{ a: string } | never[]',
+        'walked_when' => 'unknown',
+        'counted' => '{ a: number } | never[]',
+        'constructed' => 'Record<string, string> | never[]',
+        'constructed_when' => 'unknown',
+    ])->and(collectedSent(new CollectedWritesResource($post)))
+        ->toBe('{"walked":{"a":"OK"},"walked_when":{"a":{}},"counted":{"a":2},"constructed":{"a":"ok"},"constructed_when":{"a":{}}}');
+});
+
+// Each local read in two arms doubles the walk, so it stops after 8 of them.
+it('follows a chain of at most 8 locals to what a collect() beside the empty array sends', function (int $locals, string $items, string $type) {
+    expect(collectedChainType($locals, $items))->toBe($type);
+})->with([
+    'plain items 8 locals away' => [8, '["a" => 1]', '{ a: number } | never[]'],
+    'a when() value 8 locals away' => [8, '["a" => $this->when($d, 1)]', 'unknown'],
+    'plain items 9 locals away' => [9, '["a" => 1]', 'unknown'],
+]);
 
 // The owner's accepted gap, recorded in docs/known-gaps.md: the resource's own subject is trusted, though this one put
 // the `when()` value there itself. Laravel sends `{"a":[]}`, which the published type does not admit.

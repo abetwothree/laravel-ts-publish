@@ -17,6 +17,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Parsing\OwnReturns;
 use AbeTwoThree\LaravelTsPublish\Ast\Receivers\ReceiverClassResolver;
 use AbeTwoThree\LaravelTsPublish\Ast\Receivers\ReceiverMemberReader;
 use AbeTwoThree\LaravelTsPublish\Ast\Receivers\ReceiverType;
+use AbeTwoThree\LaravelTsPublish\Ast\Values\ValueResolver;
 use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\TypeScanner;
 use Closure;
 use Illuminate\Contracts\Support\Arrayable;
@@ -50,8 +51,13 @@ use PhpParser\Node\Expr\Instanceof_;
 use PhpParser\Node\Expr\Isset_;
 use PhpParser\Node\Expr\Match_;
 use PhpParser\Node\Expr\MethodCall;
+use PhpParser\Node\Expr\New_;
 use PhpParser\Node\Expr\NullsafeMethodCall;
 use PhpParser\Node\Expr\NullsafePropertyFetch;
+use PhpParser\Node\Expr\PostDec;
+use PhpParser\Node\Expr\PostInc;
+use PhpParser\Node\Expr\PreDec;
+use PhpParser\Node\Expr\PreInc;
 use PhpParser\Node\Expr\PropertyFetch;
 use PhpParser\Node\Expr\Ternary;
 use PhpParser\Node\Expr\UnaryMinus;
@@ -90,6 +96,9 @@ final readonly class SentAsRead
 
     /** The native return types that admit only a scalar or null, which no placeholder can be. */
     private const array SCALAR_TYPES = ['string', 'int', 'float', 'bool', 'true', 'false', 'null'];
+
+    /** How many locals deep a read follows what wrote them: each one read in two arms doubles the walk. */
+    private const int LOCAL_DEPTH = 8;
 
     /** A published type a placeholder object may stand in, outside a literal or a key's name. */
     private const string OPEN_TYPE = '/(?<![\w$.])(?:unknown|object|any)(?![\w$])(?!\s*\??\s*:)/';
@@ -215,11 +224,13 @@ final readonly class SentAsRead
     }
 
     /**
-     * Whether a node is a `collect()` call, as CallArguments::collectArgument() reads one.
+     * Whether a node is a `collect()` call, as CallArguments::collectArgument() reads one, or a `new Collection()` read
+     * as one (ValueResolver::collectCall()).
      */
     private static function collects(Node $node): bool
     {
-        return $node instanceof FuncCall && $node->name instanceof Name && $node->name->getLast() === 'collect';
+        return ($node instanceof FuncCall && $node->name instanceof Name && $node->name->getLast() === 'collect')
+            || ($node instanceof New_ && resolve(ValueResolver::class)->collectCall($node) !== null);
     }
 
     /**
@@ -280,8 +291,8 @@ final readonly class SentAsRead
 
     /**
      * Whether a local sends what its read types from a Collection: each write it sees does, or the binding it came
-     * into the body with does; `$this`, a local built by key writes, one whose writes a read cannot see, and a
-     * parameter the body writes over, do not.
+     * into the body with does, and so does each value a call writes into it in place; `$this`, a local built by key
+     * writes, one whose writes a read cannot see, one past LOCAL_DEPTH, and a parameter the body writes over, do not.
      *
      * @param  array<string, true>  $followed
      */
@@ -293,8 +304,9 @@ final readonly class SentAsRead
     ): bool {
         $name = $local->name;
 
-        if (! is_string($name) || $name === 'this' || isset($followed[$name]) || isset($scope->keyBuiltLocals[$name])
-            || self::missesWrite($local, $name, $scope)
+        if (! is_string($name) || $name === 'this' || isset($followed[$name]) || count($followed) >= self::LOCAL_DEPTH
+            || isset($scope->keyBuiltLocals[$name]) || self::missesWrite($local, $name, $scope)
+            || ! self::writtenInPlaceSends($local, $scope, $atCall, $followed)
         ) {
             return false;
         }
@@ -330,6 +342,27 @@ final readonly class SentAsRead
     }
 
     /**
+     * Whether every value a by-reference call adds to a local, or its callback writes into an element, sends what its
+     * read types; a callback's is followed with no variable in it but the element, and no member.
+     *
+     * @param  array<string, true>  $followed
+     */
+    private static function writtenInPlaceSends(
+        Variable $local,
+        AnalysisScope $scope,
+        bool $atCall,
+        array $followed,
+    ): bool {
+        return array_all($scope->formsAt($local), static function (array $form) use ($scope, $atCall, $followed): bool {
+            $element = ($form['callback']->params[0] ?? null)?->var;
+
+            return array_all($form['values'], static fn (Expr $value): bool => $form['callback'] === null
+                ? self::sends($value, $scope, $atCall, $followed)
+                : self::boundValue($value, $element instanceof Variable ? $element->name : null));
+        });
+    }
+
+    /**
      * Whether the binding a parameter came into the body with sends what its read types, ranked as VariableHandler
      * reads it: a model or collection does not; else the verdict its call passed, a Request, a value its declaration
      * bound outside a call's judgement, or an expression a caller passed, followed with no local in it, do.
@@ -355,17 +388,22 @@ final readonly class SentAsRead
 
         $argument = $scope->closureParamExprBindings[$name] ?? null;
 
-        return $argument !== null && self::boundArgument($argument);
+        return $argument !== null && self::boundValue($argument);
     }
 
     /**
-     * Whether an expression a caller passed sends what its read types, as sends() asks, with no local in it.
+     * Whether an expression read outside this scope, a caller's argument or a callback's write, sends what its read
+     * types, as sends() asks, with no local in it but the one named $element.
      */
-    private static function boundArgument(Expr $argument): bool
+    private static function boundValue(Expr $value, Expr|string|null $element = null): bool
     {
-        $parts = self::parts($argument);
+        if ($value instanceof Variable) {
+            return $element !== null && $value->name === $element;
+        }
 
-        return $parts !== null && array_all($parts, self::boundArgument(...));
+        $parts = self::parts($value);
+
+        return $parts !== null && array_all($parts, static fn (Expr $part): bool => self::boundValue($part, $element));
     }
 
     /**
@@ -390,6 +428,7 @@ final readonly class SentAsRead
             $expr instanceof Scalar, $expr instanceof ConstFetch, $expr instanceof ClassConstFetch,
             $expr instanceof Cast, $expr instanceof BinaryOp && ! $expr instanceof Pipe, $expr instanceof BooleanNot,
             $expr instanceof BitwiseNot, $expr instanceof UnaryMinus, $expr instanceof UnaryPlus,
+            $expr instanceof PreInc, $expr instanceof PostInc, $expr instanceof PreDec, $expr instanceof PostDec,
             $expr instanceof Isset_, $expr instanceof Empty_, $expr instanceof Instanceof_ => [],
             default => null,
         };
