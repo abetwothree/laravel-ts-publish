@@ -39,6 +39,15 @@ final class CollectedWritesResource extends JsonResource
         array_push($pushed['names'], 'y');
         $pushedWhen = ['names' => ['ok']];
         array_push($pushedWhen['names'], $this->when($this->title === 'x', 'y'));
+        $pushedOwn = ['names' => ['ok']];
+        array_push($pushedOwn['names'], $pushedOwn['names'][0] ?? 'z');
+        $left = ['names' => ['ok']];
+        $right = ['names' => ['no']];
+
+        foreach ([1, 2] as $turn) {
+            array_push($left['names'], $right['names'][0] ?? 'z');
+            array_push($right['names'], $left['names'][0] ?? 'z');
+        }
 
         return [
             'walked' => collect($this->id > 1 ? $walked : []),
@@ -46,6 +55,8 @@ final class CollectedWritesResource extends JsonResource
             'counted' => collect($this->id > 1 ? $counted : []),
             'pushed' => collect($this->id > 1 ? $pushed : []),
             'pushed_when' => collect($this->id > 1 ? $pushedWhen : []),
+            'pushed_own' => collect($this->id > 1 ? $pushedOwn : []),
+            'pushed_in_turns' => collect($this->id > 1 ? $left : []),
             'constructed' => $this->constructed(['a' => 'ok']),
             'constructed_when' => $this->constructed(['a' => $this->when($this->title === 'x', 'y')]),
             'capitalized' => $this->capitalized(['a' => 'ok']),

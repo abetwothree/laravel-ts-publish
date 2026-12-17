@@ -289,7 +289,7 @@ final readonly class SentAsRead
 
         if (! is_string($name) || $name === 'this' || isset($followed[$name]) || count($followed) >= self::LOCAL_DEPTH
             || isset($scope->keyBuiltLocals[$name]) || self::missesWrite($local, $name, $scope)
-            || ! self::writtenInPlaceSends($local, $scope, $atCall, $followed)
+            || ! self::writtenInPlaceSends($local, $scope, $atCall, [...$followed, $name => true])
         ) {
             return false;
         }

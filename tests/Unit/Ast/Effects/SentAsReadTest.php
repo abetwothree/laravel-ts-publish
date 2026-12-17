@@ -196,6 +196,7 @@ it('reads collect() of an event\'s own property in its payload, and leaves it to
 })->with(['the event first' => false, 'the resource first' => true]);
 
 // array_walk() writes its callback's values into the local, and `new Collection()` sends its items as collect() does.
+// A push that reads the local it writes, directly or through another local, ends the read there, as `unknown`.
 it('leaves collect() beside the empty array to unknown where a call in place or a helper\'s new Collection() holds a when() value', function () {
     $post = new Post;
     $post->forceFill(['id' => 7, 'title' => 'Banana']);
@@ -206,12 +207,14 @@ it('leaves collect() beside the empty array to unknown where a call in place or 
         'counted' => '{ a: number } | never[]',
         'pushed' => '{ names: string[] } | never[]',
         'pushed_when' => 'unknown',
+        'pushed_own' => 'unknown',
+        'pushed_in_turns' => 'unknown',
         'constructed' => 'Record<string, string> | never[]',
         'constructed_when' => 'unknown',
         'capitalized' => 'Record<string, string> | never[]',
         'capitalized_when' => 'unknown',
     ])->and(collectedSent(new CollectedWritesResource($post)))
-        ->toBe('{"walked":{"a":"OK"},"walked_when":{"a":{}},"counted":{"a":2},"pushed":{"names":["ok","y"]},"pushed_when":{"names":["ok",{}]},"constructed":{"a":"ok"},"constructed_when":{"a":{}},"capitalized":{"a":"ok"},"capitalized_when":{"a":{}}}');
+        ->toBe('{"walked":{"a":"OK"},"walked_when":{"a":{}},"counted":{"a":2},"pushed":{"names":["ok","y"]},"pushed_when":{"names":["ok",{}]},"pushed_own":{"names":["ok","ok"]},"pushed_in_turns":{"names":["ok","no","no"]},"constructed":{"a":"ok"},"constructed_when":{"a":{}},"capitalized":{"a":"ok"},"capitalized_when":{"a":{}}}');
 });
 
 // Each local read in two arms doubles the walk, so it stops after 8 of them.
