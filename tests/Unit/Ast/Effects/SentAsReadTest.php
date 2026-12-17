@@ -11,9 +11,11 @@ use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CollectedBagResou
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CollectedEventResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CollectedGuardsResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CollectedHolderResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CollectedMadeResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CollectedOthersResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CollectedOverridesResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CollectedPairsResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CollectedPrivateResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CollectedSubjectWriteResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CollectedWritesResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Models\CollectingPost;
@@ -68,7 +70,7 @@ it('reads collect() of the resource\'s own member beside the empty array, read o
         'method_chosen' => $record,
         'helper' => $record,
         'passed' => $record,
-        'passed_object' => '{ held: { itemId: number } } | never[]',
+        'passed_object' => 'unknown',
         'passed_local_object' => 'unknown',
         'declared' => '{ a: number } | never[]',
         'wrapped' => '{ a: number } | never[]',
@@ -129,11 +131,39 @@ it('leaves collect() of the resource\'s own member to unknown where its declarat
         'open' => 'unknown',
         'object' => 'unknown',
         'passed_arrayable' => 'unknown',
+        'passed_made' => 'unknown',
     ])->and(collectedSent(new CollectedGuardsResource(new CollectedGuards)))->toBe(
         '{"plain":{"a":1},"generated":{"a":{}},"filled":{"a":1,"b":{}},"defaulted":{"a":{}},"unpacked":{"a":{}},'
-        .'"open":{"held":{"a":1}},"object":{"held":{"itemId":7}},"passed_arrayable":{"held":{"a":{}}}}',
+        .'"open":{"held":{"a":1}},"object":{"held":{"itemId":7}},"passed_arrayable":{"held":{"a":{}}},"passed_made":{"held":{"tags":{"a":{}}}}}',
     )->and(analyzedKeyTypes(CollectedBagResource::class))->toBe(['method' => 'unknown'])
         ->and(collectedSent(new CollectedBagResource(new CollectedBag)))->toBe('{"method":{"a":1}}');
+});
+
+// The resource's code may have put a `when()` value in whatever it makes, or holds in a property it declares.
+it('leaves collect() of what the resource itself made or declares to unknown, read in place or passed to a helper', function () {
+    $post = new Post;
+    $post->forceFill(['id' => 7, 'title' => 'Banana']);
+
+    expect(publishedResourceKeyTypes(CollectedMadeResource::class, Post::class))->toBe([
+        'method_passed' => 'unknown',
+        'property_passed' => 'unknown',
+        'model' => 'unknown',
+        'model_passed' => 'unknown',
+        'subject' => '{ post: Post } | never[]',
+    ])->and(collectedSent(new CollectedMadeResource($post)))->toBe(
+        '{"method_passed":{"held":{"tags":{"a":{}}}},"property_passed":{"held":{"tags":{"a":{}}}},'
+        .'"model":{"post":{"options":{"a":[]}}},"model_passed":{"post":{"options":{"a":[]}}},'
+        .'"subject":{"post":{"id":7,"title":"Banana"}}}',
+    );
+});
+
+// PHP binds `$this->options` to the base's private property there, not to the subject's attribute of that name.
+it('leaves collect() of a base resource\'s private property to unknown, though the subject has an attribute of its name', function () {
+    $post = new Post;
+    $post->forceFill(['id' => 7, 'title' => 'Banana']);
+
+    expect(publishedResourceKeyTypes(CollectedPrivateResource::class, Post::class))->toBe(['options' => 'unknown'])
+        ->and(collectedSent(new CollectedPrivateResource($post)))->toBe('{"options":{"a":{}}}');
 });
 
 // No resource's filter runs over an event's payload, so its own property reads as declared; a resource reading the same
@@ -178,8 +208,10 @@ it('leaves collect() beside the empty array to unknown where a call in place or 
         'pushed_when' => 'unknown',
         'constructed' => 'Record<string, string> | never[]',
         'constructed_when' => 'unknown',
+        'capitalized' => 'Record<string, string> | never[]',
+        'capitalized_when' => 'unknown',
     ])->and(collectedSent(new CollectedWritesResource($post)))
-        ->toBe('{"walked":{"a":"OK"},"walked_when":{"a":{}},"counted":{"a":2},"pushed":{"names":["ok","y"]},"pushed_when":{"names":["ok",{}]},"constructed":{"a":"ok"},"constructed_when":{"a":{}}}');
+        ->toBe('{"walked":{"a":"OK"},"walked_when":{"a":{}},"counted":{"a":2},"pushed":{"names":["ok","y"]},"pushed_when":{"names":["ok",{}]},"constructed":{"a":"ok"},"constructed_when":{"a":{}},"capitalized":{"a":"ok"},"capitalized_when":{"a":{}}}');
 });
 
 // Each local read in two arms doubles the walk, so it stops after 8 of them.

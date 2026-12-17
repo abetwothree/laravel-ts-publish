@@ -58,6 +58,16 @@ final class CollectedGuards
     }
 
     /**
+     * An object holding the tags its caller passes.
+     *
+     * @param  array<string, int>  $tags
+     */
+    public function tagged(array $tags): CollectedTags
+    {
+        return new CollectedTags($tags);
+    }
+
+    /**
      * The array its caller passes, or a plain one.
      *
      * @param  array<string, int>  $pair

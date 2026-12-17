@@ -48,6 +48,8 @@ final class CollectedWritesResource extends JsonResource
             'pushed_when' => collect($this->id > 1 ? $pushedWhen : []),
             'constructed' => $this->constructed(['a' => 'ok']),
             'constructed_when' => $this->constructed(['a' => $this->when($this->title === 'x', 'y')]),
+            'capitalized' => $this->capitalized(['a' => 'ok']),
+            'capitalized_when' => $this->capitalized(['a' => $this->when($this->title === 'x', 'y')]),
         ];
     }
 
@@ -59,5 +61,15 @@ final class CollectedWritesResource extends JsonResource
     private function constructed(?array $items)
     {
         return new Collection($items ?? []);
+    }
+
+    /**
+     * The items a call passes, or none, collected by a name PHP reads in any case.
+     *
+     * @param  array<string, string>|null  $items
+     */
+    private function capitalized(?array $items)
+    {
+        return Collect($items ?? []);
     }
 }

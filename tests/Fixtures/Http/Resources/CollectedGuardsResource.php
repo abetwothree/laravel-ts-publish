@@ -6,6 +6,7 @@ namespace AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources;
 
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\ValueObjects\CollectedBag;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\ValueObjects\CollectedGuards;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\ValueObjects\CollectedTags;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -32,6 +33,7 @@ final class CollectedGuardsResource extends JsonResource
             'open' => collect($on ? ['held' => $this->resource->open] : []),
             'object' => collect($on ? ['held' => $this->resource->option] : []),
             'passed_arrayable' => $this->boxed($this->resource->bag),
+            'passed_made' => $this->boxedTags($this->resource->tagged(['a' => $this->when(false, 1)])),
         ];
     }
 
@@ -51,5 +53,13 @@ final class CollectedGuardsResource extends JsonResource
     private function boxed(?CollectedBag $bag)
     {
         return collect($bag instanceof CollectedBag ? ['held' => $bag] : []);
+    }
+
+    /**
+     * Collects tags under a key, or none.
+     */
+    private function boxedTags(?CollectedTags $tags)
+    {
+        return collect($tags instanceof CollectedTags ? ['held' => $tags] : []);
     }
 }

@@ -113,20 +113,11 @@ final readonly class SentAsRead
     }
 
     /**
-     * Whether an argument, read in its caller's scope, sends what its read types, or is the resource's own member
-     * (isOwn()) holding an object of a class whose items a Collection cannot read unfiltered.
+     * Whether an argument, read in its caller's scope, sends what its read types.
      */
     public static function argument(Expr $argument, AnalysisScope $scope): bool
     {
-        if (self::sends($argument, $scope, true, [])) {
-            return true;
-        }
-
-        $classes = self::isOwn($argument, $scope)
-            ? resolve(ReceiverClassResolver::class)->resolve($argument, $scope)?->classes
-            : null;
-
-        return $classes !== null && ! array_any($classes, self::mayHoldPlaceholders(...));
+        return self::sends($argument, $scope, true, []);
     }
 
     /**
@@ -229,7 +220,7 @@ final readonly class SentAsRead
      */
     private static function collects(Node $node): bool
     {
-        return ($node instanceof FuncCall && $node->name instanceof Name && $node->name->getLast() === 'collect')
+        return ($node instanceof FuncCall && $node->name instanceof Name && strtolower($node->name->getLast()) === 'collect')
             || ($node instanceof New_ && resolve(ValueResolver::class)->collectCall($node) !== null);
     }
 
@@ -586,35 +577,35 @@ final readonly class SentAsRead
     }
 
     /**
-     * Whether a property read is the resource's own (isOwn()) and sends what its read types: a model, or a collection
-     * or value whose read names no object (namesNoObject()), where its declaration bounds what it holds
-     * (declaresOpen()).
+     * Whether a property read is the resource's own (isOwn()) and sends what its read types: not a property its code
+     * may fill (mayFill()), but a model, or a collection or value whose read names no object (namesNoObject()), where
+     * its declaration bounds what it holds (declaresOpen()).
      */
     private static function fetchSends(PropertyFetch|NullsafePropertyFetch $fetch, AnalysisScope $scope): bool
     {
-        if (! self::isOwn($fetch, $scope)) {
+        $name = $fetch->name instanceof Identifier ? $fetch->name->toString() : null;
+
+        if ($name === null || ! self::isOwn($fetch, $scope)) {
+            return false;
+        }
+
+        $declaring = $fetch->var instanceof Variable ? $scope->thisMemberClass($name, false)->getName() : null;
+
+        if ($declaring !== null && self::mayFill($declaring, $name)) {
             return false;
         }
 
         $resolver = resolve(ReceiverClassResolver::class);
         $values = $resolver->resolve($fetch, $scope)?->classes;
-        $isModel = static fn (string $class): bool => is_a($class, Model::class, true);
 
-        if ($values !== null && array_all($values, $isModel)) {
+        if ($values !== null && array_all($values, static fn (string $class): bool => is_a($class, Model::class, true))) {
             return true;
         }
 
-        $name = $fetch->name instanceof Identifier ? $fetch->name->toString() : null;
-        $held = match (true) {
-            $name === null => null,
-            $fetch->var instanceof Variable && $fetch->var->name === 'this' => ReceiverType::of(
-                $scope->runtime->class->getName(),
-            ),
-            default => $resolver->resolve($fetch->var, $scope),
-        };
+        $held = $declaring === null ? $resolver->resolve($fetch->var, $scope) : ReceiverType::of($declaring);
         $collected = static fn (string $class): bool => is_a($class, Collection::class, true);
 
-        if ($name === null || $held === null || ($values !== null && ! array_all($values, $collected))
+        if ($held === null || ($values !== null && ! array_all($values, $collected))
             || array_any($held->classes, static fn (string $class): bool => self::declaresOpen($class, $name))
         ) {
             return false;
@@ -623,6 +614,15 @@ final readonly class SentAsRead
         $read = ReceiverMemberReader::value($held, $name, $scope);
 
         return $read !== null && self::namesNoObject($read);
+    }
+
+    /**
+     * Whether a class whose code makes `when*()` values declares a property they may be stored in: any but a
+     * resource's `$resource`, which holds its subject.
+     */
+    private static function mayFill(string $class, string $name): bool
+    {
+        return $name !== 'resource' && self::makesPlaceholders($class) && property_exists($class, $name);
     }
 
     /**
