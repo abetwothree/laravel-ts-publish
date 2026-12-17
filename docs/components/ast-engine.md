@@ -668,9 +668,11 @@ back to the list it was, a tuple to the list of its members; a count out-paramet
 `array_splice()` a list of the values they add; `array_walk()` or a by-reference `foreach` each element its writes stay
 within, and `array_walk_recursive()` each leaf. A written value's [gaps](#visible-gaps) are set aside as the effect
 decides and carried into the element it lands in, unless the text misses what one of the calls on the local wrote: a
-value of another class of a name the local spells, or one under a key another arm of the local holds another member at.
-The local is given up there, and the `@return` answers whole. A walk's callback values are read in the callback's own
-scope, its parameters bound to the element and its key, and `.=` or an arithmetic operator as the operation it performs.
+value of another class of a name the local spells, or a write under a key another arm of the local holds another member
+at, where the call does not leave both members as they were. An empty list holds nothing for a walk to write, and a
+wider list holds a value pushed that the read one holds. The local is given up there, and the `@return` answers whole. A
+walk's callback values are read in the callback's own scope, its parameters bound to the element and its key, and `.=`
+or an arithmetic operator as the operation it performs.
 A `foreach` element written before the loop counts only when a loop around both can run it again. A call on a literal
 key of a local, such as `sort($groups['x'])`, needs the member at that key to keep the form. `preg_match()` and
 `preg_match_all()` with a literal pattern and constant flags write their `$matches` variable the type

@@ -861,13 +861,17 @@ final class VariableHandler implements ExpressionHandler, KeepsHeldObjects
                     return null;
                 }
 
-                $missed = $missed || (($read !== [] || $left !== $type) && ByReferenceEffect::readsOneArm($type, $form['path']));
+                $missed = $missed || (($read !== [] || $left !== $type) && $form['effect']->missesAnArm(
+                    $type,
+                    $form['path'],
+                    array_column(array_merge([], ...array_values($read)), 'type'),
+                ));
                 $type = $left;
                 $matched = $form['effect'] === ByReferenceEffect::WritesMatches;
             }
 
             // A declared type fills a gap set aside and takes its warning away, so it must not hide a write the text
-            // misses: a value of another class of one name, or one under a key another arm holds apart.
+            // misses: a value of another class of one name, or a write that leaves an arm left() did not read otherwise.
             if ($setsAside && $missed) {
                 return null;
             }

@@ -50,24 +50,6 @@ enum ByReferenceEffect
     case Replaces;
 
     /**
-     * Whether left() reads a key path in one arm of a type alone, where another arm holds another member there: what it
-     * says of the call is true of that arm, whatever the other holds once the call returns.
-     *
-     * @param  list<string>  $path
-     */
-    public static function readsOneArm(string $type, array $path): bool
-    {
-        if ($path === []) {
-            return false;
-        }
-
-        $key = array_shift($path);
-        $member = self::memberAt($type, $key);
-
-        return $member !== null && (self::holdsAnother($type, $key, $member) || self::readsOneArm($member, $path));
-    }
-
-    /**
      * Whether every arm of a type is spelled as an arm of another, or the other is `unknown`, which holds anything.
      */
     public static function within(string $type, string $of): bool
@@ -125,20 +107,72 @@ enum ByReferenceEffect
     }
 
     /**
+     * Whether left() reads a key path in one arm of a type alone where the call leaves another arm otherwise: that arm
+     * holds another member there, and the call does not leave both members as they are. Where it leaves both, each arm
+     * keeps its own; where it changes the one read, left() writes that one into every arm.
+     *
+     * @param  list<string>  $path
+     * @param  list<string>  $written  the types the call writes
+     */
+    public function missesAnArm(string $type, array $path, array $written): bool
+    {
+        if ($path === []) {
+            return false;
+        }
+
+        $key = array_shift($path);
+        $member = self::memberAt($type, $key);
+
+        if ($member === null) {
+            return false;
+        }
+
+        $others = self::othersAt($type, $key, $member);
+
+        return ($others !== [] && ! array_all(
+            [$member, ...$others],
+            fn (?string $held): bool => $held !== null && $this->keeps($held, $path, $written),
+        )) || $this->missesAnArm($member, $path, $written);
+    }
+
+    /**
      * Whether an arm of a type holds, under a key, a member other than the one read there, gaps aside, or may hold one
      * no reader lists, as an intersection may.
      */
     private static function holdsAnother(string $type, string $key, string $member): bool
     {
-        $read = VisibleGaps::stripped($member)[0];
+        return self::othersAt($type, $key, $member) !== [];
+    }
 
-        return array_any(TsTypeShape::splitTopLevel($type, ['|']), static function (string $arm) use ($key, $read): bool {
+    /**
+     * Each member the arms of a type hold under a key other than the one read there, gaps aside; null for an arm that
+     * may hold one no reader lists.
+     *
+     * @return list<string|null>
+     */
+    private static function othersAt(string $type, string $key, string $member): array
+    {
+        $read = VisibleGaps::stripped($member)[0];
+        $others = [];
+
+        foreach (TsTypeShape::splitTopLevel($type, ['|']) as $arm) {
             $own = self::armMember($arm, $key);
 
-            return $own === null
-                ? self::elements($arm) === null && $arm !== 'null' && ! TsTypeShape::isScalar($arm) && ! VisibleGaps::isGap($arm)
-                : VisibleGaps::stripped($own)[0] !== $read;
-        });
+            if ($own === null ? self::holdsUnlisted($arm) : VisibleGaps::stripped($own)[0] !== $read) {
+                $others[] = $own;
+            }
+        }
+
+        return $others;
+    }
+
+    /**
+     * Whether an arm that holds no member under a key may still hold one no reader lists, as an intersection or a class
+     * may.
+     */
+    private static function holdsUnlisted(string $arm): bool
+    {
+        return self::elements($arm) === null && $arm !== 'null' && ! TsTypeShape::isScalar($arm) && ! VisibleGaps::isGap($arm);
     }
 
     /**
@@ -454,6 +488,35 @@ enum ByReferenceEffect
         return $joined === null
             ? (VisibleGaps::holds($arm) ? $arm : $other)
             : VisibleGaps::opened($joined, VisibleGaps::members($other)[1] ?? false);
+    }
+
+    /**
+     * Whether the call leaves a member as it is, gaps aside: each element holds the values it writes, and an empty list
+     * holds no element for any call but an append to write. A key path names the member below that the call takes, in
+     * each arm that holds it.
+     *
+     * @param  list<string>  $path
+     * @param  list<string>  $written
+     */
+    private function keeps(string $member, array $path, array $written): bool
+    {
+        $arms = TsTypeShape::splitTopLevel(VisibleGaps::stripped($member)[0], ['|']);
+
+        if ($path !== []) {
+            $key = array_shift($path);
+
+            return array_all($arms, function (string $arm) use ($key, $path, $written): bool {
+                $own = self::armMember($arm, $key);
+
+                return $own === null ? ! self::holdsUnlisted($arm) : $this->keeps($own, $path, $written);
+            });
+        }
+
+        $values = array_map(static fn (string $value): string => VisibleGaps::stripped($value)[0], $written);
+
+        return array_all($arms, fn (string $arm): bool => $arm === 'null'
+            || ($this !== self::Appends && in_array($arm, ['never[]', '[]'], true))
+            || $this->left($arm, static fn (): array => $values) === $arm);
     }
 
     /**

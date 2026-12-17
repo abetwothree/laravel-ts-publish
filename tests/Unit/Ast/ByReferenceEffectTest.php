@@ -203,7 +203,7 @@ it('decides on a written value with its gaps set aside, and carries each to wher
 
 // The effect reads the key of the first arm alone, so a gap filled there would hide that another arm lacks the value.
 it('reads one arm alone of a key another arm holds another member under, and carries no gap there', function (ByReferenceEffect $effect, string $type, string $value, array $path = ['n']) {
-    expect(ByReferenceEffect::readsOneArm($type, $path))->toBeTrue()
+    expect($effect->missesAnArm($type, $path, [$value]))->toBeTrue()
         ->and(byReferenceLeft($effect, $type, [$value], $path))->toBeNull();
 })->with([
     'an empty list' => [ByReferenceEffect::Appends, '{ n: string[]; a: null } | { n: never[]; a: string }', 'string | $gap1'],
@@ -221,7 +221,7 @@ it('reads one arm alone of a key another arm holds another member under, and car
 ]);
 
 it('reads every arm that holds a key where they hold it alike', function (string $type, array $path = ['n']) {
-    expect(ByReferenceEffect::readsOneArm($type, $path))->toBeFalse();
+    expect(ByReferenceEffect::Appends->missesAnArm($type, $path, ['string']))->toBeFalse();
 })->with([
     'the value itself' => ['string[] | never[]', []],
     'one arm' => ['{ n: string[] }'],
@@ -231,6 +231,35 @@ it('reads every arm that holds a key where they hold it alike', function (string
     'arms that hold no key' => ['{ n: string[] } | number[] | [number] | string | null | $declNull | $gap2'],
     'a list beside an empty one' => ['string[][] | never[]', ['0']],
     'no arm with the key' => ['{ m: string[] } | { m: never[] }'],
+]);
+
+// A call that leaves the member it reads as it was leaves each arm its own: an empty list holds no element to write, and a
+// wider element holds the value written.
+it('reads every arm that holds a key where the call leaves each as it was', function (ByReferenceEffect $effect, string $type, array $written, array $path = ['n']) {
+    expect($effect->missesAnArm($type, $path, $written))->toBeFalse();
+})->with([
+    'a walk of an empty list' => [ByReferenceEffect::WritesElements, '{ n: string[]; a: null } | { n: never[]; a: string }', ['string']],
+    'a walk of an empty tuple' => [ByReferenceEffect::WritesElements, '{ n: string[] } | { n: [] }', ['string']],
+    'a recursive walk of an empty list' => [ByReferenceEffect::WritesLeaves, '{ n: string[] } | { n: never[] }', ['string']],
+    'a sort of an empty list' => [ByReferenceEffect::KeepsList, '{ n: string[] } | { n: never[] }', []],
+    'a walk a wider element holds' => [ByReferenceEffect::WritesElements, '{ n: string[] } | { n: (string | number)[] }', ['string']],
+    'an append a wider element holds' => [ByReferenceEffect::Appends, '{ n: string[] } | { n: (string | number)[] }', ['string']],
+    'a value with a gap the element holds aside' => [ByReferenceEffect::Appends, '{ n: string[] } | { n: (string | number)[] }', ['string | $gap1']],
+    'a walk of an empty list below a key of two arms' => [ByReferenceEffect::WritesElements, '{ a: { n: string[] } } | { a: { n: never[] } }', ['string'], ['a', 'n']],
+    'a walk of an empty list in a row' => [ByReferenceEffect::WritesElements, '({ n: string[] } | { n: never[] })[]', ['string'], ['1', 'n']],
+]);
+
+it('reads one arm alone where the call leaves another arm otherwise, or changes the member it reads', function (ByReferenceEffect $effect, string $type, array $written, array $path = ['n']) {
+    expect($effect->missesAnArm($type, $path, $written))->toBeTrue();
+})->with([
+    'an append into an empty list' => [ByReferenceEffect::Appends, '{ n: string[] } | { n: never[] }', ['string']],
+    'an append into an empty tuple' => [ByReferenceEffect::Appends, '{ n: string[] } | { n: [] }', ['string']],
+    'a walk into an element of another type' => [ByReferenceEffect::WritesElements, '{ n: string[] } | { n: number[] }', ['string']],
+    'a value with a gap the element lacks aside' => [ByReferenceEffect::Appends, '{ n: string[] } | { n: number[] }', ['string | $gap1']],
+    'a key-keeping sort of another list' => [ByReferenceEffect::KeepsObject, '{ n: string[] } | { n: number[] }', []],
+    'a key-keeping sort beside an empty list' => [ByReferenceEffect::KeepsObject, '{ n: string[] } | { n: never[] }', []],
+    'an intersection' => [ByReferenceEffect::WritesElements, "{ n: string[] } | Omit<User, 'n'> & { n: never[] }", ['string']],
+    'a walk into an element of another type below a key of two arms' => [ByReferenceEffect::WritesElements, '{ a: { n: string[] } } | { a: { n: number[] } }', ['string'], ['a', 'n']],
 ]);
 
 it('keeps a value the key holds as spelled, whatever another arm holds there', function (string $type, string $value) {

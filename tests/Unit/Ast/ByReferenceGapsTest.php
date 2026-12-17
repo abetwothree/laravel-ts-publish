@@ -7,8 +7,10 @@ use AbeTwoThree\LaravelTsPublish\Support\AnalysisWarnings;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\WrittenGapsArmsResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\WrittenGapsClassesResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\WrittenGapsKeyedResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\WrittenGapsLoopResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\WrittenGapsResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\WrittenGapsShapeResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\WrittenGapsWalkResource;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Workbench\App\Models\Post;
@@ -149,5 +151,38 @@ it('leaves a key to its @return where a value with a gap names another class of 
         .'"other_key":{"x":[{"u":{"id":1},"t":"x"},{"u":{"id":1},"t":5}],"y":[{"id":1},{"company":"c"}]},'
         .'"own":[{"u":{"id":1},"t":"x"},{"u":{"id":1},"t":5}]}',
     )->and(array_column(AnalysisWarnings::all(), 'message'))->toHaveCount(7)
+        ->each->toContain('`$counts[0]`');
+})->with(['typed keys in the gap mode' => [false], 'every key in the gap mode' => [true]]);
+
+// A loop or a walk finds no element to write in an empty list, and a wider list holds the value a push writes into it, so
+// each arm keeps its own list there, beside a gap the @return fills.
+it('reads each arm of a local past a loop that finds no element in an empty list', function (bool $everyKey) {
+    ReturnMembers::$typesEveryKey = $everyKey;
+    AnalysisWarnings::reset();
+
+    expect(publishedResourceKeyTypes(WrittenGapsLoopResource::class, Post::class))->toBe([
+        'items' => '(string | number)[]',
+        'tags' => 'string[]',
+        'z9' => 'number',
+    ])->and(writtenGapsSent(WrittenGapsLoopResource::class))->toBe('{"items":["no",5],"tags":[],"z9":1}')
+        ->and(AnalysisWarnings::all())->toBe([]);
+})->with(['typed keys in the gap mode' => [false], 'every key in the gap mode' => [true]]);
+
+it('reads each arm of a local past a walk, and past a push every arm holds', function (bool $everyKey) {
+    ReturnMembers::$typesEveryKey = $everyKey;
+    AnalysisWarnings::reset();
+
+    expect(publishedResourceKeyTypes(WrittenGapsWalkResource::class, Post::class))->toBe([
+        'items' => '(string | number)[]',
+        'tags' => 'string[]',
+        'z9' => 'number',
+        'narrowed' => '{ items: (string | number)[]; tags: string[] } | { items: (string | number)[]; tags: never[] }',
+        'pushed' => '{ items: (string | number)[]; tags: string[] } | { items: (string | number)[]; tags: (string | number)[] }',
+        // A push into the empty list writes a value that arm lacks.
+        'appended' => '{ items: (string | number)[]; tags: string[] }',
+    ])->and(writtenGapsSent(WrittenGapsWalkResource::class))->toBe(
+        '{"items":["no",5],"tags":[],"z9":1,"narrowed":{"items":["no",5],"tags":[]},'
+        .'"pushed":{"items":["no",5],"tags":["b",3,"c"]},"appended":{"items":["no",5],"tags":["c"]}}',
+    )->and(array_column(AnalysisWarnings::all(), 'message'))->toHaveCount(1)
         ->each->toContain('`$counts[0]`');
 })->with(['typed keys in the gap mode' => [false], 'every key in the gap mode' => [true]]);
