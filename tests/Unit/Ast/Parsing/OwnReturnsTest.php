@@ -2,18 +2,13 @@
 
 declare(strict_types=1);
 
-use AbeTwoThree\LaravelTsPublish\Analyzers\ResourceAstAnalyzer;
 use AbeTwoThree\LaravelTsPublish\Ast\Members\MethodReturnTypeResolver;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\AstParser;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\OwnReturns;
-use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ReturnedMergeClosureVariableResource;
 use PhpParser\Node\Expr;
-use PhpParser\Node\Expr\Array_;
-use PhpParser\Node\Expr\Variable;
 use PhpParser\Node\Stmt;
 use PhpParser\Node\Stmt\Return_;
 use PhpParser\PrettyPrinter\Standard;
-use Workbench\App\Models\Tag;
 
 /**
  * A returned value printed on one line; null for a bare `return`.
@@ -35,7 +30,7 @@ function ownReturnLabels(?array $returns): ?array
 }
 
 /**
- * A body's own returns as OwnReturns, MethodReturnTypeResolver and ResourceAstAnalyzer's branch sweep list them.
+ * A body's own returns as OwnReturns and MethodReturnTypeResolver list them, and those a branch sweep reads.
  *
  * @return array{list<array{string|null, bool}>|null, list<array{string|null, bool}>|null, list<string|null>}
  */
@@ -43,26 +38,13 @@ function ownReturnReadings(string $body): array
 {
     /** @var list<Stmt> $stmts */
     $stmts = new AstParser()->parseSource('<?php '.$body);
-    $analyzer = new class(new ReflectionClass(ReturnedMergeClosureVariableResource::class), Tag::class) extends ResourceAstAnalyzer
-    {
-        /**
-         * The array literals and variables the branch sweep reads.
-         *
-         * @param  array<Stmt>  $stmts
-         * @return list<Array_|Variable>
-         */
-        public function directReturnsOf(array $stmts): array
-        {
-            return $this->collectDirectReturns($stmts);
-        }
-    };
     $resolver = resolve(MethodReturnTypeResolver::class);
     $resolved = new ReflectionMethod($resolver, 'ownReturns')->invoke($resolver, $stmts);
 
     return [
         ownReturnLabels(OwnReturns::of($stmts)),
         ownReturnLabels($resolved),
-        array_map(ownReturnLabel(...), $analyzer->directReturnsOf($stmts)),
+        array_map(ownReturnLabel(...), OwnReturns::branches($stmts)),
     ];
 }
 

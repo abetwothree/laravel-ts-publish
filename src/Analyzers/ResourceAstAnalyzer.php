@@ -881,7 +881,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
      */
     protected function analyzeAllReturnBranches(array $stmts): ?ResourceAnalysis
     {
-        $candidates = $this->collectDirectReturns($stmts);
+        $candidates = OwnReturns::branches($stmts);
 
         // A variable the walk does not read completely is skipped like any other non-literal return, so its unread keys
         // never turn a sibling's optional.
@@ -977,26 +977,6 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
         }
 
         return $merged;
-    }
-
-    /**
-     * The array literals and variables the body's own returns hold where only `if` and loop blocks enclose them, in
-     * source order.
-     *
-     * @param  array<Node\Stmt>  $stmts
-     * @return list<Array_|Variable>
-     */
-    protected function collectDirectReturns(array $stmts): array
-    {
-        $direct = [];
-
-        foreach (OwnReturns::of($stmts) as [$return, $swept]) {
-            if ($swept && ($return->expr instanceof Array_ || $return->expr instanceof Variable)) {
-                $direct[] = $return->expr;
-            }
-        }
-
-        return $direct;
     }
 
     /**

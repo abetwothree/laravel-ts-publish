@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace AbeTwoThree\LaravelTsPublish\Ast\Parsing;
 
+use PhpParser\Node\Expr\Array_;
+use PhpParser\Node\Expr\Variable;
 use PhpParser\Node\FunctionLike;
 use PhpParser\Node\Stmt;
 use PhpParser\Node\Stmt\Block;
@@ -35,6 +37,26 @@ final class OwnReturns
     public static function of(array $stmts): array
     {
         return self::collected($stmts, true);
+    }
+
+    /**
+     * The array literals and variables a body's own returns hold where only `if` and loop blocks enclose them, in
+     * source order.
+     *
+     * @param  array<Stmt>  $stmts
+     * @return list<Array_|Variable>
+     */
+    public static function branches(array $stmts): array
+    {
+        $branches = [];
+
+        foreach (self::of($stmts) as [$return, $swept]) {
+            if ($swept && ($return->expr instanceof Array_ || $return->expr instanceof Variable)) {
+                $branches[] = $return->expr;
+            }
+        }
+
+        return $branches;
     }
 
     /**
