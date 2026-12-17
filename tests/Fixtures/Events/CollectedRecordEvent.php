@@ -16,7 +16,7 @@ class CollectedRecordEvent implements ShouldBroadcast
      *
      * @param  array<string, string>|null  $record
      */
-    public function __construct(public ?array $record = null, public CollectedPairs $pairs = new CollectedPairs) {}
+    public function __construct(public ?array $record = null, public CollectedPairs $resource = new CollectedPairs) {}
 
     /**
      * The channel it broadcasts on.
@@ -37,7 +37,7 @@ class CollectedRecordEvent implements ShouldBroadcast
             'own' => collect($this->record ?? []),
             'own_list' => collect($this->record ?? [])->values()->all(),
             'passed' => $this->collected($this->record),
-            'other' => collect($this->pairs->record ?? []),
+            'other' => collect($this->resource->record ?? []),
             'built' => new self($this->record)->records(),
             ...$this->records(),
         ];

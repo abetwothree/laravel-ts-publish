@@ -7,7 +7,9 @@ use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\AstParser;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Events\CollectedRecordEvent;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Events\ExtendedCollectedRecordEvent;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CollectedBagResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CollectedEventResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CollectedGuardsResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CollectedHolderResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CollectedOthersResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CollectedOverridesResource;
@@ -15,6 +17,8 @@ use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CollectedPairsRes
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CollectedSubjectWriteResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CollectedWritesResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Models\CollectingPost;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\ValueObjects\CollectedBag;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\ValueObjects\CollectedGuards;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\ValueObjects\CollectedPairs;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\ValueObjects\ConditionalHolder;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\ValueObjects\ConditionalOpenPresenter;
@@ -114,6 +118,24 @@ it('leaves collect() of the resource\'s own member to unknown where the subject\
         ->and(collectedSent(new CollectedHolderResource(new ConditionalHolder)))->toBe('{"held":{"a":{},"b":2}}');
 });
 
+// The declaration of a member names no MissingValue that its body, its caller or an object it holds puts there.
+it('leaves collect() of the resource\'s own member to unknown where its declaration does not tell what it sends', function () {
+    expect(analyzedKeyTypes(CollectedGuardsResource::class))->toBe([
+        'plain' => '{ a: number } | never[]',
+        'generated' => 'unknown',
+        'filled' => 'unknown',
+        'defaulted' => 'unknown',
+        'unpacked' => 'unknown',
+        'open' => 'unknown',
+        'object' => 'unknown',
+        'passed_arrayable' => 'unknown',
+    ])->and(collectedSent(new CollectedGuardsResource(new CollectedGuards)))->toBe(
+        '{"plain":{"a":1},"generated":{"a":{}},"filled":{"a":1,"b":{}},"defaulted":{"a":{}},"unpacked":{"a":{}},'
+        .'"open":{"held":{"a":1}},"object":{"held":{"itemId":7}},"passed_arrayable":{"held":{"a":{}}}}',
+    )->and(analyzedKeyTypes(CollectedBagResource::class))->toBe(['method' => 'unknown'])
+        ->and(collectedSent(new CollectedBagResource(new CollectedBag)))->toBe('{"method":{"a":1}}');
+});
+
 // No resource's filter runs over an event's payload, so its own property reads as declared; a resource reading the same
 // payload may have handed the event a `when()` value, whichever of the two is read first.
 it('reads collect() of an event\'s own property in its payload, and leaves it to unknown in a resource reading that payload', function (bool $resourceFirst) {
@@ -152,10 +174,12 @@ it('leaves collect() beside the empty array to unknown where a call in place or 
         'walked' => '{ a: string } | never[]',
         'walked_when' => 'unknown',
         'counted' => '{ a: number } | never[]',
+        'pushed' => '{ names: string[] } | never[]',
+        'pushed_when' => 'unknown',
         'constructed' => 'Record<string, string> | never[]',
         'constructed_when' => 'unknown',
     ])->and(collectedSent(new CollectedWritesResource($post)))
-        ->toBe('{"walked":{"a":"OK"},"walked_when":{"a":{}},"counted":{"a":2},"constructed":{"a":"ok"},"constructed_when":{"a":{}}}');
+        ->toBe('{"walked":{"a":"OK"},"walked_when":{"a":{}},"counted":{"a":2},"pushed":{"names":["ok","y"]},"pushed_when":{"names":["ok",{}]},"constructed":{"a":"ok"},"constructed_when":{"a":{}}}');
 });
 
 // Each local read in two arms doubles the walk, so it stops after 8 of them.

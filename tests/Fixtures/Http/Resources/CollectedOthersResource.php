@@ -10,8 +10,8 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
 /**
- * A resource collecting beside `[]` the members of every object but its own subject: a relation, a local, a parameter, a
- * value object it holds or builds, and what a method or an accessor of its subject collects.
+ * A resource collecting beside `[]` the members of every object but its own subject: a relation, a local, a parameter,
+ * a value object it holds or builds, and what a method or an accessor of its subject collects.
  *
  * @mixin CollectingPost
  */

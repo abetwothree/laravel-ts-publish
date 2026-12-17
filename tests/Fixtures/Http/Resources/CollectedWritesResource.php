@@ -10,8 +10,8 @@ use Illuminate\Support\Collection;
 use Workbench\App\Models\Post;
 
 /**
- * A resource collecting beside `[]` a local array_walk() writes in place, and what a helper's `new Collection()` is
- * passed, each with and without a `when()` value, which reaches the client as `{}`.
+ * A resource collecting beside `[]` a local array_walk() or array_push() writes in place, and what a helper's
+ * `new Collection()` is passed, each with and without a `when()` value, which reaches the client as `{}`.
  *
  * @mixin Post
  */
@@ -35,11 +35,17 @@ final class CollectedWritesResource extends JsonResource
         array_walk($counted, function (int &$value): void {
             $value++;
         });
+        $pushed = ['names' => ['ok']];
+        array_push($pushed['names'], 'y');
+        $pushedWhen = ['names' => ['ok']];
+        array_push($pushedWhen['names'], $this->when($this->title === 'x', 'y'));
 
         return [
             'walked' => collect($this->id > 1 ? $walked : []),
             'walked_when' => collect($this->id > 1 ? $walkedWhen : []),
             'counted' => collect($this->id > 1 ? $counted : []),
+            'pushed' => collect($this->id > 1 ? $pushed : []),
+            'pushed_when' => collect($this->id > 1 ? $pushedWhen : []),
             'constructed' => $this->constructed(['a' => 'ok']),
             'constructed_when' => $this->constructed(['a' => $this->when($this->title === 'x', 'y')]),
         ];

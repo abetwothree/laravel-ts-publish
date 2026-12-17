@@ -1398,15 +1398,16 @@ literal the key publishes `unknown`. Keep conditional values out of a literal yo
 
 The filter never enters a `Collection`, so a missing value in `collect($x ?? [])` or `collect($c ? $x : [])` reaches
 the client as `{}`. Only locals, literals, parameters, PHP's own functions and the resource's own members, `$this->x`
-and `$this->resource->x`, are read there. These publish `unknown`:
+and `$this->resource->x`, or an event's in its payload, are read there. These publish `unknown`:
 
 - a member of any other object, such as `$this->author->options` or `$post->options`, unless it is a method with a
   native scalar return; one a model's method or accessor, or a class's helper, collects is another object's too;
-- a method called on `$this` or statically, and one of the subject's that a subclass may override, that has no body, or
-  that returns a local or a `when*()` value; its `@return` alone does not count;
+- a method called on `$this` or statically, and one of the subject's that a subclass may override, that has no body,
+  that returns a local or a `when*()` value, or whose class is an `Arrayable` other than a model; its `@return` alone
+  does not count;
 - a property with no type or `@var`, one that is not public, or one the resource itself declares;
 - an object other than a model or a collection, and a function other than PHP's own and `collect()`;
-- a local more than 8 locals away from its value.
+- a value read through a chain of more than 8 locals.
 
 ### A `collect()` beside `[]` trusts the resource's own subject to hold no missing value
 

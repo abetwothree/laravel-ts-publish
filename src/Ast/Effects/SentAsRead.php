@@ -458,9 +458,9 @@ final readonly class SentAsRead
     }
 
     /**
-     * Whether a method call's result, off a receiver other than `$this`, sends what its read types: each class returns
-     * a scalar natively, or the call is the resource's own (isOwn()) on a class holding no placeholder, which runs a
-     * Model method over parts that send so, or a body every return of which sends so (bodySends()).
+     * Whether a method call's result sends what its read types: each class of its receiver, which a bare `$this` does
+     * not name, returns a scalar natively, or the call is the resource's own (isOwn()) on a class holding no
+     * placeholder, which runs a Model method over parts that send so, or a body whose every return does (bodySends()).
      *
      * @param  array<string, true>  $followed
      */
@@ -470,13 +470,10 @@ final readonly class SentAsRead
         bool $atCall,
         array $followed,
     ): bool {
-        $onThis = $call->var instanceof Variable && $call->var->name === 'this';
         $method = $call->name instanceof Identifier ? $call->name->toString() : null;
-        $classes = $onThis || $method === null
-            ? null
-            : resolve(ReceiverClassResolver::class)->resolve($call->var, $scope)?->classes;
+        $classes = resolve(ReceiverClassResolver::class)->resolve($call->var, $scope)?->classes;
 
-        if ($classes === null) {
+        if ($method === null || $classes === null) {
             return false;
         }
 
