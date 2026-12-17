@@ -19,7 +19,7 @@ folder by role, and a new class joins the folder whose role it shares:
 | `Concerns/`, `Contracts/` | Shared traits, grouped by what they read (`Narrowing/`, `Collections/`, `Callbacks/`, `Models/`, `Resources/`, `Bodies/`), and the handler and engine interfaces |
 | `Dispatch/` | The dispatcher and its ordered handler profiles |
 | `Docblocks/` | Docblock tags read by family (`@return`, `@var`, `@param`, `@property`, `@extends`, `@mixin`, `@use`, `@template`) in PHPStan's order, and the forms an inline `@var` may bind |
-| `Effects/` | What code between two reads may change: an `instanceof` proof's chain ([`ThisPathWrites`]) and a discriminant's read ([`InterveningWrites`]), which share the code `Trust/` knows only reads. For a discriminant: what a callable value may run ([`ClosureReach`], [`ValueUse`]), the method a callable names ([`CallableTargets`]), the `$this` method and hook bodies read, three levels deep and once a run ([`BodyReads`]), and property hooks and model set mutators ([`PropertyHooks`]). Beside it: whether a `collect()` beside `[]` sends what its items read as, Laravel's filter skipping a Collection, judged for a helper's parameter where its call is written, through the bodies of the methods it calls that no subclass overrides, a model's aside ([`SentAsRead`]), and reading an object's member only in a body sent by no resource that lets a `when*()`, `merge*()` or `MissingValue` value, or an instance of itself, out of the arrays the filter enters and its own callers: its own body, or one it calls, read under a leaky `Reading` ([`PlaceholderEscapes`]), and off no other resource that lets one escape |
+| `Effects/` | What code between two reads may change: an `instanceof` proof's chain ([`ThisPathWrites`]) and a discriminant's read ([`InterveningWrites`]), which share the code `Trust/` knows only reads. For a discriminant: what a callable value may run ([`ClosureReach`], [`ValueUse`]), the method a callable names ([`CallableTargets`]), the `$this` method and hook bodies read, three levels deep and once a run ([`BodyReads`]), and property hooks and model set mutators ([`PropertyHooks`]). Beside it: whether a `collect()` beside `[]` sends what its items read as, since Laravel's filter skips a Collection: it follows locals, literals, parameters, PHP function results and the resource's own members, one level off `$this` or `$this->resource`, and judges a helper's parameter where its call is written ([`SentAsRead`]) |
 | `Effects/Trust/` | What the write checks trust to only read: the framework calls they know ([`ReadOnlyCalls`]), and a resource helper or Eloquent reader walked as the runtime class dispatches it ([`FrameworkDispatch`]), by its family's rules ([`FrameworkFamily`], [`LiteralGetter`]): [Variants § The dispatch walk](variants.md#the-dispatch-walk) |
 | `Enums/` | An enum's names and case values, and how an `EnumResource` wrap is read, spelled and imported |
 | `Handlers/` | One handler per expression family, grouped as `Values/`, `Operators/`, `Calls/`, `Members/`, `Collections/`, `Resources/`, `Inertia/` |
@@ -144,13 +144,9 @@ a share middleware build this profile, and each ordering above, the method-call 
 The [`Reading`] a body is read under, not the class that declares it, picks this profile: `Encoded` (as
 `json_encode()` sends it, the default), `EncodedUnfiltered` (the same with no `filter()` over it), `EncodedFiltered`
 (the same once a `JsonResource::filter()` ran), `Inertia`, or `InertiaFiltered` (Inertia's, once that filter ran).
-Each has a leaky twin (`Reading::leaky()`, `base()`) for a body a resource letting a placeholder escape into an object
-sends, which reads its values as its base does under memo keys of its own, so `SentAsRead` trusts no object's member
-there. `AnalysisMemo::readSent()` reads a call's body, and `readValueSent()` an accessor's, under the twin only where
-the answer trusted a member (`trustMember()`, counted through stored answers) and `Reading::leaksFrom()` rules the
-sending resource leaky, so only then does `PlaceholderEscapes` scan it. `analyzeMethod()`, `analyzeMethodValue()` and
-`ResourceAstAnalyzer` take it, and `ExpressionEngine::reading()` reports it; `Reading::encodes()` groups the encoded
-ones. Either Inertia reading runs this profile, so `ResourceAstAnalyzer` refuses an injected profile beside one.
+`analyzeMethod()`, `analyzeMethodValue()` and `ResourceAstAnalyzer` take it, and `ExpressionEngine::reading()` reports
+it; `Reading::encodes()` groups the three encoded ones. Either Inertia reading runs this profile, so
+`ResourceAstAnalyzer` refuses an injected profile beside one.
 
 - **Who sets it**: `InertiaPageAnalyzer`, on a page's analyzer and on the collaborator method a page's props come
   from, and `InertiaSharedDataAnalyzer`, on the middleware's `share()`, each `Reading::Inertia`.
@@ -160,20 +156,19 @@ ones. Either Inertia reading runs this profile, so `ResourceAstAnalyzer` refuses
 - **Who reads `Encoded`**: a read of what a class publishes for itself (`ResourceResponseBody`, `EmptyReceiverGuess`),
   a property's written value and a macro's body, each memoized under a key with no reading suffix, and an accessor
   body, read `EncodedFiltered` where `filter()` reaches its reader's value. `ResourceAstAnalyzer` marks its body, and
-  each value it types, in `AnalysisMemo`, whose `valueReading()` gives an accessor's body that reach, and its reader's
-  mark, and lets `ModelAttributeResolver` key an accessor by both: a model array a resource sends whole, spread or
-  merged reaches `filter()` too.
+  each value it types, in `AnalysisMemo`, whose `filterReachesValue()` lets `ModelAttributeResolver` key an accessor by
+  that reach: a model array a resource sends whole, spread or merged reaches `filter()` too.
   The keys a resource's response adds beside its body (below) reach Inertia already JSON and unfiltered, so they read
   `EncodedUnfiltered`, which `entering()` turns into `Encoded` where it enters a `JsonResource`'s `toArray()` whole.
 - **The filtered readings**: `Reading::entering()` turns `Inertia` into `InertiaFiltered` where a read enters a
   `JsonResource`'s `toArray()` whole, which `resolve()` filters, and it holds below. `Reading::calledFrom()` hands a
   call's body `EncodedFiltered` where an encoded caller's filter reaches the call, since a helper on another class
   cannot tell that from its own subject; over a `JsonResource` that reading is `Encoded` (`Reading::over()`), so the
-  two share memo entries. A leaky body's calls keep its mark. `Reading::filterReaches()` says whether `filter()`
-  reaches a value, which `ReadsNullablePayloads` asks before a resource around a nullable payload takes that null:
-  under either filtered reading in any body, under `Encoded` only in a `JsonResource` subject's own, and never inside
-  a `map()` kept as a `Collection`, where a call's body reads unfiltered. An `EnumResource` wrap it does not reach, a
-  page's, an event's or a kept map's, sends a null payload as `[]`, its `never[]` arm (`EnumWrapPayload::value()`);
+  two share memo entries. `Reading::filterReaches()` says whether `filter()` reaches a value, which
+  `ReadsNullablePayloads` asks before a resource around a nullable payload takes that null: under either filtered
+  reading in any body, under `Encoded` only in a `JsonResource` subject's own, and never inside a `map()` kept as a
+  `Collection`, where a call's body reads unfiltered. An `EnumResource` wrap it does not reach, a page's, an event's
+  or a kept map's, sends a null payload as `[]`, its `never[]` arm (`EnumWrapPayload::value()`);
   `ValueResult::filledArms()` and `isListShaped()` read past that arm where a payload's shape is read.
   `TernaryHandler`'s `?:` rule applies only under `Inertia`.
 - **A `->resolve()`d resource**: `StaticCallHandler` publishes R, or R's list, with each key Inertia reads otherwise
@@ -264,7 +259,7 @@ model-less scope, and pins only the prop handler before `ToResourceHandler`.
 ## AnalysisScope
 
 [`AnalysisScope`] is one mutable object shared by a whole analysis, not a value copied down the walk. Its field
-docblocks say what each binding table holds. These eight facts span other classes:
+docblocks say what each binding table holds. These nine facts span other classes:
 
 - **Three classes stand for the body under analysis**: `subjectReflection` is the subject; `runtime` holds the runtime
   class, the one `$this` and `static` are and whose model `$this` reads; `declaringClass` is the declaring class, the
@@ -314,6 +309,10 @@ docblocks say what each binding table holds. These eight facts span other classe
   [Receiver types § The body fallback][body-fallback].
 - **`varDeclaredBindings` holds a parameter's declared classes**: the floor every narrowing refines, so
   `ReceiverClassResolver` reads it after `varModelBindings`, and a guard narrows it, as `GuardWritePostResource` pins.
+- **`trustsThis` marks a body no resource runs**, where `SentAsRead` trusts a member of `$this` beside `[]`:
+  `ResourceAstAnalyzer` sets it for what a class publishes for itself, such as an event's payload, and `SentAsRead` for
+  a method of a resource's subject. A body read for a call is not marked, since a resource may be its caller, and its
+  `analysis:` key says so (`@call`).
 
 ### Known or assumed runtime class
 
@@ -493,8 +492,8 @@ Only a caller that calls every callable it reads, as Inertia does (`ExpressionEn
 value read binds nothing for a first-class callable either; a spread binds it to the `Closure` it creates, which Laravel
 sends as `{}`. A method a parameter of which reaches a `collect()` in its body (`SentAsRead::collectedParameters()`)
 has its body read per call too, where no declared return answers (`MethodReturnTypeResolver::passedToBody()`): each
-such parameter carries the verdict on whether its argument sends what its read types, or is an object read where no
-placeholder escapes (`CallSite::passedTo()`), and the memo keys on it.
+such parameter carries the verdict on whether its argument sends what its read types, or is the resource's own member
+holding an object no placeholder fills (`CallSite::passedTo()`), and the memo keys on it.
 
 ### Narrowing
 
@@ -846,8 +845,7 @@ that only assumes its runtime class adds `@assumed` to them and to `macro:`, so 
 shares one that knows the class. `RuntimeClass::memoKey()` spells both suffixes for all three keys. The `method-body:`
 cycle guard stays per method, so a recursion that passes a new value each time stops at its first repeat.
 A body read for Inertia adds `Reading::memoKey()`'s `@inertia` to its `analysis:` and `method-return:` keys, and
-`@filtered` after it under a resource's filter; a response's extras read adds `@unfiltered`, and a body a leaky
-resource sends `@leaky` last. So a helper read for a page
+`@filtered` after it under a resource's filter; a response's extras read adds `@unfiltered`. So a helper read for a page
 never shares the answer a read for anything else gets ([Inertia profile](#inertia-profile)).
 
 A stored answer keeps the dependency paths, the dropped-arm count, the `UnreadSpreads` count, the ids of the gaps it
@@ -1315,7 +1313,6 @@ These pages cover the engine's neighbors:
 [`ParameterBinder`]: ../../src/Ast/Calls/ParameterBinder.php
 [`PaginatorSteps`]: ../../src/Ast/Receivers/PaginatorSteps.php
 [`ParentCallChain`]: ../../src/Ast/Parsing/ParentCallChain.php
-[`PlaceholderEscapes`]: ../../src/Ast/Effects/PlaceholderEscapes.php
 [`PropertyHooks`]: ../../src/Ast/Effects/PropertyHooks.php
 [`PropertyWriteSites`]: ../../src/Ast/Members/PropertyWriteSites.php
 [`ReadOnlyCalls`]: ../../src/Ast/Effects/Trust/ReadOnlyCalls.php

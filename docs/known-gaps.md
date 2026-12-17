@@ -1394,40 +1394,26 @@ for the second literal, `{ a?: number } | never[]`. The filter never enters a `C
 `MissingValue` in place, which `json_encode()` writes as `{}`: Laravel sends `{"a":{}}`. With `[]` for the second
 literal the key publishes `unknown`. Keep conditional values out of a literal you collect.
 
-### A `collect()` beside `[]` publishes `unknown` for items it cannot trace to what builds them
+### A `collect()` beside `[]` publishes `unknown` for a member of any object but the resource's own subject
 
-The filter never enters a `Collection`, so `collect($c ? $value : [])` keeps a typed arm only where every value it
-collects is traced to its source. Its value publishes `unknown` where that source is:
+The filter never enters a `Collection`, so a missing value in `collect($x ?? [])` or `collect($c ? $x : [])` reaches
+the client as `{}`. Only locals, literals, parameters, PHP's own functions and the resource's own members, `$this->x`
+and `$this->resource->x`, are read there. These publish `unknown`:
 
-- a method whose body is not read: an interface or abstract method, or one a subclass may override, neither final nor
-  private, off a receiver other than a model or a `new` of its class; its `@return` alone does not count;
-- a method called on `$this` or statically, whatever its body holds;
-- a method returning a local, though its body is read;
-- a member of any object, in a resource whose code, its parents' or its traits' puts a `when*()`, `merge*()` or
-  `MissingValue` value, or an instance of itself, anywhere but an array the filter enters, such as a call, a `new`,
-  `collect()`, a property, a closure or a key two levels deep, or calls its own method by a name read at runtime; in a
-  method or accessor such a resource calls, on a value object, a model or another resource; or read through another
-  resource that does;
-- a function other than PHP's own and `collect()`, such as `data_get()` or a `cache()` read under an inline `@var`;
-- an object other than a model or a collection;
-- a property with no type or `@var`, or one declared by a class making `when*()` values.
+- a member of any other object, such as `$this->author->options` or `$post->options`, unless it is a method with a
+  native scalar return; one a model's method or accessor, or a class's helper, collects is another object's too;
+- a method called on `$this` or statically, and one of the subject's that a subclass may override, that has no body, or
+  that returns a local or a `when*()` value; its `@return` alone does not count;
+- a property with no type or `@var`, one that is not public, or one the resource itself declares;
+- an object other than a model or a collection, and a function other than PHP's own and `collect()`;
+- a local more than 8 locals away from its value.
 
-### A `collect()` beside `[]` trusts a declared property and a model's methods to hold no `MissingValue`
+### A `collect()` beside `[]` trusts the resource's own subject to hold no missing value
 
-`collect($c ? $holder->pair : [])` publishes the type a plain class declares for `$pair`, and over a model, the type its
-accessor or method builds, which a subclass model may override. A `MissingValue` either holds reaches the client as
-`{}`, since the filter never enters a `Collection`: one a class constructs into an `@var array<string, int>` property,
-one a subclass making `when*()` values writes there, or one a model's accessor, method or override returns. Only the
-resource's own code is scanned for such a value, so these are trusted the same way:
-
-- one another class, such as a service or a value object, builds into an object the resource reads;
-- one another resource writes into a model this one reads, such as a subject a resource sent earlier in the same
-  response changed;
-- one a macro's body makes;
-- one made through `$this` held in a property;
-- one made by an instance of the resource the container builds, such as `app(static::class)`.
-
-Keep missing values out of what a declaration types closed.
+`$this->resource->options = ['a' => $this->when($c, 1)]` followed by `collect($this->options ?? [])` publishes the type
+`options` declares, though a false `$c` sends `{"a":[]}`. The same holds for a `when*()` value put into a `Collection`
+the subject holds, one another resource put there first, and one the subject's own class or accessor makes. Keep missing
+values out of the subject.
 
 ### An untyped property's default ignores writes the scan cannot see
 
