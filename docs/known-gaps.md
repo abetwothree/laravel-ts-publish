@@ -1398,20 +1398,20 @@ literal the key publishes `unknown`. Keep conditional values out of a literal yo
 
 The filter never enters a `Collection`, so a missing value in `collect($x ?? [])` or `collect($c ? $x : [])` reaches
 the client as `{}`. Only locals, literals, parameters, PHP's own functions and the resource's own members, `$this->x`
-and `$this->resource->x`, or an event's in its payload, are read there, along with what is always a scalar: a string, a
-scalar cast, an operator's result, and a native scalar return of any function, or of a method called on any object but
-`$this`. These publish `unknown`:
+and `$this->resource->x`, or an event's in its payload, are read there, along with constants and what is always a
+scalar: a string, a scalar cast, a comparison or arithmetic, and a native scalar return of any function, or of a method
+called on any object but `$this`. `??`, `?:` and an array's `+` are read as their operands are. These publish `unknown`:
 
 - a member of any other object, such as `$this->author->options`, `$post->options` or `$this->status->value`; one a
   model's method or accessor, or a class's helper, collects is another object's too;
 - a method called on `$this` or statically, whatever it returns;
-- a method of the subject with no body, one that yields, and one returning a local, a `when*()` value or a call to
-  another of its own methods; also, unless the subject is a model, one a subclass may override and any of an
-  `Arrayable`; its `@return` alone does not count;
+- a method of the subject with no body, one that yields, and one returning a local other than a parameter, a `when*()`
+  value or a call to another of its own methods; also, unless the subject is a model, one a subclass may override and
+  any of an `Arrayable`; its `@return` alone does not count;
 - a property with no type or `@var`, one that is not public, and one the resource itself declares, even for a model;
 - a property holding a date, an enum or another object that is no model or collection, and an object made with `new`,
   even a model or a `Collection`;
-- a parameter holding a model or a collection, unless its `@param` alone says so;
+- a parameter whose native type is a model or a collection; one typed by its `@param` alone is read;
 - a literal with a spread, a numeric key, a key computed or read from a constant, or keys on some items only;
 - a closure, also one passed to a function, and a function other than PHP's own and `collect()`;
 - a local built key by key, and a value read through a chain of more than 8 locals.
