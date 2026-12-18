@@ -74,37 +74,6 @@ class InertiaRenderLocator
     }
 
     /**
-     * Every Inertia render call among statements, a nested function's included, in source order.
-     *
-     * @param  array<Node>  $stmts
-     * @return list<StaticCall|FuncCall|MethodCall>
-     */
-    public function renderNodes(array $stmts): array
-    {
-        $nodes = (new NodeFinder)->find(
-            $stmts,
-            fn (Node $node): bool => $this->matcher->isStaticCallTo($node, 'Inertia', 'render')
-                || $this->isInertiaHelperCall($node)
-                || $this->isInertiaHelperRenderCall($node),
-        );
-
-        return array_values(array_filter(
-            $nodes,
-            static fn (Node $node): bool => $node instanceof StaticCall || $node instanceof FuncCall || $node instanceof MethodCall,
-        ));
-    }
-
-    /**
-     * The props argument a render call passes, whichever form it takes; null where it passes none.
-     */
-    public function propsOf(StaticCall|FuncCall|MethodCall $render): ?Expr
-    {
-        $args = $this->renderArguments($render);
-
-        return ($args->named('props') ?? $args->at(1))?->value;
-    }
-
-    /**
      * Resolve the component string from Inertia::render('Component', ...).
      */
     public function componentName(StaticCall $render): ?string
@@ -180,5 +149,36 @@ class InertiaRenderLocator
             && $node->var instanceof FuncCall
             && $node->var->name instanceof Name
             && $node->var->name->toString() === 'inertia';
+    }
+
+    /**
+     * Every Inertia render call among statements, a nested function's included, in source order.
+     *
+     * @param  array<Node>  $stmts
+     * @return list<StaticCall|FuncCall|MethodCall>
+     */
+    private function renderNodes(array $stmts): array
+    {
+        $nodes = (new NodeFinder)->find(
+            $stmts,
+            fn (Node $node): bool => $this->matcher->isStaticCallTo($node, 'Inertia', 'render')
+                || $this->isInertiaHelperCall($node)
+                || $this->isInertiaHelperRenderCall($node),
+        );
+
+        return array_values(array_filter(
+            $nodes,
+            static fn (Node $node): bool => $node instanceof StaticCall || $node instanceof FuncCall || $node instanceof MethodCall,
+        ));
+    }
+
+    /**
+     * The props argument a render call passes, whichever form it takes; null where it passes none.
+     */
+    private function propsOf(StaticCall|FuncCall|MethodCall $render): ?Expr
+    {
+        $args = $this->renderArguments($render);
+
+        return ($args->named('props') ?? $args->at(1))?->value;
     }
 }
