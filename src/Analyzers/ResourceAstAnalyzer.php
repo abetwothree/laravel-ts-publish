@@ -850,7 +850,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
         $members = ReturnMembers::of($method);
         $stmts = $targetMethod->stmts;
 
-        // The arguments' gaps flow into the helper's keys, so one extent holds both reads, and one unit (D2).
+        // The arguments' gaps flow into the helper's keys, so one extent holds both reads, and one unit.
         $read = function () use ($call, $method, $methodName, $members, $stmts, $topLevel): ResourceAnalysis {
             // Read in the caller's tables, before they are set aside; a value bound here may reach a key it types.
             $passed = $call instanceof CallLike ? $this->scope->readingLevel(

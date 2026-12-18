@@ -102,7 +102,7 @@ final readonly class CallSite
 
     /**
      * Retire the ids the passed values carry as bound, as ParameterBinder::bindPassed() does where it binds them, for a
-     * memo hit that binds none (NM4): the reused reading holds no re-mint of these arguments.
+     * memo hit that binds none: the reused reading holds no re-mint of these arguments.
      *
      * @param  array<string, PassedBinding>  $passed
      */

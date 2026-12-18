@@ -14,6 +14,9 @@ use PhpParser\Node;
  * What the statement walker knows of one walk under way: the statements it reads, where it stands in them, and what it
  * works out of their writes once.
  *
+ * @phpstan-type RereadListener = Closure(Node\Stmt, ArrayWalk<covariant MethodAnalysis>,
+ *     ArrayWalk<covariant MethodAnalysis>): void
+ *
  * @internal
  */
 final class WalkFrame
@@ -40,7 +43,7 @@ final class WalkFrame
      * What hears of each statement of a loop's body as it is read again, beside the walk before it and past it; null
      * on a first reading.
      *
-     * @var (Closure(Node\Stmt, ArrayWalk<covariant MethodAnalysis>, ArrayWalk<covariant MethodAnalysis>): void)|null
+     * @var RereadListener|null
      */
     public ?Closure $again = null;
 

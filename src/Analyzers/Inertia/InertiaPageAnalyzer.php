@@ -169,7 +169,8 @@ class InertiaPageAnalyzer
 
         $this->markTableReads($context);
 
-        // One unit from the props reads past J3 and the rewrites after it, any of which may drop a claim a branch made.
+        // One unit from the props reads past the render join and the rewrites after it, any of which may drop a claim
+        // a branch made.
         $read = function () use ($context, $controllerClass, $methodName): array {
             $scope = resolve(AstEngine::class)->bindingsFor($context);
             $analyzer = $this->analyzerFor($context, $scope);
@@ -470,7 +471,7 @@ class InertiaPageAnalyzer
             $analysis->absorbRedundantArms();
             resolve(CastChannels::class)->fit($analysis, $this->castsInForce($analysis, $casts, $paths));
 
-            // Read once nothing rewrites the rows, so a claim J3 or a rewrite dropped makes the page unit fall back.
+            // Read once the rows are final, so a claim the render join or a rewrite dropped fails the page unit.
             if (SealLedger::anyMinted()) {
                 array_push($seals, ...KeyMarks::seals($analysis));
             }

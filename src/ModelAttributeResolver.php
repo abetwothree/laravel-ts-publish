@@ -220,7 +220,7 @@ class ModelAttributeResolver
      */
     public function inspect(string $modelFqcn): ModelInfo
     {
-        // G2: a hit raises no warning again, so one a read unit's fallback rolls back must stand (durable()).
+        // A hit raises no warning again, so one a read unit's fallback rolls back must stand (durable()).
         return $this->inspections[$modelFqcn] ??= AnalysisWarnings::durable(
             static fn (): ModelInfo => resolve(ModelInspector::class)->inspect($modelFqcn),
         );

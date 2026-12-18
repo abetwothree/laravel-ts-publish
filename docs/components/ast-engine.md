@@ -734,9 +734,10 @@ text that names every key it may hold (`KeyMarks::closedByText()`) is complete w
 - **Who stamps.** The returned-variable walk stamps its analysis, and the value an inline read of it gives, complete
   only where `ArrayWalk::readsEveryKey()` holds and no left-out value warned while it ran. `AstEngine::analyzeMethod()`
   copies the mark onto its clone.
-- **Who may trust it.** The walk, for a parameter's start, a whole write, a `+=` operand and a `??=` fill, which a
-  complete mark lets write its default. A local's binding or spelled write is what was assigned, so a read a write no
-  scan records may reach takes no claim (`VariableWrites::unreadWriteReaches()`).
+- **Who may trust it.** The walk, for a parameter's start, a whole write, a key's write (`ArrayWalk::writeName()`), a
+  `+=` operand and a `??=` fill (`ArrayWalk::coalesce()`), which a complete mark lets write its default. A local's
+  binding or spelled write is what was assigned, so a read a write no scan records may reach takes no claim
+  (`VariableWrites::unreadWriteReaches()`).
 - **Where it may not go.** `AnalysisScope::bindValue()` is the one writer of `varValueBindings` and strips the mark. A
   passed argument's mark stays as a template in `$sealTemplates`. A value read (`boundValue()`) takes it back only
   while it holds and the body writes the name in no form (`$writtenTemplates`, noted once as the body is seeded); where
@@ -747,14 +748,14 @@ text that names every key it may hold (`KeyMarks::closedByText()`) is complete w
 
 ### Seal units
 
-A complete mark carries seals: run-unique ids for a claim `develop` never made. [`SealLedger`] tracks them inside a
+A complete mark carries seals: run-unique ids for a claim no unsealed read makes. [`SealLedger`] tracks them inside a
 publish root (`SealLedger::publishing()`, opened by the resource and route transformers). A unit (`SealLedger::unit()`:
 a method, value or closure read, a resource subject, spread or merge, an Inertia page from its props reads through the
 render join and the rewrites after it) passes only where its result carries every id its reads registered. Otherwise it
 settles its drops as `DroppedUnionArms::unitRead()` does, retires its ids, rolls `AnalysisWarnings` back to its mark (a
 `durable()` entry, which a cache outside the memo will not replay, stays), evicts the memo answers it stored
 (`AnalysisMemo::evictSince()`), and returns its read with sealing off. A unit holds only a gap's warnings and raises the
-rest where develop does, so a unit that passes prints develop's warnings in develop's order. While sealing, the memo
+rest where the unsealed read does, so a unit that passes prints its warnings in the same order. While sealing, the memo
 keeps a sealed answer in a second slot, so a sealed read never replays an unsealed one. A walk's start re-mints a passed
 template's seals, and `ParameterBinder` retires the argument's. A `??=` fill mints; a merge closure's body reads its
 captures as a closure does, incomplete.

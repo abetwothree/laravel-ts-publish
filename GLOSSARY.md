@@ -213,7 +213,7 @@ The typed string keys an array shape may hold beside the keys it names, as a typ
 _Avoid_: rest keys, extra keys
 
 **Opaque part**:
-Keys an array shape may hold that no name inference reads names, beside the site that brings them, such as an unread spread or a key write it cannot name. A shape with one, extras or a signature is not sealed.
+Keys an array shape may hold that no name inference reads names, beside the site that brings them, such as an unread spread or a key write it cannot name. A shape with one, extras or a signature is not sealed, which has nothing to do with a seal.
 _Avoid_: unread keys, unknown part
 
 **Presence**:
@@ -223,6 +223,31 @@ _Avoid_: optionality, required flag
 **Re-index**:
 What an API resource does to an array whose keys all pass `is_numeric()`: Laravel sends its values as a JSON list.
 _Avoid_: reindex, renumber (renumbering is what `array_merge()` does to int keys)
+
+**Walk provenance**:
+What a walk of a variable's writes knows of where the variable's keys came from: the doubts its unread writes leave, and the seals it holds.
+_Avoid_: history, write log
+
+**Doubt**:
+What one write the walk did not read may have done to a variable's keys: added some, removed some (Removes), retyped some, or replaced the whole value. A walk provenance with no doubt is complete.
+
+**Removes**:
+A doubt whose write can only take keys away, as `array_filter()` or `Arr::only()` does, so each key it leaves keeps the type it had.
+
+**Key mark**:
+Whether every key a value or an analysis may hold was read, held only while that value or analysis is unchanged. A complete mark may carry seals: [AST engine § Key marks](docs/components/ast-engine.md#key-marks).
+_Avoid_: completeness flag
+
+**Seal**:
+A run-unique id for a claim that rests on a complete key mark, which the unsealed read, one that mints no seal, never makes. Unrelated to a sealed array shape, which is one with no opaque part.
+_Avoid_: claim id, token
+
+**Seal unit**:
+A read, such as a method, closure, spread, merge or Inertia page, that publishes its claims only where every seal it registered reaches its result, and otherwise reads again unsealed: [AST engine § Seal units](docs/components/ast-engine.md#seal-units).
+_Avoid_: transaction, sealed read
+
+**Seal ledger**:
+The run's record of seals: each one minted, each one an open seal unit must still deliver, and each one retired.
 
 **Unknown regression**:
 A property that published a real type and now publishes `unknown`.

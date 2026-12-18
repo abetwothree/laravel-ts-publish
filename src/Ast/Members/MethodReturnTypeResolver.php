@@ -79,7 +79,7 @@ final class MethodReturnTypeResolver
             return null;
         }
 
-        // The call's arguments and the body read are one unit (D2), which owns the body's analyzeMethod() read (I2).
+        // The call's arguments and the body read are one unit, which owns the body's analyzeMethod() read.
         $read = function () use ($class, $methodName, $site, $backing, $runtime): ?array {
             // Read before the memo opens the callee's frame, so what the arguments record belongs to the caller's.
             $passed = $site === null ? [] : $this->passedToBody($class, $methodName, $site);
@@ -99,7 +99,7 @@ final class MethodReturnTypeResolver
                 },
             );
 
-            // NM4: a reused answer binds no argument, so the arguments' ids go as bindPassed() would retire them.
+            // A reused answer binds no argument, so the arguments' ids go as bindPassed() would retire them.
             if (! $computed) {
                 CallSite::retirePassed($passed);
             }
@@ -180,7 +180,7 @@ final class MethodReturnTypeResolver
         $sealMark = SealLedger::mark();
         $value = $this->bodyValue($class, $methodName, $passed, $backing, $runtime, $reading, $literals);
 
-        // §4.1: where the declaration replaces the body's value whole, no claim of that value stands.
+        // Where the declaration replaces the body's value whole, no claim of that value stands.
         if ($value === null || $this->spellsVagueListAsRecord($value, $reflected)) {
             SealLedger::retireSince($sealMark);
 

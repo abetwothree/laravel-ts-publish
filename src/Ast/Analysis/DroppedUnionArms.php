@@ -785,9 +785,9 @@ final class DroppedUnionArms
     }
 
     /**
-     * Run a seal unit's read as provisional() runs one, but with each warning that is not a gap's raised where develop
-     * raises it, so a unit that stands keeps develop's order; where $kept says the read does not stand, each such
-     * warning goes with it, held below the unit or logged (AnalysisWarnings::rollBackTo() drops what it printed).
+     * Run a seal unit's read as provisional() runs one, but with each warning that is not a gap's raised where the
+     * unsealed read raises it, so a unit that stands keeps that order; where $kept says the read does not stand, each
+     * such warning goes with it, held below the unit or logged (AnalysisWarnings::rollBackTo() drops what it printed).
      *
      * @template TRead
      *
@@ -1315,7 +1315,7 @@ final class DroppedUnionArms
 
     /**
      * The frame of $held a warning waits in: the innermost, past each a seal unit opened unless the warning is a gap's,
-     * as a unit raises the rest where develop does; null where none is under way.
+     * as a unit raises the rest where the unsealed read does; null where none is under way.
      */
     private static function holder(bool $gap): ?int
     {
