@@ -235,18 +235,19 @@ describe('a doubt', function () {
 });
 
 describe('the record', function () {
-    it('is complete until a doubt is recorded, and lacks nothing unread on a key only a removal may touch', function () {
+    it('is complete until a doubt is recorded, and doubts a key only by the effects that may touch it', function () {
         $record = new WalkProvenance;
         $removes = $record->doubted(new WalkDoubt(new Variable('m'), DoubtEffect::Removes));
         $adds = $record->doubted(new WalkDoubt(new Variable('m'), DoubtEffect::Adds, spares: ['a']));
 
         expect($record->complete())->toBeTrue()
-            ->and($record->lacksUnread('k'))->toBeTrue()
+            ->and($record->doubts('k', ...DoubtEffect::cases()))->toBeFalse()
             ->and($removes->complete())->toBeFalse()
-            ->and($removes->lacksUnread('k'))->toBeTrue()
+            ->and($removes->doubts('k', DoubtEffect::Adds, DoubtEffect::Retypes, DoubtEffect::Whole))->toBeFalse()
+            ->and($removes->doubts('k', DoubtEffect::Removes))->toBeTrue()
             ->and($removes->doubtsOn('k'))->toHaveCount(1)
-            ->and($adds->lacksUnread('k'))->toBeFalse()
-            ->and($adds->lacksUnread('a'))->toBeTrue()
+            ->and($adds->doubts('k', DoubtEffect::Adds))->toBeTrue()
+            ->and($adds->doubts('a', ...DoubtEffect::cases()))->toBeFalse()
             ->and($adds->doubtsOn('a'))->toBe([]);
     });
 
@@ -254,7 +255,7 @@ describe('the record', function () {
         $start = WalkProvenance::unknownStart(new Variable('m'));
 
         expect(doubtLabels($start))->toBe(['Whole'])
-            ->and($start->lacksUnread('k'))->toBeFalse()
+            ->and($start->doubts('k', DoubtEffect::Whole))->toBeTrue()
             ->and($start->replaced(false)->complete())->toBeTrue();
     });
 
@@ -499,7 +500,7 @@ it('starts from a doubt over everything, which a replacement or a key write narr
     expect(doubtLabels($host->records[0]))->toBe(['Whole'])
         ->and($host->records[0]->doubts[0]->sticky)->toBeFalse()
         ->and(doubtLabels($host->records[1]))->toBe(['Whole but a'])
-        ->and($host->records[1]->lacksUnread('k'))->toBeFalse();
+        ->and($host->records[1]->doubts('k', DoubtEffect::Whole))->toBeTrue();
 });
 
 it('doubts a reference or an unseen write from the start to the end', function (string $write, string $site) {
@@ -513,7 +514,7 @@ it('doubts a reference or an unseen write from the start to the end', function (
         expect(doubtLabels($host->records[0]))->toBe(['Whole', 'Whole sticky'])
             ->and(doubtLabels($last))->toBe(['Whole sticky'])
             ->and(doubtSites($last))->toBe([$site])
-            ->and($last->lacksUnread('k'))->toBeFalse();
+            ->and($last->doubts('k', DoubtEffect::Whole))->toBeTrue();
     }
 
     // In a block, a write of the whole variable also loosens the walk, with a doubt the next key write narrows.
@@ -562,7 +563,7 @@ it('doubts everything past a built-in that writes the variable or a key of it by
         foreach ([$top, $nested] as $record) {
             expect(doubtLabels($record))->toContain('Whole but j')
                 ->and(doubtSites($record))->toContain($site)
-                ->and($record->lacksUnread('k'))->toBeFalse();
+                ->and($record->doubts('k', DoubtEffect::Adds, DoubtEffect::Retypes, DoubtEffect::Whole))->toBeTrue();
         }
     }
 })->with([
@@ -654,7 +655,7 @@ it('leaves the record complete before a fill where each write lands', function (
     $host = provenanceHost('$m = [\'a\' => 1, \'n\' => 1]; '.$write.' $m[\'j\'] ??= \'z\'; return $m;');
 
     expect($host->records[2]->complete())->toBeTrue()
-        ->and($host->records[2]->lacksUnread('j'))->toBeTrue()
+        ->and($host->records[2]->doubts('j', DoubtEffect::Adds, DoubtEffect::Retypes, DoubtEffect::Whole))->toBeFalse()
         ->and(doubtLabels($host->records[3]))->toBe(['Adds but a,n', 'Retypes']);
 })->with([
     '+=' => ['$m[\'n\'] += 1;'],
@@ -668,7 +669,7 @@ it('leaves a fill no proof past a write it holds unread', function (string $writ
     $host = provenanceHost('$m = [\'a\' => 1, \'n\' => 1]; '.$write.' $m[\'j\'] ??= \'z\'; return $m;');
 
     expect(doubtLabels($host->records[2]))->toBe($doubts)
-        ->and($host->records[2]->lacksUnread('j'))->toBeFalse();
+        ->and($host->records[2]->doubts('j', DoubtEffect::Adds, DoubtEffect::Retypes, DoubtEffect::Whole))->toBeTrue();
 })->with([
     'a key it cannot name' => ['$m[$this->resource->pick] = 1;', ['Adds but a,n', 'Retypes to number']],
     'a nested key' => ['$m[\'a\'][\'b\'] = 1;', ['Adds but a,n', 'Retypes']],
@@ -681,7 +682,7 @@ it('leaves a fill no proof where the walk read past a write of its key', functio
     $fill = $host->records[count($host->records) - 3];
 
     expect($fill->complete())->toBeFalse()
-        ->and($fill->lacksUnread('k'))->toBeFalse()
+        ->and($fill->doubts('k', DoubtEffect::Adds, DoubtEffect::Retypes, DoubtEffect::Whole))->toBeTrue()
         ->and(doubtLabels($fill))->toBe($doubts);
 })->with([
     'parse_str()' => ['parse_str(\'page=2&q=x\', $m); $m[\'k\'] ??= 1; return $m;', ['Whole']],

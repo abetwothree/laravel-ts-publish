@@ -247,14 +247,6 @@ final class SealLedger
     }
 
     /**
-     * Whether a unit is open: C7b re-mints and C1 registrations need one, whatever sealing() says.
-     */
-    public static function framed(): bool
-    {
-        return self::$frames !== [];
-    }
-
-    /**
      * Whether any id is already registered in the current publish root.
      *
      * @param  SealIds  $seals

@@ -381,9 +381,12 @@ describe('sealing', function () {
     });
 
     it('runs a unit outside a publish root as its read, with no frame to register in', function () {
-        $framed = sealUnit(SealLedger::framed(...), unsealedRead: static fn (): never => throw new LogicException('re-read'));
+        $register = static fn () => sealUnit(
+            static fn () => SealLedger::register([1]),
+            unsealedRead: static fn (): never => throw new LogicException('re-read'),
+        );
 
-        expect($framed)->toBeFalse()
+        expect($register)->toThrow(LogicException::class, 'A seal was registered with no unit open.')
             ->and(SealLedger::stats()['passes'])->toBe([]);
     });
 

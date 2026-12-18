@@ -194,14 +194,6 @@ final readonly class WalkProvenance
     }
 
     /**
-     * Whether no unread write may add or replace a key.
-     */
-    public function lacksUnread(string $key): bool
-    {
-        return array_all($this->doubtsOn($key), static fn (WalkDoubt $doubt): bool => $doubt->effect === DoubtEffect::Removes);
-    }
-
-    /**
      * Whether no doubt remains.
      */
     public function complete(): bool
