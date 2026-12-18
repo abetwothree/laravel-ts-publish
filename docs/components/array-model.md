@@ -60,11 +60,10 @@ classes, the read flags, the flat type alias, variants and each channel map's or
   record is complete, or a doubt spares a key, no write the walk missed or dropped can have changed that key. A doubt
   spares a key held on every path that no doubt may have taken, or one written whole after it, from a value that cannot
   read what the doubt left, by the variable's name or through a local (`CarriedReads`); past a loop, only one each pass
-  starts from. A path
-  that leaves early (`break`, `continue`, a `return` of the variable), or skips a write that may not run, is kept as a
-  [`WalkExit`](../../src/Ast/Arrays/Build/WalkExit.php) where it leaves, and where it lands each key it holds otherwise
-  than the walk then claims gets a doubt. A loop's body is read again in turn from where the loop leaves the variable,
-  for doubts only: each write that builds on it is held to what the walk claims past the loop.
+  starts from. A path that leaves early (`break`, `continue`, a `return` of the variable), or skips a write that may not
+  run, is kept as a [`WalkExit`](../../src/Ast/Arrays/Build/WalkExit.php) where it leaves, and where it lands each key
+  it holds otherwise than the walk then claims gets a doubt. A loop's body is read again in turn from where the loop
+  leaves the variable, for doubts only: each write that builds on it is held to what the walk claims past the loop.
 - **What the walk reads.** [`VariableWrites::walkReadsEvery()`](../../src/Ast/Analysis/VariableWrites.php) is the one
   fail-closed allowlist of the writes the walk reads, over the same scan; `unreadWrites()` sorts the rest into plain,
   reference and unseen writes. A read the walk adds gates on it. A write it does not read keeps the walk's earlier

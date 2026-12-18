@@ -110,8 +110,8 @@ final class CollectionSteps
     }
 
     /**
-     * The expression whose keys bound the array a `collect($items)` chain's `all()` hands back: `$items`, where each step
-     * between them keeps some of the items under the keys they had, each as it was; null for any other chain.
+     * The expression whose keys bound the array a `collect($items)` chain's `all()` hands back: `$items`, where each
+     * step between them keeps some of the items under the keys they had, each as it was; null for any other chain.
      */
     public static function keptKeysOf(MethodCall $call): ?Expr
     {

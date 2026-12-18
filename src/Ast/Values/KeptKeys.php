@@ -4,16 +4,24 @@ declare(strict_types=1);
 
 namespace AbeTwoThree\LaravelTsPublish\Ast\Values;
 
+use AbeTwoThree\LaravelTsPublish\Ast\Calls\CallArguments;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionHandler;
+use Illuminate\Support\Arr;
 use PhpParser\Node\ArrayItem;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\Array_;
 use PhpParser\Node\Expr\ArrowFunction;
 use PhpParser\Node\Expr\Closure;
 use PhpParser\Node\Expr\ConstFetch;
+use PhpParser\Node\Expr\FuncCall;
+use PhpParser\Node\Expr\StaticCall;
+use PhpParser\Node\Identifier;
+use PhpParser\Node\Name;
 use PhpParser\Node\Param;
 use PhpParser\Node\Scalar\Int_;
 use PhpParser\Node\Scalar\String_;
+use ReflectionFunction;
+use ReflectionMethod;
 
 /**
  * The `keysWithin` fact of a call that keeps some of the keys an operand holds, each with the value it had, and adds
@@ -25,6 +33,12 @@ use PhpParser\Node\Scalar\String_;
  */
 final class KeptKeys
 {
+    /** The functions that keep some of the keys of the array they are passed, each as it was. */
+    private const array FUNCTIONS = ['array_filter', 'array_diff_key', 'array_intersect_key'];
+
+    /** The `Arr` methods that keep some of the keys of the array they are passed, each as it was. */
+    private const array ARR_METHODS = ['only', 'except'];
+
     /**
      * A call's value, saying its keys are some of those $operand holds, each as it was; as it was where none is named.
      *
@@ -49,6 +63,44 @@ final class KeptKeys
         $fact = $value['keysWithin'] ?? null;
 
         return $fact !== null && $fact['node'] === $call && $fact['of'] === $value['type'] ? $fact['operand'] : null;
+    }
+
+    /**
+     * The array whose keys bound what a function call hands back: what `array_filter()` with no by-reference callback,
+     * `array_diff_key()` or `array_intersect_key()` is passed first; null for any other call.
+     */
+    public static function ofFunction(FuncCall $call): ?Expr
+    {
+        if (! $call->name instanceof Name || ! in_array($call->name->getLast(), self::FUNCTIONS, true)) {
+            return null;
+        }
+
+        $arguments = CallArguments::for($call, new ReflectionFunction($call->name->getLast()));
+
+        return $arguments->hasUnpack() || self::writesThrough($arguments->named('callback')?->value)
+            ? null
+            : $arguments->named('array')?->value;
+    }
+
+    /**
+     * The array whose keys bound what a static call on $className hands back: what `Arr::only()`, or `Arr::except()` of
+     * keys a dot reaches into none of, is passed; null for any other call, a subclass's own method included.
+     */
+    public static function ofArr(StaticCall $call, string $className): ?Expr
+    {
+        $method = $call->name instanceof Identifier ? $call->name->toString() : null;
+
+        if ($method === null || ! in_array($method, self::ARR_METHODS, true) || ! method_exists($className, $method)
+            || new ReflectionMethod($className, $method)->getDeclaringClass()->getName() !== Arr::class) {
+            return null;
+        }
+
+        $arguments = CallArguments::for($call, new ReflectionMethod(Arr::class, $method));
+        $keys = $arguments->named('keys')?->value;
+
+        return $arguments->hasUnpack() || $keys === null || ($method === 'except' && ! self::topLevel($keys))
+            ? null
+            : $arguments->named('array')?->value;
     }
 
     /**

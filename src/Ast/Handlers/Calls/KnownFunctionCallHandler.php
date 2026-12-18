@@ -84,21 +84,17 @@ final class KnownFunctionCallHandler implements ExpressionHandler
                 return $this->dataGetRule(CallArguments::for($expr, new ReflectionFunction('data_get')), $scope, $engine);
             }
 
-            if ($name === 'array_filter') {
-                $arguments = CallArguments::for($expr, new ReflectionFunction('array_filter'));
-                $kept = KeptKeys::writesThrough($arguments->named('callback')?->value) ? null : $this->keptFrom($arguments);
-                $filtered = $this->arrayFilterRule($arguments, $scope, $engine);
+            // No later handler claims a function call, so a kept-keys call's unknown is what a decline leaves.
+            $kept = KeptKeys::ofFunction($expr);
 
-                // No later handler claims a function call, so the unknown this answers is what a decline leaves.
+            if ($name === 'array_filter') {
+                $filtered = $this->arrayFilterRule(CallArguments::for($expr, new ReflectionFunction('array_filter')), $scope, $engine);
+
                 return $kept === null ? $filtered : KeptKeys::of($filtered ?? ValueResult::unknown(), $expr, $kept);
             }
 
-            if ($name === 'array_diff_key' || $name === 'array_intersect_key') {
-                $kept = $this->keptFrom(CallArguments::for($expr, new ReflectionFunction($name)));
-
-                if ($kept !== null) {
-                    return KeptKeys::of(ValueResult::unknown(), $expr, $kept);
-                }
+            if ($kept !== null) {
+                return KeptKeys::of(ValueResult::unknown(), $expr, $kept);
             }
 
             if ($name === 'array_values') {
@@ -268,15 +264,6 @@ final class KnownFunctionCallHandler implements ExpressionHandler
         // The default stands in only for a MISSING key, never for a present-but-null value, so it
         // unions alongside the chain's own `null` arm rather than removing it.
         return DroppedUnionArms::leftOut(ValueResult::unionResults([$result, $defaultResult]), $left, $scope);
-    }
-
-    /**
-     * The array a call that keeps some of its keys is passed, as `array_filter()`, `array_diff_key()` and
-     * `array_intersect_key()` each are; null where an unpack hides it.
-     */
-    private function keptFrom(CallArguments $arguments): ?Expr
-    {
-        return $arguments->hasUnpack() ? null : $arguments->named('array')?->value;
     }
 
     /**

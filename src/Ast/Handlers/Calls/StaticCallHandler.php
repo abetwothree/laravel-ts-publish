@@ -7,7 +7,6 @@ namespace AbeTwoThree\LaravelTsPublish\Ast\Handlers\Calls;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\DeclaredArms;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\RuntimeClass;
-use AbeTwoThree\LaravelTsPublish\Ast\Calls\CallArguments;
 use AbeTwoThree\LaravelTsPublish\Ast\Calls\CallSite;
 use AbeTwoThree\LaravelTsPublish\Ast\Concerns\InspectsAstNodes;
 use AbeTwoThree\LaravelTsPublish\Ast\Concerns\ResolvesAuthHelperCalls;
@@ -36,7 +35,6 @@ use AbeTwoThree\LaravelTsPublish\Facades\TsNaming;
 use AbeTwoThree\LaravelTsPublish\Facades\TsTypeString;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Illuminate\Http\Resources\Json\ResourceCollection;
-use Illuminate\Support\Arr;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\MethodCall;
 use PhpParser\Node\Expr\New_;
@@ -285,29 +283,10 @@ final class StaticCallHandler implements ExpressionHandler
             $returned = resolve(MethodReturnTypeResolver::class)->resolve($className, $methodName, $site, runtime: $runtime)
                 ?? $result;
 
-            return KeptKeys::of($returned, $call, $this->arrKeptKeys($call, $className, $methodName));
+            return KeptKeys::of($returned, $call, KeptKeys::ofArr($call, $className));
         }
 
         return $result;
-    }
-
-    /**
-     * The array whose keys bound what `Arr::only()` hands back, or `Arr::except()` of keys a dot reaches into none of,
-     * each value as it was; null for any other call.
-     */
-    private function arrKeptKeys(StaticCall $call, string $className, string $methodName): ?Expr
-    {
-        if (! in_array($methodName, ['only', 'except'], true) || ! method_exists($className, $methodName)
-            || new ReflectionMethod($className, $methodName)->getDeclaringClass()->getName() !== Arr::class) {
-            return null;
-        }
-
-        $arguments = CallArguments::for($call, new ReflectionMethod(Arr::class, $methodName));
-        $keys = $arguments->named('keys')?->value;
-
-        return $arguments->hasUnpack() || $keys === null || ($methodName === 'except' && ! KeptKeys::topLevel($keys))
-            ? null
-            : $arguments->named('array')?->value;
     }
 
     /**

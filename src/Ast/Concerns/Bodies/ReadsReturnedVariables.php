@@ -33,6 +33,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Composition\IndexSignatureReconciler;
 use AbeTwoThree\LaravelTsPublish\Ast\Concerns\InspectsAstNodes;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionHandler;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\StatementBlocks;
+use AbeTwoThree\LaravelTsPublish\Ast\Receivers\CollectionSteps;
 use AbeTwoThree\LaravelTsPublish\Ast\Values\InlineObjectResult;
 use AbeTwoThree\LaravelTsPublish\Ast\Values\KeptKeys;
 use AbeTwoThree\LaravelTsPublish\Ast\Values\ObjectMembers;
@@ -2325,7 +2326,10 @@ trait ReadsReturnedVariables
      */
     private function keepsSomeKeys(Expr $value, string $varName, ArrayWalk $walk): bool
     {
-        if (! $this->takesVariable($value, $varName)) {
+        // The read is thrown away and its answers evicted, so only a call whose handler can say so is read again.
+        $operand = $this->keptKeysOperand($value);
+
+        if (! $operand instanceof Variable || $operand->name !== $varName) {
             return false;
         }
 
@@ -2358,19 +2362,19 @@ trait ReadsReturnedVariables
     }
 
     /**
-     * Whether a value is a call passed the variable itself, as `array_filter($m)` is, or a chain of calls rooted at one,
-     * as `collect($m)->except(['a'])->all()` is.
+     * The operand whose keys bound a call's value as the handlers that type it read the call alone (KeptKeys,
+     * CollectionSteps::keptKeysOf()); null for a value no such handler says so of.
      */
-    private function takesVariable(Expr $value, string $varName): bool
+    private function keptKeysOperand(Expr $value): ?Expr
     {
-        $root = $value;
-
-        while ($root instanceof MethodCall && ! $root->isFirstClassCallable()) {
-            $root = $root->var;
-        }
-
-        return ($root instanceof FuncCall || $root instanceof StaticCall) && ! $root->isFirstClassCallable()
-            && array_any($root->getArgs(), static fn (Arg $arg): bool => $arg->value instanceof Variable && $arg->value->name === $varName);
+        return match (true) {
+            $value instanceof FuncCall => KeptKeys::ofFunction($value),
+            $value instanceof StaticCall => $value->class instanceof Name && ! $value->class->isSpecialClassName()
+                ? KeptKeys::ofArr($value, $value->class->toString())
+                : null,
+            $value instanceof MethodCall => CollectionSteps::keptKeysOf($value),
+            default => null,
+        };
     }
 
     /**
