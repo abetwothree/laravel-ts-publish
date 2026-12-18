@@ -105,7 +105,7 @@ function mergeOrderOf(array $items): array
     $analysis = new ResourceAnalysis;
     $mark->stamp($analysis);
 
-    return [$mark->followsUnreadMerge(), $mark->mergedOpenTo(), KeyMarks::seals($analysis)];
+    return [$mark->mayBeatLaterMerge(), $mark->mergedOpenTo(), KeyMarks::seals($analysis)];
 }
 
 // A key before a merge wins over the merge's, so one no name spells may be any key a later merge names.

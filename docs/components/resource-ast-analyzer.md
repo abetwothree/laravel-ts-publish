@@ -541,7 +541,7 @@ Its rules follow Laravel's `ConditionallyLoadsAttributes` and the global `transf
   merge call settles its reads together (`settlePerReturnReads()`): they stand, with their drops
   (`DroppedUnionArms::deferred()`) and seals, only where every `return` on either side was read and every other branch
   is complete, and never past an earlier item that may send any value under a key they name
-  (`LiteralMark::followsUnreadMerge()`): a merge not read completely, a key the analysis cannot name or a spread not
+  (`LiteralMark::mayBeatLaterMerge()`): a merge not read completely, a key the analysis cannot name or a spread not
   read whole, whose keys Laravel sends over this one's; else `withoutPerReturnReads()` drops them all. Past a merge
   open only to typed stores, `widenedPastMerges()` widens every key the call sends by those types. The same values
   passed without a closure merge alike, since Laravel merges `value($value)`. A side read as no array is an empty branch; one the analysis cannot

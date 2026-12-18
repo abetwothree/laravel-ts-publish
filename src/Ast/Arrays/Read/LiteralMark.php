@@ -65,7 +65,7 @@ final class LiteralMark
      * may stand; a merge open only to typed stores or appends leaves it standing, widened by mergedOpenTo() and
      * mergedAppends().
      */
-    public function followsUnreadMerge(): bool
+    public function mayBeatLaterMerge(): bool
     {
         return $this->mergeBeats;
     }

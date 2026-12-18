@@ -1878,7 +1878,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
                 }
 
                 $merged = $item->value;
-                $before = $mark->followsUnreadMerge() ? null : $mark->mergedOpenTo();
+                $before = $mark->mayBeatLaterMerge() ? null : $mark->mergedOpenTo();
                 $appended = $mark->mergedAppends();
                 $merge = fn (): ResourceAnalysis => $this->analyzeMergeExpression($merged, $before, $appended);
                 $mergeResult = $this->scope->readingLevel(static fn (): ResourceAnalysis => SealLedger::unit('merge', $merge, KeyMarks::sealsIn(...), $merge));
