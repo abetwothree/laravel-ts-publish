@@ -353,7 +353,7 @@ final class SealLedger
         $delivers = null;
 
         try {
-            $result = DroppedUnionArms::provisional(
+            $result = DroppedUnionArms::unitRead(
                 static function () use ($read, &$thrown): mixed {
                     try {
                         return $read();

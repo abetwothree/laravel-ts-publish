@@ -738,8 +738,9 @@ text that names every key it may hold (`KeyMarks::closedByText()`) is complete w
   reads a mark yet, so a mark changes no type.
 - **Where it may not go.** `AnalysisScope::bindValue()` is the one writer of `varValueBindings` and strips the mark. A
   passed argument's mark stays as a template in `$sealTemplates`. A value read (`boundValue()`) takes it back only
-  while it holds and the body writes the name in no form (`$writtenTemplates`, noted once as the body is seeded); a
-  walk's start (`seedValue()`) takes it whatever the body writes, since the walk reads those writes. A closure capture
+  while it holds and the body writes the name in no form (`$writtenTemplates`, noted once as the body is seeded); where
+  the body writes it, the read re-mints the template's seals and drops the mark, so its unit falls back. A walk's start
+  (`seedValue()`) takes it whatever the body writes, since the walk reads those writes. A closure capture
   copies it as incomplete. A memo key reads `KeyMarks::fingerprint()`, never the object
   (`CallSite::signature()`), and a fixpoint seed is stored without its mark.
 
@@ -747,12 +748,14 @@ text that names every key it may hold (`KeyMarks::closedByText()`) is complete w
 
 A complete mark carries seals: run-unique ids for a claim `develop` never made. [`SealLedger`] tracks them inside a
 publish root (`SealLedger::publishing()`, opened by the resource and route transformers). A unit (`SealLedger::unit()`:
-a method, value or closure read, a resource subject, spread or merge, an Inertia page) passes only where its result
-carries every id its reads registered. Otherwise it settles its drops as `DroppedUnionArms::provisional()` does, retires
-its ids, rolls `AnalysisWarnings` back to its mark (a `durable()` entry, which a cache outside the memo will not replay,
-stays), evicts the memo answers it stored (`AnalysisMemo::evictSince()`), and returns its read with sealing off. While
-sealing, the memo keeps a sealed answer in a second slot, so a sealed read never replays an unsealed one. A walk's start
-re-mints a passed template's seals, and `ParameterBinder` retires the argument's. Nothing mints outside tests yet.
+a method, value or closure read, a resource subject, spread or merge, an Inertia page from its props reads through the
+render join and the rewrites after it) passes only where its result carries every id its reads registered. Otherwise it
+settles its drops as `DroppedUnionArms::unitRead()` does, retires its ids, rolls `AnalysisWarnings` back to its mark (a
+`durable()` entry, which a cache outside the memo will not replay, stays), evicts the memo answers it stored
+(`AnalysisMemo::evictSince()`), and returns its read with sealing off. A unit holds only a gap's warnings and raises the
+rest where develop does, so a unit that passes prints develop's warnings in develop's order. While sealing, the memo
+keeps a sealed answer in a second slot, so a sealed read never replays an unsealed one. A walk's start re-mints a passed
+template's seals, and `ParameterBinder` retires the argument's. Nothing mints outside tests yet.
 
 ## Subject mode
 

@@ -163,25 +163,33 @@ class InertiaPageAnalyzer
         }
 
         $this->markTableReads($context);
-        $scope = resolve(AstEngine::class)->bindingsFor($context);
-        $analyzer = $this->analyzerFor($context, $scope);
-        $read = fn (): array => $this->collectComponentBranches($context, $analyzer, $scope);
-        $branches = SealLedger::unit('page', $read, KeyMarks::sealsIn(...), $read);
 
-        if ($branches === []) {
-            return null;
-        }
+        // One unit from the props reads past J3 and the rewrites after it, any of which may drop a claim a branch made.
+        $read = function () use ($context, $controllerClass, $methodName): array {
+            $scope = resolve(AstEngine::class)->bindingsFor($context);
+            $analyzer = $this->analyzerFor($context, $scope);
+            $branches = $this->collectComponentBranches($context, $analyzer, $scope);
 
-        $parsed = $this->parseTsCastsFromMethod($controllerClass, $methodName);
+            if ($branches === []) {
+                return ['page' => null, 'seals' => []];
+            }
 
-        return $this->buildPageData(
-            $branches,
-            $analyzer,
-            $parsed['overrides'],
-            $parsed['importPaths'] ?? [], // @phpstan-ignore nullCoalesce.offset (a 2.7-shaped override omits it)
-            $parsed['optionalOverrides'] ?? [],
-            $controllerClass.'@'.$methodName,
-        );
+            $parsed = $this->parseTsCastsFromMethod($controllerClass, $methodName);
+            $seals = [];
+            $page = $this->buildPageData(
+                $branches,
+                $analyzer,
+                $parsed['overrides'],
+                $parsed['importPaths'] ?? [], // @phpstan-ignore nullCoalesce.offset (a 2.7-shaped override omits it)
+                $parsed['optionalOverrides'] ?? [],
+                $controllerClass.'@'.$methodName,
+                $seals,
+            );
+
+            return ['page' => $page, 'seals' => $seals];
+        };
+
+        return SealLedger::unit('page', $read, static fn (array $read): array => $read['seals'], $read)['page'];
     }
 
     /**
@@ -384,6 +392,10 @@ class InertiaPageAnalyzer
      * @param  array<string, string>  $importPaths  each override's `import` path, by its key
      * @param  array<array-key, bool>  $optionalOverrides  each override's own `optional` flag, by its key
      * @param  string  $subject  the `Controller@method` action a warning names
+     * @param  list<int>  $seals  each seal the props analysis a page type is printed from still holds, for its unit
+     *
+     * @param-out list<int> $seals
+     *
      * @return InertiaPageData
      */
     protected function buildPageData(
@@ -393,6 +405,7 @@ class InertiaPageAnalyzer
         array $importPaths,
         array $optionalOverrides = [],
         string $subject = '',
+        array &$seals = [],
     ): array {
         $components = array_keys($branches);
         /** @var list<string> $pageTypes */
@@ -438,6 +451,11 @@ class InertiaPageAnalyzer
             resolve(IndexSignatureReconciler::class)->reconcile($analysis, $casts, subject: $subject);
             $analysis->absorbRedundantArms();
             resolve(CastChannels::class)->fit($analysis, $this->castsInForce($analysis, $casts, $paths));
+
+            // Read once nothing rewrites the rows, so a claim J3 or a rewrite dropped makes the page unit fall back.
+            if (SealLedger::anyMinted()) {
+                array_push($seals, ...KeyMarks::seals($analysis));
+            }
 
             $props = $this->collectProps($analysis);
             $members = $this->buildMembersWithOverrides(

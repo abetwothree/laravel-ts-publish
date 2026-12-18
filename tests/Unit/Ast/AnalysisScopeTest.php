@@ -1122,7 +1122,7 @@ it('puts the typed keys back after a read within() runs, a throw included, and e
 })->group('gap-mode');
 
 // C7b (NH2): each value read of a template holding a seal carries its own fresh id, in any sealing mode.
-it('re-mints a template\'s seal on each value read, strips it for a written name, and leaves a walk\'s start the template', function () {
+it('re-mints a template\'s seal on each value read, and leaves a walk\'s start the template', function () {
     $seen = SealLedger::publishing(fn () => SealLedger::unit('test', function (): array {
         $scope = new AnalysisScope(new ReflectionClass(stdClass::class));
         $template = SealLedger::seal();
@@ -1130,12 +1130,25 @@ it('re-mints a template\'s seal on each value read, strips it for a written name
         $marked = KeyMarks::onValue(['type' => '{ a: number }', 'optional' => false], true, [$template]);
         $scope->bindValue('row', $marked, template: true);
         $reads = [$scope->boundValue('row'), SealLedger::suspended(fn (): ?array => $scope->boundValue('row'))];
-        $seed = $scope->seedValue('row');
-        $scope->writtenTemplates['row'] = true;
 
-        return [...$reads, $seed, $scope->boundValue('row')];
+        return [...$reads, $scope->seedValue('row')];
     }, KeyMarks::sealsIn(...), static fn (): array => []));
 
-    expect(array_map(KeyMarks::sealsIn(...), $seen))->toBe([[2], [3], [1], []])
-        ->and(array_map(KeyMarks::complete(...), array_filter($seen)))->toBe([true, true, true, false]);
+    expect(array_map(KeyMarks::sealsIn(...), $seen))->toBe([[2], [3], [1]])
+        ->and(array_map(KeyMarks::complete(...), $seen))->toBe([true, true, true]);
+});
+
+// Re-mint, then strip (C-A): the fresh id stands with no carrier, so the unit cannot pass with the argument's claim.
+it('re-mints a written name\'s template as it strips the mark, so the unit around the read falls back', function () {
+    $result = SealLedger::publishing(fn () => SealLedger::unit('test', function (): array {
+        $scope = new AnalysisScope(new ReflectionClass(stdClass::class));
+        $marked = KeyMarks::onValue(['type' => '{ a: number }', 'optional' => false], true, [SealLedger::seal()]);
+        $scope->bindValue('row', $marked, template: true);
+        $scope->writtenTemplates['row'] = true;
+
+        return [$scope->boundValue('row')];
+    }, KeyMarks::sealsIn(...), static fn (): string => 'develop'));
+
+    expect($result)->toBe('develop')
+        ->and(SealLedger::stats())->toMatchArray(['registered' => 1, 'fallbacks' => ['test' => 1]]);
 });

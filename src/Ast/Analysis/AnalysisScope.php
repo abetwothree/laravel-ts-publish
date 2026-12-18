@@ -1530,18 +1530,24 @@ final class AnalysisScope
     /**
      * The value a name is bound to, as a read of it sees it: with its template's mark where the body writes the name in
      * no form (writtenTemplates) and the binding's text is the one the mark was stamped for, each read carrying a fresh
-     * id of each seal the template holds (KeyMarks::reminted()); null where none is bound.
+     * id of each seal the template holds (KeyMarks::reminted()); a written name's read re-mints and drops the mark;
+     * null where none is bound.
      *
      * @return ValueExpressionResult|null
      */
     public function boundValue(string $name): ?array
     {
         $value = $this->varValueBindings[$name] ?? null;
-        $template = isset($this->writtenTemplates[$name]) ? null : $this->sealTemplates[$name] ?? null;
+        $template = $this->sealTemplates[$name] ?? null;
 
-        return $value !== null && $template !== null && $template->of === $value['type']
-            ? KeyMarks::reminted($value, $template)
-            : $value;
+        if ($value === null || $template === null || $template->of !== $value['type']) {
+            return $value;
+        }
+
+        // Re-mint, then strip (C-A): the fresh id stands with no carrier, so the unit cannot pass the argument's claim.
+        return isset($this->writtenTemplates[$name])
+            ? KeyMarks::withoutMark(KeyMarks::reminted($value, $template))
+            : KeyMarks::reminted($value, $template);
     }
 
     /**

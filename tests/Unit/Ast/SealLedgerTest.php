@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use AbeTwoThree\LaravelTsPublish\Analyzers\Inertia\InertiaPageAnalyzer;
+use AbeTwoThree\LaravelTsPublish\Analyzers\ResourceAnalysis;
 use AbeTwoThree\LaravelTsPublish\Analyzers\ResourceAstAnalyzer;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisMemo;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
@@ -12,6 +14,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Build\ArrayWalk;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
 use AbeTwoThree\LaravelTsPublish\Ast\Calls\ParameterBinder;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\AstParser;
+use AbeTwoThree\LaravelTsPublish\Ast\Parsing\MethodContext;
 use AbeTwoThree\LaravelTsPublish\ModelAttributeResolver;
 use AbeTwoThree\LaravelTsPublish\Support\AnalysisWarnings;
 use AbeTwoThree\LaravelTsPublish\Support\ClassTypeOverride;
@@ -24,6 +27,7 @@ use PhpParser\Node\Expr\Assign;
 use PhpParser\Node\Expr\Variable;
 use PhpParser\Node\Scalar\String_;
 use PhpParser\Node\Stmt\Expression;
+use Workbench\App\Http\Controllers\InertiaPropsWalkController;
 use Workbench\App\Models\Post;
 use Workbench\App\Packages\Ui\Spark;
 
@@ -36,13 +40,84 @@ class SealLedgerResource extends JsonResource
     protected array $rows = [];
 
     protected string $kind = 'x';
+
+    /**
+     * Writes a key into its parameter, then wraps the parameter.
+     *
+     * @param  array<string, mixed>  $row
+     * @return array<string, mixed>
+     */
+    protected function vKey(array $row): array
+    {
+        $row['kind'] = 'user';
+        $out = [];
+        $out['data'] = $row;
+
+        return $out;
+    }
+
+    /**
+     * Writes a key into its parameter, then returns it inside a literal.
+     *
+     * @param  array<string, mixed>  $row
+     * @return array<string, mixed>
+     */
+    protected function vLiteral(array $row): array
+    {
+        $row['kind'] = 'user';
+
+        return ['data' => $row];
+    }
+
+    /**
+     * Copies its parameter before writing a key into it.
+     *
+     * @param  array<string, mixed>  $row
+     * @return array<string, mixed>
+     */
+    protected function vBefore(array $row): array
+    {
+        $copy = $row;
+        $row['kind'] = 'user';
+
+        return ['data' => $copy];
+    }
+
+    /**
+     * Reads one key of its parameter, then writes another.
+     *
+     * @param  array<string, mixed>  $row
+     * @return array<string, mixed>
+     */
+    protected function vOffset(array $row): array
+    {
+        $b = $row['b'];
+        $row['kind'] = 'user';
+
+        return ['b' => $b];
+    }
+
+    /**
+     * Returns its parameter as it came.
+     *
+     * @param  array<string, mixed>  $row
+     * @return array<string, mixed>
+     */
+    protected function rNoWrite(array $row): array
+    {
+        return $row;
+    }
 }
 
 /**
- * An analyzer that mints a seal past each top-level `$m['…'] = …;` while sealing, as a fill on a lacking key would.
+ * An analyzer that mints a seal past each top-level `$<mintsFor>['…'] = …;` while sealing, as a fill on a lacking key
+ * would.
  */
 final class SealExportHost extends ResourceAstAnalyzer
 {
+    /** The variable whose key writes mint. */
+    public string $mintsFor = 'm';
+
     /** @var list<int> */
     public array $minted = [];
 
@@ -68,7 +143,7 @@ final class SealExportHost extends ResourceAstAnalyzer
         bool $topLevel = true,
         bool $nested = false,
     ): void {
-        if ($nested || $varName !== 'm') {
+        if ($nested || $varName !== $this->mintsFor) {
             parent::collectVariableArrayAssignments($stmts, $varName, $isConditional, $walk, $topLevel, $nested);
 
             return;
@@ -89,6 +164,108 @@ final class SealExportHost extends ResourceAstAnalyzer
                 $this->provenance = $this->provenance->sealed($seal, $key, false);
             })->call($walk);
         }
+    }
+}
+
+/**
+ * A page analyzer whose props analyses each carry a test seal while sealing, as T3's sealed props will.
+ *
+ * @phpstan-import-type InertiaPageData from InertiaPageAnalyzer
+ */
+final class SealedPagesAnalyzer extends InertiaPageAnalyzer
+{
+    /**
+     * The page data one action publishes.
+     *
+     * @param  class-string  $controller
+     * @return InertiaPageData|null
+     */
+    public function action(string $controller, string $method): ?array
+    {
+        return $this->analyzeAction($controller, $method);
+    }
+
+    /**
+     * The action's props analyses, each stamped complete with one seal registered in the unit under way.
+     *
+     * @return array<string, list<ResourceAnalysis>>
+     */
+    protected function collectComponentBranches(MethodContext $context, ResourceAstAnalyzer $analyzer, AnalysisScope $scope): array
+    {
+        $branches = parent::collectComponentBranches($context, $analyzer, $scope);
+
+        if (! SealLedger::sealing()) {
+            return $branches;
+        }
+
+        $seal = registeredSeal();
+
+        foreach ($branches as $analyses) {
+            foreach ($analyses as $analysis) {
+                KeyMarks::onAnalysis($analysis, true, [$seal]);
+            }
+        }
+
+        return $branches;
+    }
+}
+
+/**
+ * A drop warning, then a direct one, in one subject read.
+ */
+class SealLedgerDropFirstResource extends JsonResource
+{
+    /**
+     * @return array<string, mixed>
+     */
+    public function toArray($request): array
+    {
+        return [
+            'a' => $this->resource ? cache('u') : 'x',
+            'b' => $this->label(...),
+        ];
+    }
+
+    /**
+     * A label a first-class callable names.
+     */
+    public function label(): string
+    {
+        return 'x';
+    }
+}
+
+/**
+ * A direct warning, then a drop warning, then another direct one, in one subject read.
+ */
+class SealLedgerDirectFirstResource extends JsonResource
+{
+    /**
+     * @return array<string, mixed>
+     */
+    public function toArray($request): array
+    {
+        return [
+            'b' => $this->label(...),
+            'a' => $this->resource ? cache('u') : 'x',
+            'c' => $this->other(...),
+        ];
+    }
+
+    /**
+     * A label a first-class callable names.
+     */
+    public function label(): string
+    {
+        return 'x';
+    }
+
+    /**
+     * Another label a first-class callable names.
+     */
+    public function other(): string
+    {
+        return 'y';
     }
 }
 
@@ -624,4 +801,70 @@ describe('a cache outside the memo (G2)', function () {
             ->and(KeyMarks::complete($miss))->toBeTrue()
             ->and(array_column(AnalysisWarnings::all(), 'subject'))->toBe([Spark::class]);
     });
+});
+
+describe('a written templated parameter (C-A)', function () {
+    // Re-mint, then strip: the helper's read registers a fresh id no carrier delivers, so its unit reads as develop.
+    it('falls back where a helper writes the parameter it reads', function (string $helper) {
+        $host = new SealExportHost(new ReflectionClass(SealLedgerResource::class));
+        $host->mintsFor = 'row';
+        $body = "\$row = []; \$row['id'] = 1; \$row['b'] = 2; \$m = \$this->{$helper}(\$row); return \$m;";
+
+        SealLedger::publishing(fn () => sealUnit(
+            fn (): MethodAnalysis => $host->walkReturned($body),
+            KeyMarks::sealsIn(...),
+            static fn (): string => 'develop',
+        ));
+
+        expect(SealLedger::stats()['fallbacks'])->toHaveKey('spread')
+            ->and(SealLedger::stats()['passes'])->not->toHaveKey('spread');
+    })->with(['vKey', 'vLiteral', 'vBefore', 'vOffset']);
+
+    it('passes where a helper returns the parameter it never writes', function () {
+        $host = new SealExportHost(new ReflectionClass(SealLedgerResource::class));
+        $host->mintsFor = 'row';
+        $body = "\$row = []; \$row['id'] = 1; \$row['b'] = 2; \$m = \$this->rNoWrite(\$row); return \$m;";
+
+        SealLedger::publishing(fn () => sealUnit(
+            fn (): MethodAnalysis => $host->walkReturned($body),
+            KeyMarks::sealsIn(...),
+            static fn (): string => 'develop',
+        ));
+
+        expect(SealLedger::stats()['passes'])->toHaveKey('spread')
+            ->and(SealLedger::stats()['fallbacks'])->not->toHaveKey('spread');
+    });
+});
+
+describe('the page unit (C-B)', function () {
+    // The render join and the rewrites after it may drop a claim the branches carried, so the unit checks past them.
+    it('falls back where the render join drops the props\' seal', function () {
+        $pages = new SealedPagesAnalyzer;
+        $data = SealLedger::publishing(fn (): ?array => $pages->action(InertiaPropsWalkController::class, 'blockBuilt'));
+
+        expect(SealLedger::stats())->toMatchArray(['fallbacks' => ['page' => 1], 'passes' => []])
+            ->and($data['pageType'] ?? null)->toBe('Inertia.SharedData & { heading: string, total?: number }');
+    });
+
+    it('passes where one render\'s props arrive with their seal', function () {
+        $pages = new SealedPagesAnalyzer;
+        SealLedger::publishing(fn (): ?array => $pages->action(InertiaPropsWalkController::class, 'plusOperator'));
+
+        expect(SealLedger::stats())->toMatchArray(['fallbacks' => [], 'passes' => ['page' => 1], 'delivered' => 1]);
+    });
+});
+
+describe('warning order (I-A)', function () {
+    // A unit raises each warning where develop raises it, so a drop warning keeps its place among the direct ones.
+    it('prints a unit\'s drop and direct warnings in the order develop raises them', function (string $resource, array $order) {
+        SealLedger::publishing(static fn () => new ResourceAstAnalyzer(new ReflectionClass($resource), null)->analyze());
+
+        expect(array_map(
+            static fn (array $warning): string => str_contains($warning['message'], 'leaves out') ? 'drop' : 'callable',
+            AnalysisWarnings::all(),
+        ))->toBe($order);
+    })->with([
+        'a drop warning first' => [SealLedgerDropFirstResource::class, ['drop', 'callable']],
+        'a direct warning first' => [SealLedgerDirectFirstResource::class, ['callable', 'drop', 'callable']],
+    ]);
 });
