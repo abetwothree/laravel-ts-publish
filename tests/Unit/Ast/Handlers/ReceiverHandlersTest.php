@@ -7,6 +7,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\Reading;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
 use AbeTwoThree\LaravelTsPublish\Ast\AstEngine;
+use AbeTwoThree\LaravelTsPublish\Ast\Composition\ReturnShape\ReturnMembers;
 use AbeTwoThree\LaravelTsPublish\Ast\Concerns\Bodies\CollectsLocalVarBindings;
 use AbeTwoThree\LaravelTsPublish\Ast\Concerns\Narrowing\CollectsInstanceofGuards;
 use AbeTwoThree\LaravelTsPublish\Ast\Dispatch\ResourceExpressionHandlers;
@@ -588,13 +589,14 @@ describe('ReceiverMethodCallHandler', function () {
     test('keeps a method body\'s shape around a class-typed only()/except() override, with the classes it returns', function () {
         $resolved = resolve(MethodReturnTypeResolver::class)->resolve(ClassTypedFilterOverrideModel::class, 'filterFields') ?? [];
 
+        // The gap gate reads every key in the gap mode, where the body's literal takes no mark; its type is the same.
         expect(KeyMarks::withoutMark($resolved))->toBe([
             'type' => '{ own: ClassTypedFilterOverrideModel | null; twin: ClassTypedFilterOverrideModel | null; rest: PriorityType; id: number }',
             'optional' => false,
             'keepsKeys' => true,
             'embeddedEnumFqcns' => [Priority::class],
             'embeddedModelFqcns' => [ClassTypedFilterOverrideModel::class, ClassTypedFilterOverrideModel::class],
-        ])->and(KeyMarks::complete($resolved))->toBeTrue();
+        ])->and(KeyMarks::complete($resolved))->toBe(! ReturnMembers::$typesEveryKey);
     });
 
     // A returned model reaches JSON through toArray(): its columns and appended accessors, kept to `$visible` when that
