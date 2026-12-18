@@ -1092,6 +1092,27 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
     }
 
     /**
+     * The keys a merge may send under a key no name spells, each optional and of the types its typed stores hold:
+     * analyzeReturnArrayItems() records them beside it over the keys the merges before it name.
+     *
+     * @param  list<int|string>  $names  the keys the merges before it name
+     * @param  non-empty-list<string>  $types  the types its typed stores hold
+     */
+    private static function sentUnderAnyKey(array $names, array $types): ResourceAnalysis
+    {
+        $sent = new ResourceAnalysis;
+        $type = BranchJoin::branchUnion($types, false, true);
+
+        foreach ($names as $name) {
+            if (! JsEmitter::isIndexSignatureKey((string) $name)) {
+                $sent->addProperty((string) $name, ['type' => $type, 'optional' => true, 'absent' => true]);
+            }
+        }
+
+        return $sent;
+    }
+
+    /**
      * The subject's $this->methodName body read as analyze() reads it, under the value site it marks.
      */
     private function analyzeSubjectMethod(): ResourceAnalysis
@@ -1630,6 +1651,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
     ): ResourceAnalysis {
         $writes = new LiteralWrites($array, $this->scope);
         $keyNames = [];
+        $mergedNames = [];
         $arms = $printsArms && array_any($array->items, static fn (ArrayItem $item): bool => $item->unpack)
             ? new InlineArrayHandler()->planArms($array->items, $this->scope, $this)
             : null;
@@ -1838,9 +1860,20 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
                 $before = $mark->followsUnreadMerge() ? null : $mark->mergedOpenTo();
                 $merge = fn (): ResourceAnalysis => $this->analyzeMergeExpression($merged, $before);
                 $mergeResult = $this->scope->readingLevel(static fn (): ResourceAnalysis => SealLedger::unit('merge', $merge, KeyMarks::sealsIn(...), $merge));
+                $openTo = $this->mergedOpenTo[$mergeResult] ?? null;
+
+                // An earlier merge's key wins over this one's, so a typed store here fills only a key those leave out.
+                if (! $item->unpack && $openTo !== null && $openTo !== [] && $mark->keepsMergeClaimsPast($mergeResult, $openTo)) {
+                    $writes->record(self::sentUnderAnyKey(array_keys($mergedNames), $openTo), $index, fromMerge: true, site: $item->value);
+                }
+
                 $writes->record($mergeResult, $index, fromMerge: true, site: $item->value);
                 // Unpacked, the call is a spread whose keys go unread, not a merge() laid where it stands.
-                $item->unpack ? $mark->spread(null) : $mark->merged($mergeResult, $this->mergedOpenTo[$mergeResult] ?? null);
+                $item->unpack ? $mark->spread(null) : $mark->merged($mergeResult, $openTo);
+
+                if (! $item->unpack) {
+                    $mergedNames += array_fill_keys(array_column($mergeResult->writtenProperties(), 'name'), true);
+                }
 
                 // A spread's keys stand where it does; only a merge call's are lifted over the keys after it.
                 if ($spread !== null && ! ObjectMembers::isClosed($spread)->yes()) {

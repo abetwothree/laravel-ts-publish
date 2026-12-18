@@ -81,8 +81,9 @@ test('where merges are lifted, a spread\'s seals stand only past no key before i
 ]);
 
 /**
- * What a resource literal's items leave the merge after them, as [beaten, openTo, seals]: each item is a keyed value or a
- * merge, complete or not, with its seals and the types a key it does not name may hold, null for any.
+ * What a resource literal's items leave the merge after them, as [beaten, openTo, seals]: each item is a keyed value, an
+ * attributes spread or a merge, complete or not, with its seals and the types a key it does not name may hold, null for
+ * any.
  *
  * @param  list<array{0: string, 1?: bool, 2?: list<int>, 3?: list<string>|null}>  $items
  * @return array{bool, list<string>, list<int>}
@@ -93,7 +94,11 @@ function mergeOrderOf(array $items): array
 
     foreach ($items as $index => $item) {
         $value = literalItem($item[1] ?? false, $item[2] ?? []);
-        $item[0] === 'keyed' ? $mark->keyed('k'.$index, $value) : $mark->merged($value, $item[3] ?? null);
+        match ($item[0]) {
+            'keyed' => $mark->keyed('k'.$index, $value),
+            'attributes' => $mark->attributesSpread($value),
+            default => $mark->merged($value, $item[3] ?? null),
+        };
     }
 
     $analysis = new ResourceAnalysis;
@@ -119,4 +124,23 @@ test('a merge read in part beats a later merge only where it may hold an untyped
         [true, ['string'], []],
     ],
     'open only to typed stores, then a keyed item it may win over' => [[['merged', false, [], ['string']], ['keyed', true, [1]]], [false, ['string'], []]],
+]);
+
+// Laravel sends an earlier merge's key over a later merge's, so a later merge open only to typed stores or int keys can
+// only fill a key the earlier ones may leave out, which the analyzer widens; it keeps their claims. A spread's go.
+test('a merge read in part keeps the claims of the merges before it where only typed stores or int keys open it', function (array $items, array $left) {
+    expect(mergeOrderOf($items))->toBe($left);
+})->with([
+    'a merge whose claims stand, then one open only to typed stores' => [[['merged', true, [1]], ['merged', false, [], ['string']]], [false, ['string'], [1]]],
+    'a merge whose claims stand, then one open only to int keys' => [[['merged', true, [1]], ['merged', false, [], []]], [false, [], [1]]],
+    'a merge whose claims stand, then one open to any key' => [[['merged', true, [1]], ['merged', false, []]], [true, [], []]],
+    'its own claims beside them' => [[['merged', true, [1]], ['merged', false, [2], ['string']]], [false, ['string'], [1, 2]]],
+    'an attributes spread, then one open only to typed stores' => [
+        [['attributes', true, [4]], ['merged', true, [1]], ['merged', false, [], ['string']]],
+        [false, ['string'], [1]],
+    ],
+    'two open only to typed stores, then one open to any key' => [
+        [['merged', true, [1]], ['merged', false, [2], ['string']], ['merged', false, [], ['number']], ['merged', false, []]],
+        [true, ['string', 'number'], []],
+    ],
 ]);

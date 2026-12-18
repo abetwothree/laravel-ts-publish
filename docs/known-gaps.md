@@ -227,8 +227,9 @@ A method that builds an array in a variable and returns it publishes the keys it
   a key it names, as `sort()`, a by-reference call or an untyped store may; where a `return` of the call, on either
   side, is read not at all or sits inside a `try` or `switch`; or past an earlier merge that may send a key it does
   not name with a value no typed store types, since Laravel sends that merge's keys over them. Past one only typed
-  stores or appends leave open, each key is widened by the stored types. A resource with two such merge closures,
-  where a later one is not read in full, publishes as before.
+  stores or appends leave open, each key is widened by the stored types, and a later merge open so keeps the earlier
+  ones' reads, each key they may leave out widened by what it may send there. Any other later merge read in part
+  leaves the resource reading as before.
 - A write the walk does not read leaves the keys as the walk read them: a key write inside an expression, as `$d['m'] =
   $d['k'] = 5;` or `$c && ($d['k'] = 5);`, a reference to the variable, as `$r = &$d`, `[&$d]` or a callee that keeps
   one, a by-reference call such as `sort()` or `array_walk()`, an operator with no rule for the key's type, as `+=` of

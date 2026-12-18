@@ -40,6 +40,9 @@ final class LiteralMark
     /** @var SealIds the seals of each spread or merge since the last item that may write a key no name spells */
     private array $spread = [];
 
+    /** @var SealIds the merges' share of the spread seals, which a later merge sending only typed values keeps */
+    private array $mergeSeals = [];
+
     /** @var SealIds every seal an item laid under a key the literal or a spread in it spells, never a merge() item */
     private array $plain = [];
 
@@ -71,6 +74,18 @@ final class LiteralMark
     public function mergedOpenTo(): array
     {
         return $this->mergeOpenTo;
+    }
+
+    /**
+     * Whether a merge not read whole, open only to $openTo, keeps the claims of the merges before it: one sending only
+     * typed values under a key it does not name can fill only a key they leave out, which the analyzer widens by those.
+     *
+     * @param  ValueExpressionResult|MethodAnalysis|null  $read
+     * @param  list<string>|null  $openTo  as merged() takes it
+     */
+    public function keepsMergeClaimsPast(array|MethodAnalysis|null $read, ?array $openTo): bool
+    {
+        return $this->mergeSeals !== [] && $read !== null && $openTo !== null && ! KeyMarks::complete($read);
     }
 
     /**
@@ -120,8 +135,9 @@ final class LiteralMark
 
     /**
      * A merge() laid where it stands: one not complete blocks the spreads before it, as the T3 ruling counts it a
-     * spread, and may win over any key after it. As a spread's, its own seals stand unless a merge before it may hold
-     * any value under a key it names. Null for one no read reached.
+     * spread, and may win over any key after it; one open only to typed stores or int keys keeps the merges' seals
+     * before it (keepsMergeClaimsPast()). As a spread's, its own seals stand unless a merge before it may hold any
+     * value under a key it names. Null for one no read reached.
      *
      * @param  ValueExpressionResult|MethodAnalysis|null  $read
      * @param  list<string>|null  $openTo  the types it may hold under a key it does not name, [] for only int keys;
@@ -131,12 +147,17 @@ final class LiteralMark
     {
         $complete = $read !== null && KeyMarks::complete($read);
 
-        if (! $complete) {
+        if ($read !== null && $openTo !== null && ! $complete) {
+            $this->complete = false;
+            $this->spread = $this->mergeSeals;
+        } elseif (! $complete) {
             $this->dropsSpreads();
         }
 
         if ($read !== null && ! $this->mergeBeats) {
-            array_push($this->spread, ...KeyMarks::seals($read));
+            $seals = KeyMarks::seals($read);
+            array_push($this->spread, ...$seals);
+            array_push($this->mergeSeals, ...$seals);
         }
 
         if ($complete) {
@@ -215,5 +236,6 @@ final class LiteralMark
     {
         $this->complete = false;
         $this->spread = [];
+        $this->mergeSeals = [];
     }
 }

@@ -1914,6 +1914,54 @@ test('a keyed item past a merge open only to typed stores carries no claim, and 
         ->and(publishedMergeItems(pastTypedStore($nested)))->toBe(['{ id: number; o?: number; k: { n: number } }', ['subject' => 1]]);
 });
 
+/**
+ * A literal of `id`, a merge closure whose read stands with `t` optional, and the later items given.
+ */
+function pastClaimedMerge(string $items): string
+{
+    return "['id' => 1, \$this->merge(function () { ".returnedEarly("\$m = ['v' => 1, 'w' => 2]; \$m[] = 3;", 'true')." }), {$items}]";
+}
+
+/**
+ * A mergeWhen() of a closure storing a value under a key no literal names, beside the literal keys given.
+ */
+function storedUnderAnyKey(string $stored = "'x'", string $keys = "'o' => 1"): string
+{
+    return "\$this->mergeWhen(\$this->resource->e, function () { \$o = [{$keys}]; \$o[\$this->resource->pick] = {$stored}; return \$o; })";
+}
+
+// Laravel sends an earlier merge's key over a later merge's, so a later one open only to typed stores or int keys may
+// fill only a key the earlier read may leave out: that key widens by what it may send there, and the claims stand.
+test('a merge past a merge closure read per return keeps its claims where only typed stores or int keys open it', function (string $literal, string $published, array $fallbacks) {
+    expect(publishedMergeItems($literal))->toBe([$published, $fallbacks]);
+})->with([
+    'a typed store, which may fill the optional key and never a required one' => [
+        pastClaimedMerge(storedUnderAnyKey()),
+        '{ id: number; v: number; w: number; t?: boolean | string; o?: number }',
+        [],
+    ],
+    'a typed store beside a literal key of the same name' => [
+        pastClaimedMerge(storedUnderAnyKey("'x'", "'t' => 5")),
+        '{ id: number; v: number; w: number; t?: boolean | string | number }',
+        [],
+    ],
+    'an append only, which fills no string key' => [
+        pastClaimedMerge("\$this->merge(function () { \$o = ['o' => 1]; \$o[] = 2; return \$o; })"),
+        '{ id: number; v: number; w: number; t?: boolean; o: number }',
+        [],
+    ],
+    'past an empty merge, which Laravel merges as a list' => [
+        pastClaimedMerge('$this->merge([]), '.storedUnderAnyKey()),
+        '{ id: number; v: number; w: number; t?: boolean | string; o?: number }',
+        [],
+    ],
+    'an untyped store, which drops the claims before it' => [
+        pastClaimedMerge(storedUnderAnyKey('$this->loose()')),
+        '{ id: number; o?: number }',
+        ['subject' => 1],
+    ],
+]);
+
 // Neither path's write leaves the walk's record able to name what the variable holds, so both read as the bases do.
 test('a merge closure reads no variable past a write that may touch a key it names', function (string $body) {
     expect(publishedMergeItems(mergedClosureBody($body)))->toBe(['{ id: number }', []]);
@@ -2003,10 +2051,10 @@ test('a resource of several merge closures reads those past the first not read w
     'one closure' => [MergeClosureIntKeyResource::class, 'id: number', []],
 ]);
 
-// The first mergeWhen() stores an int under a key no literal names, so each later merge reads per return, widened by
-// number. Each of those not read whole then drops the claims before it, as T3 counts a merge a spread, so the subject
-// falls back to the bases' reading. A request key naming a later merge's key shows what Laravel sends.
-test('a resource of merge closures past one storing an int under a key no literal names falls back to the bases', function () {
+// Each merge stores an int under a key no literal names, so each later one reads per return, widened by number, and
+// keeps the claims before it: an earlier key wins where sent, and each it may leave out already holds number. A
+// request key naming a later merge's key shows what Laravel sends.
+test('a resource of merge closures each storing an int under a key no literal names reads each per return', function () {
     $keys = [
         'merged_when_lone_variable', 'merged_literal_beside_variable', 'merged_variable_beside_literal',
         'merged_variable_beside_empty_guard', 'merged_variable_returned_twice', 'merged_literal_beside_appended',
@@ -2019,10 +2067,13 @@ test('a resource of merge closures past one storing an int under a key no litera
     );
 
     expect(returnedVariableMembersOf(ClosureCollectReadsResource::class, $keys))->toBe(
-        'merged_when_lone_variable?: number; merged_literal_beside_variable: number; merged_literal_beside_appended: number; '
-        .'merged_when_literal_beside_variable?: number',
+        'merged_when_lone_variable?: number; merged_literal_beside_variable: number; merged_variable_beside_literal?: number; '
+        .'merged_variable_beside_empty_guard?: boolean | number; merged_variable_returned_twice: number; '
+        .'merged_literal_beside_appended: number; merged_appended_beside_literal?: number; '
+        .'merged_when_literal_beside_variable?: number; merged_when_variable_beside_literal?: number; '
+        .'merged_if_variable?: number; merged_else_variable?: string | number',
     )
-        ->and(SealLedger::stats())->toMatchArray(['registered' => 8, 'delivered' => 0, 'fallbacks' => ['subject' => 1]])
+        ->and(SealLedger::stats())->toMatchArray(['registered' => 8, 'delivered' => 8, 'fallbacks' => []])
         ->and($sent(9, 'merged_else_variable'))->toBe([
             'merged_when_lone_variable' => 9, 'merged_else_variable' => 1, 'merged_literal_beside_variable' => 1,
             'merged_variable_beside_empty_guard' => true, 'merged_variable_returned_twice' => 1,
