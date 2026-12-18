@@ -14,6 +14,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Parsing\AstParser;
 use AbeTwoThree\LaravelTsPublish\Support\AnalysisWarnings;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CoalesceJoins\CoalesceBoundArgumentResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CoalesceJoins\CoalesceDeclareGuardResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CoalesceJoins\CoalesceFilledLocalOverKeyResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CoalesceJoins\CoalesceGuardedClosureResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CoalesceJoins\CoalesceGuardHelperRoadResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CoalesceJoins\CoalesceGuardLiteralResource;
@@ -23,6 +24,7 @@ use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CoalesceJoins\Coa
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CoalesceJoins\CoalesceHelperMergeSpreadResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CoalesceJoins\CoalesceJoinsHelpersResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CoalesceJoins\CoalesceKeyBeforeHelperSpreadResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CoalesceJoins\CoalesceKeyBeforeLocalMergeResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CoalesceJoins\CoalesceKeyBeforeParentMergeResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CoalesceJoins\CoalesceLocalSpreadResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CoalesceJoins\CoalesceLoopClosureResource;
@@ -1253,10 +1255,20 @@ test('a ??= default stands on neither side of a spread that may hold a merge()',
         'x: { a: number; [key: string]: unknown }; p: number',
         ['x' => ['a' => 1, 'k' => 5], 'p' => 1],
     ],
+    'an earlier key that beats the filled x a local\'s merge() lays' => [
+        CoalesceKeyBeforeLocalMergeResource::class,
+        'x: { a: number; [key: string]: unknown }',
+        ['x' => ['a' => 1, 'k' => 5]],
+    ],
     'an earlier key the spread helper does not hold' => [
         CoalesceKeyBeforeHelperSpreadResource::class,
         'id: number; a: number; k: string',
         ['id' => 1, 'a' => 1, 'k' => 'z'],
+    ],
+    'an earlier key a filled local spreads over' => [
+        CoalesceFilledLocalOverKeyResource::class,
+        'k: string; a: number',
+        ['k' => 'z', 'a' => 1],
     ],
 ]);
 

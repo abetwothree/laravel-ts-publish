@@ -313,7 +313,9 @@ final class MethodReturnTypeResolver
         $complete = $mark !== null && $mark->complete && array_all($otherArms, KeyMarks::closedByText(...));
 
         // A mark neither complete nor sealed reads as none, so only one that says something is kept.
-        return $complete || ($mark->seals ?? []) !== [] ? KeyMarks::onValue($object, $complete, $mark->seals ?? []) : $object;
+        return $complete || ($mark->seals ?? []) !== []
+            ? KeyMarks::onValue($object, $complete, $mark->seals ?? [], plain: $mark->plain ?? [])
+            : $object;
     }
 
     /**

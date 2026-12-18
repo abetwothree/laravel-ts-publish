@@ -568,7 +568,7 @@ final class InlineArrayHandler implements ExpressionHandler
 
         // C11: the literal's mark, bound to the type it prints as.
         if ($mark !== null) {
-            $result = KeyMarks::onValue($result, $mark->complete, $mark->seals);
+            $result = KeyMarks::onValue($result, $mark->complete, $mark->seals, plain: $mark->plain);
         }
 
         // The object names only the keys written as a string or an int, so array_keys() may find others in it.

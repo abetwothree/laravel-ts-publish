@@ -80,11 +80,17 @@ final class KeyMarks
      * @param  ValueExpressionResult  $value
      * @param  SealIds  $seals
      * @param  list<string>  $openTo
+     * @param  SealIds  $plain
      * @return ValueExpressionResult
      */
-    public static function onValue(array $value, bool $complete, array $seals, array $openTo = []): array
-    {
-        return [...$value, 'keyMark' => self::mark($value['type'], $complete, $seals, $openTo)];
+    public static function onValue(
+        array $value,
+        bool $complete,
+        array $seals,
+        array $openTo = [],
+        array $plain = [],
+    ): array {
+        return [...$value, 'keyMark' => self::mark($value['type'], $complete, $seals, $openTo, $plain)];
     }
 
     /**
@@ -341,9 +347,16 @@ final class KeyMarks
         $complete = $readsEveryReturn && $arms !== []
             && array_all($arms, static fn (array $arm): bool => self::complete($arm));
 
-        return $complete
-            ? self::onValue($union, true, array_merge(...array_map(self::seals(...), $arms)))
-            : self::withoutMark($union);
+        if (! $complete) {
+            return self::withoutMark($union);
+        }
+
+        return self::onValue(
+            $union,
+            true,
+            array_merge(...array_map(self::seals(...), $arms)),
+            plain: array_merge(...array_map(self::plainSeals(...), $arms)),
+        );
     }
 
     /**

@@ -911,7 +911,7 @@ trait ReadsReturnedVariables
         $value = new InlineObjectResult()->of($branch);
         $value = $empty ? ValueResult::unionResults([$value, ['type' => 'never[]', 'optional' => false]]) : $value;
 
-        return KeyMarks::onValue($value, $mark->complete ?? false, $mark->seals ?? []);
+        return KeyMarks::onValue($value, $mark->complete ?? false, $mark->seals ?? [], plain: $mark->plain ?? []);
     }
 
     /**
