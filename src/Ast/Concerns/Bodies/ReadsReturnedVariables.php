@@ -122,9 +122,9 @@ use WeakMap;
  * @phpstan-type CompoundKeyWrite = array{string, AssignOp|PreInc|PostInc|PreDec|PostDec}
  * @phpstan-type StoreDoubt = array{WalkDoubt, bool}
  * @phpstan-type ReturnedClaim = array{optional: list<string>, adds: list<WalkDoubt>, stores: list<StoreDoubt>,
- *     complete: bool}
+ *     complete: bool, opens: list<string>|null}
  * @phpstan-type ReturnedRead = array{replay: Closure(): void, seal: int|null, seals: list<int>, plain: list<int>,
- *     adds: list<WalkDoubt>, stores: list<StoreDoubt>, complete: bool}
+ *     adds: list<WalkDoubt>, stores: list<StoreDoubt>, complete: bool, opens: list<string>|null}
  * @phpstan-type PerReturnStamp = array{complete: bool, seals: list<int>, plain: list<int>, openTo: list<string>}
  *
  * @internal
@@ -155,6 +155,9 @@ trait ReadsReturnedVariables
 
     /** @var WeakMap<Expr, bool>|null each kept-keys answer the walks of the closure being read share */
     private ?WeakMap $keptKeysAnswers = null;
+
+    /** @var WeakMap<MethodAnalysis, list<string>>|null what a lone returned variable may hold under no named key */
+    private ?WeakMap $loneOpenTo = null;
 
     /** How many values written to a variable read it where the walk could not spell its keys, which a page declines. */
     private int $selfReadsMissed = 0;
@@ -559,15 +562,22 @@ trait ReadsReturnedVariables
     /**
      * Publish a merge call's per-return reads, or withdraw them all (§6.3): they stand where every other branch is
      * complete, every return on either side reached a read, and no read's Adds may touch a key any of them names. Each
-     * named key then takes what any typed unnamed store of a read may write there, and the call's join is stamped.
+     * named key then takes what any typed unnamed store of a read, or of a merge laid before the call, may write there,
+     * and the call's join is stamped.
      *
      * @param  list<TAnalysis>  $branches  every branch of the call, on either side
      * @param  list<TAnalysis>  $skipped  every skipped read of the call
+     * @param  list<string>  $before  the types a merge laid before the call may send under any key it names
      * @return PerReturnStamp|false|null the join's stamp where reads stand, false where they are withdrawn, and null
      *                                   where the call holds none
      */
-    protected function settlePerReturnReads(array $branches, array $skipped, bool $reached, bool $readsEvery): array|false|null
-    {
+    protected function settlePerReturnReads(
+        array $branches,
+        array $skipped,
+        bool $reached,
+        bool $readsEvery,
+        array $before = [],
+    ): array|false|null {
         $held = $this->returnedReads;
         $reads = $held === null ? [] : array_values(array_filter(
             [...$branches, ...$skipped],
@@ -608,12 +618,45 @@ trait ReadsReturnedVariables
 
             array_push($seals, ...$entry['seals'], ...($entry['seal'] === null ? [] : [$entry['seal']]));
             array_push($plain, ...$entry['plain']);
-            self::widenedByStores($read, $stores);
+            self::widenedByStores($read, $stores, $before);
         }
 
         $openTo = array_values(array_unique(array_map(static fn (array $store): string => (string) $store[0]->stored, $stores)));
 
         return ['complete' => $complete, 'seals' => $seals, 'plain' => $plain, 'openTo' => $openTo];
+    }
+
+    /**
+     * What a merge call's join may hold under a key it does not name, where typed stores and int keys are its only
+     * openness: the stores' types, [] for none or only int keys. Null where it may hold any key's value: a return no
+     * read reached, a branch neither complete, a per-return read nor a lone variable read so, or an Adds.
+     *
+     * @param  list<TAnalysis>  $branches  every branch the call merges, its skipped reads included
+     * @return list<string>|null
+     */
+    protected function mergeOpenTo(array $branches, bool $readsEveryReturn): ?array
+    {
+        if (! $readsEveryReturn) {
+            return null;
+        }
+
+        $types = [];
+
+        foreach ($branches as $branch) {
+            $opens = match (true) {
+                isset($this->returnedReads[$branch]) => $this->returnedReads[$branch]['opens'],
+                isset($this->loneOpenTo[$branch]) => $this->loneOpenTo[$branch],
+                default => KeyMarks::complete($branch) ? [] : null,
+            };
+
+            if ($opens === null) {
+                return null;
+            }
+
+            array_push($types, ...$opens);
+        }
+
+        return array_values(array_unique($types));
     }
 
     /**
@@ -1002,21 +1045,23 @@ trait ReadsReturnedVariables
     }
 
     /**
-     * Widen each key a per-return read names by what any typed store of its merge call may write there (C9).
+     * Widen each key a per-return read names by what any typed store of its merge call, or of a merge laid before the
+     * call, may write there (C9).
      *
      * @param  list<StoreDoubt>  $stores
+     * @param  list<string>  $before  the types a merge laid before the call may send under any key it names
      */
-    private static function widenedByStores(MethodAnalysis $read, array $stores): void
+    private static function widenedByStores(MethodAnalysis $read, array $stores, array $before): void
     {
-        foreach ($stores === [] ? [] : $read->properties as $index => $property) {
+        foreach ($stores === [] && $before === [] ? [] : $read->properties as $index => $property) {
             $key = (string) $property['name'];
-            $types = array_map(
+            $types = [...array_map(
                 static fn (array $store): string => (string) $store[0]->stored,
                 array_filter($stores, static fn (array $store): bool => self::touches($store[0], $store[1], $key)),
-            );
+            ), ...$before];
 
             if ($types !== [] && ! IndexSignatureKey::is($key)) {
-                $read->properties[$index]['type'] = BranchJoin::branchUnion([$property['type'], ...array_values($types)], false, true);
+                $read->properties[$index]['type'] = BranchJoin::branchUnion([$property['type'], ...$types], false, true);
                 unset($read->properties[$index]['bodyType'], $read->properties[$index]['fillType']);
             }
         }
@@ -1134,7 +1179,8 @@ trait ReadsReturnedVariables
 
     /**
      * A closure's lone returned variable, read as a method's lone one is, each key a removal alone may take optional;
-     * or, where an unset() the walk cannot name may shrink it, its branch where the walk reads it completely.
+     * or, where an unset() the walk cannot name may shrink it, its branch where the walk reads it completely. What it
+     * may hold under a key it does not name is noted for the merges laid after its call (mergeOpenTo()).
      *
      * @param  array<Node\Stmt>  $stmts
      * @return TAnalysis|null
@@ -1150,6 +1196,11 @@ trait ReadsReturnedVariables
 
         if ($claim !== null && $claim['adds'] === [] && $claim['stores'] === []) {
             self::takenOptional($read, $claim['optional']);
+        }
+
+        if ($claim !== null && $claim['opens'] !== null) {
+            $this->loneOpenTo ??= new WeakMap;
+            $this->loneOpenTo[$read] = $claim['opens'];
         }
 
         return $read;
@@ -1259,6 +1310,7 @@ trait ReadsReturnedVariables
             'adds' => $claim['adds'],
             'stores' => $claim['stores'],
             'complete' => $claim['complete'],
+            'opens' => $claim['opens'],
         ];
 
         return $read;
@@ -1267,9 +1319,10 @@ trait ReadsReturnedVariables
     /**
      * What a read of a variable where it is returned may publish, as the walk's record there says (§6.2): the keys a
      * removal may take, optional where $removes, the Adds its merge call checks against every key the call's reads
-     * name, the typed stores under keys it cannot name, and whether every key it may hold was read. Null where it
-     * declines: a part held unread with no doubt of its own, a doubt that may replace or retype a key untyped, an Adds
-     * that may touch a key it names, an int key beside an append, or, unless $removes, a removal.
+     * name, the typed stores under keys it cannot name, whether every key it may hold was read, and the types it may
+     * hold under a string key it does not name, null where an Adds may hold any. Null where it declines: a part held
+     * unread with no doubt of its own, a doubt that may replace or retype a key untyped, an Adds that may touch a key
+     * it names, an int key beside an append, or, unless $removes, a removal.
      *
      * @return ReturnedClaim|null
      */
@@ -1318,8 +1371,19 @@ trait ReadsReturnedVariables
 
         $removalsOnly = array_all($record->doubts, static fn (WalkDoubt $doubt): bool => $doubt->effect === DoubtEffect::Removes);
         $complete = ! $dropped && $removalsOnly && ! $record->opensAny($shape) && ($record->doubts !== [] || KeyMarks::complete($read));
+        // Past every other doubt it keeps or declines, only an Adds may hold a string key no typed store types.
+        $opens = $adds !== [] ? null : array_values(array_unique(array_map(
+            static fn (array $store): string => (string) $store[0]->stored,
+            array_filter($stores, static fn (array $store): bool => ! $store[1]),
+        )));
 
-        return ['optional' => array_values(array_unique($optional)), 'adds' => $adds, 'stores' => $stores, 'complete' => $complete];
+        return [
+            'optional' => array_values(array_unique($optional)),
+            'adds' => $adds,
+            'stores' => $stores,
+            'complete' => $complete,
+            'opens' => $opens,
+        ];
     }
 
     /**

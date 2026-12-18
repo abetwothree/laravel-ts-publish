@@ -79,3 +79,44 @@ test('where merges are lifted, a spread\'s seals stand only past no key before i
     'a keyless item, which may be a merge, then a keyed item' => [[['keyless'], ['keyed', true, [1]]], false, []],
     'a spread no read reached, then a keyed item' => [[['unreached'], ['keyed', true, [1]]], false, []],
 ]);
+
+/**
+ * What a resource literal's items leave the merge after them, as [beaten, openTo, seals]: each item is a keyed value or a
+ * merge, complete or not, with its seals and the types a key it does not name may hold, null for any.
+ *
+ * @param  list<array{0: string, 1?: bool, 2?: list<int>, 3?: list<string>|null}>  $items
+ * @return array{bool, list<string>, list<int>}
+ */
+function mergeOrderOf(array $items): array
+{
+    $mark = new LiteralMark(true);
+
+    foreach ($items as $index => $item) {
+        $value = literalItem($item[1] ?? false, $item[2] ?? []);
+        $item[0] === 'keyed' ? $mark->keyed('k'.$index, $value) : $mark->merged($value, $item[3] ?? null);
+    }
+
+    $analysis = new ResourceAnalysis;
+    $mark->stamp($analysis);
+
+    return [$mark->followsUnreadMerge(), $mark->mergedOpenTo(), KeyMarks::seals($analysis)];
+}
+
+// An earlier merge wins over a later merge's key: one open only to typed stores leaves a later merge's claims standing,
+// widened by those types, and one open only to int keys leaves them as they are; any other openness beats them.
+test('a merge read in part beats a later merge only where it may hold an untyped string key', function (array $items, array $left) {
+    expect(mergeOrderOf($items))->toBe($left);
+})->with([
+    'open only to typed stores, then a merge' => [[['merged', false, [], ['string']], ['merged', true, [2]]], [false, ['string'], [2]]],
+    'open only to int keys, then a merge' => [[['merged', false, [], []], ['merged', true, [2]]], [false, [], [2]]],
+    'open to any key, then a merge' => [[['merged', false, []], ['merged', true, [2]]], [true, [], []]],
+    'two open only to typed stores' => [
+        [['merged', false, [], ['string']], ['merged', false, [], ['number']], ['merged', true, [3]]],
+        [false, ['string', 'number'], [3]],
+    ],
+    'open only to typed stores, then one open to any key' => [
+        [['merged', false, [], ['string']], ['merged', false, []], ['merged', true, [3]]],
+        [true, ['string'], []],
+    ],
+    'open only to typed stores, then a keyed item it may win over' => [[['merged', false, [], ['string']], ['keyed', true, [1]]], [false, ['string'], []]],
+]);

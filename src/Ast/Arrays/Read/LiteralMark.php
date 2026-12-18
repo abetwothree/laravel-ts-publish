@@ -28,6 +28,12 @@ final class LiteralMark
     /** Whether a merge whose keys were not all read came before, which may win over any key after it. */
     private bool $mergedUnread = false;
 
+    /** Whether a merge before may hold any value under a key no name spells, so may win over a later merge's keys. */
+    private bool $mergeBeats = false;
+
+    /** @var list<string> what the merges before may hold under a key no name spells, only typed stores opening them */
+    private array $mergeOpenTo = [];
+
     /** @var SealIds the seals of each item under a spelled key */
     private array $keyed = [];
 
@@ -49,11 +55,22 @@ final class LiteralMark
     public function __construct(private readonly bool $liftsMerges) {}
 
     /**
-     * Whether a merge whose keys were not all read came before, so no claim a later item makes may stand.
+     * Whether a merge came before that may hold any value under a key no name spells, so no claim a later merge makes
+     * may stand; one open only to typed stores or int keys leaves it standing, widened by mergedOpenTo().
      */
     public function followsUnreadMerge(): bool
     {
-        return $this->mergedUnread;
+        return $this->mergeBeats;
+    }
+
+    /**
+     * The types the merges before may send under any key a later merge names, typed stores their only openness.
+     *
+     * @return list<string>
+     */
+    public function mergedOpenTo(): array
+    {
+        return $this->mergeOpenTo;
     }
 
     /**
@@ -103,12 +120,14 @@ final class LiteralMark
 
     /**
      * A merge() laid where it stands: one not complete blocks the spreads before it, as the T3 ruling counts it a
-     * spread, and may win over any key after it. As a spread's, its own seals stand unless a merge before it was not
-     * read whole. Null for one no read reached.
+     * spread, and may win over any key after it. As a spread's, its own seals stand unless a merge before it may hold
+     * any value under a key it names. Null for one no read reached.
      *
      * @param  ValueExpressionResult|MethodAnalysis|null  $read
+     * @param  list<string>|null  $openTo  the types it may hold under a key it does not name, [] for only int keys;
+     *                                     null where it may hold any value
      */
-    public function merged(array|MethodAnalysis|null $read): void
+    public function merged(array|MethodAnalysis|null $read, ?array $openTo = null): void
     {
         $complete = $read !== null && KeyMarks::complete($read);
 
@@ -116,11 +135,17 @@ final class LiteralMark
             $this->dropsSpreads();
         }
 
-        if ($read !== null && ! $this->mergedUnread) {
+        if ($read !== null && ! $this->mergeBeats) {
             array_push($this->spread, ...KeyMarks::seals($read));
         }
 
-        $this->mergedUnread = $this->mergedUnread || ! $complete;
+        if ($complete) {
+            return;
+        }
+
+        $this->mergedUnread = true;
+        $this->mergeBeats = $this->mergeBeats || $openTo === null;
+        $this->mergeOpenTo = array_values(array_unique([...$this->mergeOpenTo, ...($openTo ?? [])]));
     }
 
     /**
@@ -131,6 +156,7 @@ final class LiteralMark
     {
         $this->dropsSpreads();
         $this->mergedUnread = $this->mergedUnread || $this->liftsMerges;
+        $this->mergeBeats = $this->mergeBeats || $this->liftsMerges;
     }
 
     /**
@@ -179,6 +205,7 @@ final class LiteralMark
         }
 
         $this->mergedUnread = $this->mergedUnread || $mayMerge;
+        $this->mergeBeats = $this->mergeBeats || $mayMerge;
     }
 
     /**

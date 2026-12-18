@@ -108,6 +108,7 @@ use PhpParser\Node\Stmt\If_;
 use PhpParser\NodeFinder;
 use ReflectionClass;
 use ReflectionMethod;
+use WeakMap;
 
 /**
  * Analyzes a JsonResource's toArray() body to extract property names, types, and optional markers via AST.
@@ -177,6 +178,9 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
 
     /** The run's memo, held for the value site each expression marks. */
     private ?AnalysisMemo $memo = null;
+
+    /** @var WeakMap<ResourceAnalysis, list<string>>|null what a merge open only to typed stores or int keys may hold */
+    private ?WeakMap $mergedOpenTo = null;
 
     /**
      * Create an analyzer for a class, its optional backing model, and the method to analyze.
@@ -602,9 +606,10 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
      *
      * In a response's `with()` or `additional()`, the call merges no key.
      *
-     * @param  bool  $beaten  whether a merge laid before this one may win over any key it sends
+     * @param  list<string>|null  $before  the types a merge laid before this one may send under any key it names, as
+     *                                     Laravel lets that merge win; null where it may send any value
      */
-    protected function analyzeMergeExpression(MethodCall $call, bool $beaten = false): ResourceAnalysis
+    protected function analyzeMergeExpression(MethodCall $call, ?array $before = []): ResourceAnalysis
     {
         // Nothing filters a response's `with()` and `additional()` keys, so each MergeValue is sent whole, as a value.
         if ($this->reading === Reading::EncodedUnfiltered) {
@@ -636,7 +641,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
         [$branches, $complete, $readsEvery, $skipped, $reached] = $this->resolveProvenNonNull(
             $condition === null ? [] : $this->nonNullReads($condition, $isMergeWhen),
             $this->scope,
-            fn (): array => $this->resolveMergedBranches(CallableForms::heldCallable($value->value, $this->scope), ! $beaten),
+            fn (): array => $this->resolveMergedBranches(CallableForms::heldCallable($value->value, $this->scope), $before !== null),
         );
         $defaultBranches = [];
 
@@ -646,16 +651,16 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
             // Laravel calls a default closure with no argument, so one requiring an argument never merges an array.
             [$defaultBranches, $defaultComplete, $defaultReadsEvery, $defaultSkipped, $defaultReached] = $default === null || $this->closureRequiresArguments($default)
                 ? [[], true, true, [], true]
-                : $this->resolveMergedBranches(CallableForms::heldCallable($default, $this->scope), ! $beaten);
+                : $this->resolveMergedBranches(CallableForms::heldCallable($default, $this->scope), $before !== null);
             $complete = $complete && $defaultComplete;
             $readsEvery = $readsEvery && $defaultReadsEvery;
             $skipped = [...$skipped, ...$defaultSkipped];
             $reached = $reached && $defaultReached;
         }
 
-        // J2 (§6.3): the call's per-return reads, on either side, stand together or not at all, and never past an
-        // unread merge, which Laravel lets win over any key this one sends.
-        $stamp = $this->settlePerReturnReads([...$branches, ...$defaultBranches], $skipped, $reached, $readsEvery);
+        // J2 (§6.3): the call's per-return reads, on either side, stand together or not at all, never past a merge
+        // that may send any value under a key they name, as Laravel lets it win; one open to typed stores widens them.
+        $stamp = $this->settlePerReturnReads([...$branches, ...$defaultBranches], $skipped, $reached, $readsEvery, $before ?? []);
 
         if ($stamp === false) {
             $read = count($branches) + count($defaultBranches);
@@ -664,6 +669,10 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
             $complete = $complete && $read === count($branches) + count($defaultBranches);
             $skipped = [];
         }
+
+        // Read before the join below changes a branch's rows. A withdrawn read leaves its variable's keys unread, so a
+        // merge laid after may lose any key to this one.
+        $openTo = $stamp === false ? null : $this->mergeOpenTo([...$branches, ...$defaultBranches, ...$skipped], $reached && $readsEvery);
 
         if (! $isMerge) {
             // A side read as no array stands as an empty branch, like the MissingValue an omitted default leaves. Past
@@ -701,6 +710,11 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
             count($branches) === 1 => KeyMarks::keptAlone($merged, $complete && $readsEvery),
             default => KeyMarks::joined($branches, $merged, $complete && $readsEvery),
         };
+
+        if ($openTo !== null) {
+            $this->mergedOpenTo ??= new WeakMap;
+            $this->mergedOpenTo[$merged] = $openTo;
+        }
 
         return $merged;
     }
@@ -1821,12 +1835,12 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
                 }
 
                 $merged = $item->value;
-                $beaten = $mark->followsUnreadMerge();
-                $merge = fn (): ResourceAnalysis => $this->analyzeMergeExpression($merged, $beaten);
+                $before = $mark->followsUnreadMerge() ? null : $mark->mergedOpenTo();
+                $merge = fn (): ResourceAnalysis => $this->analyzeMergeExpression($merged, $before);
                 $mergeResult = $this->scope->readingLevel(static fn (): ResourceAnalysis => SealLedger::unit('merge', $merge, KeyMarks::sealsIn(...), $merge));
                 $writes->record($mergeResult, $index, fromMerge: true, site: $item->value);
                 // Unpacked, the call is a spread whose keys go unread, not a merge() laid where it stands.
-                $item->unpack ? $mark->spread(null) : $mark->merged($mergeResult);
+                $item->unpack ? $mark->spread(null) : $mark->merged($mergeResult, $this->mergedOpenTo[$mergeResult] ?? null);
 
                 // A spread's keys stand where it does; only a merge call's are lifted over the keys after it.
                 if ($spread !== null && ! ObjectMembers::isClosed($spread)->yes()) {

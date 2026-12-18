@@ -1854,12 +1854,65 @@ test('a merge call\'s per-return reads follow Laravel\'s merge order', function 
         '[$this->merge(function () { '.returnedEarly("\$m = ['v' => 1, 'w' => 2]; unset(\$m[\$this->resource->pick]);")." }), 'v' => 'x']",
         '{ v: number | string; w?: number; t?: string }',
     ],
-    'past a merge whose keys were not all read' => [
+    'past a merge open only to a typed store, each key widened by it' => [
         "[\$this->merge(function () { \$o = ['o' => 1]; \$o[\$this->resource->pick] = 2; return \$o; }), \$this->merge(function () { "
+            .returnedEarly("\$m = ['v' => 1]; \$m[] = 3;").' })]',
+        '{ o: number; v: number; t?: string | number }',
+    ],
+    'past a merge whose keys were not all read' => [
+        "[\$this->merge(function () { \$o = ['o' => 1]; \$o[\$this->resource->pick] = \$this->loose(); return \$o; }), \$this->merge(function () { "
             .returnedEarly("\$m = ['v' => 1]; \$m[] = 3;").' })]',
         '{ o: number }',
     ],
 ]);
+
+/**
+ * A literal of `id`, a mergeWhen() of a closure storing a value under a key no literal names, and the item given.
+ */
+function pastTypedStore(string $item, string $stored = "'x'"): string
+{
+    return "['id' => 1, \$this->mergeWhen(\$this->resource->flag, function () { \$o = ['o' => 1]; "
+        ."\$o[\$this->resource->pick] = {$stored}; return \$o; }), {$item}]";
+}
+
+// An earlier merge wins over a later one's key. Open only to typed stores, it may send one of those types under any key
+// a later read names, which keeps its presence; open only to int keys, it sends no string key at all.
+test('a merge closure past a merge open only to typed stores reads per return, each key widened by them', function (string $literal, string $published) {
+    expect(publishedMergeItems($literal))->toBe([$published, []]);
+})->with([
+    'a read whose keys are required' => [
+        pastTypedStore('$this->merge(function () { '.returnedEarly("\$m = ['v' => 1, 'w' => 2]; \$m[] = 3;", 'true').' })'),
+        '{ id: number; o?: number; v: number | string; w: number | string; t?: boolean | string }',
+    ],
+    'a skipped read, whose keys are optional' => [
+        pastTypedStore('$this->merge(function () { '.MERGE_LITERAL_FIRST.returnedEarly("\$m = ['v' => 1, 'w' => 2]; \$m[] = 3;", 'true').' })'),
+        '{ id: number; o?: number; lit: number; v?: number | string; w?: number | string; t?: boolean | string }',
+    ],
+    'reads on both sides of each mergeWhen()' => [
+        "['id' => 1, \$this->mergeWhen(\$this->resource->flag, function () { \$o = ['o' => 1]; \$o[\$this->resource->pick] = 'x'; return \$o; }, "
+            ."function () { \$p = ['p' => true]; \$p[\$this->resource->pick] = 5; return \$p; }), \$this->mergeWhen(\$this->resource->e, function () { "
+            .returnedEarly("\$m = ['v' => 1]; \$m[] = 2;", 'true')
+            ." }, function () { \$d = ['d' => true]; if (\$this->resource->lit) { return \$d; } \$d[] = 1; return \$d; })]",
+        '{ id: number; o?: number; p?: boolean; v?: number | string; t?: boolean | string | number; d?: boolean | string | number }',
+    ],
+    'past a merge open only to int keys, as it reads alone' => [
+        "['id' => 1, \$this->merge(function () { \$o = ['o' => 1]; \$o[] = 2; return \$o; }), \$this->merge(function () { "
+            .returnedEarly("\$m = ['v' => 1, 'w' => 2]; \$m[] = 3;", 'true').' })]',
+        '{ id: number; o: number; v: number; w: number; t?: boolean }',
+    ],
+    'past a merge storing an untyped value, as the bases read it' => [
+        pastTypedStore('$this->merge(function () { '.returnedEarly("\$m = ['v' => 1, 'w' => 2]; \$m[] = 3;", 'true').' })', '$this->loose()'),
+        '{ id: number; o?: number }',
+    ],
+]);
+
+// A plain key after a merge loses to it, as T3 rules, so a claim under it never stands past a merge read in part.
+test('a keyed item past a merge open only to typed stores carries no claim, and the subject falls back', function () {
+    $nested = "'k' => ['n' => 1, \$this->merge(function () { ".returnedEarly("\$m = ['v' => 1]; \$m[] = 2;").' })]';
+
+    expect(publishedMergeItems("['id' => 1, {$nested}]"))->toBe(['{ id: number; k: { n: number; v: number; t?: string } }', []])
+        ->and(publishedMergeItems(pastTypedStore($nested)))->toBe(['{ id: number; o?: number; k: { n: number } }', ['subject' => 1]]);
+});
 
 // Neither path's write leaves the walk's record able to name what the variable holds, so both read as the bases do.
 test('a merge closure reads no variable past a write that may touch a key it names', function (string $body) {
@@ -1950,19 +2003,35 @@ test('a resource of several merge closures reads those past the first not read w
     'one closure' => [MergeClosureIntKeyResource::class, 'id: number', []],
 ]);
 
-// The first mergeWhen() stores a value under a key no literal names, which Laravel lets win over the same key in any
-// merge after it, so none of them reads per return.
-test('a merge closure past a merge that stores under a key no literal names reads as the bases do', function () {
+// The first mergeWhen() stores an int under a key no literal names, so each later merge reads per return, widened by
+// number. Each of those not read whole then drops the claims before it, as T3 counts a merge a spread, so the subject
+// falls back to the bases' reading. A request key naming a later merge's key shows what Laravel sends.
+test('a resource of merge closures past one storing an int under a key no literal names falls back to the bases', function () {
+    $keys = [
+        'merged_when_lone_variable', 'merged_literal_beside_variable', 'merged_variable_beside_literal',
+        'merged_variable_beside_empty_guard', 'merged_variable_returned_twice', 'merged_literal_beside_appended',
+        'merged_appended_beside_literal', 'merged_when_literal_beside_variable', 'merged_when_variable_beside_literal',
+        'merged_if_variable', 'merged_else_variable',
+    ];
     $sent = static fn (int $id, string $key): array => Arr::only(
         new ClosureCollectReadsResource(new OptionsHolder($id))->resolve(Request::create('/', 'GET', ['key' => $key])),
-        ['merged_else_variable', 'merged_literal_beside_variable'],
+        $keys,
     );
 
-    expect(returnedVariableMembersOf(ClosureCollectReadsResource::class, [
-        'merged_when_lone_variable', 'merged_literal_beside_variable', 'merged_variable_beside_literal', 'merged_else_variable',
-    ]))->toBe('merged_when_lone_variable?: number; merged_literal_beside_variable: number')
-        ->and(SealLedger::stats()['fallbacks'])->toBe([])
-        ->and($sent(9, 'merged_else_variable'))->toBe(['merged_else_variable' => 1, 'merged_literal_beside_variable' => 1]);
+    expect(returnedVariableMembersOf(ClosureCollectReadsResource::class, $keys))->toBe(
+        'merged_when_lone_variable?: number; merged_literal_beside_variable: number; merged_literal_beside_appended: number; '
+        .'merged_when_literal_beside_variable?: number',
+    )
+        ->and(SealLedger::stats())->toMatchArray(['registered' => 8, 'delivered' => 0, 'fallbacks' => ['subject' => 1]])
+        ->and($sent(9, 'merged_else_variable'))->toBe([
+            'merged_when_lone_variable' => 9, 'merged_else_variable' => 1, 'merged_literal_beside_variable' => 1,
+            'merged_variable_beside_empty_guard' => true, 'merged_variable_returned_twice' => 1,
+            'merged_literal_beside_appended' => 1, 'merged_when_literal_beside_variable' => 1, 'merged_if_variable' => 1,
+        ])
+        ->and($sent(0, 'merged_variable_beside_empty_guard'))->toBe([
+            'merged_variable_beside_literal' => 2, 'merged_variable_beside_empty_guard' => 3, 'merged_variable_returned_twice' => 1,
+            'merged_appended_beside_literal' => 1, 'merged_when_variable_beside_literal' => 2, 'merged_else_variable' => 'x',
+        ]);
 });
 
 test('a merge closure reads its own local in place of the method\'s local of the same name', function () {
