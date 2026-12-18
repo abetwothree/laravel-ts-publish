@@ -13,6 +13,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Build\ArrayWalk;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
 use AbeTwoThree\LaravelTsPublish\Ast\Calls\ParameterBinder;
+use AbeTwoThree\LaravelTsPublish\Ast\Composition\ReturnShape\ReturnMembers;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\AstParser;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\MethodContext;
 use AbeTwoThree\LaravelTsPublish\ModelAttributeResolver;
@@ -856,15 +857,20 @@ describe('the page unit (C-B)', function () {
 
 describe('warning order (I-A)', function () {
     // A unit raises each warning where develop raises it, so a drop warning keeps its place among the direct ones.
-    it('prints a unit\'s drop and direct warnings in the order develop raises them', function (string $resource, array $order) {
+    // Under the gap gate develop raises the drop last, so each row carries that order too.
+    it('prints a unit\'s drop and direct warnings in the order develop raises them', function (string $resource, array $order, array $gapOrder) {
         SealLedger::publishing(static fn () => new ResourceAstAnalyzer(new ReflectionClass($resource), null)->analyze());
 
         expect(array_map(
             static fn (array $warning): string => str_contains($warning['message'], 'leaves out') ? 'drop' : 'callable',
             AnalysisWarnings::all(),
-        ))->toBe($order);
+        ))->toBe(ReturnMembers::$typesEveryKey ? $gapOrder : $order);
     })->with([
-        'a drop warning first' => [SealLedgerDropFirstResource::class, ['drop', 'callable']],
-        'a direct warning first' => [SealLedgerDirectFirstResource::class, ['callable', 'drop', 'callable']],
+        'a drop warning first' => [SealLedgerDropFirstResource::class, ['drop', 'callable'], ['callable', 'drop']],
+        'a direct warning first' => [
+            SealLedgerDirectFirstResource::class,
+            ['callable', 'drop', 'callable'],
+            ['callable', 'callable', 'drop'],
+        ],
     ]);
 });
