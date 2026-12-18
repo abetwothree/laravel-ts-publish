@@ -19,7 +19,7 @@ folder by role, and a new class joins the folder whose role it shares:
 | `Concerns/`, `Contracts/` | Shared traits, grouped by what they read (`Narrowing/`, `Collections/`, `Callbacks/`, `Models/`, `Resources/`, `Bodies/`), and the handler and engine interfaces |
 | `Dispatch/` | The dispatcher and its ordered handler profiles |
 | `Docblocks/` | Docblock tags read by family (`@return`, `@var`, `@param`, `@property`, `@extends`, `@mixin`, `@use`, `@template`) in PHPStan's order, and the forms an inline `@var` may bind |
-| `Effects/` | What code between two reads may change: an `instanceof` proof's chain ([`ThisPathWrites`]) and a discriminant's read ([`InterveningWrites`]), which share the code `Trust/` knows only reads. For a discriminant: what a callable value may run ([`ClosureReach`], [`ValueUse`]), the method a callable names ([`CallableTargets`]), the `$this` method and hook bodies read, three levels deep and once a run ([`BodyReads`]), and property hooks and model set mutators ([`PropertyHooks`]) |
+| `Effects/` | What code between two reads may change: an `instanceof` proof's chain ([`ThisPathWrites`]) and a discriminant's read ([`InterveningWrites`]), which share the code `Trust/` knows only reads. For a discriminant: what a callable value may run ([`ClosureReach`], [`ValueUse`]), the method a callable names ([`CallableTargets`]), the `$this` method and hook bodies read, three levels deep and once a run ([`BodyReads`]), and property hooks and model set mutators ([`PropertyHooks`]). Beside it: whether a `collect()` beside `[]` sends what its items read as, since Laravel's filter skips a Collection: it follows locals, literals, parameters, PHP function results and the resource's own members, one level off `$this` or `$this->resource`, and judges a helper's parameter where its call is written ([`SentAsRead`]) |
 | `Effects/Trust/` | What the write checks trust to only read: the framework calls they know ([`ReadOnlyCalls`]), and a resource helper or Eloquent reader walked as the runtime class dispatches it ([`FrameworkDispatch`]), by its family's rules ([`FrameworkFamily`], [`LiteralGetter`]): [Variants § The dispatch walk](variants.md#the-dispatch-walk) |
 | `Enums/` | An enum's names and case values, and how an `EnumResource` wrap is read, spelled and imported |
 | `Handlers/` | One handler per expression family, grouped as `Values/`, `Operators/`, `Calls/`, `Members/`, `Collections/`, `Resources/`, `Inertia/` |
@@ -259,7 +259,7 @@ model-less scope, and pins only the prop handler before `ToResourceHandler`.
 ## AnalysisScope
 
 [`AnalysisScope`] is one mutable object shared by a whole analysis, not a value copied down the walk. Its field
-docblocks say what each binding table holds. These eight facts span other classes:
+docblocks say what each binding table holds. These nine facts span other classes:
 
 - **Three classes stand for the body under analysis**: `subjectReflection` is the subject; `runtime` holds the runtime
   class, the one `$this` and `static` are and whose model `$this` reads; `declaringClass` is the declaring class, the
@@ -309,6 +309,10 @@ docblocks say what each binding table holds. These eight facts span other classe
   [Receiver types § The body fallback][body-fallback].
 - **`varDeclaredBindings` holds a parameter's declared classes**: the floor every narrowing refines, so
   `ReceiverClassResolver` reads it after `varModelBindings`, and a guard narrows it, as `GuardWritePostResource` pins.
+- **`trustsThis` marks a body no resource runs**, where `SentAsRead` trusts a member of `$this` beside `[]`:
+  `ResourceAstAnalyzer` sets it for what a class publishes for itself, such as an event's payload, and `SentAsRead` for
+  a method of a resource's subject. A body read for a call is not marked, since a resource may be its caller, and its
+  `analysis:` key says so (`@call`).
 
 ### Known or assumed runtime class
 
@@ -486,7 +490,10 @@ nothing for an argument that may hold a closure, whose value hangs on whether th
 an arm of `?:`, `??` or `match`, or a local the caller's scope binds to one (`HeldCallables::mayHold()`).
 Only a caller that calls every callable it reads, as Inertia does (`ExpressionEngine::reading()`), binds it. A
 value read binds nothing for a first-class callable either; a spread binds it to the `Closure` it creates, which Laravel
-sends as `{}`.
+sends as `{}`. A method a parameter of which reaches a `collect()` in its body (`SentAsRead::collectedParameters()`)
+has its body read per call too, where no declared return answers (`MethodReturnTypeResolver::passedToBody()`): each
+such parameter carries the verdict on whether its argument sends what its read types (`CallSite::passedTo()`), and the
+memo keys on it.
 
 ### Narrowing
 
@@ -1319,6 +1326,7 @@ These pages cover the engine's neighbors:
 [`ResponseExtras`]: ../../src/Ast/Resources/ResponseExtras.php
 [`ReturnLiteralReader`]: ../../src/Ast/Parsing/ReturnLiteralReader.php
 [`RuntimeClass`]: ../../src/Ast/Analysis/RuntimeClass.php
+[`SentAsRead`]: ../../src/Ast/Effects/SentAsRead.php
 [`SubjectPropertyTypeResolver`]: ../../src/Ast/Members/SubjectPropertyTypeResolver.php
 [`ThisPathWrites`]: ../../src/Ast/Effects/ThisPathWrites.php
 [`TokenKind`]: ../../src/Ast/Values/TokenKind.php

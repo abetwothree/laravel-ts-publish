@@ -7,6 +7,7 @@ namespace AbeTwoThree\LaravelTsPublish\Ast\Concerns\Collections;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionEngine;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionHandler;
+use AbeTwoThree\LaravelTsPublish\Ast\Effects\SentAsRead;
 use AbeTwoThree\LaravelTsPublish\Ast\Values\ValueResolver;
 use AbeTwoThree\LaravelTsPublish\Ast\Values\ValueResult;
 use AbeTwoThree\LaravelTsPublish\Facades\TsTypeString;
@@ -29,7 +30,8 @@ trait ReadsCollectedItems
     /**
      * The array `collect($items)` holds: null as no items, a constant array typed as a parameter default is, an
      * expression typed as one list, tuple, Record or object shape, or a union of objects, as itself, the empty tuple as
-     * the empty list, and a `null` arm or a `when*()` value as no items; `unknown` as itself. Null for any other value.
+     * the empty list, and a `null` or `never[]` arm or a `when*()` value as no items; `unknown` as itself. Null for any
+     * other value, and for a `never[]` arm beside items a Collection may send otherwise than their read types them.
      *
      * @return ValueExpressionResult|null
      */
@@ -52,7 +54,7 @@ trait ReadsCollectedItems
         $read = ValueResult::unsplit($engine->resolve($items));
 
         // A gap is an arm no rule typed: the items are read as without it, and it stays beside them.
-        return ValueResult::gapTransparent($read, static function (array $result): ?array {
+        return ValueResult::gapTransparent($read, static function (array $result) use ($items, $scope): ?array {
             $type = $result['type'];
 
             if ($type === 'unknown') {
@@ -60,7 +62,7 @@ trait ReadsCollectedItems
             }
 
             $arms = TsTypeString::splitTopLevelUnion($type);
-            $kept = array_values(array_diff($arms, ['null']));
+            $kept = array_values(array_diff($arms, ['null', 'never[]']));
             $allObjects = array_all($kept, static fn (string $arm): bool => TsTypeShape::isWrapped($arm, '{', '}'));
             $type = match (true) {
                 // The empty tuple, such as a `list{}` return, holds no element: the empty list a literal `[]` prints.
@@ -81,9 +83,17 @@ trait ReadsCollectedItems
                 return null;
             }
 
-            // collect(null), and collect() of the MissingValue a when*() call leaves, hold no items, which
-            // json_encode() writes as `[]`: a list admits that, a Record or a shape does not.
-            $empties = in_array('null', $arms, true) || $result['optional'];
+            // Laravel's filter never enters a Collection, so beside a `[]` arm only items it leaves alone are read; a
+            // null arm's read stands, as docs/known-gaps.md records.
+            if ($kept !== [] && in_array('never[]', $arms, true)
+                && (($result['unnamedKeys'] ?? false) || ! SentAsRead::items($items, $scope))
+            ) {
+                return null;
+            }
+
+            // collect(null), collect([]), and collect() of the MissingValue a when*() call leaves, hold no items,
+            // which json_encode() writes as `[]`: a list admits that, a Record or a shape does not.
+            $empties = array_intersect($arms, ['null', 'never[]']) !== [] || $result['optional'];
 
             return [...$result, 'type' => $listed || ! $empties ? $type : $type.' | never[]', 'optional' => false];
         });

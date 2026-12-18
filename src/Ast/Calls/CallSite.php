@@ -10,10 +10,12 @@ use AbeTwoThree\LaravelTsPublish\Ast\Analysis\Reading;
 use AbeTwoThree\LaravelTsPublish\Ast\Concerns\InspectsAstNodes;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionEngine;
 use AbeTwoThree\LaravelTsPublish\Ast\Docblocks\PropertyDocblockTypeReader;
+use AbeTwoThree\LaravelTsPublish\Ast\Effects\SentAsRead;
 use AbeTwoThree\LaravelTsPublish\Ast\Receivers\DeclaredClasses;
 use AbeTwoThree\LaravelTsPublish\Ast\Receivers\ReceiverClassResolver;
 use AbeTwoThree\LaravelTsPublish\Ast\Receivers\ReceiverType;
 use AbeTwoThree\LaravelTsPublish\Ast\Values\ValueResult;
+use PhpParser\Node\Arg;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\CallLike;
 use PhpParser\Node\Expr\MethodCall;
@@ -42,6 +44,19 @@ use ReflectionProperty;
 final readonly class CallSite
 {
     use InspectsAstNodes;
+
+    /** A binding that binds nothing, only the verdict on what the call passes a parameter its callee collects. */
+    private const array JUDGED_ONLY = [
+        'model' => null,
+        'classes' => null,
+        'elementModel' => null,
+        'value' => null,
+        'unsaved' => false,
+        'refines' => false,
+        'declaredOnly' => false,
+        'guard' => null,
+        'judgedOnly' => true,
+    ];
 
     /**
      * Read a call in the scope and engine it is written in.
@@ -93,6 +108,9 @@ final readonly class CallSite
      * argument narrows, read in the caller's scope; an unpacked or first-class call, and an argument nothing can type,
      * bind nothing.
      *
+     * Each parameter the body collects carries whether its arguments send what their reads type (SentAsRead), which
+     * only the caller's scope can follow; an unpacked call may fill any of them, so none does.
+     *
      * @param  bool  $valueRead  the call is read as a value, not spread in place: a first-class callable binds nothing
      * @return array<string, PassedBinding>
      */
@@ -103,25 +121,45 @@ final readonly class CallSite
         }
 
         $arguments = CallArguments::for($this->call, $method);
+        $collected = SentAsRead::collectedParameters($method);
 
         if ($arguments->hasUnpack()) {
-            return [];
+            return array_fill_keys($collected, [...self::JUDGED_ONLY, 'sends' => false]);
         }
 
         $passed = [];
 
         foreach ($method->getParameters() as $parameter) {
-            $argument = $arguments->named($parameter->getName());
+            $name = $parameter->getName();
+            $argument = $arguments->named($name);
             $binding = $argument === null || $this->passesUncalledCallable($argument->value, $valueRead)
                 ? null
                 : $this->bindingFor($parameter, $method, $argument->value);
+            $sends = in_array($name, $collected, true) ? $this->sendsAsRead($parameter, $arguments) : null;
 
-            if ($binding !== null) {
-                $passed[$parameter->getName()] = $binding;
+            if ($sends !== null) {
+                $passed[$name] = [...($binding ?? self::JUDGED_ONLY), 'sends' => $sends];
+            } elseif ($binding !== null) {
+                $passed[$name] = $binding;
             }
         }
 
         return $passed;
+    }
+
+    /**
+     * Whether every argument a parameter takes sends what its read types from a Collection, read where the call is
+     * written; null where the call passes it none, so its default or declaration stands.
+     */
+    private function sendsAsRead(ReflectionParameter $parameter, CallArguments $arguments): ?bool
+    {
+        $taken = $parameter->isVariadic()
+            ? [...$arguments->from($parameter->getPosition()), ...$arguments->undeclared()]
+            : array_filter([$arguments->named($parameter->getName())]);
+
+        return $taken === []
+            ? null
+            : array_all($taken, fn (Arg $argument): bool => SentAsRead::argument($argument->value, $this->scope));
     }
 
     /**

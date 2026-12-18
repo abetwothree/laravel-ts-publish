@@ -86,6 +86,7 @@ trait CollectsLocalVarBindings
      */
     protected function seedBody(array $stmts, AnalysisScope $scope, ?ClosureExpr $closure = null): void
     {
+        $scope->enterBody($stmts);
         $writes = VariableWrites::of($stmts, $scope);
         $exitingBlock = $this->exitingBlocks($stmts);
         [$replacing, $kept] = $this->partitionWrites($writes, $stmts, $scope, $exitingBlock);

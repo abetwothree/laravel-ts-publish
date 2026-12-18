@@ -4043,7 +4043,7 @@ describe('ResourceAstAnalyzer with GuardedCollectionSpreadResource (index signat
     });
 });
 
-describe('ResourceAstAnalyzer with LoopReturnResource (collectDirectReturns loop)', function () {
+describe('ResourceAstAnalyzer with LoopReturnResource (loop returns)', function () {
     beforeEach(function () {
         $reflection = new ReflectionClass(LoopReturnResource::class);
         $this->analysis = (new ResourceAstAnalyzer($reflection, Order::class))->analyze();

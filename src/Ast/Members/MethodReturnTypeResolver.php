@@ -14,7 +14,9 @@ use AbeTwoThree\LaravelTsPublish\Ast\Calls\CallSite;
 use AbeTwoThree\LaravelTsPublish\Ast\Calls\ParameterBinder;
 use AbeTwoThree\LaravelTsPublish\Ast\Concerns\InspectsAstNodes;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionHandler;
+use AbeTwoThree\LaravelTsPublish\Ast\Effects\SentAsRead;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\MethodLocator;
+use AbeTwoThree\LaravelTsPublish\Ast\Parsing\OwnReturns;
 use AbeTwoThree\LaravelTsPublish\Ast\Values\InlineObjectResult;
 use AbeTwoThree\LaravelTsPublish\Ast\Values\ObjectMembers;
 use AbeTwoThree\LaravelTsPublish\Ast\Values\ReflectedTypeAcceptor;
@@ -28,20 +30,11 @@ use PhpParser\Node;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\Array_;
 use PhpParser\Node\Expr\ConstFetch;
-use PhpParser\Node\FunctionLike;
 use PhpParser\Node\Scalar\Float_;
 use PhpParser\Node\Scalar\Int_;
 use PhpParser\Node\Scalar\String_;
-use PhpParser\Node\Stmt\Block;
-use PhpParser\Node\Stmt\ClassLike;
-use PhpParser\Node\Stmt\Declare_;
 use PhpParser\Node\Stmt\Return_;
-use PhpParser\Node\Stmt\Switch_;
-use PhpParser\Node\Stmt\TryCatch;
 use PhpParser\NodeFinder;
-use PhpParser\NodeTraverser;
-use PhpParser\NodeVisitor;
-use PhpParser\NodeVisitorAbstract;
 use ReflectionClass;
 use ReflectionMethod;
 
@@ -52,8 +45,7 @@ use ReflectionMethod;
  *
  * @phpstan-import-type ValueExpressionResult from ExpressionHandler
  * @phpstan-import-type PassedBinding from ParameterBinder
- *
- * @phpstan-type OwnReturn = array{Return_, bool}
+ * @phpstan-import-type OwnReturn from OwnReturns
  *
  * @internal
  */
@@ -117,7 +109,8 @@ final class MethodReturnTypeResolver
     }
 
     /**
-     * What a call passes a method whose body would be read; nothing where the declaration answers without the body.
+     * What a call passes a method whose body would be read, or judges for a parameter the body collects; nothing where
+     * the declaration answers without the body.
      *
      * @param  class-string  $class
      * @return array<string, PassedBinding>
@@ -130,7 +123,7 @@ final class MethodReturnTypeResolver
 
         $method = new ReflectionMethod($class, $methodName);
 
-        if (! resolve(ParameterBinder::class)->takesPassedValues($method)) {
+        if (! resolve(ParameterBinder::class)->takesPassedValues($method) && SentAsRead::collectedParameters($method) === []) {
             return [];
         }
 
@@ -406,56 +399,7 @@ final class MethodReturnTypeResolver
      */
     private function ownReturns(array $stmts): ?array
     {
-        if ($this->yields($stmts)) {
-            return null;
-        }
-
-        $visitor = new /** @internal */ class extends NodeVisitorAbstract
-        {
-            /** @var list<array{Return_, bool}> */
-            public array $returns = [];
-
-            private int $enclosingBlocks = 0;
-
-            /** Record a return with whether a block the branch sweep skips encloses it. */
-            public function enterNode(Node $node): ?int
-            {
-                if ($node instanceof FunctionLike || $node instanceof ClassLike) {
-                    return NodeVisitor::DONT_TRAVERSE_CHILDREN;
-                }
-
-                $this->enclosingBlocks += $this->hidesReturns($node) ? 1 : 0;
-
-                if ($node instanceof Return_) {
-                    $this->returns[] = [$node, $this->enclosingBlocks === 0];
-                }
-
-                return null;
-            }
-
-            /** Leave a block the branch sweep skips. */
-            public function leaveNode(Node $node): ?int
-            {
-                $this->enclosingBlocks -= $this->hidesReturns($node) ? 1 : 0;
-
-                return null;
-            }
-
-            /** Whether the branch sweep leaves the returns inside this block unread. */
-            private function hidesReturns(Node $node): bool
-            {
-                return $node instanceof Switch_
-                    || $node instanceof TryCatch
-                    || $node instanceof Block
-                    || $node instanceof Declare_;
-            }
-        };
-
-        $traverser = new NodeTraverser;
-        $traverser->addVisitor($visitor);
-        $traverser->traverse($stmts);
-
-        return $visitor->returns;
+        return $this->yields($stmts) ? null : OwnReturns::of($stmts);
     }
 
     /**

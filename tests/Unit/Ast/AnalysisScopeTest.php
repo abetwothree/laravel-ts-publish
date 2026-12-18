@@ -20,6 +20,7 @@ use PhpParser\Node;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\ArrayDimFetch;
 use PhpParser\Node\Expr\ArrowFunction;
+use PhpParser\Node\Expr\Closure;
 use PhpParser\Node\Expr\ConstFetch;
 use PhpParser\Node\Expr\Variable;
 use PhpParser\Node\Name;
@@ -153,6 +154,7 @@ function analysisScopeWithEveryTableBound(): AnalysisScope
         $scope->guardedParameters[$name] = 'guarded';
         $scope->leftOutParameters[$name] = [['name' => 'outer', 'value' => $expr]];
         $scope->declaredParameters[$name] = ['type' => 'string', 'optional' => false];
+        $scope->argumentSends[$name] = true;
     }
 
     return $scope;
@@ -228,7 +230,8 @@ it('copies every entry a variable held in a capture onto a parameter, in every n
         ->and($scope->passedValues['param'])->toBe($captured['passedValues']['item'])
         ->and($scope->localVarBindings['param'])->toBe($captured['localVarBindings']['item'])
         ->and($scope->byReferenceForms['param'])->toBe($captured['byReferenceForms']['item'])
-        ->and($scope->requestVarNames['param'])->toBe(Request::class);
+        ->and($scope->requestVarNames['param'])->toBe(Request::class)
+        ->and($scope->argumentSends['param'])->toBeTrue();
 });
 
 it('holds a binding for a read up to its end, and always for a name with no end or a variable with no name', function () {
@@ -368,7 +371,7 @@ it('keeps the proofs on a $this chain for a closure\'s body, and sets the others
     $scope->varGuardBindings = [AnalysisScope::PROXY_GUARDS => $proof, '$this->author' => $proof, 'item' => $proof];
 
     $inside = $scope->within(
-        fn (AnalysisScope $entered) => $entered->enterClosureBody(new Expr\Closure),
+        fn (AnalysisScope $entered) => $entered->enterClosureBody(new Closure),
         fn (): array => $scope->varGuardBindings,
     );
 
@@ -463,7 +466,7 @@ it('copies only the body\'s own bindings of a variable passed past its end, and 
     $scope->copyBindings(new Variable('item', ['startFilePos' => 1]), 'param', $captured);
 
     expect(array_keys(array_filter(array_diff_key($scope->nameBindings(), ['claimedClosures' => true]))))
-        ->toBe(['varGuardBindings', 'varDocBindings', 'localVarBindings', 'byReferenceForms', 'bindingEnds', 'passedValues'])
+        ->toBe(['varGuardBindings', 'varDocBindings', 'localVarBindings', 'byReferenceForms', 'bindingEnds', 'passedValues', 'argumentSends'])
         ->and($scope->holdsBinding(new Variable('param', ['startFilePos' => 0])))->toBeFalse();
 });
 
@@ -484,6 +487,26 @@ it('ends a name\'s binding in exactly the tables a variable passed past its end 
 
         expect($one->bindsName('item'))->toBe(isset($within->{$table}['param']) && ! isset($past->{$table}['param']), $table);
     }
+});
+
+it('finds the seeded bodies a read sits in, outermost first, and puts them back after a read or a method', function () {
+    $body = new AstParser()->parseSource('<?php $a = 1; $f = function () { $b = 2; return $b; };');
+    $closure = new NodeFinder()->findFirstInstanceOf($body, Closure::class);
+    $read = new NodeFinder()->findFirst($closure->stmts, fn (Node $node): bool => $node instanceof Variable && $node->name === 'b');
+    $scope = new AnalysisScope(new ReflectionClass(stdClass::class));
+    $scope->enterBody($body);
+
+    $inner = $scope->within(function (AnalysisScope $scope) use ($closure): void {
+        $scope->enterBody($closure->stmts);
+    }, fn (): array => $scope->bodiesHolding($read));
+    $method = $scope->within(function (AnalysisScope $scope): void {
+        $scope->enterMethod(new ReflectionMethod(PostResource::class, 'toArray'), []);
+    }, fn (): array => $scope->bodiesHolding($read));
+
+    expect($inner)->toBe([$body, $closure->stmts])
+        ->and($scope->bodiesHolding($read))->toBe([$body])
+        ->and($method)->toBe([])
+        ->and($scope->bodiesHolding(new Variable('b')))->toBe([]);
 });
 
 it('captures every public array table but the re-entrancy guards as a name binding', function () {
@@ -510,7 +533,7 @@ function analysisScopeSetOnceFields(): array
 {
     return [
         'subjectReflection', 'declaredHeld', 'instanceOfWrappedClass', 'carriesImports', 'casesAsLiterals',
-        'reindexesNumericKeys',
+        'reindexesNumericKeys', 'trustsThis',
     ];
 }
 

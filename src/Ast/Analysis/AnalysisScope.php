@@ -126,7 +126,8 @@ use ReflectionMethod;
  *      referenceParameters: array<string, true>,
  *      guardedParameters: array<string, ParameterGuard>,
  *      leftOutParameters: LeftOutParametersMap,
- *      declaredParameters: VarValueBindingsMap
+ *      declaredParameters: VarValueBindingsMap,
+ *      argumentSends: array<string, bool>
  * }
  * @phpstan-type ScopeState array{
  *      bindings: NameBindingsSnapshot,
@@ -145,7 +146,8 @@ use ReflectionMethod;
  *      mapResultArrayed: bool,
  *      readsCallableReturn: bool,
  *      typedKeys: TypedKeys,
- *      declaredKeys: TypedKeys
+ *      declaredKeys: TypedKeys,
+ *      seededBodies: list<array<Node\Stmt>>
  * }
  *
  * @internal
@@ -180,6 +182,7 @@ final class AnalysisScope
         'guardedParameters' => [],
         'leftOutParameters' => [],
         'declaredParameters' => [],
+        'argumentSends' => [],
     ];
 
     /**
@@ -420,6 +423,14 @@ final class AnalysisScope
     public array $declaredParameters = [];
 
     /**
+     * Whether the argument a call passed each parameter its body collects sends what its read types, judged where the
+     * caller could follow it (CallSite::passedTo()); the verdict keys the body's memo, so a `collect()` reads it.
+     *
+     * @var array<string, bool>
+     */
+    public array $argumentSends = [];
+
+    /**
      * Top-level `$var = expr;` bindings for the method last analyzed, so a bare `Variable` value
      * expression resolves through its bound expression instead of degrading to unknown. Only variables
      * written exactly once are recorded; analyzeThisMethodSpread() saves and restores this per method.
@@ -554,6 +565,19 @@ final class AnalysisScope
      * a body a receiver's call or an unrelated class's name reaches only assumes it. See docs/components/ast-engine.md.
      */
     public RuntimeClass $runtime;
+
+    /**
+     * Whether SentAsRead trusts what `$this` holds in a body no resource runs: one a class publishes for itself, or a
+     * method of the resource's own subject. A body read for a call is neither, since a resource may be its caller.
+     */
+    public bool $trustsThis = false;
+
+    /**
+     * The bodies seeded around the read under way, outermost first: a method's, then each closure's read inside it.
+     *
+     * @var list<array<Node\Stmt>>
+     */
+    private array $seededBodies = [];
 
     /**
      * @param  ReflectionClass<object>  $subjectReflection  the resource (or other AST subject) under analysis
@@ -1159,6 +1183,34 @@ final class AnalysisScope
     }
 
     /**
+     * Mark a body seeded, so a read inside it can ask what writes the body holds (bodiesHolding()).
+     *
+     * @param  array<Node\Stmt>  $stmts
+     */
+    public function enterBody(array $stmts): void
+    {
+        $this->seededBodies[] = $stmts;
+    }
+
+    /**
+     * The seeded bodies a read sits in, outermost first; none for a read no seeded body holds, such as one built.
+     *
+     * @return list<array<Node\Stmt>>
+     */
+    public function bodiesHolding(Node $read): array
+    {
+        $start = $read->getStartFilePos();
+        $end = $read->getEndFilePos();
+
+        return array_values(array_filter(
+            $this->seededBodies,
+            static fn (array $body): bool => $body !== [] && $start >= 0
+                && $body[array_key_first($body)]->getStartFilePos() <= $start
+                && $end <= $body[array_key_last($body)]->getEndFilePos(),
+        ));
+    }
+
+    /**
      * The one write a read of a local sees; null where it sees none, or a join of several.
      */
     public function soleWriteSeenBy(Variable $read): ?Expr
@@ -1476,6 +1528,7 @@ final class AnalysisScope
             'guardedParameters' => $this->guardedParameters,
             'leftOutParameters' => $this->leftOutParameters,
             'declaredParameters' => $this->declaredParameters,
+            'argumentSends' => $this->argumentSends,
         ];
     }
 
@@ -1509,6 +1562,7 @@ final class AnalysisScope
         $this->guardedParameters = $snapshot['guardedParameters'];
         $this->leftOutParameters = $snapshot['leftOutParameters'];
         $this->declaredParameters = $snapshot['declaredParameters'];
+        $this->argumentSends = $snapshot['argumentSends'];
     }
 
     /**
@@ -1544,6 +1598,7 @@ final class AnalysisScope
 
         $this->visitedSpreadMethods[self::spreadMethodKey($method)] = true;
         $this->restoreNameBindings(self::NO_NAME_BINDINGS);
+        $this->seededBodies = [];
         $this->varGuardBindings = $paths;
         $this->nonNullReads = $proofs;
         $this->resolvingLocalVars = [];
@@ -1776,6 +1831,11 @@ final class AnalysisScope
 
         if (isset($snapshot['passedValues'][$from])) {
             $this->passedValues[$to] = $snapshot['passedValues'][$from];
+        }
+
+        // A verdict passes on past the binding's end too: SentAsRead declines a judged name its read sees written.
+        if (isset($snapshot['argumentSends'][$from])) {
+            $this->argumentSends[$to] = $snapshot['argumentSends'][$from];
         }
     }
 
@@ -2041,6 +2101,7 @@ final class AnalysisScope
                 $this->guardedParameters[$name],
                 $this->leftOutParameters[$name],
                 $this->declaredParameters[$name],
+                $this->argumentSends[$name],
             );
         }
     }
@@ -2070,6 +2131,7 @@ final class AnalysisScope
             'readsCallableReturn' => $this->readsCallableReturn,
             'typedKeys' => $this->typedKeys,
             'declaredKeys' => $this->declaredKeys,
+            'seededBodies' => $this->seededBodies,
         ];
     }
 
@@ -2097,5 +2159,6 @@ final class AnalysisScope
         $this->readsCallableReturn = $state['readsCallableReturn'];
         $this->typedKeys = $state['typedKeys'];
         $this->declaredKeys = $state['declaredKeys'];
+        $this->seededBodies = $state['seededBodies'];
     }
 }

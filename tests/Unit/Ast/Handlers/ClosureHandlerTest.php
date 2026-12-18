@@ -493,6 +493,7 @@ it('releases an unclaimed parameter from every name-keyed table, then restores e
         $scope->guardedParameters[$name] = 'guarded';
         $scope->leftOutParameters[$name] = [['name' => 'outerSource', 'value' => $outer]];
         $scope->declaredParameters[$name] = ['type' => 'string', 'optional' => false];
+        $scope->argumentSends[$name] = true;
     }
 
     $before = $scope->nameBindings();

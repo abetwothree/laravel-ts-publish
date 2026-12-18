@@ -6,6 +6,7 @@ use AbeTwoThree\LaravelTsPublish\Analyzers\ResourceAstAnalyzer;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
 use AbeTwoThree\LaravelTsPublish\Ast\AstEngine;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\AstParser;
+use AbeTwoThree\LaravelTsPublish\Ast\Values\ValueResult;
 use AbeTwoThree\LaravelTsPublish\Facades\JsEmitter;
 use AbeTwoThree\LaravelTsPublish\Support\AnalysisWarnings;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Events\ArrayFilterShapesEvent;
@@ -13,12 +14,14 @@ use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Events\ArrayMapKeysEvent;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ArrayFilterShapesResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ArrayKeysSourcesResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ArrayMapSourcesResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CollectedParametersResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CollectPipelineRootsResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\DirectCallsResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\EnumCaseHelperResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\RecipientElementsResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ZippedModelsResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\ValueObjects\ArrayValuesArms;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\ValueObjects\CollectedPairs;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\ValueObjects\MapOption;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Http\Request;
@@ -32,6 +35,7 @@ use Workbench\App\Http\Resources\DocumentedRecipientsResource;
 use Workbench\App\Http\Resources\PostResource;
 use Workbench\App\Http\Resources\UndocumentedRecipientsResource;
 use Workbench\App\Models\Comment;
+use Workbench\App\Models\Order;
 use Workbench\App\Models\Post;
 use Workbench\App\ValueObjects\MailRecipient;
 use Workbench\App\ValueObjects\RecipientList;
@@ -180,6 +184,128 @@ it('reads array_values() of a keyed array or the empty one as one list, before a
     $analyzer = new ResourceAstAnalyzer(new ReflectionClass(PostResource::class), Post::class, 'toArray', null, $scope);
 
     expect($analyzer->resolve($parse('array_values($keyed ?? [])'))['type'])->toBe('string[]');
+});
+
+// The `never[]` arm `?? []` adds holds no items, as a null arm does, so both spellings list the other arm (GH-153).
+it('reads collect() of a keyed array or the empty one as array_values() reads it, and keeps it as the array or []', function (string $items, string $values, string $kept) {
+    $parse = fn (string $source): Expr => new AstParser()->parseSource('<?php '.$source.';')[0]->expr;
+    $scope = new AnalysisScope(new ReflectionClass(PostResource::class), Post::class);
+    $scope->localVarBindings['keyed'] = $parse('$c ? ["x" => "a"] : null');
+    $scope->localVarBindings['mixed'] = $parse('$c ? ["x" => "a", "y" => 1] : null');
+    $scope->closureParamExprBindings['passed'] = $parse('$c ? ["x" => "a"] : null');
+    $declared = [...ValueResult::unknown(), 'type' => 'Record<string, string> | null'];
+    $scope->varValueBindings['declared'] = $scope->declaredParameters['declared'] = $declared;
+    $scope->varValueBindings['judged'] = [...ValueResult::unknown(), 'type' => '{ x: string } | null'];
+    $scope->argumentSends['judged'] = true;
+    $analyzer = new ResourceAstAnalyzer(new ReflectionClass(PostResource::class), Post::class, 'toArray', null, $scope);
+
+    expect($analyzer->resolve($parse("collect({$items})->values()->all()"))['type'])->toBe($values)
+        ->and($analyzer->resolve($parse("array_values({$items})"))['type'])->toBe($values)
+        ->and($analyzer->resolve($parse("collect({$items})"))['type'])->toBe($kept);
+})->with([
+    'a keyed local or null' => ['$keyed ?? []', 'string[]', '{ x: string } | never[]'],
+    'a Record or null' => ['$this->options ?? []', 'string[]', 'Record<string, string> | never[]'],
+    'a keyed literal or the empty one' => ['$c ? ["x" => "a"] : []', 'string[]', '{ x: string } | never[]'],
+    'the empty array or a keyed literal' => ['$c ? [] : ["x" => "a"]', 'string[]', '{ x: string } | never[]'],
+    'a keyed local or the empty one by ?:' => ['$keyed ?: []', 'string[]', '{ x: string } | never[]'],
+    'two element types' => ['$mixed ?? []', '(string | number)[]', '{ x: string; y: number } | never[]'],
+    'a parameter passed a keyed literal or null' => ['$passed ?? []', 'string[]', '{ x: string } | never[]'],
+    'a parameter declared a Record or null' => ['$declared ?? []', 'string[]', 'Record<string, string> | never[]'],
+    'a parameter its call passed an argument sent as read' => ['$judged ?? []', 'string[]', '{ x: string } | never[]'],
+    'function calls over a property' => [
+        '$c ? ["a" => strtoupper($this->title), "n" => count($this->options)] : []',
+        '(string | number)[]',
+        '{ a: string; n: number } | never[]',
+    ],
+    'a method declaring a scalar return over a property' => [
+        '$c ? ["a" => $this->created_at->format("Y")] : []',
+        'string[]',
+        '{ a: string } | never[]',
+    ],
+]);
+
+// Model's own methods build their arrays from attributes and relations, which hold no when*() value.
+it('keeps collect() of an array a method Laravel\'s Model declares beside the empty array', function () {
+    $parse = fn (string $source): Expr => new AstParser()->parseSource('<?php '.$source.';')[0]->expr;
+    $scope = new AnalysisScope(new ReflectionClass(PostResource::class), Post::class);
+    $analyzer = new ResourceAstAnalyzer(new ReflectionClass(PostResource::class), Post::class, 'toArray', null, $scope);
+
+    expect($analyzer->resolve($parse('collect($c ? $this->resource->toArray() : [])'))['type'])
+        ->toBe('Record<string, unknown> | never[]');
+});
+
+// A Collection is never filtered: a when*() value it holds encodes as `{}`, a merge*() one or a resource as its
+// object, and a runtime, numbered or spread key stays, though the literal's read leaves it out.
+it('leaves collect() beside the empty array to unknown where the Collection sends what its read leaves out', function (string $items) {
+    $parse = fn (string $source): Expr => new AstParser()->parseSource('<?php '.$source.';')[0]->expr;
+    $scope = new AnalysisScope(new ReflectionClass(PostResource::class), Post::class);
+    $scope->localVarBindings['held'] = $parse('$c ? ["a" => $this->when($d, 1)] : null');
+    $scope->localVarBindings['nested'] = $parse('["a" => ["b" => $this->when($d, 1)]]');
+    $scope->localVarBindings['value'] = $parse('$this->when($d, 1)');
+    $scope->localVarBindings['list'] = $parse('[$this->title]');
+    $scope->localVarBindings['rows'] = $parse('["x" => ["a" => $this->when($d, 1)]]');
+    $scope->localVarBindings['outer'] = $parse('$c ? ["a" => 1] : null');
+    $scope->closureParamExprBindings['passed'] = $parse('$c ? ["a" => $this->when($d, 1)] : null');
+    $scope->closureParamExprBindings['copied'] = $parse('$outer');
+    $scope->varValueBindings['resolved'] = [...ValueResult::unknown(), 'type' => '{ a: number } | null'];
+    $record = [...ValueResult::unknown(), 'type' => 'Record<string, string> | null'];
+    $scope->varValueBindings['refused'] = $scope->declaredParameters['refused'] = $record;
+    $scope->argumentSends['refused'] = false;
+    $scope->varValueBindings['ended'] = $scope->declaredParameters['ended'] = $record;
+    $scope->bindingEnds['ended'] = PHP_INT_MIN;
+    $scope->localVarBindings['ended'] = $parse('["k" => "v"]');
+    $scope->varDeclaredBindings['child'] = [PostResource::class];
+    $scope->varDeclaredBindings['pairs'] = [CollectedPairs::class];
+    $scope->varDeclaredBindings['comment'] = [Comment::class];
+    $scope->varDeclaredBindings['order'] = [Order::class];
+    $analyzer = new ResourceAstAnalyzer(new ReflectionClass(PostResource::class), Post::class, 'toArray', null, $scope);
+
+    expect($analyzer->resolve($parse("collect({$items})"))['type'])->toBe('unknown');
+})->with([
+    'a key' => ['$c ? ["a" => $this->when($d, 1)] : []'],
+    'a key beside another' => ['$c ? [] : ["a" => 1, "b" => $this->whenNotNull($this->title)]'],
+    'a nested key' => ['$c ? ["a" => ["b" => $this->when($d, 1)]] : []'],
+    'a list item' => ['$c ? ["a" => [$this->when($d, 1)]] : []'],
+    'a local holding the key' => ['$held ?? []'],
+    'a local holding a nested key' => ['$c ? $nested : []'],
+    'a local holding the value' => ['$c ? ["a" => $value] : []'],
+    'a merged key' => ['$c ? ["a" => 1, $this->merge(["b" => 2])] : []'],
+    'a resource' => ['$c ? ["a" => new PostResource($this->resource)] : []'],
+    'a key read at runtime' => ['$c ? [$this->title => 1] : []'],
+    'a numbered key' => ['$c ? [3 => "a"] : []'],
+    'a spread list' => ['$c ? [...$list, "a" => "x"] : []'],
+    'a function merging the key in' => ['$c ? array_merge(["b" => 1], ["a" => $this->when($d, 1)]) : []'],
+    'a local\'s row holding the key' => ['$rows["x"] ?? []'],
+    'an array cast' => ['$c ? (array) ["a" => $this->when($d, 1)] : []'],
+    'an array union' => ['$c ? ["b" => 1] + ["a" => $this->when($d, 1)] : []'],
+    'a parameter passed the key' => ['$passed ?? []'],
+    'a parameter passed the caller\'s local' => ['$copied ?? []'],
+    'a parameter passed a value read elsewhere' => ['$resolved ?? []'],
+    'a declared parameter its call passed an argument not sent as read' => ['$refused ?? []'],
+    'a parameter written over in the body' => ['$c ? $ended : []'],
+    'the arguments func_get_args() lists' => ['$c ? ["a" => func_get_args()] : []'],
+    'a local compact() names' => ['$c ? ["a" => compact("value")] : []'],
+    'a resource\'s own array' => ['$c ? $child->toArray(request()) : []'],
+    'another object\'s array, its body holding no when() value' => ['$c ? $pairs->declared() : []'],
+    'another model\'s own array' => ['$c ? $comment->relationSummary() : []'],
+    'another model\'s own array, its declaration closed' => ['$c ? $order->asAutoCompleteOption() : []'],
+]);
+
+// A helper's parameter holds what its caller passes, which a Collection of it sends unfiltered, whatever `@param` says.
+it('reads collect() of a helper\'s parameter beside the empty array only where the argument its call passes sends as read', function () {
+    $post = new Post;
+    $post->forceFill(['id' => 7, 'title' => 'Banana']);
+
+    expect(publishedResourceKeyTypes(CollectedParametersResource::class, Post::class))->toBe([
+        'held_when' => 'unknown',
+        'held_resource' => 'unknown',
+        'held_declared_when' => 'unknown',
+        'held_plain' => '{ a: number } | never[]',
+        'held_declared' => 'Record<string, string> | never[]',
+        'held_extracted' => 'unknown',
+    ])->and(json_encode(new CollectedParametersResource($post)->resolve(Request::create('/'))))
+        ->toBe('{"held_when":{"a":{}},"held_resource":{"a":{},"b":2},"held_declared_when":{"a":{}},"held_plain":{"a":1},'
+            .'"held_declared":{"t":"Banana"},"held_extracted":{"a":{}}}');
 });
 
 it('keeps the element type through array_values()', function () {

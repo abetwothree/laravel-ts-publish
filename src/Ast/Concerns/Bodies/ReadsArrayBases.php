@@ -13,7 +13,6 @@ use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Ops\JoinOptions;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\BaseForm;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\BaseForms;
 use AbeTwoThree\LaravelTsPublish\Ast\Concerns\InspectsAstNodes;
-use AbeTwoThree\LaravelTsPublish\Ast\Parsing\StatementBlocks;
 use Closure;
 use PhpParser\Node;
 use PhpParser\Node\ArrayItem;
@@ -133,9 +132,9 @@ trait ReadsArrayBases
     }
 
     /**
-     * Whether a value mentions a local whose read the walk declines where walksBase() admits it, or missesWrite()
-     * finds, or whose value walk is under way, but that walk's own direct read: itself, or through a local an earlier
-     * write spells from such a read.
+     * Whether a value mentions a local whose read the walk declines where walksBase() admits it, or one an unread
+     * write may change first (VariableWrites::unreadWriteRunsBefore()), or whose value walk is under way, but that
+     * walk's own direct read: itself, or through a local an earlier write spells from such a read.
      *
      * @param  array<Node\Stmt>  $body  the body holding the read
      * @param  string|null  $own  the local whose walk reads the value, which reads its own reads against that walk
@@ -206,26 +205,6 @@ trait ReadsArrayBases
     }
 
     /**
-     * Whether a write no scan records, such as a call the engine cannot name passing the local, or one through a
-     * reference to it, such as an `&` array item, may run before a read.
-     *
-     * @param  array<Node\Stmt>  $body  the body holding the read
-     */
-    private function missesWrite(Expr $expr, array $body): bool
-    {
-        if (! $expr instanceof Variable || ! is_string($expr->name)) {
-            return false;
-        }
-
-        $unread = VariableWrites::unreadWrites($body, $expr->name, $this->analysisScope());
-
-        return array_any(
-            [...$unread['unseen'], ...$unread['references']],
-            static fn (Node $write): bool => StatementBlocks::mayRunBefore($body, $write, $expr),
-        );
-    }
-
-    /**
      * Reads carriesUnreadBase(): any form around a variable may carry its type, so every variable the value reads from
      * the body counts (outerVariables()), an alias is followed through the writes each read of it spells, and a read of
      * a local whose value walk is under way cannot walk again, but the walk's own direct read, readAgainstWalk()'s.
@@ -258,7 +237,9 @@ trait ReadsArrayBases
                 return false;
             }
 
-            if (($this->walksBase($node) && $this->walkedBase($node) === null) || $this->missesWrite($node, $body)) {
+            if (($this->walksBase($node) && $this->walkedBase($node) === null)
+                || VariableWrites::unreadWriteRunsBefore($body, $node, $node->name, $scope)
+            ) {
                 return true;
             }
 

@@ -71,7 +71,7 @@ use ReflectionParameter;
  * @phpstan-type PassedBinding = array{model: class-string<Model>|null, classes: non-empty-list<class-string>|null,
  *     elementModel: class-string<Model>|null, value: ValueExpressionResult|null, unsaved: bool, refines: bool,
  *     declaredOnly: bool, guard: ParameterGuard|null, loaded?: true, key?: KeyKind,
- *     leftOut?: non-empty-list<LeftOutWrite>}
+ *     leftOut?: non-empty-list<LeftOutWrite>, sends?: bool, judgedOnly?: true}
  *
  * @internal
  */
@@ -524,11 +524,24 @@ final class ParameterBinder
      *
      * A relation whenLoaded() passes binds a morphTo's targets in varClassBindings, and no value of its own.
      *
+     * The verdict on what the argument sends from a Collection (CallSite::passedTo()) is kept in argumentSends, beside
+     * whatever binds the parameter, a declaration's own binding included; a binding carrying only it binds nothing.
+     *
      * @param  array<string, PassedBinding>  $passed  each parameter's binding, from passedBinding()
      */
     public function bindPassed(array $passed, AnalysisScope $scope): void
     {
         foreach ($passed as $name => $binding) {
+            if (isset($binding['sends'])) {
+                $scope->argumentSends[$name] = $binding['sends'];
+            } else {
+                unset($scope->argumentSends[$name]);
+            }
+
+            if ($binding['judgedOnly'] ?? false) {
+                continue;
+            }
+
             ['model' => $model, 'classes' => $classes, 'elementModel' => $elementModel, 'value' => $value, 'unsaved' => $unsaved, 'refines' => $refines, 'declaredOnly' => $declaredOnly, 'guard' => $guard] = $binding;
             $loaded = $binding['loaded'] ?? false;
             $declaredModel = $scope->varModelBindings[$name] ?? null;
