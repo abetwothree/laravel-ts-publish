@@ -153,6 +153,9 @@ trait ReadsReturnedVariables
     /** @var WeakMap<MethodAnalysis, ReturnedRead>|null each read returnedThere() gave, until its merge call settles it */
     private ?WeakMap $returnedReads = null;
 
+    /** @var WeakMap<Expr, bool>|null each kept-keys answer the walks of the closure being read share */
+    private ?WeakMap $keptKeysAnswers = null;
+
     /** How many values written to a variable read it where the walk could not spell its keys, which a page declines. */
     private int $selfReadsMissed = 0;
 
@@ -542,79 +545,15 @@ trait ReadsReturnedVariables
      */
     protected function closureReturnBranches(Expr $closure, bool $readsPerReturn = true): array
     {
-        $stmts = $closure instanceof ClosureExpr ? $closure->stmts : [];
-        $returns = $this->resolveClosureReturnExpressions($closure);
-        $swept = count($returns) > 1 ? $this->sweptReturnVariables($stmts, $returns, count($returns)) : null;
-        $sealing = $readsPerReturn ? null : false;
-        $perReturn = function () use (&$sealing): bool {
-            return $sealing ??= $this->readsPerReturn();
-        };
-        $there = $swept !== null && $swept['lenient'] && in_array(null, $swept['variables'], true) && $perReturn()
-            ? $this->readEachReturned($stmts, $returns, $swept['variables'])
-            : null;
+        $answers = $this->keptKeysAnswers;
+        // Its walks share each kept-keys answer, so a read per return asks no call again (T4a's probe).
+        $this->keptKeysAnswers = new WeakMap;
 
-        // A partly read walk is read again per return or not at all, so nothing it claimed is published (§4.2).
-        foreach ($swept['variables'] ?? [] as $name => $variable) {
-            if ($variable === null) {
-                SealLedger::retire($swept['seals'][$name] ?? []);
-            }
+        try {
+            return $this->closureReturnsRead($closure, $readsPerReturn);
+        } finally {
+            $this->keptKeysAnswers = $answers;
         }
-        $branches = [];
-        $skipped = [];
-        $read = [];
-        $complete = true;
-        $reached = true;
-
-        foreach ($returns as $index => $returned) {
-            if ($returned instanceof Array_) {
-                $branches[] = $this->literalBranch($returned, $this->mergedArrayAnalysis($returned));
-
-                continue;
-            }
-
-            if (isset($there[$index])) {
-                $branches[] = $there[$index];
-
-                continue;
-            }
-
-            $reads = [];
-
-            if ($returned instanceof Variable && is_string($returned->name)) {
-                if (isset($read[$returned->name])) {
-                    continue;
-                }
-
-                $name = $returned->name;
-                $read[$name] = true;
-                $branch = $swept === null ? $this->loneReturned($stmts, $name) : $swept['variables'][$name] ?? null;
-                $reads = $branch === null && $perReturn() ? $this->skippedReads($stmts, $returns, $name) : [];
-                array_push($skipped, ...$reads);
-            } else {
-                $branch = $this->mergedValueBranch($returned);
-            }
-
-            // Its keys are unknown, so a variable holding this merge is not read completely either.
-            if ($branch === null) {
-                $complete = false;
-                $reached = $reached && $reads !== [];
-
-                continue;
-            }
-
-            $branches[] = $branch;
-        }
-
-        $complete = $complete && array_all($branches, fn (MethodAnalysis $branch): bool => $branch->readsCompletely);
-
-        // A guard's `return []` merges nothing, so beside a branch that sets a key it is a branch like any other.
-        $setsKey = array_any($branches, fn (MethodAnalysis $branch): bool => $branch->properties !== []);
-        // A branch left out for setting no key may still send any key, which no per-return read beside it may claim.
-        $reached = $reached && ($setsKey || array_all($branches, KeyMarks::complete(...)));
-
-        $readsEvery = ! $closure instanceof ClosureExpr || OwnReturns::readEvery($stmts, count($returns));
-
-        return [$setsKey ? $branches : [], $complete, $readsEvery, $skipped, $reached];
     }
 
     /**
@@ -1109,6 +1048,88 @@ trait ReadsReturnedVariables
         SealLedger::noteSealable();
 
         return false;
+    }
+
+    /**
+     * What closureReturnBranches() answers, read under the kept-keys answers its walks share.
+     *
+     * @return array{list<TAnalysis>, bool, bool, list<TAnalysis>, bool}
+     */
+    private function closureReturnsRead(Expr $closure, bool $readsPerReturn): array
+    {
+        $stmts = $closure instanceof ClosureExpr ? $closure->stmts : [];
+        $returns = $this->resolveClosureReturnExpressions($closure);
+        $swept = count($returns) > 1 ? $this->sweptReturnVariables($stmts, $returns, count($returns)) : null;
+        $sealing = $readsPerReturn ? null : false;
+        $perReturn = function () use (&$sealing): bool {
+            return $sealing ??= $this->readsPerReturn();
+        };
+        $there = $swept !== null && $swept['lenient'] && in_array(null, $swept['variables'], true) && $perReturn()
+            ? $this->readEachReturned($stmts, $returns, $swept['variables'])
+            : null;
+
+        // A partly read walk is read again per return or not at all, so nothing it claimed is published (§4.2).
+        foreach ($swept['variables'] ?? [] as $name => $variable) {
+            if ($variable === null) {
+                SealLedger::retire($swept['seals'][$name] ?? []);
+            }
+        }
+        $branches = [];
+        $skipped = [];
+        $read = [];
+        $complete = true;
+        $reached = true;
+
+        foreach ($returns as $index => $returned) {
+            if ($returned instanceof Array_) {
+                $branches[] = $this->literalBranch($returned, $this->mergedArrayAnalysis($returned));
+
+                continue;
+            }
+
+            if (isset($there[$index])) {
+                $branches[] = $there[$index];
+
+                continue;
+            }
+
+            $reads = [];
+
+            if ($returned instanceof Variable && is_string($returned->name)) {
+                if (isset($read[$returned->name])) {
+                    continue;
+                }
+
+                $name = $returned->name;
+                $read[$name] = true;
+                $branch = $swept === null ? $this->loneReturned($stmts, $name) : $swept['variables'][$name] ?? null;
+                $reads = $branch === null && $perReturn() ? $this->skippedReads($stmts, $returns, $name) : [];
+                array_push($skipped, ...$reads);
+            } else {
+                $branch = $this->mergedValueBranch($returned);
+            }
+
+            // Its keys are unknown, so a variable holding this merge is not read completely either.
+            if ($branch === null) {
+                $complete = false;
+                $reached = $reached && $reads !== [];
+
+                continue;
+            }
+
+            $branches[] = $branch;
+        }
+
+        $complete = $complete && array_all($branches, fn (MethodAnalysis $branch): bool => $branch->readsCompletely);
+
+        // A guard's `return []` merges nothing, so beside a branch that sets a key it is a branch like any other.
+        $setsKey = array_any($branches, fn (MethodAnalysis $branch): bool => $branch->properties !== []);
+        // A branch left out for setting no key may still send any key, which no per-return read beside it may claim.
+        $reached = $reached && ($setsKey || array_all($branches, KeyMarks::complete(...)));
+
+        $readsEvery = ! $closure instanceof ClosureExpr || OwnReturns::readEvery($stmts, count($returns));
+
+        return [$setsKey ? $branches : [], $complete, $readsEvery, $skipped, $reached];
     }
 
     /**
@@ -2867,6 +2888,10 @@ trait ReadsReturnedVariables
             return false;
         }
 
+        if (isset($this->keptKeysAnswers[$value])) {
+            return $this->keptKeysAnswers[$value];
+        }
+
         $missed = $this->selfReadsMissed;
         $warnings = AnalysisWarnings::mark();
         $memo = resolve(AnalysisMemo::class);
@@ -2891,8 +2916,13 @@ trait ReadsReturnedVariables
 
         $operand = KeptKeys::operand($result, $read);
         $named = $read === $value ? $varName : AnalysisScope::walkAlias($varName);
+        $keeps = $operand instanceof Variable && $operand->name === $named;
 
-        return $operand instanceof Variable && $operand->name === $named;
+        if ($this->keptKeysAnswers !== null) {
+            $this->keptKeysAnswers[$value] = $keeps;
+        }
+
+        return $keeps;
     }
 
     /**

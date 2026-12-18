@@ -5,6 +5,7 @@ declare(strict_types=1);
 use AbeTwoThree\LaravelTsPublish\Analyzers\Inertia\InertiaSharedDataAnalyzer;
 use AbeTwoThree\LaravelTsPublish\Analyzers\ResourceAnalysis;
 use AbeTwoThree\LaravelTsPublish\Analyzers\ResourceAstAnalyzer;
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisMemo;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\DroppedUnionArms;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
@@ -1905,6 +1906,28 @@ test('a merge closure takes the keys of a variable past removals only optional, 
     'array_filter() twice' => ['$m = array_filter($m); $m = array_filter($m);'],
     'array_filter(), then Arr::except()' => ["\$m = array_filter(\$m); \$m = \\Illuminate\\Support\\Arr::except(\$m, ['v']);"],
     'array_filter() in a loop' => ['foreach ([1, 2] as $i) { $m = array_filter($m); }'],
+]);
+
+// Each return is read on its own path, and the paths share what each kept-keys call answers, so the work grows with the
+// returns rather than with the returns times the removals before them.
+test('a merge closure returning its variable past each of several removals asks each removal once', function (int $returns, int $computed) {
+    $body = "\$m = ['v' => 0, 'w' => 2, 'u' => 3]; ";
+
+    foreach (range(0, $returns - 1) as $index) {
+        $body .= ($index % 2 === 0 ? '$m = array_filter($m); ' : "\$m = \\Illuminate\\Support\\Arr::except(\$m, ['u']); ")
+            ."if (\$this->resource->id === {$index}) { return \$m; } ";
+    }
+
+    $memo = resolve(AnalysisMemo::class);
+    $memo->reset();
+
+    expect(publishedMergeItems(mergedClosureBody($body."\$m['t'] = 'x'; return \$m;")))
+        ->toBe(['{ id: number; v?: number; w?: number; u?: number; t?: string }', []])
+        ->and($memo->computations())->toBe($computed);
+})->with([
+    'two' => [2, 6],
+    'four' => [4, 16],
+    'eight' => [8, 40],
 ]);
 
 // A merge laid past one not read whole may lose any key to it, as Laravel's merge order goes, so its reads stand down;
