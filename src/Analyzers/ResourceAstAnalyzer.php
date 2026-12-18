@@ -659,8 +659,8 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
         }
 
         // J2 (§6.3): the call's per-return reads, on either side, stand together or not at all, never past a merge
-        // that may send any value under a key they name, as Laravel lets it win; one open to typed stores widens them.
-        $stamp = $this->settlePerReturnReads([...$branches, ...$defaultBranches], $skipped, $reached, $readsEvery, $before ?? []);
+        // that may send any value under a key they name, as Laravel lets it win.
+        $stamp = $this->settlePerReturnReads([...$branches, ...$defaultBranches], $skipped, $reached, $readsEvery);
 
         if ($stamp === false) {
             $read = count($branches) + count($defaultBranches);
@@ -710,6 +710,10 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
             count($branches) === 1 => KeyMarks::keptAlone($merged, $complete && $readsEvery),
             default => KeyMarks::joined($branches, $merged, $complete && $readsEvery),
         };
+
+        if ($before !== null && $before !== []) {
+            $merged = self::widenedPastMerges($merged, $before);
+        }
 
         if ($openTo !== null) {
             $this->mergedOpenTo ??= new WeakMap;
@@ -1862,8 +1866,9 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
                 $mergeResult = $this->scope->readingLevel(static fn (): ResourceAnalysis => SealLedger::unit('merge', $merge, KeyMarks::sealsIn(...), $merge));
                 $openTo = $this->mergedOpenTo[$mergeResult] ?? null;
 
-                // An earlier merge's key wins over this one's, so a typed store here fills only a key those leave out.
-                if (! $item->unpack && $openTo !== null && $openTo !== [] && $mark->keepsMergeClaimsPast($mergeResult, $openTo)) {
+                // An earlier merge's key wins over this one's, so a typed store here fills only a key those leave out,
+                // however they were read.
+                if (! $item->unpack && $openTo !== null && $openTo !== [] && $mergedNames !== []) {
                     $writes->record(self::sentUnderAnyKey(array_keys($mergedNames), $openTo), $index, fromMerge: true, site: $item->value);
                 }
 

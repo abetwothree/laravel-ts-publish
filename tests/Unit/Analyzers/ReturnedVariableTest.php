@@ -1886,7 +1886,7 @@ test('a merge closure past a merge open only to typed stores reads per return, e
     ],
     'a skipped read, whose keys are optional' => [
         pastTypedStore('$this->merge(function () { '.MERGE_LITERAL_FIRST.returnedEarly("\$m = ['v' => 1, 'w' => 2]; \$m[] = 3;", 'true').' })'),
-        '{ id: number; o?: number; lit: number; v?: number | string; w?: number | string; t?: boolean | string }',
+        '{ id: number; o?: number; lit: number | string; v?: number | string; w?: number | string; t?: boolean | string }',
     ],
     'reads on both sides of each mergeWhen()' => [
         "['id' => 1, \$this->mergeWhen(\$this->resource->flag, function () { \$o = ['o' => 1]; \$o[\$this->resource->pick] = 'x'; return \$o; }, "
@@ -1958,6 +1958,69 @@ test('a merge past a merge closure read per return keeps its claims where only t
     'an untyped store, which drops the claims before it' => [
         pastClaimedMerge(storedUnderAnyKey('$this->loose()')),
         '{ id: number; o?: number }',
+        ['subject' => 1],
+    ],
+    'a `??=` fill under a condition, which a typed store may fill where it leaves the key out' => [
+        "['id' => 1, \$this->merge(function () { \$d = ['a' => 1]; if (\$this->resource->lit) { \$d['x'] ??= 'z'; } return \$d; }), "
+            ."\$this->merge(function () { \$o = ['o' => 1]; \$o[\$this->resource->pick] = 5; return \$o; })]",
+        '{ id: number; a: number; x?: string | number; o: number }',
+        [],
+    ],
+]);
+
+// A merge closure storing an int under a key no literal names, beside `o`.
+const STORED_INT_UNDER_ANY_KEY = "\$this->merge(function () { \$o = ['o' => 1]; \$o[\$this->resource->pick] = 5; return \$o; })";
+
+// An earlier merge's key wins over a later merge's, whatever reads the later one: each key that one sends may carry a
+// type the earlier one stores under a key it does not name.
+test('a merge past a merge open only to typed stores widens every key it sends by them', function (string $literal, string $published) {
+    expect(publishedMergeItems($literal))->toBe([$published, []]);
+})->with([
+    'a `??=` fill' => [
+        "['id' => 1, ".STORED_INT_UNDER_ANY_KEY.", \$this->merge(function () { \$d = ['a' => 1]; \$d['x'] ??= 'z'; return \$d; })]",
+        '{ id: number; o: number; a: number; x: string | number }',
+    ],
+    'a `??=` fill past a mergeWhen()' => [
+        pastTypedStore("\$this->merge(function () { \$d = ['a' => 1]; \$d['b'] ??= 'z'; return \$d; })", '5'),
+        '{ id: number; o?: number; a: number; b: string | number }',
+    ],
+    'a `??=` fill past two' => [
+        "['id' => 1, ".STORED_INT_UNDER_ANY_KEY.', '.storedUnderAnyKey("'y'", "'q' => 1")
+            .", \$this->merge(function () { \$d = ['a' => 1]; \$d['x'] ??= 'z'; return \$d; })]",
+        '{ id: number; o: number; q?: number; a: number | string; x: string | number }',
+    ],
+    'a variable read whole' => [
+        pastTypedStore("\$this->merge(function () { \$d = ['a' => 1, 'b' => 'z']; return \$d; })", '5'),
+        '{ id: number; o?: number; a: number; b: string | number }',
+    ],
+    'a literal' => [
+        pastTypedStore("\$this->merge(['b' => 'z', 'a' => 1])", '5'),
+        '{ id: number; o?: number; b: string | number; a: number }',
+    ],
+]);
+
+// Laravel drops a merge's missing values before the next merge lays its keys, so a later merge open only to typed
+// stores may fill a key an earlier merge leaves out, however that one is read.
+test('a merge open only to typed stores widens each key an earlier merge may leave out', function (string $earlier, string $published) {
+    expect(publishedMergeItems("['id' => 1, {$earlier}, ".storedUnderAnyKey().']'))->toBe([$published, []]);
+})->with([
+    'a `when()` value' => ["\$this->merge(['t' => \$this->when(\$this->resource->lit, 5), 'u' => 1])", '{ id: number; t?: number | string; u: number; o?: number }'],
+    'a mergeWhen() of a literal' => ["\$this->mergeWhen(\$this->resource->lit, ['t' => 5])", '{ id: number; t?: number | string; o?: number }'],
+]);
+
+// A key the literal computes may be one a later merge names, and Laravel sends it over the merge's, so no claim of
+// that merge stands.
+test('a merge past a key the literal computes reads as the bases do', function (string $merge, string $published, array $fallbacks) {
+    expect(publishedMergeItems("['id' => 1, \$this->resource->pick => 5, {$merge}]"))->toBe([$published, $fallbacks]);
+})->with([
+    'a variable read per return' => [
+        '$this->merge(function () { '.returnedEarly("\$m = ['v' => 1, 'w' => 2]; \$m[] = 3;").' })',
+        '{ id: number }',
+        [],
+    ],
+    'a `??=` fill' => [
+        "\$this->merge(function () { \$d = ['a' => 1]; \$d['t'] ??= 'z'; return \$d; })",
+        '{ id: number; a: number }',
         ['subject' => 1],
     ],
 ]);

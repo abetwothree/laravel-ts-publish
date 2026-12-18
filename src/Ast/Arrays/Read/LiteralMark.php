@@ -28,7 +28,7 @@ final class LiteralMark
     /** Whether a merge whose keys were not all read came before, which may win over any key after it. */
     private bool $mergedUnread = false;
 
-    /** Whether a merge before may hold any value under a key no name spells, so may win over a later merge's keys. */
+    /** Whether an item before may hold any value under a key no name spells, so may win over a later merge's keys. */
     private bool $mergeBeats = false;
 
     /** @var list<string> what the merges before may hold under a key no name spells, only typed stores opening them */
@@ -58,8 +58,8 @@ final class LiteralMark
     public function __construct(private readonly bool $liftsMerges) {}
 
     /**
-     * Whether a merge came before that may hold any value under a key no name spells, so no claim a later merge makes
-     * may stand; one open only to typed stores or int keys leaves it standing, widened by mergedOpenTo().
+     * Whether an item came before that may hold any value under a key no name spells, so no claim a later merge makes
+     * may stand; a merge open only to typed stores or int keys leaves it standing, widened by mergedOpenTo().
      */
     public function followsUnreadMerge(): bool
     {
@@ -74,18 +74,6 @@ final class LiteralMark
     public function mergedOpenTo(): array
     {
         return $this->mergeOpenTo;
-    }
-
-    /**
-     * Whether a merge not read whole, open only to $openTo, keeps the claims of the merges before it: one sending only
-     * typed values under a key it does not name can fill only a key they leave out, which the analyzer widens by those.
-     *
-     * @param  ValueExpressionResult|MethodAnalysis|null  $read
-     * @param  list<string>|null  $openTo  as merged() takes it
-     */
-    public function keepsMergeClaimsPast(array|MethodAnalysis|null $read, ?array $openTo): bool
-    {
-        return $this->mergeSeals !== [] && $read !== null && $openTo !== null && ! KeyMarks::complete($read);
     }
 
     /**
@@ -136,8 +124,8 @@ final class LiteralMark
     /**
      * A merge() laid where it stands: one not complete blocks the spreads before it, as the T3 ruling counts it a
      * spread, and may win over any key after it; one open only to typed stores or int keys keeps the merges' seals
-     * before it (keepsMergeClaimsPast()). As a spread's, its own seals stand unless a merge before it may hold any
-     * value under a key it names. Null for one no read reached.
+     * before it, as it may fill only a key they leave out, which the analyzer widens. As a spread's, its own seals
+     * stand unless an item before it may hold any value under a key it names. Null for one no read reached.
      *
      * @param  ValueExpressionResult|MethodAnalysis|null  $read
      * @param  list<string>|null  $openTo  the types it may hold under a key it does not name, [] for only int keys;
@@ -181,13 +169,15 @@ final class LiteralMark
     }
 
     /**
-     * An item that may write any key: a computed, constant or signature key, or a spread not read whole.
+     * An item that may write any key: a computed, constant or signature key, or a spread not read whole. Laravel sends
+     * it over a later merge's key, so it beats that merge.
      */
     public function writesAnyKey(): void
     {
         $this->dropsSpreads();
         $this->keyed = [];
         $this->unnamed = true;
+        $this->mergeBeats = true;
     }
 
     /**

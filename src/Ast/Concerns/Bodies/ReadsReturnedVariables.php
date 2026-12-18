@@ -562,12 +562,10 @@ trait ReadsReturnedVariables
     /**
      * Publish a merge call's per-return reads, or withdraw them all (§6.3): they stand where every other branch is
      * complete, every return on either side reached a read, and no read's Adds may touch a key any of them names. Each
-     * named key then takes what any typed unnamed store of a read, or of a merge laid before the call, may write there,
-     * and the call's join is stamped.
+     * named key then takes what any typed unnamed store of a read may write there, and the call's join is stamped.
      *
      * @param  list<TAnalysis>  $branches  every branch of the call, on either side
      * @param  list<TAnalysis>  $skipped  every skipped read of the call
-     * @param  list<string>  $before  the types a merge laid before the call may send under any key it names
      * @return PerReturnStamp|false|null the join's stamp where reads stand, false where they are withdrawn, and null
      *                                   where the call holds none
      */
@@ -576,7 +574,6 @@ trait ReadsReturnedVariables
         array $skipped,
         bool $reached,
         bool $readsEvery,
-        array $before = [],
     ): array|false|null {
         $held = $this->returnedReads;
         $reads = $held === null ? [] : array_values(array_filter(
@@ -618,7 +615,7 @@ trait ReadsReturnedVariables
 
             array_push($seals, ...$entry['seals'], ...($entry['seal'] === null ? [] : [$entry['seal']]));
             array_push($plain, ...$entry['plain']);
-            self::widenedByStores($read, $stores, $before);
+            self::widenedByStores($read, $stores);
         }
 
         $openTo = array_values(array_unique(array_map(static fn (array $store): string => (string) $store[0]->stored, $stores)));
@@ -1045,13 +1042,13 @@ trait ReadsReturnedVariables
     }
 
     /**
-     * Widen each key a per-return read names by what any typed store of its merge call, or of a merge laid before the
-     * call, may write there (C9).
+     * Widen each key a per-return read or a merge call's join names by what any typed store of the call, or of a merge
+     * laid before it, may write there (C9).
      *
      * @param  list<StoreDoubt>  $stores
      * @param  list<string>  $before  the types a merge laid before the call may send under any key it names
      */
-    private static function widenedByStores(MethodAnalysis $read, array $stores, array $before): void
+    private static function widenedByStores(MethodAnalysis $read, array $stores, array $before = []): void
     {
         foreach ($stores === [] && $before === [] ? [] : $read->properties as $index => $property) {
             $key = (string) $property['name'];
@@ -1065,6 +1062,30 @@ trait ReadsReturnedVariables
                 unset($read->properties[$index]['bodyType'], $read->properties[$index]['fillType']);
             }
         }
+    }
+
+    /**
+     * A merge call's join with each key widened by what a merge laid before the call may send under any key it names,
+     * as Laravel sends that merge's key over the call's, whatever reads the call (C9). A copy keeping the join's mark,
+     * as a lone branch is the join itself and may be read elsewhere.
+     *
+     * @template T of MethodAnalysis
+     *
+     * @param  T  $merged
+     * @param  list<string>  $before
+     * @return T
+     */
+    private static function widenedPastMerges(MethodAnalysis $merged, array $before): MethodAnalysis
+    {
+        $mark = KeyMarks::ofAnalysis($merged);
+        $widened = clone $merged;
+        self::widenedByStores($widened, [], $before);
+
+        if ($mark !== null) {
+            KeyMarks::onAnalysis($widened, $mark->complete, $mark->seals, $mark->openTo, $mark->plain);
+        }
+
+        return $widened;
     }
 
     /**

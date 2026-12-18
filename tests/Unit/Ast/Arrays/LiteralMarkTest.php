@@ -96,6 +96,7 @@ function mergeOrderOf(array $items): array
         $value = literalItem($item[1] ?? false, $item[2] ?? []);
         match ($item[0]) {
             'keyed' => $mark->keyed('k'.$index, $value),
+            'unspelled' => $mark->keyed(null, $value),
             'attributes' => $mark->attributesSpread($value),
             default => $mark->merged($value, $item[3] ?? null),
         };
@@ -106,6 +107,15 @@ function mergeOrderOf(array $items): array
 
     return [$mark->followsUnreadMerge(), $mark->mergedOpenTo(), KeyMarks::seals($analysis)];
 }
+
+// A key before a merge wins over the merge's, so one no name spells may be any key a later merge names.
+test('an item that may write any key beats a later merge', function (array $items, array $left) {
+    expect(mergeOrderOf($items))->toBe($left);
+})->with([
+    'a key no name spells, then a merge' => [[['unspelled', true, []], ['merged', true, [2]]], [true, [], []]],
+    'an attributes spread not read whole, then a merge' => [[['attributes', false, []], ['merged', true, [2]]], [true, [], []]],
+    'a keyed item, then a merge, which it beats only under its key' => [[['keyed', true, [1]], ['merged', true, [2]]], [false, [], [1, 2]]],
+]);
 
 // An earlier merge wins over a later merge's key: one open only to typed stores leaves a later merge's claims standing,
 // widened by those types, and one open only to int keys leaves them as they are; any other openness beats them.
