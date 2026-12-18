@@ -566,7 +566,7 @@ final class InlineArrayHandler implements ExpressionHandler
         $result = new InlineObjectResult()->of($analysis, $analysis->spreadArms());
         $mark = KeyMarks::ofAnalysis($analysis);
 
-        // C11: the literal's mark, bound to the type it prints as.
+        // The literal's mark, bound to the type it prints as.
         if ($mark !== null) {
             $result = KeyMarks::onValue($result, $mark->complete, $mark->seals, plain: $mark->plain);
         }

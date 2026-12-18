@@ -155,7 +155,7 @@ final class BinaryOpHandler implements ExpressionHandler
 
             $result = count($results) === 1 ? $results[0] : ValueResult::unionResults($results);
 
-            // A spelled write is what was assigned, so a write no scan records may change what the read sees (§2).
+            // A spelled write is what was assigned, so a write no scan records may change what the read sees.
             return KeyMarks::claims($result) && $this->readsUnseenWrite($plus, $scope) ? KeyMarks::withoutMark($result) : $result;
         });
     }

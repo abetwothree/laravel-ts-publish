@@ -661,7 +661,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
             $reached = $reached && $defaultReached;
         }
 
-        // J2 (§6.3): the call's per-return reads, on either side, stand together or not at all, never past a merge
+        // The call's per-return reads, on either side, stand together or not at all, never past a merge
         // that may send any value under a key they name, as Laravel lets it win.
         $stamp = $this->settlePerReturnReads([...$branches, ...$defaultBranches], $skipped, $reached, $readsEvery, $appended);
 
@@ -707,7 +707,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
 
         $merged->readsCompletely = $merged->readsCompletely && $complete;
 
-        // J2: stamped once its flags are final, which the mark is bound to.
+        // Stamped once its flags are final, which the mark is bound to.
         match (true) {
             is_array($stamp) => KeyMarks::onAnalysis($merged, $stamp['complete'], $stamp['seals'], $stamp['openTo'], $stamp['plain']),
             count($branches) === 1 => KeyMarks::keptAlone($merged, $complete && $readsEvery),
@@ -734,7 +734,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
      * completely, whether they are every array it can return, the per-return reads of a closure's skipped variables,
      * and whether every return was read.
      *
-     * @param  bool  $perReturn  whether a closure's partly read variable may be read per return (§6.2)
+     * @param  bool  $perReturn  whether a closure's partly read variable may be read per return
      * @return array{list<ResourceAnalysis>, bool, bool, list<ResourceAnalysis>, bool}
      */
     protected function resolveMergedBranches(Expr $expr, bool $perReturn = true): array
@@ -973,7 +973,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
         if ($lenient) {
             foreach ($variables as $name => $branch) {
                 if ($branch === null) {
-                    // The partly read walk is read again leniently, so nothing it claimed is published (§4.2).
+                    // The partly read walk is read again leniently, so nothing it claimed is published.
                     SealLedger::retire($readSeals[$name] ?? []);
                     $variables[$name] = $this->resolveVariableReturnAnalysis($stmts, $name);
                 }
@@ -1218,7 +1218,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
         return $this->inGapExtent(function () use ($members, $stmts, $passesKeys): ResourceAnalysis {
             // share() and provide() lay their own `@return` over every key, so no key of theirs reads in the gap mode.
             $typesKeys = $members !== null && ! $this->docblockOutranksBody();
-            // The fallback reads one return of several, so it claims nothing new (review I1).
+            // The fallback reads one return of several, so it claims nothing new.
             $read = fn (): ?ResourceAnalysis => $this->analyzeAllReturnBranches($stmts)
                 ?? SealLedger::suspended(fn (): ?ResourceAnalysis => $this->ownFirstReturnAnalysis($stmts));
             $analysis = $this->scope->typingKeys(
@@ -1449,8 +1449,8 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
     }
 
     /**
-     * Mark a sweep's join of a method's own returns (J1): a lone branch keeps its own mark, and a join of several takes
-     * one only where each is complete, in either case only where every own return was swept and read (§5.3).
+     * Mark a sweep's join of a method's own returns: a lone branch keeps its own mark, and a join of several takes
+     * one only where each is complete, in either case only where every own return was swept and read.
      *
      * @param  array<Node\Stmt>  $stmts
      * @param  list<ResourceAnalysis>  $branches
@@ -1885,8 +1885,8 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
                 $open = $this->mergedOpenTo[$mergeResult] ?? null;
                 $sent = $item->unpack || $open === null ? null : self::sentUnderAnyKey(array_keys($mergedNames), $open);
 
-                // An earlier merge's key wins over this one's, so a typed store or an append here fills only a key those
-                // leave out, however they were read.
+                // An earlier merge's key wins over this one's, so a typed store or an append here fills only a key
+                // those leave out, however they were read.
                 if ($sent !== null && $sent->properties !== []) {
                     $writes->record($sent, $index, fromMerge: true, site: $item->value);
                 }

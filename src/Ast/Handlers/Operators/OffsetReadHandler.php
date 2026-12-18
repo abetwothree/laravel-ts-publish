@@ -54,7 +54,7 @@ final class OffsetReadHandler implements ExpressionHandler
             return null;
         }
 
-        // A key read sees no key a local may lack, so it claims none (§4.2).
+        // A key read sees no key a local may lack, so it claims none.
         $holder = ValueResult::unsplit($expr->var instanceof Variable
             ? SealLedger::suspended(static fn (): array => $engine->resolve($expr->var))
             : $engine->resolve($expr->var));

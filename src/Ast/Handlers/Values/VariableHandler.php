@@ -327,7 +327,7 @@ final class VariableHandler implements ExpressionHandler, KeepsHeldObjects
     {
         $value = $this->bindingValue($variable, $name, $scope, $engine);
 
-        // The binding is what was assigned, so a write no scan records may change what the read sees (§2).
+        // The binding is what was assigned, so a write no scan records may change what the read sees.
         return $value !== null && KeyMarks::claims($value) && VariableWrites::unreadWriteReaches($variable, $name, $scope)
             ? KeyMarks::withoutMark($value)
             : $value;

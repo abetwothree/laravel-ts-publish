@@ -8,8 +8,8 @@ use AbeTwoThree\LaravelTsPublish\Ast\Analysis\MethodAnalysis;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionHandler;
 
 /**
- * The mark an array literal's items give it, item by item in order (C10, C11): complete where every key is spelled and
- * every item complete, and carrying each item's seals where no other item may write over the keys it claims.
+ * The mark an array literal's items give it, item by item in order: complete where every key is spelled and every
+ * item complete, and carrying each item's seals where no other item may write over the keys it claims.
  *
  * PHP lets a later item write over an earlier one's key; a resource's merge() is laid where it stands but keeps the
  * keys before it and wins over the keys after it, as its filter() unions them. That filter() lifts a merge() item a
@@ -129,8 +129,8 @@ final class LiteralMark
     }
 
     /**
-     * A merge() laid where it stands: one not complete blocks the spreads before it, as the T3 ruling counts it a
-     * spread, and may win over any key after it; one open only to typed stores or appends keeps the merges' seals
+     * A merge() laid where it stands: one not complete blocks the spreads before it, as a spread not read whole
+     * does, and may win over any key after it; one open only to typed stores or appends keeps the merges' seals
      * before it, as it may fill only a key they leave out, which the analyzer widens. As a spread's, its own seals
      * stand unless an item before it may hold any value under a key it names. Null for one no read reached.
      *
@@ -169,7 +169,7 @@ final class LiteralMark
     }
 
     /**
-     * An item with no key: it appends past every key, so it writes over none, but no spread before it carries (§5.4).
+     * An item with no key: it appends past every key, so it writes over none, but no spread before it carries.
      * Where merges are lifted it may itself be a merge() item, which may win over any key after it.
      */
     public function unread(): void

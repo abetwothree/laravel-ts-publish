@@ -435,7 +435,7 @@ final class SealLedger
 
     /**
      * Read what a new claim would publish, keeping the read only where $kept takes it: a declined read leaves no drop,
-     * warning, seal or memo entry behind, as develop never reads it. Null where declined.
+     * warning, seal or memo entry behind, as the unsealed read never reads it. Null where declined.
      *
      * @template T
      *

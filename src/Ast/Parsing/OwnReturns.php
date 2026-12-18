@@ -26,7 +26,7 @@ use PhpParser\Node\Stmt\TryCatch;
 final class OwnReturns
 {
     /**
-     * Whether a join of $taken returns reads every own return of a body: each swept, and as many as it holds (§5.3).
+     * Whether a join of $taken returns reads every own return of a body: each swept, and as many as it holds.
      *
      * @param  array<Stmt>  $stmts
      */

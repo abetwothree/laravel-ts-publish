@@ -310,7 +310,7 @@ final class KeyMarks
 
     /**
      * Keep a lone branch's mark on the join it is, where every own return was read; clear it otherwise. One branch has
-     * no sibling whose keys a claim could miss, so it need not be complete (§5.3, one branch).
+     * no sibling whose keys a claim could miss, so it need not be complete.
      */
     public static function keptAlone(MethodAnalysis $join, bool $readsEveryReturn): void
     {

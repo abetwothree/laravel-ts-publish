@@ -288,7 +288,7 @@ trait ReadsArrayBases
 
     /**
      * A local read through the one write its read sees, with no claim where a write no scan records may run before the
-     * read: the write is what was assigned, not what the read sees (§2, fail-closed).
+     * read: the write is what was assigned, not what the read sees.
      *
      * @param  WrittenLocal  $local
      * @return TAnalysis|null

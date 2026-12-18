@@ -856,9 +856,9 @@ final class ArrayWalk
     }
 
     /**
-     * Fill a key the walk proves the variable lacks with `??=`'s default, a claim develop never makes: only while
-     * sealing, where the walk read every write before it, no `return` of the variable may run first, and the default
-     * reads complete with no arm left out. The seal it mints stands on the key until the walk ends (C1).
+     * Fill a key the walk proves the variable lacks with `??=`'s default, a claim the unsealed read never makes: only
+     * while sealing, where the walk read every write before it, no `return` of the variable may run first, and the
+     * default reads complete with no arm left out. The seal it mints stands on the key until the walk ends.
      *
      * @param  Closure(MethodAnalysis): ValueExpressionResult  $default
      */

@@ -133,7 +133,7 @@ final class AnalysisWarnings
 
     /**
      * Move each durable warning rollBackTo($mark) kept, which stand first after $mark, to follow its anchor where the
-     * re-read raised that again, so a unit's fallback prints them in develop's order (M-A); others stay first.
+     * re-read raised that again, so a unit's fallback prints them in the unsealed read's order; others stay first.
      *
      * @param  list<AnalysisWarning|null>  $anchors  durableAnchors() before the rollback
      */

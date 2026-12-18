@@ -276,7 +276,7 @@ final class MethodReturnTypeResolver
             $memo->leave($key);
         }
 
-        // A body with no key is read again for its value, so no claim this read made stands (§4.2).
+        // A body with no key is read again for its value, so no claim this read made stands.
         if ($analysis->properties === []) {
             SealLedger::retireSince($sealMark);
 

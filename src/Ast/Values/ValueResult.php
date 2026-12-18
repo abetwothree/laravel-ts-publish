@@ -643,7 +643,7 @@ final class ValueResult
      *
      * With $firstIsChecked, the first expression is a short `?:`'s checked operand; $resolve resolves each in the
      * engine's place. With $dropsCovered, a return holding `unknown` that a typed return covers is left out too. With
-     * $readsEveryReturn, the expressions are a body's returns, joined as J4 marks one (§5.3).
+     * $readsEveryReturn, the expressions are a body's returns, whose join is marked as KeyMarks::joinedValues() says.
      *
      * @param  list<Expr>  $returns
      * @param  (Closure(Expr): ValueExpressionResult)|null  $resolve
@@ -762,8 +762,8 @@ final class ValueResult
     }
 
     /**
-     * A union's mark from its arms' (C13): arms of one text keep their seals, complete only where every arm is marked
-     * complete; arms of different texts, or an arm left out, give none (§5.5).
+     * A union's mark from its arms': arms of one text keep their seals, complete only where every arm is marked
+     * complete; arms of different texts, or an arm left out, give none.
      *
      * @param  ValueExpressionResult  $union
      * @param  list<ValueExpressionResult>  $arms

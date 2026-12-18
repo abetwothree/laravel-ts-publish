@@ -1037,7 +1037,7 @@ class InertiaPageAnalyzer
     }
 
     /**
-     * The value of each own `return` of a body no `switch`, `try` or bare block encloses, by object id (J3).
+     * The value of each own `return` of a body no `switch`, `try` or bare block encloses, by object id.
      *
      * @param  array<Node\Stmt>  $stmts
      * @return array<int, true>

@@ -402,7 +402,7 @@ trait ReadsReturnedVariables
             return $branch;
         }
 
-        // A walk read and set aside publishes nothing it claimed (§4.2).
+        // A walk read and set aside publishes nothing it claimed.
         SealLedger::retireSince($sealMark);
 
         return null;
@@ -538,7 +538,7 @@ trait ReadsReturnedVariables
 
     /**
      * The branches a closure's returns can merge, none when no branch sets a key, with whether every return was read
-     * completely, whether the returns read are every own return of the closure (§5.3), the per-return reads skipped
+     * completely, whether the returns read are every own return of the closure, the per-return reads skipped
      * beside them, whose own keys the merge adds optional, and whether every return reached a read.
      *
      * One per returned array, `[]` included, per other value mergedValueBranch() reads, and per returned variable:
@@ -552,7 +552,7 @@ trait ReadsReturnedVariables
     protected function closureReturnBranches(Expr $closure, bool $readsPerReturn = true): array
     {
         $answers = $this->keptKeysAnswers;
-        // Its walks share each kept-keys answer, so a read per return asks no call again (T4a's probe).
+        // Its walks share each kept-keys answer, so a read per return asks no call again.
         $this->keptKeysAnswers = new WeakMap;
 
         try {
@@ -563,7 +563,7 @@ trait ReadsReturnedVariables
     }
 
     /**
-     * Publish a merge call's per-return reads, or withdraw them all (§6.3): they stand where every other branch is
+     * Publish a merge call's per-return reads, or withdraw them all: they stand where every other branch is
      * complete, every return on either side reached a read, and no read's Adds may touch a key any of them names. Each
      * named key then takes what any typed unnamed store of a read may write there, and the call's join is stamped.
      *
@@ -679,7 +679,7 @@ trait ReadsReturnedVariables
 
     /**
      * A merge call's branches without the per-return reads returnedThere() gave, as a call that withdraws them merges
-     * none of their keys, as develop merged none; their drops and seals never stand.
+     * none of their keys, as the unsealed read merges none; their drops and seals never stand.
      *
      * @template TBranch of MethodAnalysis
      *
@@ -1064,7 +1064,7 @@ trait ReadsReturnedVariables
 
     /**
      * Widen each key a per-return read or a merge call's join names by what any typed store of the call, or of a merge
-     * laid before it, may write there (C9).
+     * laid before it, may write there, and each int-named key by what such a merge appends.
      *
      * @param  list<StoreDoubt>  $stores
      * @param  list<string>  $before  the types a merge laid before the call may send under any key it names
@@ -1088,7 +1088,7 @@ trait ReadsReturnedVariables
 
     /**
      * A merge call's join with each key widened by what a merge laid before the call may send under any key it names,
-     * as Laravel sends that merge's key over the call's, whatever reads the call (C9). A copy keeping the join's mark,
+     * as Laravel sends that merge's key over the call's, whatever reads the call. A copy keeping the join's mark,
      * as a lone branch is the join itself and may be read elsewhere.
      *
      * @template T of MethodAnalysis
@@ -1126,7 +1126,7 @@ trait ReadsReturnedVariables
 
     /**
      * Whether a merge closure's variable is read per return here: only while sealing, as each such read is a claim
-     * develop never made; elsewhere the memo frames under way learn that a sealing read would read one (§3.3).
+     * the unsealed read never makes; elsewhere the memo frames under way learn that a sealing read would read one.
      */
     private function readsPerReturn(): bool
     {
@@ -1157,7 +1157,7 @@ trait ReadsReturnedVariables
             ? $this->readEachReturned($stmts, $returns, $swept['variables'])
             : null;
 
-        // A partly read walk is read again per return or not at all, so nothing it claimed is published (§4.2).
+        // A partly read walk is read again per return or not at all, so nothing it claimed is published.
         foreach ($swept['variables'] ?? [] as $name => $variable) {
             if ($variable === null) {
                 SealLedger::retire($swept['seals'][$name] ?? []);
@@ -1284,7 +1284,7 @@ trait ReadsReturnedVariables
 
     /**
      * What a skipped variable holds where each of its returns sends it, as returnedThere() reads it past a removal too;
-     * none where one of them cannot be read so, as the sweep at develop merged none of its keys.
+     * none where one of them cannot be read so, as the unsealed sweep merges none of its keys.
      *
      * @param  array<Node\Stmt>  $stmts  the closure's body
      * @param  list<Expr>  $returns
@@ -1362,12 +1362,13 @@ trait ReadsReturnedVariables
     }
 
     /**
-     * What a read of a variable where it is returned may publish, as the walk's record there says (§6.2): the keys a
-     * removal may take, optional where $removes, the Adds its merge call checks against every key the call's reads
-     * name, the typed stores under keys it cannot name, whether every key it may hold was read, and the types it may
-     * hold under a string key it does not name, null where an Adds may hold any. Null where it declines: a part held
-     * unread with no doubt of its own, a doubt that may replace or retype a key untyped, an Adds that may touch a key
-     * it names, an int key beside an append, or, unless $removes, a removal.
+     * What a read of a variable where it is returned may publish, as the walk's record there says: the keys a removal
+     * may take, optional where $removes, the Adds its merge call checks against every key the call's reads name, the
+     * typed stores under keys it cannot name, whether every key it may hold was read, the types it may hold under a
+     * string key it does not name, null where an Adds may hold any, and the types it appends, null where one is
+     * unknown. Null where it declines: a part held unread with no doubt of its own, a doubt that may replace or retype
+     * a key untyped, an Adds that may touch a key it names, an int key beside an append, or, unless $removes, a
+     * removal.
      *
      * @return ReturnedClaim|null
      */
@@ -1421,7 +1422,7 @@ trait ReadsReturnedVariables
             static fn (array $store): string => (string) $store[0]->stored,
             array_filter($stores, static fn (array $store): bool => ! $store[1]),
         )));
-        // An append's type is the store beside it; one with none, as array_push()'s, may hold anything under an int key.
+        // An append's type is the store beside it; array_push()'s has none, so may hold anything under an int key.
         $appends = array_any($record->doubts, static fn (WalkDoubt $doubt): bool => $doubt->effect === DoubtEffect::Adds
             && $doubt->numbered && ! in_array($doubt->site, $typedAt, true)) ? null : array_values(array_unique(array_map(
                 static fn (array $store): string => (string) $store[0]->stored,
@@ -1460,7 +1461,7 @@ trait ReadsReturnedVariables
     }
 
     /**
-     * Retire what a read set aside claimed since $sealMark, as it publishes none of it (§4.2); null for its caller.
+     * Retire what a read set aside claimed since $sealMark, as it publishes none of it; null for its caller.
      */
     private function setAside(int $sealMark): null
     {
@@ -2220,7 +2221,7 @@ trait ReadsReturnedVariables
                     default => DoubtEffect::Whole,
                 };
 
-                // Past removals only, a removal keeps each earlier one's doubt beside the part it held (M5).
+                // Past removals only, a removal keeps each earlier one's doubt beside the part it held.
                 $removals = $effect === DoubtEffect::Removes ? $this->removalsOnly($walk->provenance()) : [];
 
                 // The walk keeps the keys held before a write it cannot read, so a claim on one stays to be delivered.
@@ -2547,7 +2548,7 @@ trait ReadsReturnedVariables
         $frame->doubted = $frame->doubted || (! $clean && $stmt !== $frame->live[array_key_first($frame->live)]);
         [$value, $dim] = $this->ownWrite($stmt, $varName) ?? [null, null];
 
-        // Two removals only remove, so one over a record only removals doubt reads nothing they may have retyped (M5).
+        // Two removals only remove, so one over a record only removals doubt reads nothing they may have retyped.
         if ($value === null || ($dim === null && $this->removesPastRemovals($stmt, $before, $walk))) {
             return;
         }
