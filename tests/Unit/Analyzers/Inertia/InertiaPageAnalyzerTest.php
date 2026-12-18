@@ -762,6 +762,11 @@ it('reads a filled render prop only where the render is returned as it is built'
         'Inertia.SharedData & { x: { a: number; [key: string]: unknown } }',
         [['x' => (object) ['a' => 1, 'k' => 5]], ['x' => (object) ['a' => 1, 'k' => 5]]],
     ],
+    'a filled prop after stored overrides, which a page does not lift' => [
+        'storedThenFilled',
+        'Inertia.SharedData & { x: { a: number; k: string } }',
+        [['x' => (object) ['a' => 1, 'k' => 'z']], ['x' => (object) ['a' => 1, 'k' => 'z']]],
+    ],
     'a closure prop whose only return is guarded' => [
         'guardedClosure',
         'Inertia.SharedData & { f: unknown }',

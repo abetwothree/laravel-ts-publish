@@ -41,16 +41,25 @@ final class KeyMarks
      *
      * @param  SealIds  $seals
      * @param  list<string>  $openTo
+     * @param  SealIds  $plain  the seals under a key the value spells itself; any not among $seals are dropped
      */
-    public static function mark(string $of, bool $complete, array $seals = [], array $openTo = []): KeyMark
-    {
+    public static function mark(
+        string $of,
+        bool $complete,
+        array $seals = [],
+        array $openTo = [],
+        array $plain = [],
+    ): KeyMark {
         $seals = array_values(array_unique($seals));
         $openTo = array_values(array_unique($openTo));
+        $plain = array_values(array_intersect($seals, $plain));
         sort($seals);
         sort($openTo);
+        sort($plain);
         $key = $of."\0".($complete ? '1' : '0')."\0".implode(',', $seals)."\0".implode("\0", $openTo);
+        $key .= "\1".implode(',', $plain);
 
-        return self::$interned[$key] ??= new KeyMark($of, $complete, $seals, $openTo);
+        return self::$interned[$key] ??= new KeyMark($of, $complete, $seals, $openTo, $plain);
     }
 
     /**
@@ -97,11 +106,17 @@ final class KeyMarks
      *
      * @param  SealIds  $seals
      * @param  list<string>  $openTo
+     * @param  SealIds  $plain
      */
-    public static function onAnalysis(MethodAnalysis $analysis, bool $complete, array $seals, array $openTo = []): void
-    {
+    public static function onAnalysis(
+        MethodAnalysis $analysis,
+        bool $complete,
+        array $seals,
+        array $openTo = [],
+        array $plain = [],
+    ): void {
         self::$analyses ??= new WeakMap;
-        self::$analyses[$analysis] = self::mark(self::textOf($analysis), $complete, $seals, $openTo);
+        self::$analyses[$analysis] = self::mark(self::textOf($analysis), $complete, $seals, $openTo, $plain);
     }
 
     /**
@@ -161,6 +176,19 @@ final class KeyMarks
         $mark = $read instanceof MethodAnalysis ? self::ofAnalysis($read) : self::ofValue($read);
 
         return $mark->seals ?? [];
+    }
+
+    /**
+     * The seals a read's valid mark holds under a key the read spells itself, never under a merge() item it holds.
+     *
+     * @param  ValueExpressionResult|MethodAnalysis  $read
+     * @return SealIds
+     */
+    public static function plainSeals(array|MethodAnalysis $read): array
+    {
+        $mark = $read instanceof MethodAnalysis ? self::ofAnalysis($read) : self::ofValue($read);
+
+        return $mark->plain ?? [];
     }
 
     /**
@@ -266,7 +294,12 @@ final class KeyMarks
             return;
         }
 
-        self::onAnalysis($join, true, array_merge(...array_map(self::seals(...), $branches)));
+        self::onAnalysis(
+            $join,
+            true,
+            array_merge(...array_map(self::seals(...), $branches)),
+            plain: array_merge(...array_map(self::plainSeals(...), $branches)),
+        );
     }
 
     /**

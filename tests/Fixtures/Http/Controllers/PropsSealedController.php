@@ -10,8 +10,8 @@ use Inertia\Inertia;
 use Inertia\Response;
 
 /**
- * Inertia actions whose props fill with `??=` a key their local lacks, then render it, returned or not, or with a later
- * spread or a closure prop that may end with null.
+ * Inertia actions whose props fill with `??=` a key their local lacks, then render it, returned or not, beside a spread
+ * or a closure prop that may end with null.
  */
 class PropsSealedController
 {
@@ -90,6 +90,12 @@ class PropsSealedController
     public function spreadStored(): Response
     {
         return Inertia::render('PropsSealed/SpreadStored', ['x' => $this->filledRow(), ...new StoredOverrides()->all()]);
+    }
+
+    /** Renders stored overrides, then a filled prop after them, which nothing on a page lifts over. */
+    public function storedThenFilled(): Response
+    {
+        return Inertia::render('PropsSealed/StoredThenFilled', [...new StoredOverrides()->all(), 'x' => $this->filledRow()]);
     }
 
     /** Renders a closure prop that returns a filled local only under a guard, so it may end with null. */

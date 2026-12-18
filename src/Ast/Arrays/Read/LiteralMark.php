@@ -12,7 +12,8 @@ use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionHandler;
  * every item complete, and carrying each item's seals where no other item may write over the keys it claims.
  *
  * PHP lets a later item write over an earlier one's key; a resource's merge() is laid where it stands but keeps the
- * keys before it and wins over the keys after it, as its filter() unions them.
+ * keys before it and wins over the keys after it, as its filter() unions them. That filter() lifts a merge() item a
+ * spread holds too, though the spread's read shows its keys as the spread's own.
  *
  * @phpstan-import-type ValueExpressionResult from ExpressionHandler
  * @phpstan-import-type SealIds from KeyMarks
@@ -33,41 +34,63 @@ final class LiteralMark
     /** @var SealIds the seals of each spread or merge since the last item that may write a key no name spells */
     private array $spread = [];
 
+    /** @var SealIds every seal an item laid under a key the literal or a spread in it spells, never a merge() item */
+    private array $plain = [];
+
+    /** @var array<string, true> the keys the items so far spell */
+    private array $names = [];
+
+    /** Whether an item so far may write a key no name spells. */
+    private bool $unnamed = false;
+
+    /**
+     * Start a literal's mark, where $liftsMerges says a resource's filter() lifts the merge() items its array holds.
+     */
+    public function __construct(private readonly bool $liftsMerges) {}
+
     /**
      * An item under a key: one the literal spells carries its value's seals; any other may write any key before it.
      *
+     * @param  ?string  $name  the key, or null where the literal does not spell it
      * @param  ValueExpressionResult|MethodAnalysis  $value
      */
-    public function keyed(bool $spelled, array|MethodAnalysis $value): void
+    public function keyed(?string $name, array|MethodAnalysis $value): void
     {
-        if (! $spelled) {
+        if ($name === null) {
             $this->writesAnyKey();
 
             return;
         }
 
+        $this->names[$name] = true;
         $this->complete = $this->complete && KeyMarks::complete($value);
 
         if (! $this->mergedUnread) {
             array_push($this->keyed, ...KeyMarks::seals($value));
+            array_push($this->plain, ...KeyMarks::seals($value));
         }
     }
 
     /**
      * A spread: its seals stand while every later item is keyed or complete; one not complete may write any key before
-     * it. Null for one no read reached.
+     * it. Where merges are lifted, a merge() item it holds loses to the keys before it and wins over those after it, so
+     * only its plain seals stand past a key its read shows, and no later item's do. Null for one no read reached.
      *
      * @param  ValueExpressionResult|MethodAnalysis|null  $read
      */
     public function spread(array|MethodAnalysis|null $read): void
     {
-        if ($read === null || ! KeyMarks::complete($read)) {
-            $this->writesAnyKey();
-        }
+        $this->unpacked($read, $this->liftsMerges);
+    }
 
-        if ($read !== null && ! $this->mergedUnread) {
-            array_push($this->spread, ...KeyMarks::seals($read));
-        }
+    /**
+     * A spread of a model's attributes, which holds no merge() item. Null for one no read reached.
+     *
+     * @param  ValueExpressionResult|MethodAnalysis|null  $read
+     */
+    public function attributesSpread(array|MethodAnalysis|null $read): void
+    {
+        $this->unpacked($read, false);
     }
 
     /**
@@ -79,7 +102,7 @@ final class LiteralMark
     public function merged(array|MethodAnalysis|null $read): void
     {
         if ($read === null || ! KeyMarks::complete($read)) {
-            $this->unread();
+            $this->dropsSpreads();
             $this->mergedUnread = true;
         }
 
@@ -90,11 +113,12 @@ final class LiteralMark
 
     /**
      * An item with no key: it appends past every key, so it writes over none, but no spread before it carries (§5.4).
+     * Where merges are lifted it may itself be a merge() item, which may win over any key after it.
      */
     public function unread(): void
     {
-        $this->complete = false;
-        $this->spread = [];
+        $this->dropsSpreads();
+        $this->mergedUnread = $this->mergedUnread || $this->liftsMerges;
     }
 
     /**
@@ -102,8 +126,9 @@ final class LiteralMark
      */
     public function writesAnyKey(): void
     {
-        $this->unread();
+        $this->dropsSpreads();
         $this->keyed = [];
+        $this->unnamed = true;
     }
 
     /**
@@ -111,6 +136,45 @@ final class LiteralMark
      */
     public function stamp(MethodAnalysis $analysis): void
     {
-        KeyMarks::onAnalysis($analysis, $this->complete, [...$this->keyed, ...$this->spread]);
+        KeyMarks::onAnalysis($analysis, $this->complete, [...$this->keyed, ...$this->spread], plain: $this->plain);
+    }
+
+    /**
+     * A spread, which may hold merge() items where $mayMerge says so.
+     *
+     * @param  ValueExpressionResult|MethodAnalysis|null  $read
+     */
+    private function unpacked(array|MethodAnalysis|null $read, bool $mayMerge): void
+    {
+        // A value's read names no keys here, so any key before it may be one a merge() it holds loses to.
+        $shown = $read instanceof MethodAnalysis ? array_column($read->properties, 'name') : null;
+        $named = $shown === null ? $this->names !== [] : array_intersect_key(array_flip($shown), $this->names) !== [];
+        $beaten = $mayMerge && ($this->unnamed || $named);
+
+        if ($read === null || ! KeyMarks::complete($read)) {
+            $this->writesAnyKey();
+        } elseif ($shown === null) {
+            $this->unnamed = true;
+        } else {
+            $this->names += array_fill_keys($shown, true);
+        }
+
+        if ($read !== null && ! $this->mergedUnread) {
+            $seals = KeyMarks::seals($read);
+            $plain = $mayMerge ? KeyMarks::plainSeals($read) : $seals;
+            array_push($this->spread, ...($beaten ? $plain : $seals));
+            array_push($this->plain, ...$plain);
+        }
+
+        $this->mergedUnread = $this->mergedUnread || $mayMerge;
+    }
+
+    /**
+     * Forget whether every key was read and the spreads' seals.
+     */
+    private function dropsSpreads(): void
+    {
+        $this->complete = false;
+        $this->spread = [];
     }
 }

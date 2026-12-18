@@ -530,7 +530,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
         $readsAttributeNames = $this->readsKeylessAttributeNames;
         $this->readsKeylessAttributeNames = false;
 
-        $mark = new LiteralMark;
+        $mark = new LiteralMark($this->reading->filtersBodyOf($this->scope));
 
         try {
             $analysis = $this->analyzeReturnArrayItems($array, $topLevel, $readsAttributeNames, $printsArms, $mark);
@@ -1628,7 +1628,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
                     fn (): array => $this->analyzeValueExpression($this->modelAttributeRead($name)),
                 );
                 $writes->recordKey($name, $attribute, $index);
-                $mark->keyed(true, $attribute);
+                $mark->keyed($name, $attribute);
 
                 continue;
             }
@@ -1637,7 +1637,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
             if ($readsAttributeNames && $this->spreadsFrameworkToAttributes($item)) {
                 $attributes = $this->scope->readingLevel($this->jsonApiFrameworkAttributesAnalysis(...));
                 $writes->record($attributes, $index, site: $item->value);
-                $mark->spread($attributes);
+                $mark->attributesSpread($attributes);
 
                 continue;
             }
@@ -1674,7 +1674,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
                     $writes->holdUnnamedKeys($item->value, OpaqueKind::UnreadSpread);
                 }
 
-                $mark->spread($filterAnalysis);
+                $mark->attributesSpread($filterAnalysis);
 
                 continue;
             }
@@ -1686,7 +1686,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
 
                 if ($filterAnalysis !== null) {
                     $writes->record($filterAnalysis, $index, site: $item->value);
-                    $mark->spread($filterAnalysis);
+                    $mark->attributesSpread($filterAnalysis);
 
                     continue;
                 }
@@ -1815,8 +1815,8 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
                 $merge = fn (): ResourceAnalysis => $this->analyzeMergeExpression($merged);
                 $mergeResult = $this->scope->readingLevel(static fn (): ResourceAnalysis => SealLedger::unit('merge', $merge, KeyMarks::sealsIn(...), $merge));
                 $writes->record($mergeResult, $index, fromMerge: true, site: $item->value);
-                // A spread is PHP's unpacking, where a later key wins, so one read here may write any key before it.
-                $item->unpack ? $mark->writesAnyKey() : $mark->merged($mergeResult);
+                // Unpacked, the call is a spread whose keys go unread, not a merge() laid where it stands.
+                $item->unpack ? $mark->spread(null) : $mark->merged($mergeResult);
 
                 // A spread's keys stand where it does; only a merge call's are lifted over the keys after it.
                 if ($spread !== null && ! ObjectMembers::isClosed($spread)->yes()) {
@@ -1835,7 +1835,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
                     }
                 }
 
-                $spread === null ? $mark->unread() : $mark->writesAnyKey();
+                $spread === null ? $mark->unread() : $mark->spread(null);
 
                 continue;
             }
@@ -1860,7 +1860,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
 
             $writes->recordKey($keyName, $result, $index);
             $keyNames[$index] = $keyName;
-            $mark->keyed($item->key instanceof String_ || $item->key instanceof Int_, $result);
+            $mark->keyed($item->key instanceof String_ || $item->key instanceof Int_ ? $keyName : null, $result);
         }
 
         $analysis = new ResourceAnalysis;

@@ -18,23 +18,24 @@ function literalItem(bool $complete, array $seals = []): array
 }
 
 /**
- * The mark a literal's items give it, as [complete, seals]: each item is a keyed, unspelled, spread or merged value,
- * complete or not, with its seals, or a keyless or unreached item.
+ * The mark a literal's items give it, as [complete, seals]: each item is a keyed, unspelled, spread, attributes spread or
+ * merged value, complete or not, with its seals, or a keyless or unreached item. Keyed items spell distinct keys.
  *
  * @param  list<array{0: string, 1?: bool, 2?: list<int>}>  $items
  * @return array{bool, list<int>}
  */
-function literalMarkOf(array $items): array
+function literalMarkOf(array $items, bool $liftsMerges = false): array
 {
-    $mark = new LiteralMark;
+    $mark = new LiteralMark($liftsMerges);
 
-    foreach ($items as $item) {
+    foreach ($items as $index => $item) {
         $value = literalItem($item[1] ?? false, $item[2] ?? []);
 
         match ($item[0]) {
-            'keyed' => $mark->keyed(true, $value),
-            'unspelled' => $mark->keyed(false, $value),
+            'keyed' => $mark->keyed('k'.$index, $value),
+            'unspelled' => $mark->keyed(null, $value),
             'spread' => $mark->spread($value),
+            'attributes' => $mark->attributesSpread($value),
             'merged' => $mark->merged($value),
             'keyless' => $mark->unread(),
             default => $mark->spread(null),
@@ -62,4 +63,19 @@ test('a literal carries an item\'s seals only where no later item may write over
     'a spread, then a merge read whole' => [[['spread', true, [2]], ['merged', true, [3]]], true, [2, 3]],
     'a spread, then a keyless item' => [[['keyed', true, [1]], ['spread', true, [2]], ['keyless']], false, [1]],
     'a spread no read reached' => [[['keyed', true, [1]], ['unreached']], false, []],
+]);
+
+// A resource's filter() lifts the merge() items a spread may hold: they lose to the keys before the spread and win over
+// those after it. A model's attributes hold none.
+test('where merges are lifted, a spread\'s seals stand only past no key before it, and no later item\'s do', function (array $items, bool $complete, array $seals) {
+    expect(literalMarkOf($items, liftsMerges: true))->toBe([$complete, $seals]);
+})->with([
+    'a spread, then a keyed item it may win over' => [[['spread', true, [2]], ['keyed', true, [1]]], true, [2]],
+    'a keyed item, then a spread whose merge it may beat' => [[['keyed', true, [1]], ['spread', true, [2]]], true, [1]],
+    'a spread, then a spread' => [[['spread', true, [2]], ['spread', true, [3]]], true, [2]],
+    'an attributes spread, then a keyed item' => [[['attributes', true, [2]], ['keyed', true, [1]]], true, [1, 2]],
+    'a keyed item, then an attributes spread' => [[['keyed', true, [1]], ['attributes', true, [2]]], true, [1, 2]],
+    'a merge read whole, then a spread' => [[['merged', true, [3]], ['spread', true, [2]]], true, [2, 3]],
+    'a keyless item, which may be a merge, then a keyed item' => [[['keyless'], ['keyed', true, [1]]], false, []],
+    'a spread no read reached, then a keyed item' => [[['unreached'], ['keyed', true, [1]]], false, []],
 ]);

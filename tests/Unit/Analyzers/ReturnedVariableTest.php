@@ -20,12 +20,18 @@ use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CoalesceJoins\Coa
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CoalesceJoins\CoalesceGuardParentResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CoalesceJoins\CoalesceGuardPropertyResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CoalesceJoins\CoalesceGuardSpreadRoadResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CoalesceJoins\CoalesceHelperMergeSpreadResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CoalesceJoins\CoalesceJoinsHelpersResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CoalesceJoins\CoalesceKeyBeforeHelperSpreadResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CoalesceJoins\CoalesceKeyBeforeParentMergeResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CoalesceJoins\CoalesceLocalSpreadResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CoalesceJoins\CoalesceLoopClosureResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CoalesceJoins\CoalesceMarkCarryResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CoalesceJoins\CoalesceNestedSpreadResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CoalesceJoins\CoalesceNullClosureResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CoalesceJoins\CoalesceParentLiteralMergeSpreadResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CoalesceJoins\CoalesceParentMergeSpreadResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CoalesceJoins\CoalesceSpreadMergingOtherResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CoalesceJoins\CoalesceSpreadRequestResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\EmptyBranchBlockReadResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ExitingBlockReadResource;
@@ -1210,6 +1216,47 @@ test('a ??= default stands past no unread spread and no closure that may end wit
         CoalesceNullClosureResource::class,
         'f?: { a: number; k: string } | null',
         [['f' => null], ['f' => ['a' => 1, 'k' => 'z']]],
+    ],
+]);
+
+// A resource's filter() lifts the merge() items a spread may hold: they win over every key after the spread and lose to
+// every key before it, though the spread's read shows their keys as its own.
+test('a ??= default stands on neither side of a spread that may hold a merge()', function (string $class, string $members, array $sent) {
+    $tag = new Tag;
+    $tag->forceFill(['id' => 1, 'name' => 'php']);
+
+    expect(returnedVariableMembers($class))->toBe($members)
+        ->and(new $class($tag)->resolve(Request::create('/', 'GET')))->toBe($sent);
+})->with([
+    'a later key past another resource\'s array, which merges' => [
+        CoalesceSpreadMergingOtherResource::class,
+        'x: { a: number; [key: string]: unknown }',
+        ['x' => ['a' => 1, 'k' => 5]],
+    ],
+    'a later key past the parent\'s array, which merges stored overrides' => [
+        CoalesceParentMergeSpreadResource::class,
+        'p: number; x: { a: number; [key: string]: unknown }',
+        ['x' => ['a' => 1, 'k' => 5], 'p' => 1],
+    ],
+    'a later key past an own helper\'s array, which merges stored overrides' => [
+        CoalesceHelperMergeSpreadResource::class,
+        'x: { a: number; [key: string]: unknown }',
+        ['x' => ['a' => 1, 'k' => 5]],
+    ],
+    'a later key past the parent\'s array, which merges a literal x' => [
+        CoalesceParentLiteralMergeSpreadResource::class,
+        'x: { a: number; [key: string]: unknown }; p: number',
+        ['x' => ['a' => 1, 'k' => 5], 'p' => 1],
+    ],
+    'an earlier key that beats the filled x the parent\'s array merges' => [
+        CoalesceKeyBeforeParentMergeResource::class,
+        'x: { a: number; [key: string]: unknown }; p: number',
+        ['x' => ['a' => 1, 'k' => 5], 'p' => 1],
+    ],
+    'an earlier key the spread helper does not hold' => [
+        CoalesceKeyBeforeHelperSpreadResource::class,
+        'id: number; a: number; k: string',
+        ['id' => 1, 'a' => 1, 'k' => 'z'],
     ],
 ]);
 

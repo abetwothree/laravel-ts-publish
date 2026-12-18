@@ -1236,7 +1236,9 @@ trait ReadsReturnedVariables
             SealLedger::retire($record->toRetire());
         }
 
-        KeyMarks::onAnalysis($analysis, $complete, $complete ? array_keys($record->seals) : []);
+        // A key the walk fills is one the variable spells itself, never one a merge() item it holds lays.
+        $plain = array_values(array_intersect(array_keys(array_diff($record->seals, ['*'])), $record->minted));
+        KeyMarks::onAnalysis($analysis, $complete, $complete ? array_keys($record->seals) : [], plain: $plain);
 
         return $analysis;
     }
