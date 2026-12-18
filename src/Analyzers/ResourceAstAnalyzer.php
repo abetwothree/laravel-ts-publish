@@ -126,6 +126,7 @@ use WeakMap;
  * @phpstan-import-type MergeOpenness from ReadsReturnedVariables
  *
  * @phpstan-type ClassifiedSpreadArm = array{analysis: MethodAnalysis|null, placeholder: bool}
+ * @phpstan-type MergedBranches = array{list<ResourceAnalysis>, bool, bool, list<ResourceAnalysis>, bool}
  *
  * @internal
  */
@@ -735,7 +736,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
      * and whether every return was read.
      *
      * @param  bool  $perReturn  whether a closure's partly read variable may be read per return
-     * @return array{list<ResourceAnalysis>, bool, bool, list<ResourceAnalysis>, bool}
+     * @return MergedBranches
      */
     protected function resolveMergedBranches(Expr $expr, bool $perReturn = true): array
     {
