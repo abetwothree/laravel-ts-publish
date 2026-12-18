@@ -80,7 +80,7 @@ use WeakMap;
  */
 final class VariableWrites
 {
-    /** @var WeakMap<Node, array<string, array{array<Node>, BodyScan}>>|null each body's scans, by its first statement */
+    /** @var WeakMap<Node, array<string, array{int, BodyScan}>>|null each body's scans, by its first statement */
     private static ?WeakMap $bodyScans = null;
 
     /**
@@ -610,13 +610,15 @@ final class VariableWrites
         }
 
         $first = $body[array_key_first($body)];
+        $last = spl_object_id($body[array_key_last($body)]);
         $key = $what.'|'.count($body).'|'
             .($scope === null ? '' : $scope->declaringClass->getName().'|'.$scope->runtime->class->getName());
         $cache = self::$bodyScans ??= new WeakMap;
         $scans = $cache[$first] ?? [];
 
-        if (! isset($scans[$key]) || $scans[$key][0] !== $body) {
-            $scans[$key] = [$body, $scan()];
+        // The entry holds no node, so the WeakMap can drop it with the body; the count and last id catch another body.
+        if (! isset($scans[$key]) || $scans[$key][0] !== $last) {
+            $scans[$key] = [$last, $scan()];
             $cache[$first] = $scans;
         }
 
