@@ -2008,21 +2008,39 @@ test('a merge open only to typed stores widens each key an earlier merge may lea
     'a mergeWhen() of a literal' => ["\$this->mergeWhen(\$this->resource->lit, ['t' => 5])", '{ id: number; t?: number | string; o?: number }'],
 ]);
 
-// A key the literal computes may be one a later merge names, and Laravel sends it over the merge's, so no claim of
-// that merge stands.
-test('a merge past a key the literal computes reads as the bases do', function (string $merge, string $published, array $fallbacks) {
-    expect(publishedMergeItems("['id' => 1, \$this->resource->pick => 5, {$merge}]"))->toBe([$published, $fallbacks]);
+// A merge closure whose `??=` fills `t`, beside `a`.
+const MERGED_FILL = "\$this->merge(function () { \$d = ['a' => 1]; \$d['t'] ??= 'z'; return \$d; })";
+
+// A class constant the analysis reads names its key as a literal does, so it beats a later merge only under that name.
+test('a merge past a class-constant key the analysis reads keeps its claims', function (string $key, string $merge, string $published) {
+    expect(publishedMergeItems("['id' => 1, {$key} => 5, {$merge}]"))->toBe([$published, []]);
 })->with([
-    'a variable read per return' => [
+    'self::, then a `??=` fill' => ['self::KQ', MERGED_FILL, '{ id: number; q: number; a: number; t: string }'],
+    'static::, then a `??=` fill' => ['static::KQ', MERGED_FILL, '{ id: number; q: number; a: number; t: string }'],
+    'another class\'s constant, then a `??=` fill' => ['\Illuminate\Http\Request::METHOD_GET', MERGED_FILL, '{ id: number; GET: number; a: number; t: string }'],
+    'self::, then a variable read per return' => [
+        'self::KQ',
+        '$this->merge(function () { '.returnedEarly("\$m = ['v' => 1, 'w' => 2]; \$m[] = 3;").' })',
+        '{ id: number; q: number; v: number; w: number; t?: string }',
+    ],
+]);
+
+// A key the analysis cannot name may be one a later merge names, and Laravel sends it over the merge's, so no claim of
+// that merge stands.
+test('a merge past a key the analysis cannot name reads as the bases do', function (string $key, string $merge, string $published, array $fallbacks) {
+    expect(publishedMergeItems("['id' => 1, {$key} => 5, {$merge}]"))->toBe([$published, $fallbacks]);
+})->with([
+    'a computed key, then a variable read per return' => [
+        '$this->resource->pick',
         '$this->merge(function () { '.returnedEarly("\$m = ['v' => 1, 'w' => 2]; \$m[] = 3;").' })',
         '{ id: number }',
         [],
     ],
-    'a `??=` fill' => [
-        "\$this->merge(function () { \$d = ['a' => 1]; \$d['t'] ??= 'z'; return \$d; })",
-        '{ id: number; a: number }',
-        ['subject' => 1],
-    ],
+    'a computed key, then a `??=` fill' => ['$this->resource->pick', MERGED_FILL, '{ id: number; a: number }', ['subject' => 1]],
+    'a local, then a `??=` fill' => ['$k', MERGED_FILL, '{ id: number; a: number }', ['subject' => 1]],
+    'a constant that is not public, then a `??=` fill' => ['self::HIDDEN', MERGED_FILL, '{ id: number; a: number }', ['subject' => 1]],
+    'an enum case\'s value, then a `??=` fill' => ['\Workbench\App\Enums\PaymentMethod::CreditCard->value', MERGED_FILL, '{ id: number; a: number }', ['subject' => 1]],
+    'a global constant, then a `??=` fill' => ['PHP_EOL', MERGED_FILL, '{ id: number; a: number }', ['subject' => 1]],
 ]);
 
 // Neither path's write leaves the walk's record able to name what the variable holds, so both read as the bases do.

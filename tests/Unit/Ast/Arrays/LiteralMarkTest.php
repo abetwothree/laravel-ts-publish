@@ -33,7 +33,7 @@ function literalMarkOf(array $items, bool $liftsMerges = false): array
 
         match ($item[0]) {
             'keyed' => $mark->keyed('k'.$index, $value),
-            'unspelled' => $mark->keyed(null, $value),
+            'unspelled' => $mark->writesAnyKey(),
             'spread' => $mark->spread($value),
             'attributes' => $mark->attributesSpread($value),
             'merged' => $mark->merged($value),
@@ -81,9 +81,9 @@ test('where merges are lifted, a spread\'s seals stand only past no key before i
 ]);
 
 /**
- * What a resource literal's items leave the merge after them, as [beaten, openTo, seals]: each item is a keyed value, an
- * attributes spread or a merge, complete or not, with its seals and the types a key it does not name may hold, null for
- * any.
+ * What a resource literal's items leave the merge after them, as [beaten, openTo, seals]: each item is a keyed or
+ * unspelled value, an attributes spread or a merge, complete or not, with its seals and the types a key it does not name
+ * may hold, null for any.
  *
  * @param  list<array{0: string, 1?: bool, 2?: list<int>, 3?: list<string>|null}>  $items
  * @return array{bool, list<string>, list<int>}
@@ -96,7 +96,7 @@ function mergeOrderOf(array $items): array
         $value = literalItem($item[1] ?? false, $item[2] ?? []);
         match ($item[0]) {
             'keyed' => $mark->keyed('k'.$index, $value),
-            'unspelled' => $mark->keyed(null, $value),
+            'unspelled' => $mark->writesAnyKey(),
             'attributes' => $mark->attributesSpread($value),
             default => $mark->merged($value, $item[3] ?? null),
         };

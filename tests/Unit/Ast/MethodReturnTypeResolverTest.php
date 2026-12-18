@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use AbeTwoThree\LaravelTsPublish\Analyzers\ResourceAstAnalyzer;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
 use AbeTwoThree\LaravelTsPublish\Ast\AstEngine;
 use AbeTwoThree\LaravelTsPublish\Ast\Handlers\Values\CastHandler;
 use AbeTwoThree\LaravelTsPublish\Ast\Members\MethodReturnTypeResolver;
@@ -28,6 +29,7 @@ use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\InheritedFilterRelease;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\PostMetaService;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\RecursiveVagueFixture;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 use Workbench\App\Http\Resources\DecoratedPayloadResource;
@@ -57,14 +59,20 @@ test('a self-recursive vague method declines instead of looping', function () {
 });
 
 test('a constant key resolves through parent, self and a foreign class', function () {
-    // `parent::PARENT_TIER` is 7, kept as the quoted key JSON writes.
-    expect(resolve(MethodReturnTypeResolver::class)->resolve(ConstantKeyFixture::class, 'shape'))
-        ->toBe(['type' => '{ "7": string; label: string; external: string }', 'optional' => false, 'keepsKeys' => true]);
+    $resolved = resolve(MethodReturnTypeResolver::class)->resolve(ConstantKeyFixture::class, 'shape');
+
+    // `parent::PARENT_TIER` is 7, kept as the quoted key JSON writes. Each key it reads is named, as a literal's is.
+    expect(Arr::except($resolved, 'keyMark'))
+        ->toBe(['type' => '{ "7": string; label: string; external: string }', 'optional' => false, 'keepsKeys' => true])
+        ->and(KeyMarks::ofValue($resolved)?->complete)->toBeTrue();
 });
 
 test('a numeric constant key is kept when the analyzed subject is a resource', function () {
-    expect(resolve(MethodReturnTypeResolver::class)->resolve(ConstantKeyResource::class, 'shape'))
-        ->toBe(['type' => '{ "8": string; external: string }', 'optional' => false, 'keepsKeys' => true]);
+    $resolved = resolve(MethodReturnTypeResolver::class)->resolve(ConstantKeyResource::class, 'shape');
+
+    expect(Arr::except($resolved, 'keyMark'))
+        ->toBe(['type' => '{ "8": string; external: string }', 'optional' => false, 'keepsKeys' => true])
+        ->and(KeyMarks::ofValue($resolved)?->complete)->toBeTrue();
 });
 
 // The body's shape stands in for the declaration's array arm only: every other arm it names stays, and a return the

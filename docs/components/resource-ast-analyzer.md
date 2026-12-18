@@ -541,10 +541,10 @@ Its rules follow Laravel's `ConditionallyLoadsAttributes` and the global `transf
   merge call settles its reads together (`settlePerReturnReads()`): they stand, with their drops
   (`DroppedUnionArms::deferred()`) and seals, only where every `return` on either side was read and every other branch
   is complete, and never past an earlier item that may send any value under a key they name
-  (`LiteralMark::followsUnreadMerge()`): a merge not read completely, a computed key or a spread not read whole, whose
-  keys Laravel sends over this one's; else `withoutPerReturnReads()` drops them all. Past a merge open only to typed
-  stores, `widenedPastMerges()` widens every key the call sends by those types. The same values passed without a closure
-  merge alike, since Laravel merges `value($value)`. A side read as no array is an empty branch; one the analysis cannot
+  (`LiteralMark::followsUnreadMerge()`): a merge not read completely, a key the analysis cannot name or a spread not
+  read whole, whose keys Laravel sends over this one's; else `withoutPerReturnReads()` drops them all. Past a merge
+  open only to typed stores, `widenedPastMerges()` widens every key the call sends by those types. The same values
+  passed without a closure merge alike, since Laravel merges `value($value)`. A side read as no array is an empty branch; one the analysis cannot
   read leaves the merge, and a variable holding it, not read completely. A key set before a merge keeps its value and
   presence, as `mergeData()` unions the merged keys after it; `MethodAnalysis::dropKeysHeldBy()` applies that rule,
   keeping each signature entry.

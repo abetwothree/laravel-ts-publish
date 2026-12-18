@@ -101,7 +101,6 @@ use PhpParser\Node\Expr\Variable;
 use PhpParser\Node\Identifier;
 use PhpParser\Node\Name;
 use PhpParser\Node\Scalar;
-use PhpParser\Node\Scalar\Int_;
 use PhpParser\Node\Scalar\String_;
 use PhpParser\Node\Stmt\ClassMethod;
 use PhpParser\Node\Stmt\If_;
@@ -1922,7 +1921,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
 
             $writes->recordKey($keyName, $result, $index);
             $keyNames[$index] = $keyName;
-            $mark->keyed($item->key instanceof String_ || $item->key instanceof Int_ ? $keyName : null, $result);
+            $mark->keyed($keyName, $result);
         }
 
         $analysis = new ResourceAnalysis;

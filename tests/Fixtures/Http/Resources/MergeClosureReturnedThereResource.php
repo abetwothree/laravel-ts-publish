@@ -18,6 +18,12 @@ use Workbench\App\Models\Tag;
  */
 class MergeClosureReturnedThereResource extends JsonResource
 {
+    /** A key the analysis reads by name. */
+    public const string KQ = 'q';
+
+    /** A key the analysis cannot read, as it is not public. */
+    protected const string HIDDEN = 'q';
+
     /** @return array<string, mixed> */
     public function toArray(Request $request): array
     {

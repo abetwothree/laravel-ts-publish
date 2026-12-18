@@ -77,19 +77,12 @@ final class LiteralMark
     }
 
     /**
-     * An item under a key: one the literal spells carries its value's seals; any other may write any key before it.
+     * An item under a key the analysis names, as a literal or a constant it reads: it carries its value's seals.
      *
-     * @param  ?string  $name  the key, or null where the literal does not spell it
      * @param  ValueExpressionResult|MethodAnalysis  $value
      */
-    public function keyed(?string $name, array|MethodAnalysis $value): void
+    public function keyed(string $name, array|MethodAnalysis $value): void
     {
-        if ($name === null) {
-            $this->writesAnyKey();
-
-            return;
-        }
-
         $this->names[$name] = true;
         $this->complete = $this->complete && KeyMarks::complete($value);
 
@@ -169,8 +162,8 @@ final class LiteralMark
     }
 
     /**
-     * An item that may write any key: a computed, constant or signature key, or a spread not read whole. Laravel sends
-     * it over a later merge's key, so it beats that merge.
+     * An item that may write any key: a key the analysis cannot name, a signature key, or a spread not read whole.
+     * Laravel sends it over a later merge's key, so it beats that merge.
      */
     public function writesAnyKey(): void
     {
