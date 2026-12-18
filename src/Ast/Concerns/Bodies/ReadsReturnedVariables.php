@@ -122,9 +122,11 @@ use WeakMap;
  * @phpstan-type CompoundKeyWrite = array{string, AssignOp|PreInc|PostInc|PreDec|PostDec}
  * @phpstan-type StoreDoubt = array{WalkDoubt, bool}
  * @phpstan-type ReturnedClaim = array{optional: list<string>, adds: list<WalkDoubt>, stores: list<StoreDoubt>,
- *     complete: bool, opens: list<string>|null}
+ *     complete: bool, opens: list<string>|null, appends: list<string>|null}
  * @phpstan-type ReturnedRead = array{replay: Closure(): void, seal: int|null, seals: list<int>, plain: list<int>,
- *     adds: list<WalkDoubt>, stores: list<StoreDoubt>, complete: bool, opens: list<string>|null}
+ *     adds: list<WalkDoubt>, stores: list<StoreDoubt>, complete: bool, opens: list<string>|null,
+ *     appends: list<string>|null}
+ * @phpstan-type MergeOpenness = array{openTo: list<string>, appends: list<string>|null}
  * @phpstan-type PerReturnStamp = array{complete: bool, seals: list<int>, plain: list<int>, openTo: list<string>}
  * @phpstan-type OwnWrite = array{Expr, Expr|null}
  *
@@ -157,7 +159,7 @@ trait ReadsReturnedVariables
     /** @var WeakMap<Expr, bool>|null each kept-keys answer the walks of the closure being read share */
     private ?WeakMap $keptKeysAnswers = null;
 
-    /** @var WeakMap<MethodAnalysis, list<string>>|null what a lone returned variable may hold under no named key */
+    /** @var WeakMap<MethodAnalysis, MergeOpenness>|null what a lone returned variable may hold under no named key */
     private ?WeakMap $loneOpenTo = null;
 
     /** How many values written to a variable read it where the walk could not spell its keys, which a page declines. */
@@ -567,6 +569,7 @@ trait ReadsReturnedVariables
      *
      * @param  list<TAnalysis>  $branches  every branch of the call, on either side
      * @param  list<TAnalysis>  $skipped  every skipped read of the call
+     * @param  list<string>|null  $appendedBefore  the types a merge laid before the call appends, null where unknown
      * @return PerReturnStamp|false|null the join's stamp where reads stand, false where they are withdrawn, and null
      *                                   where the call holds none
      */
@@ -575,6 +578,7 @@ trait ReadsReturnedVariables
         array $skipped,
         bool $reached,
         bool $readsEvery,
+        ?array $appendedBefore = [],
     ): array|false|null {
         $held = $this->returnedReads;
         $reads = $held === null ? [] : array_values(array_filter(
@@ -601,7 +605,13 @@ trait ReadsReturnedVariables
         }
 
         $stores = array_merge(...array_map(static fn (MethodAnalysis $read): array => $held[$read]['stores'], $reads));
-        $complete = $stores === [] && array_all($reads, static fn (MethodAnalysis $read): bool => $held[$read]['complete']);
+        // An earlier merge's appended value wins over an int-named key here, and with no type for it, none is claimed.
+        $intNamed = $appendedBefore === null ? array_values(array_filter(
+            $names,
+            static fn (string $key): bool => PhpArrayKey::storedInt($key) !== null,
+        )) : [];
+        $complete = $stores === [] && $intNamed === []
+            && array_all($reads, static fn (MethodAnalysis $read): bool => $held[$read]['complete']);
         $seals = array_merge(...array_map(KeyMarks::seals(...), $others));
         $plain = array_merge(...array_map(KeyMarks::plainSeals(...), $others));
 
@@ -616,6 +626,7 @@ trait ReadsReturnedVariables
 
             array_push($seals, ...$entry['seals'], ...($entry['seal'] === null ? [] : [$entry['seal']]));
             array_push($plain, ...$entry['plain']);
+            $read->dropKeys($intNamed);
             self::widenedByStores($read, $stores);
         }
 
@@ -625,12 +636,13 @@ trait ReadsReturnedVariables
     }
 
     /**
-     * What a merge call's join may hold under a key it does not name, where typed stores and int keys are its only
-     * openness: the stores' types, [] for none or only int keys. Null where it may hold any key's value: a return no
-     * read reached, a branch neither complete, a per-return read nor a lone variable read so, or an Adds.
+     * What a merge call's join may hold under a key it does not name, where typed stores and appends are its only
+     * openness: the stores' types, which may land under any key, and the appended types, which land under int keys
+     * only, null where an append's type is unknown. Null where it may hold any key's value: a return no read reached,
+     * a branch neither complete, a per-return read nor a lone variable read so, or an Adds.
      *
      * @param  list<TAnalysis>  $branches  every branch the call merges, its skipped reads included
-     * @return list<string>|null
+     * @return MergeOpenness|null
      */
     protected function mergeOpenTo(array $branches, bool $readsEveryReturn): ?array
     {
@@ -639,22 +651,30 @@ trait ReadsReturnedVariables
         }
 
         $types = [];
+        $appends = [];
 
         foreach ($branches as $branch) {
-            $opens = match (true) {
-                isset($this->returnedReads[$branch]) => $this->returnedReads[$branch]['opens'],
+            $open = match (true) {
+                isset($this->returnedReads[$branch]) => [
+                    'openTo' => $this->returnedReads[$branch]['opens'],
+                    'appends' => $this->returnedReads[$branch]['appends'],
+                ],
                 isset($this->loneOpenTo[$branch]) => $this->loneOpenTo[$branch],
-                default => KeyMarks::complete($branch) ? [] : null,
+                default => KeyMarks::complete($branch) ? ['openTo' => [], 'appends' => []] : null,
             };
 
-            if ($opens === null) {
+            if ($open === null || $open['openTo'] === null) {
                 return null;
             }
 
-            array_push($types, ...$opens);
+            array_push($types, ...$open['openTo']);
+            $appends = $appends === null || $open['appends'] === null ? null : [...$appends, ...$open['appends']];
         }
 
-        return array_values(array_unique($types));
+        return [
+            'openTo' => array_values(array_unique($types)),
+            'appends' => $appends === null ? null : array_values(array_unique($appends)),
+        ];
     }
 
     /**
@@ -1048,15 +1068,16 @@ trait ReadsReturnedVariables
      *
      * @param  list<StoreDoubt>  $stores
      * @param  list<string>  $before  the types a merge laid before the call may send under any key it names
+     * @param  list<string>  $appended  the types a merge laid before the call may send under any int key it names
      */
-    private static function widenedByStores(MethodAnalysis $read, array $stores, array $before = []): void
+    private static function widenedByStores(MethodAnalysis $read, array $stores, array $before = [], array $appended = []): void
     {
-        foreach ($stores === [] && $before === [] ? [] : $read->properties as $index => $property) {
+        foreach ($stores === [] && $before === [] && $appended === [] ? [] : $read->properties as $index => $property) {
             $key = (string) $property['name'];
             $types = [...array_map(
                 static fn (array $store): string => (string) $store[0]->stored,
                 array_filter($stores, static fn (array $store): bool => self::touches($store[0], $store[1], $key)),
-            ), ...$before];
+            ), ...$before, ...(PhpArrayKey::storedInt($key) === null ? [] : $appended)];
 
             if ($types !== [] && ! IndexSignatureKey::is($key)) {
                 $read->properties[$index]['type'] = BranchJoin::branchUnion([$property['type'], ...$types], false, true);
@@ -1074,13 +1095,14 @@ trait ReadsReturnedVariables
      *
      * @param  T  $merged
      * @param  list<string>  $before
+     * @param  list<string>  $appended  the types a merge laid before the call appends, which land under int keys
      * @return T
      */
-    private static function widenedPastMerges(MethodAnalysis $merged, array $before): MethodAnalysis
+    private static function widenedPastMerges(MethodAnalysis $merged, array $before, array $appended = []): MethodAnalysis
     {
         $mark = KeyMarks::ofAnalysis($merged);
         $widened = clone $merged;
-        self::widenedByStores($widened, [], $before);
+        self::widenedByStores($widened, [], $before, $appended);
 
         if ($mark !== null) {
             KeyMarks::onAnalysis($widened, $mark->complete, $mark->seals, $mark->openTo, $mark->plain);
@@ -1222,7 +1244,7 @@ trait ReadsReturnedVariables
 
         if ($claim !== null && $claim['opens'] !== null) {
             $this->loneOpenTo ??= new WeakMap;
-            $this->loneOpenTo[$read] = $claim['opens'];
+            $this->loneOpenTo[$read] = ['openTo' => $claim['opens'], 'appends' => $claim['appends']];
         }
 
         return $read;
@@ -1333,6 +1355,7 @@ trait ReadsReturnedVariables
             'stores' => $claim['stores'],
             'complete' => $claim['complete'],
             'opens' => $claim['opens'],
+            'appends' => $claim['appends'],
         ];
 
         return $read;
@@ -1398,6 +1421,12 @@ trait ReadsReturnedVariables
             static fn (array $store): string => (string) $store[0]->stored,
             array_filter($stores, static fn (array $store): bool => ! $store[1]),
         )));
+        // An append's type is the store beside it; one with none, as array_push()'s, may hold anything under an int key.
+        $appends = array_any($record->doubts, static fn (WalkDoubt $doubt): bool => $doubt->effect === DoubtEffect::Adds
+            && $doubt->numbered && ! in_array($doubt->site, $typedAt, true)) ? null : array_values(array_unique(array_map(
+                static fn (array $store): string => (string) $store[0]->stored,
+                array_filter($stores, static fn (array $store): bool => $store[1]),
+            )));
 
         return [
             'optional' => array_values(array_unique($optional)),
@@ -1405,6 +1434,7 @@ trait ReadsReturnedVariables
             'stores' => $stores,
             'complete' => $complete,
             'opens' => $opens,
+            'appends' => $appends,
         ];
     }
 

@@ -77,6 +77,7 @@ use AbeTwoThree\LaravelTsPublish\Facades\TsNaming;
 use AbeTwoThree\LaravelTsPublish\Facades\TsTypeString;
 use AbeTwoThree\LaravelTsPublish\Metadata\Contracts\ModelMetadataProvider;
 use AbeTwoThree\LaravelTsPublish\ModelAttributeResolver;
+use AbeTwoThree\LaravelTsPublish\Support\PhpArrayKey;
 use AbeTwoThree\LaravelTsPublish\Support\ResourceReindexing;
 use AbeTwoThree\LaravelTsPublish\Support\ResourceWrapping;
 use Closure;
@@ -122,6 +123,7 @@ use WeakMap;
  * @phpstan-import-type InlineSpreadArm from InlineObjectResult
  * @phpstan-import-type ObjectSpreadArm from InlineObjectResult
  * @phpstan-import-type SealIds from KeyMarks
+ * @phpstan-import-type MergeOpenness from ReadsReturnedVariables
  *
  * @phpstan-type ClassifiedSpreadArm = array{analysis: MethodAnalysis|null, placeholder: bool}
  *
@@ -178,7 +180,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
     /** The run's memo, held for the value site each expression marks. */
     private ?AnalysisMemo $memo = null;
 
-    /** @var WeakMap<ResourceAnalysis, list<string>>|null what a merge open only to typed stores or int keys may hold */
+    /** @var WeakMap<ResourceAnalysis, MergeOpenness>|null what a merge open only to typed stores or appends may hold */
     private ?WeakMap $mergedOpenTo = null;
 
     /**
@@ -607,8 +609,10 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
      *
      * @param  list<string>|null  $before  the types a merge laid before this one may send under any key it names, as
      *                                     Laravel lets that merge win; null where it may send any value
+     * @param  list<string>|null  $appended  the types a merge laid before this one appends, which it may send under
+     *                                       any int key this one names; null where one is unknown
      */
-    protected function analyzeMergeExpression(MethodCall $call, ?array $before = []): ResourceAnalysis
+    protected function analyzeMergeExpression(MethodCall $call, ?array $before = [], ?array $appended = []): ResourceAnalysis
     {
         // Nothing filters a response's `with()` and `additional()` keys, so each MergeValue is sent whole, as a value.
         if ($this->reading === Reading::EncodedUnfiltered) {
@@ -659,7 +663,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
 
         // J2 (§6.3): the call's per-return reads, on either side, stand together or not at all, never past a merge
         // that may send any value under a key they name, as Laravel lets it win.
-        $stamp = $this->settlePerReturnReads([...$branches, ...$defaultBranches], $skipped, $reached, $readsEvery);
+        $stamp = $this->settlePerReturnReads([...$branches, ...$defaultBranches], $skipped, $reached, $readsEvery, $appended);
 
         if ($stamp === false) {
             $read = count($branches) + count($defaultBranches);
@@ -710,8 +714,8 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
             default => KeyMarks::joined($branches, $merged, $complete && $readsEvery),
         };
 
-        if ($before !== null && $before !== []) {
-            $merged = self::widenedPastMerges($merged, $before);
+        if ($before !== null && ($before !== [] || ($appended ?? []) !== [])) {
+            $merged = self::widenedPastMerges($merged, $before, $appended ?? []);
         }
 
         if ($openTo !== null) {
@@ -1095,24 +1099,38 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
     }
 
     /**
-     * The keys a merge may send under a key no name spells, each optional and of the types its typed stores hold:
-     * analyzeReturnArrayItems() records them beside it over the keys the merges before it name.
+     * The keys a merge may send under a key no name spells, each optional and of the types its typed stores hold, or
+     * under an int key its appends hold: analyzeReturnArrayItems() records them beside it over the keys the merges
+     * before it name.
      *
      * @param  list<int|string>  $names  the keys the merges before it name
-     * @param  non-empty-list<string>  $types  the types its typed stores hold
+     * @param  MergeOpenness  $open  the types its typed stores and its appends hold
      */
-    private static function sentUnderAnyKey(array $names, array $types): ResourceAnalysis
+    private static function sentUnderAnyKey(array $names, array $open): ResourceAnalysis
     {
         $sent = new ResourceAnalysis;
-        $type = BranchJoin::branchUnion($types, false, true);
 
         foreach ($names as $name) {
-            if (! JsEmitter::isIndexSignatureKey((string) $name)) {
-                $sent->addProperty((string) $name, ['type' => $type, 'optional' => true, 'absent' => true]);
+            $types = [...$open['openTo'], ...(PhpArrayKey::storedInt((string) $name) === null ? [] : $open['appends'] ?? [])];
+
+            if ($types !== [] && ! JsEmitter::isIndexSignatureKey((string) $name)) {
+                $sent->addProperty((string) $name, [
+                    'type' => BranchJoin::branchUnion($types, false, true), 'optional' => true, 'absent' => true,
+                ]);
             }
         }
 
         return $sent;
+    }
+
+    /**
+     * Whether any of the keys is one PHP stores as an int, where an append may land.
+     *
+     * @param  list<int|string>  $names
+     */
+    private static function namesIntKey(array $names): bool
+    {
+        return array_any($names, static fn (int|string $name): bool => PhpArrayKey::storedInt((string) $name) !== null);
     }
 
     /**
@@ -1861,19 +1879,29 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
 
                 $merged = $item->value;
                 $before = $mark->followsUnreadMerge() ? null : $mark->mergedOpenTo();
-                $merge = fn (): ResourceAnalysis => $this->analyzeMergeExpression($merged, $before);
+                $appended = $mark->mergedAppends();
+                $merge = fn (): ResourceAnalysis => $this->analyzeMergeExpression($merged, $before, $appended);
                 $mergeResult = $this->scope->readingLevel(static fn (): ResourceAnalysis => SealLedger::unit('merge', $merge, KeyMarks::sealsIn(...), $merge));
-                $openTo = $this->mergedOpenTo[$mergeResult] ?? null;
+                $open = $this->mergedOpenTo[$mergeResult] ?? null;
+                $sent = $item->unpack || $open === null ? null : self::sentUnderAnyKey(array_keys($mergedNames), $open);
 
-                // An earlier merge's key wins over this one's, so a typed store here fills only a key those leave out,
-                // however they were read.
-                if (! $item->unpack && $openTo !== null && $openTo !== [] && $mergedNames !== []) {
-                    $writes->record(self::sentUnderAnyKey(array_keys($mergedNames), $openTo), $index, fromMerge: true, site: $item->value);
+                // An earlier merge's key wins over this one's, so a typed store or an append here fills only a key those
+                // leave out, however they were read.
+                if ($sent !== null && $sent->properties !== []) {
+                    $writes->record($sent, $index, fromMerge: true, site: $item->value);
                 }
 
                 $writes->record($mergeResult, $index, fromMerge: true, site: $item->value);
-                // Unpacked, the call is a spread whose keys go unread, not a merge() laid where it stands.
-                $item->unpack ? $mark->spread(null) : $mark->merged($mergeResult, $openTo);
+
+                // Unpacked, the call is a spread whose keys go unread, not a merge() laid where it stands. An append of
+                // no known type may fill an int key an earlier merge names, so no claim before it stands.
+                if ($item->unpack) {
+                    $mark->spread(null);
+                } elseif ($open === null || ($open['appends'] === null && self::namesIntKey(array_keys($mergedNames)))) {
+                    $mark->merged($mergeResult);
+                } else {
+                    $mark->merged($mergeResult, $open['openTo'], $open['appends']);
+                }
 
                 if (! $item->unpack) {
                     $mergedNames += array_fill_keys(array_column($mergeResult->writtenProperties(), 'name'), true);

@@ -34,6 +34,9 @@ final class LiteralMark
     /** @var list<string> what the merges before may hold under a key no name spells, only typed stores opening them */
     private array $mergeOpenTo = [];
 
+    /** @var list<string>|null what the merges before may append under int keys, null for an append of no known type */
+    private ?array $mergeAppends = [];
+
     /** @var SealIds the seals of each item under a spelled key */
     private array $keyed = [];
 
@@ -59,7 +62,8 @@ final class LiteralMark
 
     /**
      * Whether an item came before that may hold any value under a key no name spells, so no claim a later merge makes
-     * may stand; a merge open only to typed stores or int keys leaves it standing, widened by mergedOpenTo().
+     * may stand; a merge open only to typed stores or appends leaves it standing, widened by mergedOpenTo() and
+     * mergedAppends().
      */
     public function followsUnreadMerge(): bool
     {
@@ -74,6 +78,16 @@ final class LiteralMark
     public function mergedOpenTo(): array
     {
         return $this->mergeOpenTo;
+    }
+
+    /**
+     * The types the merges before may append under int keys, null where one appends a value of no known type.
+     *
+     * @return list<string>|null
+     */
+    public function mergedAppends(): ?array
+    {
+        return $this->mergeAppends;
     }
 
     /**
@@ -116,15 +130,16 @@ final class LiteralMark
 
     /**
      * A merge() laid where it stands: one not complete blocks the spreads before it, as the T3 ruling counts it a
-     * spread, and may win over any key after it; one open only to typed stores or int keys keeps the merges' seals
+     * spread, and may win over any key after it; one open only to typed stores or appends keeps the merges' seals
      * before it, as it may fill only a key they leave out, which the analyzer widens. As a spread's, its own seals
      * stand unless an item before it may hold any value under a key it names. Null for one no read reached.
      *
      * @param  ValueExpressionResult|MethodAnalysis|null  $read
-     * @param  list<string>|null  $openTo  the types it may hold under a key it does not name, [] for only int keys;
+     * @param  list<string>|null  $openTo  the types it may hold under a key it does not name, [] for none;
      *                                     null where it may hold any value
+     * @param  list<string>|null  $appends  the types it may append under int keys, null where one is unknown
      */
-    public function merged(array|MethodAnalysis|null $read, ?array $openTo = null): void
+    public function merged(array|MethodAnalysis|null $read, ?array $openTo = null, ?array $appends = []): void
     {
         $complete = $read !== null && KeyMarks::complete($read);
 
@@ -148,6 +163,9 @@ final class LiteralMark
         $this->mergedUnread = true;
         $this->mergeBeats = $this->mergeBeats || $openTo === null;
         $this->mergeOpenTo = array_values(array_unique([...$this->mergeOpenTo, ...($openTo ?? [])]));
+        $this->mergeAppends = $this->mergeAppends === null || $appends === null
+            ? null
+            : array_values(array_unique([...$this->mergeAppends, ...$appends]));
     }
 
     /**

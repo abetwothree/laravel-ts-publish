@@ -2008,6 +2008,63 @@ test('a merge open only to typed stores widens each key an earlier merge may lea
     'a mergeWhen() of a literal' => ["\$this->mergeWhen(\$this->resource->lit, ['t' => 5])", '{ id: number; t?: number | string; o?: number }'],
 ]);
 
+// A merge closure appending `true` past `o`.
+const APPENDS_TRUE = "\$this->merge(function () { \$o = ['o' => 1]; \$o[] = true; return \$o; })";
+
+// A merge closure pushing a value of no known type past `o`.
+const PUSHES_UNTYPED = "\$this->merge(function () { \$o = ['o' => 1]; array_push(\$o, \$this->loose()); return \$o; })";
+
+/**
+ * A merge closure whose read per return names `v` and the int-like key given, which array_filter() may take, beside a
+ * literal branch.
+ */
+function mergedIntKey(string $key = '0'): string
+{
+    return '$this->merge(function () { '.MERGE_LITERAL_FIRST.returnedEarly("\$m = ['v' => 1, {$key} => 5]; \$m = array_filter(\$m);").' })';
+}
+
+// A merge open to appends sends values under int keys, and Laravel sends an earlier merge's key over a later one's, so
+// an int-named key a merge on either side sends may hold an appended value.
+test('a merge open to appends widens each int-named key a merge on either side sends by the appended types', function (string $literal, string $published, array $fallbacks) {
+    expect(publishedMergeItems($literal))->toBe([$published, $fallbacks]);
+})->with([
+    'a later read per return' => [
+        "['id' => 1, ".APPENDS_TRUE.', '.mergedIntKey().']',
+        '{ id: number; o: number; lit: number; v?: number; "0"?: number | boolean; t?: string }',
+        [],
+    ],
+    'an earlier read per return' => [
+        "['id' => 1, ".mergedIntKey().', '.APPENDS_TRUE.']',
+        '{ id: number; lit: number; v?: number; "0"?: number | boolean; t?: string; o: number }',
+        [],
+    ],
+    'a later numeric-string key past two appends' => [
+        "['id' => 1, \$this->merge(function () { \$o = ['o' => 1]; \$o[] = true; \$o[] = 'x'; return \$o; }), ".mergedIntKey("'1'").']',
+        '{ id: number; o: number; lit: number; v?: number; "1"?: number | boolean | string; t?: string }',
+        [],
+    ],
+    'a later literal' => [
+        "['id' => 1, ".APPENDS_TRUE.", \$this->merge([0 => 5, 'v' => 1])]",
+        '{ id: number; o: number; "0": number | boolean; v: number }',
+        [],
+    ],
+    'a later read per return past values of no known type, which drops its int-named key' => [
+        "['id' => 1, ".PUSHES_UNTYPED.', '.mergedIntKey().']',
+        '{ id: number; o: number; lit: number; v?: number; t?: string }',
+        [],
+    ],
+    'an earlier read per return before values of no known type, which drops the claims before them' => [
+        "['id' => 1, ".mergedIntKey().', '.PUSHES_UNTYPED.']',
+        '{ id: number; lit: number; o: number }',
+        ['subject' => 1],
+    ],
+    'a later read per return naming no int key' => [
+        "['id' => 1, ".PUSHES_UNTYPED.', $this->merge(function () { '.returnedEarly("\$m = ['v' => 1, 'w' => 2]; \$m[] = 3;").' })]',
+        '{ id: number; o: number; v: number; w: number; t?: string }',
+        [],
+    ],
+]);
+
 // A merge closure whose `??=` fills `t`, beside `a`.
 const MERGED_FILL = "\$this->merge(function () { \$d = ['a' => 1]; \$d['t'] ??= 'z'; return \$d; })";
 

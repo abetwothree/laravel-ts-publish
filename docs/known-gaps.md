@@ -229,10 +229,14 @@ A method that builds an array in a variable and returns it publishes the keys it
   with a value no typed store types, as such a merge, a key the analysis cannot name or a spread it cannot read may,
   since Laravel sends those keys over them; a class constant it reads names its key as a literal does. Past a merge only
   typed stores or appends leave open, each key a later merge sends, however it is read, is widened by the stored types,
-  and a later merge open so keeps the earlier ones' reads, each key an earlier merge may leave out widened by what it
-  may send there, however that merge is read. Both widenings are kept on purpose (ruled 2026-12-18), though they widen
-  keys develop published narrower, such as a merged literal's `b: string` to `b: string | number`: PHP can send that
-  value there. Any other later merge read in part leaves the resource reading as before.
+  and each int-named one by the appended types too. A later merge open so keeps the earlier ones' reads, each key an
+  earlier merge may leave out widened by what it may send there, an int-named key by what it appends, however that
+  merge is read. Where an append's type is unknown, as `array_push()` of a value no read types, a later merge's read per
+  return leaves out its int-named keys and an earlier one's read per return naming one does not stand; a lone variable
+  or a literal naming one keeps the type it reads, though PHP may send the appended value there. Both widenings are kept
+  on purpose (ruled 2026-12-18), though they widen keys develop published narrower, such as a merged literal's `b:
+  string` to `b: string | number`: PHP can send that value there. Any other later merge read in part leaves the resource
+  reading as before.
 - A write the walk does not read leaves the keys as the walk read them: a key write inside an expression, as `$d['m'] =
   $d['k'] = 5;` or `$c && ($d['k'] = 5);`, a reference to the variable, as `$r = &$d`, `[&$d]` or a callee that keeps
   one, a by-reference call such as `sort()` or `array_walk()`, an operator with no rule for the key's type, as `+=` of
