@@ -233,10 +233,10 @@ A method that builds an array in a variable and returns it publishes the keys it
   earlier merge may leave out widened by what it may send there, an int-named key by what it appends, however that
   merge is read. Where an append's type is unknown, as `array_push()` of a value no read types, a later merge's read per
   return leaves out its int-named keys and an earlier one's read per return naming one does not stand; a lone variable
-  or a literal naming one keeps the type it reads, though PHP may send the appended value there. Both widenings are kept
-  on purpose (ruled 2026-12-18), though they widen keys develop published narrower, such as a merged literal's `b:
-  string` to `b: string | number`: PHP can send that value there. Any other later merge read in part leaves the resource
-  reading as before.
+  or a literal naming one keeps the type it reads, though PHP may send the appended value there. Either widening may
+  widen a key a merged literal spells, such as `b: string` to `b: string | number`, as PHP can send that value there. A
+  later merge not read completely and open to more than that makes the resource read every merge closure with no reads
+  per return, so a variable one reads only in part beside other returns merges none of its keys.
 - A write the walk does not read leaves the keys as the walk read them: a key write inside an expression, as `$d['m'] =
   $d['k'] = 5;` or `$c && ($d['k'] = 5);`, a reference to the variable, as `$r = &$d`, `[&$d]` or a callee that keeps
   one, a by-reference call such as `sort()` or `array_walk()`, an operator with no rule for the key's type, as `+=` of

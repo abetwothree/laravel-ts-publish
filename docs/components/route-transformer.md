@@ -33,8 +33,8 @@ recorded in [Version-guarded Laravel classes](../laravel-version-guards.md).
 ## An action's pages are one publish root
 
 `analyze()` reads each Inertia action inside `SealLedger::publishing()`, so the page unit checks a `??=` default its
-props carry past the render join, a `with()` and the rewrites after it. A page that does not deliver it publishes
-develop's props ([Seal units](ast-engine.md#seal-units)).
+props carry past the render join, a `with()` and the rewrites after it. A page that does not deliver it publishes the
+props read unsealed, without the fill ([Seal units](ast-engine.md#seal-units)).
 
 ## Related
 
