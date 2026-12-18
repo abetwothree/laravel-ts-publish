@@ -959,10 +959,9 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
         $sealMark = SealLedger::mark();
         $returns = count($this->collectReturnExpressions($stmts));
 
-        // A variable the walk does not read completely is skipped like any other non-literal return, so its unread keys
-        // never turn a sibling's optional. With no key read completely and every return a literal or a variable, a
-        // skipped variable is read leniently instead, so a lone one still gets analyze()'s refiner and casts. A return
-        // of any other kind is read by the first-return fallback, as before.
+        // A partly read variable is skipped, so its unread keys never make a sibling's key optional. With no key read
+        // completely and only literal or variable returns, it is read leniently, so a lone one keeps analyze()'s
+        // refiner and casts.
         [
             'variables' => $variables,
             'partlyRead' => $partlyRead,
