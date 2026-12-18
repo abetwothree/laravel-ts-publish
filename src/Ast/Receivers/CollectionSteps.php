@@ -343,7 +343,7 @@ final class CollectionSteps
 
     /**
      * Whether a step keeps some of the items under the keys they had, each as it was: `except()` of keys a dot reaches
-     * into none of, as Arr::except() reads one, `only()`, and `filter()` or `reject()` with no by-reference callback.
+     * into none of, as Arr::except() reads one, `only()`, `filter()` and `reject()`.
      *
      * @param  ChainStep  $step
      */
@@ -357,10 +357,7 @@ final class CollectionSteps
 
         $arguments = CallArguments::for($call, new ReflectionMethod(Collection::class, $step['name']));
 
-        return ! $arguments->hasUnpack() && match ($step['name']) {
-            'except' => array_all($call->getArgs(), static fn (Arg $arg): bool => KeptKeys::topLevel($arg->value)),
-            'only' => true,
-            default => ! KeptKeys::writesThrough($arguments->named('callback')?->value),
-        };
+        return ! $arguments->hasUnpack() && ($step['name'] !== 'except'
+            || array_all($call->getArgs(), static fn (Arg $arg): bool => KeptKeys::topLevel($arg->value)));
     }
 }

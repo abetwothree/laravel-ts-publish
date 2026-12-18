@@ -43,8 +43,11 @@ use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\KeyBuiltLocalScop
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\KeyBuiltLocalValueResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\MergeClosureGuardResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\MergeClosureHelperLocalsResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\MergeClosureIntKeyResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\MergeClosureLocalKeyUnsetResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\MergeClosureLocalPlusResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\MergeClosureOverriddenKeysResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\MergeClosureReturnedThereResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\MergeClosureShadowedValueResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\MergeClosureUnimportedLocalResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\MergedLocalResource;
@@ -156,6 +159,7 @@ use AbeTwoThree\LaravelTsPublish\Tests\Unit\Analyzers\Inertia\Fixtures\Middlewar
 use AbeTwoThree\LaravelTsPublish\Transformers\BroadcastEventTransformer;
 use AbeTwoThree\LaravelTsPublish\Transformers\ResourceTransformer;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use PhpParser\Node;
 use Workbench\App\Enums\Status;
 use Workbench\App\Events\ManifestAssembled;
@@ -165,6 +169,7 @@ use Workbench\App\Http\Resources\ReturnedParentVariableResource;
 use Workbench\App\Http\Resources\ReturnedVariableBranchesResource;
 use Workbench\App\Http\Resources\ReturnedVariableResource;
 use Workbench\App\Http\Resources\Spreads\BaseFormsSpreadResource;
+use Workbench\App\Http\Resources\Spreads\ClosureCollectReadsResource;
 use Workbench\App\Http\Resources\TagDefaultsResource;
 use Workbench\App\Http\Resources\TagParentDefaultsResource;
 use Workbench\App\Models\Category;
@@ -175,6 +180,7 @@ use Workbench\App\Models\User;
 use Workbench\App\Services\QuoteLinesService;
 use Workbench\App\ValueObjects\CreditLine;
 use Workbench\App\ValueObjects\MailRecipient;
+use Workbench\App\ValueObjects\Spreads\OptionsHolder;
 
 /**
  * The members a resource publishes, one `name: type` or `name?: type` per key, in order.
@@ -1644,8 +1650,8 @@ test('an unset() of a key a literal local holds removes that key', function (str
         [['slim' => '0'], ['id' => 9, 'name' => 'php', 'slug' => 'php']],
         [['slim' => '1'], ['id' => 9]],
     ]],
-    // The second closure returns alone a variable an unset() it cannot name may shrink, so it merges none of its keys.
-    'in a merge closure that imports it, beside one whose own local shadows it' => [MergeClosureLocalKeyUnsetResource::class, 'id: number; name: string', [
+    // The second closure returns alone a variable an unset() it cannot name may shrink, so it merges each key optional.
+    'in a merge closure that imports it, beside one whose own local shadows it' => [MergeClosureLocalKeyUnsetResource::class, 'id: number; name: string; color?: string | null; label?: string', [
         [['hide' => ''], ['id' => 9, 'name' => 'php', 'color' => null, 'label' => 'php']],
         [['hide' => 'color'], ['id' => 9, 'name' => 'php', 'label' => 'php']],
     ]],
@@ -1710,6 +1716,230 @@ test('a merge closure\'s lone returned variable merges the keys the walk reads',
     expect(returnedVariableMembers(ReturnedMergeClosureVariableResource::class))->toBe('id: number; x21_a?: number')
         ->and(new ReturnedMergeClosureVariableResource($tag)->resolve(Request::create('/', 'GET', ['key' => 'extra'])))
         ->toBe(['id' => 9, 'x21_a' => 9, 'extra' => 1]);
+});
+
+/**
+ * What a literal of merge items publishes, read as a resource's publish reads it, with the units that fell back. Each
+ * body reads its flags and keys from `$this->resource`, and MergeClosureReturnedThereResource's helpers.
+ *
+ * @return array{string, array<string, int>}
+ */
+function publishedMergeItems(string $literal): array
+{
+    return publishedValueType($literal, MergeClosureReturnedThereResource::class);
+}
+
+/**
+ * A literal of `id` and one merge of a closure with the body given.
+ */
+function mergedClosureBody(string $body, string $call = 'merge'): string
+{
+    return "['id' => 1, \$this->{$call}(function () { {$body} })]";
+}
+
+/**
+ * A body that returns `$m` where a flag holds, else once `$m['t']` is written: past the statements given.
+ */
+function returnedEarly(string $statements, string $value = "'x'"): string
+{
+    return "{$statements} if (\$this->resource->flag) { return \$m; } \$m['t'] = {$value}; return \$m;";
+}
+
+// Beside a literal, a partly read variable is a skipped read, whose keys merge optional.
+const MERGE_LITERAL_FIRST = "if (\$this->resource->lit) { return ['lit' => 1]; } ";
+
+// §6.2: each return is read where it sends the variable, as the walk's record there allows; a publish alone reads so.
+test('a merge closure reads a partly read variable where each return sends it, as the record there allows', function (string $body, string $published, string $develop) {
+    expect(publishedMergeItems(mergedClosureBody($body)))->toBe([$published, []])
+        ->and(gappedValue(mergedClosureBody($body), MergeClosureReturnedThereResource::class)['type'])->toBe($develop);
+})->with([
+    'no doubt on one path, an append on the other' => [
+        MERGE_LITERAL_FIRST."\$m = ['v' => 1]; if (\$this->resource->flag) { return \$m; } \$m[] = 2; return \$m;",
+        '{ id: number; lit: number; v?: number }',
+        '{ id: number; lit: number }',
+    ],
+    'an append, which writes no key a literal names' => [
+        returnedEarly("\$m = ['v' => 1, 'w' => 2]; \$m[] = 3;"),
+        '{ id: number; v: number; w: number; t?: string }',
+        '{ id: number }',
+    ],
+    'Adds whose spares hold every key either read names' => [
+        "\$m = ['v' => 1]; \$m += \$this->loose(); \$m['t'] = 'x'; if (\$this->resource->flag) { return \$m; } \$m['t'] = 'y'; return \$m;",
+        '{ id: number; v: number; t: string }',
+        '{ id: number }',
+    ],
+    'a typed store under a key no literal names, which may be any named key' => [
+        returnedEarly("\$m = ['v' => 1]; \$m[\$this->resource->pick] = 'x';", 'true'),
+        '{ id: number; v: number | string; t?: boolean | string }',
+        '{ id: number }',
+    ],
+    'a removal, which a branch declines and a skipped read takes optional' => [
+        returnedEarly("\$m = ['v' => 1, 'w' => 2]; unset(\$m[\$this->resource->pick]);"),
+        '{ id: number; v?: number; w?: number; t?: string }',
+        '{ id: number }',
+    ],
+    'a removal beside a literal' => [
+        MERGE_LITERAL_FIRST.returnedEarly("\$m = ['v' => 1, 'w' => 2]; unset(\$m[\$this->resource->pick]);"),
+        '{ id: number; lit: number; v?: number; w?: number; t?: string }',
+        '{ id: number; lit: number }',
+    ],
+    'a return inside a loop body' => [
+        "\$m = ['v' => 1]; \$m[] = 2; foreach ([1] as \$i) { if (\$this->resource->flag) { return \$m; } } \$m['t'] = 'x'; return \$m;",
+        '{ id: number; v: number; t?: string }',
+        '{ id: number }',
+    ],
+    'a whole write the walk cannot read' => [returnedEarly("\$m = ['v' => 1, 'w' => 2]; sort(\$m);"), '{ id: number }', '{ id: number }'],
+    'an untyped store under a key no literal names' => [
+        returnedEarly("\$m = ['v' => 1]; \$m[\$this->resource->pick] = \$this->loose();"),
+        '{ id: number }',
+        '{ id: number }',
+    ],
+    'Adds that may touch a key a read names' => [returnedEarly("\$m = ['v' => 1]; \$m += \$this->loose();"), '{ id: number }', '{ id: number }'],
+    'an int key beside an append' => [
+        "\$m = ['v' => 1]; \$m[] = 5; if (\$this->resource->flag) { return \$m; } \$m = ['v' => 1]; \$m[0] = 'y'; \$m[] = 2; return \$m;",
+        '{ id: number }',
+        '{ id: number }',
+    ],
+]);
+
+// §6.3: a merge call's per-return reads, on either side, stand together or not at all.
+test('a merge call publishes its per-return reads together, or none of them', function (string $literal, string $published) {
+    expect(publishedMergeItems($literal))->toBe([$published, []]);
+})->with([
+    'each read complete, its keys optional past a removal' => [
+        mergedClosureBody(MERGE_LITERAL_FIRST.returnedEarly("\$m = ['v' => 0, 'w' => 2]; \$m = array_filter(\$m);")),
+        '{ id: number; lit: number; v?: number; w?: number; t?: string }',
+    ],
+    'a literal-named key beside Adds, as the bases publish it' => [
+        mergedClosureBody("if (\$this->resource->lit) { return ['v' => 'lit']; } \$m = ['v' => 1]; \$m += \$this->loose(); \$m['t'] = 'x'; if (\$this->resource->flag) { return \$m; } \$m['t'] = 'y'; return \$m;"),
+        '{ id: number; v: string; t?: string }',
+    ],
+    'a typed store on one path, which may be a key only the other path sends' => [
+        mergedClosureBody("\$m = ['v' => 1]; if (\$this->resource->flag) { \$m[\$this->resource->pick] = 'x'; return \$m; } \$m['t'] = true; return \$m;"),
+        '{ id: number; v: number | string; t?: boolean | string }',
+    ],
+    'reads on both sides of mergeWhen()' => [
+        "['id' => 1, \$this->mergeWhen(\$this->resource->flag, function () { ".returnedEarly("\$m = ['v' => 1]; \$m[] = 2;")
+            ." }, function () { \$d = ['d' => true]; if (\$this->resource->e) { return \$d; } \$d[] = 1; return \$d; })]",
+        '{ id: number; v?: number; t?: string; d?: boolean }',
+    ],
+    'a read beside a default that merges nothing' => [
+        "['id' => 1, \$this->mergeWhen(\$this->resource->flag, function () { ".returnedEarly("\$m = ['v' => 1]; \$m[] = 2;")
+            .' }, function () { return []; })]',
+        '{ id: number; v?: number; t?: string }',
+    ],
+    'Adds that may touch a key the other read names' => [mergedClosureBody(returnedEarly("\$m = ['v' => 1]; \$m += \$this->loose();")), '{ id: number }'],
+    'a branch not read whole beside them' => [
+        mergedClosureBody('if ($this->resource->lit) { return $this->loose(); } '.returnedEarly("\$m = ['v' => 1]; \$m[] = 2;")),
+        '{ id: number }',
+    ],
+    'a mergeWhen() side read as no array' => [
+        "['id' => 1, \$this->mergeWhen(\$this->resource->flag, function () { ".returnedEarly("\$m = ['v' => 1]; \$m[] = 2;")
+            .' }, function () { $d = $this->loose(); $d[] = 1; return $d; })]',
+        '{ id: number }',
+    ],
+]);
+
+// Laravel lays a resource's array out as `before + merge + after`: a key before the merge wins over it, the merge wins
+// over every key after it, and a merge whose keys were not all read may win over any key a later merge sends.
+test('a merge call\'s per-return reads follow Laravel\'s merge order', function (string $literal, string $published) {
+    expect(publishedMergeItems($literal))->toBe([$published, []]);
+})->with([
+    'a key before the merge' => [
+        "['v' => 'x', \$this->merge(function () { ".returnedEarly("\$m = ['v' => 1, 'w' => 2]; unset(\$m[\$this->resource->pick]);").' })]',
+        '{ v: string; w?: number; t?: string }',
+    ],
+    'a key after the merge' => [
+        '[$this->merge(function () { '.returnedEarly("\$m = ['v' => 1, 'w' => 2]; unset(\$m[\$this->resource->pick]);")." }), 'v' => 'x']",
+        '{ v: number | string; w?: number; t?: string }',
+    ],
+    'past a merge whose keys were not all read' => [
+        "[\$this->merge(function () { \$o = ['o' => 1]; \$o[\$this->resource->pick] = 2; return \$o; }), \$this->merge(function () { "
+            .returnedEarly("\$m = ['v' => 1]; \$m[] = 3;").' })]',
+        '{ o: number }',
+    ],
+]);
+
+// Neither path's write leaves the walk's record able to name what the variable holds, so both read as the bases do.
+test('a merge closure reads no variable past a write that may touch a key it names', function (string $body) {
+    expect(publishedMergeItems(mergedClosureBody($body)))->toBe(['{ id: number }', []]);
+})->with([
+    // The open cells of B7's fifth review, past a `+` or an unknown start.
+    'L_J_compound_built_all' => [returnedEarly("\$m = ['v' => 1]; \$m[] = 2; \$m = \$m + ['ka' => 'z']; \$m += \$this->built();")],
+    'L_J_compound_built_untyped_all' => [returnedEarly("\$m = ['v' => 1]; \$m[] = 2; \$m = \$m + ['ka' => 'z']; \$m += \$this->builtUntyped();")],
+    'L_J_compound_unnamed_item_all' => [returnedEarly("\$m = ['v' => 1]; \$m[] = 2; \$m = \$m + ['w' => 'z']; \$m += ['w' => 1, \$this->resource->k => 2];")],
+    'L_J_compound_open_spread_all' => [returnedEarly("\$m = ['v' => 1]; \$m[] = 2; \$m = \$m + ['w' => 'z']; \$m += ['w' => 1, ...\$this->loose()];")],
+    'L_J_open_compound_built_all' => [returnedEarly("\$m = \$this->loose(); \$m['v'] = 1; \$m[] = 2; \$m += \$this->built();")],
+    'L_J_open_compound_unnamed_item_all' => [returnedEarly("\$m = \$this->loose(); \$m['v'] = 1; \$m[] = 2; \$m += ['w' => 1, \$this->resource->k => 2];")],
+    'L_K_local_coalesce_opt' => [returnedEarly("\$kw = 'w'; \$m = ['v' => 1]; \$m[] = 2; if (\$this->resource->e) { \$m['w'] = 2; } \$m = \$m + ['w' => 'z']; \$m[\$kw] ??= 1;")],
+    'L_K_local_coalesce_opt_all' => [
+        "\$kw = 'w'; \$m = ['v' => 1]; \$m[] = 2; if (\$this->resource->e) { \$m['w'] = 2; } \$m = \$m + ['w' => 'z']; \$m[\$kw] ??= 1; if (\$this->resource->flag) { \$m['x'] = 1; return \$m; } \$m['x'] = 2; return \$m;",
+    ],
+    'L_K_local_coalesce_opt_open_all' => [
+        "\$kw = 'w'; \$m = \$this->loose(); \$m['v'] = 1; \$m[] = 2; if (\$this->resource->e) { \$m['w'] = 2; } \$m[\$kw] ??= 1; if (\$this->resource->flag) { \$m['x'] = 1; return \$m; } \$m['x'] = 2; return \$m;",
+    ],
+    // The design review's DR20 to DR25: a write PHP makes by reference, of the variable or of one of its keys.
+    'DR20 array_pop()' => [returnedEarly("\$m = ['v' => 0, 'w' => 2]; array_pop(\$m);")],
+    'DR21 sort()' => [returnedEarly("\$m = ['v' => 0, 'w' => 2]; sort(\$m);")],
+    'DR22 parse_str()' => [returnedEarly("parse_str('v=1', \$m);")],
+    'DR23 preg_match() into a key' => [returnedEarly("\$m = ['v' => 0]; preg_match('/h/', 'hi', \$m['v']);")],
+    'DR24 a destructured key' => [returnedEarly("\$m = ['v' => 0]; [\$m['v']] = [[1]];")],
+    'DR25 array_shift()' => [returnedEarly("\$m = ['v' => 0, 'w' => 2]; array_shift(\$m);")],
+    // A removal past a write that may add or retype a key gives Whole (M5).
+    'a removal past a store under a key no literal names' => [returnedEarly("\$m = ['v' => 0, 'w' => 2]; \$m[\$this->resource->pick] = 1; \$m = array_filter(\$m);")],
+    'a removal past an append' => [returnedEarly("\$m = ['v' => \$this->resource->label, 'w' => 2]; \$m[] = 3; \$m = array_filter(\$m);")],
+    'array_filter() of a literal' => [returnedEarly("\$m = array_filter(['v' => \$this->resource->label, 'w' => 2]);")],
+]);
+
+// A removal past removals only removes (M5), so a branch read declines it and a skipped read takes its keys optional.
+test('a merge closure takes the keys of a variable past removals only optional, on a branch and beside a literal', function (string $removals) {
+    $body = returnedEarly("\$m = ['v' => 0, 'w' => 2]; {$removals}");
+
+    expect(publishedMergeItems(mergedClosureBody($body)))->toBe(['{ id: number; v?: number; w?: number; t?: string }', []])
+        ->and(publishedMergeItems(mergedClosureBody(MERGE_LITERAL_FIRST.$body)))
+        ->toBe(['{ id: number; lit: number; v?: number; w?: number; t?: string }', []]);
+})->with([
+    'array_filter()' => ['$m = array_filter($m);'],
+    'Arr::except()' => ["\$m = \\Illuminate\\Support\\Arr::except(\$m, ['v']);"],
+    'collect()->except()->all()' => ["\$m = collect(\$m)->except('v')->all();"],
+    'array_filter() twice' => ['$m = array_filter($m); $m = array_filter($m);'],
+    'array_filter(), then Arr::except()' => ["\$m = array_filter(\$m); \$m = \\Illuminate\\Support\\Arr::except(\$m, ['v']);"],
+    'array_filter() in a loop' => ['foreach ([1, 2] as $i) { $m = array_filter($m); }'],
+]);
+
+// A merge laid past one not read whole may lose any key to it, as Laravel's merge order goes, so its reads stand down;
+// a read that stood is lost when a later merge not read whole drops what came before it, and the subject falls back.
+test('a resource of several merge closures reads those past the first not read whole as the bases do', function (string $class, string $members, array $fallbacks) {
+    expect(returnedVariableMembers($class))->toBe($members)
+        ->and(SealLedger::stats()['fallbacks'])->toBe($fallbacks);
+})->with([
+    'every closure past the first, whose own read stood' => [
+        MergeClosureReturnedThereResource::class,
+        'id: number; skip_lit: number; skip_two_lit: number; dyn_skip_lit: number; side_lit?: number; side_default_lit?: number; sibling_lit: number',
+        ['subject' => 1],
+    ],
+    'every closure past the first' => [
+        MergeClosureOverriddenKeysResource::class,
+        'id: number; lone_ka?: number; lost_bl?: number; walk_ka?: number; lplus_ka?: number',
+        [],
+    ],
+    // Alone, it declines: an int key a literal names beside an append, which may land on it.
+    'one closure' => [MergeClosureIntKeyResource::class, 'id: number', []],
+]);
+
+// The first mergeWhen() stores a value under a key no literal names, which Laravel lets win over the same key in any
+// merge after it, so none of them reads per return.
+test('a merge closure past a merge that stores under a key no literal names reads as the bases do', function () {
+    $sent = static fn (int $id, string $key): array => Arr::only(
+        new ClosureCollectReadsResource(new OptionsHolder($id))->resolve(Request::create('/', 'GET', ['key' => $key])),
+        ['merged_else_variable', 'merged_literal_beside_variable'],
+    );
+
+    expect(returnedVariableMembersOf(ClosureCollectReadsResource::class, [
+        'merged_when_lone_variable', 'merged_literal_beside_variable', 'merged_variable_beside_literal', 'merged_else_variable',
+    ]))->toBe('merged_when_lone_variable?: number; merged_literal_beside_variable: number')
+        ->and(SealLedger::stats()['fallbacks'])->toBe([])
+        ->and($sent(9, 'merged_else_variable'))->toBe(['merged_else_variable' => 1, 'merged_literal_beside_variable' => 1]);
 });
 
 test('a merge closure reads its own local in place of the method\'s local of the same name', function () {

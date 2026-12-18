@@ -29,6 +29,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\OpaquePart;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeObserver;
 use AbeTwoThree\LaravelTsPublish\Ast\Calls\ByReferenceArguments;
 use AbeTwoThree\LaravelTsPublish\Ast\Calls\ByReferenceEffect;
+use AbeTwoThree\LaravelTsPublish\Ast\Composition\BranchJoin;
 use AbeTwoThree\LaravelTsPublish\Ast\Composition\IndexSignatureReconciler;
 use AbeTwoThree\LaravelTsPublish\Ast\Concerns\InspectsAstNodes;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionHandler;
@@ -42,6 +43,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Values\ValueResult;
 use AbeTwoThree\LaravelTsPublish\Facades\JsEmitter;
 use AbeTwoThree\LaravelTsPublish\Facades\TsTypeString;
 use AbeTwoThree\LaravelTsPublish\Support\AnalysisWarnings;
+use AbeTwoThree\LaravelTsPublish\Support\PhpArrayKey;
 use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\IndexSignatureKey;
 use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\ShadowedArms;
 use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\VisibleGaps;
@@ -118,6 +120,12 @@ use WeakMap;
  * @phpstan-import-type NameSet from CarriedReads
  *
  * @phpstan-type CompoundKeyWrite = array{string, AssignOp|PreInc|PostInc|PreDec|PostDec}
+ * @phpstan-type StoreDoubt = array{WalkDoubt, bool}
+ * @phpstan-type ReturnedClaim = array{optional: list<string>, adds: list<WalkDoubt>, stores: list<StoreDoubt>,
+ *     complete: bool}
+ * @phpstan-type ReturnedRead = array{replay: Closure(): void, seal: int|null, seals: list<int>, plain: list<int>,
+ *     adds: list<WalkDoubt>, stores: list<StoreDoubt>, complete: bool}
+ * @phpstan-type PerReturnStamp = array{complete: bool, seals: list<int>, plain: list<int>, openTo: list<string>}
  *
  * @internal
  */
@@ -138,6 +146,12 @@ trait ReadsReturnedVariables
 
     /** @var WeakMap<MethodAnalysis, ArrayShape>|null each walk's own shape, with the facts of its joins no row says */
     private ?WeakMap $walkedShapes = null;
+
+    /** @var WeakMap<MethodAnalysis, WalkProvenance>|null each walk's record where its result leaves it */
+    private ?WeakMap $walkedRecords = null;
+
+    /** @var WeakMap<MethodAnalysis, ReturnedRead>|null each read returnedThere() gave, until its merge call settles it */
+    private ?WeakMap $returnedReads = null;
 
     /** How many values written to a variable read it where the walk could not spell its keys, which a page declines. */
     private int $selfReadsMissed = 0;
@@ -312,16 +326,19 @@ trait ReadsReturnedVariables
      * warns of each write the walk read past unless the caller first decides whether it publishes the read.
      *
      * @param  array<Node\Stmt>  $stmts
+     * @param  bool  $readsAfter  whether the statements all run before one read past them, so a `return` of the
+     *                            variable among them ends another path, not one this read sees
      * @return TAnalysis
      */
     protected function resolveVariableReturnAnalysis(
         array $stmts,
         string $varName,
         bool $topLevel = true,
+        bool $readsAfter = false,
     ): MethodAnalysis {
         $seed = $this->entrySeed($stmts, $varName, $this->parameterSeed($varName));
         $reads = $this->readsVariableArray($stmts, $varName, $seed);
-        $analysis = $this->walkVariable($stmts, $varName, $topLevel, $seed);
+        $analysis = $this->walkVariable($stmts, $varName, $topLevel, $seed, $readsAfter);
 
         if (! $reads) {
             $analysis->readsCompletely = false;
@@ -511,39 +528,68 @@ trait ReadsReturnedVariables
     }
 
     /**
-     * The branches a closure's returns can merge, none when no branch sets a key.
+     * The branches a closure's returns can merge, none when no branch sets a key, with whether every return was read
+     * completely, whether the returns read are every own return of the closure (§5.3), the per-return reads skipped
+     * beside them, whose own keys the merge adds optional, and whether every return reached a read.
      *
-     * One per returned array, `[]` included, per returned variable the walk reads completely, however often returned,
-     * or returned alone with no unset() it cannot name, as a method's lone one is read, and per other value
-     * mergedValueBranch() reads, with whether every return was read completely, and whether the returns read are
-     * every own return of the closure (§5.3).
+     * One per returned array, `[]` included, per other value mergedValueBranch() reads, and per returned variable:
+     * alone, read as a method's lone one is unless an unset() it cannot name may shrink it; beside other returns, once
+     * where the walk reads it completely. While sealing, a variable read otherwise is read where each return sends it
+     * (returnedThere()): as a branch where the sweep reads leniently, else as a skipped read (skippedReads()).
      *
-     * @return array{list<TAnalysis>, bool, bool}
+     * @param  bool  $readsPerReturn  whether a per-return read may stand, which none may past an unread merge
+     * @return array{list<TAnalysis>, bool, bool, list<TAnalysis>, bool}
      */
-    protected function closureReturnBranches(Expr $closure): array
+    protected function closureReturnBranches(Expr $closure, bool $readsPerReturn = true): array
     {
         $stmts = $closure instanceof ClosureExpr ? $closure->stmts : [];
         $returns = $this->resolveClosureReturnExpressions($closure);
+        $swept = count($returns) > 1 ? $this->sweptReturnVariables($stmts, $returns, count($returns)) : null;
+        $sealing = $readsPerReturn ? null : false;
+        $perReturn = function () use (&$sealing): bool {
+            return $sealing ??= $this->readsPerReturn();
+        };
+        $there = $swept !== null && $swept['lenient'] && in_array(null, $swept['variables'], true) && $perReturn()
+            ? $this->readEachReturned($stmts, $returns, $swept['variables'])
+            : null;
+
+        // A partly read walk is read again per return or not at all, so nothing it claimed is published (§4.2).
+        foreach ($swept['variables'] ?? [] as $name => $variable) {
+            if ($variable === null) {
+                SealLedger::retire($swept['seals'][$name] ?? []);
+            }
+        }
         $branches = [];
+        $skipped = [];
         $read = [];
         $complete = true;
+        $reached = true;
 
-        foreach ($returns as $returned) {
+        foreach ($returns as $index => $returned) {
             if ($returned instanceof Array_) {
                 $branches[] = $this->literalBranch($returned, $this->mergedArrayAnalysis($returned));
 
                 continue;
             }
 
+            if (isset($there[$index])) {
+                $branches[] = $there[$index];
+
+                continue;
+            }
+
+            $reads = [];
+
             if ($returned instanceof Variable && is_string($returned->name)) {
                 if (isset($read[$returned->name])) {
                     continue;
                 }
 
-                $read[$returned->name] = true;
-                $branch = count($returns) === 1 && ! $this->unsetsUnnamedKey($stmts, $returned->name)
-                    ? $this->resolveVariableReturnAnalysis($stmts, $returned->name, topLevel: true)
-                    : $this->variableBranch($stmts, $returned->name, topLevel: true);
+                $name = $returned->name;
+                $read[$name] = true;
+                $branch = $swept === null ? $this->loneReturned($stmts, $name) : $swept['variables'][$name] ?? null;
+                $reads = $branch === null && $perReturn() ? $this->skippedReads($stmts, $returns, $name) : [];
+                array_push($skipped, ...$reads);
             } else {
                 $branch = $this->mergedValueBranch($returned);
             }
@@ -551,6 +597,7 @@ trait ReadsReturnedVariables
             // Its keys are unknown, so a variable holding this merge is not read completely either.
             if ($branch === null) {
                 $complete = false;
+                $reached = $reached && $reads !== [];
 
                 continue;
             }
@@ -562,10 +609,150 @@ trait ReadsReturnedVariables
 
         // A guard's `return []` merges nothing, so beside a branch that sets a key it is a branch like any other.
         $setsKey = array_any($branches, fn (MethodAnalysis $branch): bool => $branch->properties !== []);
+        // A branch left out for setting no key may still send any key, which no per-return read beside it may claim.
+        $reached = $reached && ($setsKey || array_all($branches, KeyMarks::complete(...)));
 
         $readsEvery = ! $closure instanceof ClosureExpr || OwnReturns::readEvery($stmts, count($returns));
 
-        return [$setsKey ? $branches : [], $complete, $readsEvery];
+        return [$setsKey ? $branches : [], $complete, $readsEvery, $skipped, $reached];
+    }
+
+    /**
+     * Publish a merge call's per-return reads, or withdraw them all (§6.3): they stand where every other branch is
+     * complete, every return on either side reached a read, and no read's Adds may touch a key any of them names. Each
+     * named key then takes what any typed unnamed store of a read may write there, and the call's join is stamped.
+     *
+     * @param  list<TAnalysis>  $branches  every branch of the call, on either side
+     * @param  list<TAnalysis>  $skipped  every skipped read of the call
+     * @return PerReturnStamp|false|null the join's stamp where reads stand, false where they are withdrawn, and null
+     *                                   where the call holds none
+     */
+    protected function settlePerReturnReads(array $branches, array $skipped, bool $reached, bool $readsEvery): array|false|null
+    {
+        $held = $this->returnedReads;
+        $reads = $held === null ? [] : array_values(array_filter(
+            [...$branches, ...$skipped],
+            static fn (MethodAnalysis $branch): bool => isset($held[$branch]),
+        ));
+
+        if ($held === null || $reads === []) {
+            return null;
+        }
+
+        $others = array_values(array_filter($branches, static fn (MethodAnalysis $branch): bool => ! isset($held[$branch])));
+        $names = array_values(array_unique(array_merge(...array_map(self::namedKeys(...), $reads))));
+        $stands = $reached && $readsEvery && array_all($others, KeyMarks::complete(...)) && array_all(
+            $reads,
+            static fn (MethodAnalysis $read): bool => array_all(
+                $held[$read]['adds'],
+                static fn (WalkDoubt $adds): bool => ! array_any($names, $adds->covers(...)),
+            ),
+        );
+
+        if (! $stands) {
+            return false;
+        }
+
+        $stores = array_merge(...array_map(static fn (MethodAnalysis $read): array => $held[$read]['stores'], $reads));
+        $complete = $stores === [] && array_all($reads, static fn (MethodAnalysis $read): bool => $held[$read]['complete']);
+        $seals = array_merge(...array_map(KeyMarks::seals(...), $others));
+        $plain = array_merge(...array_map(KeyMarks::plainSeals(...), $others));
+
+        foreach ($reads as $read) {
+            $entry = $held[$read];
+            ($entry['replay'])();
+            $held[$read] = [...$entry, 'replay' => static function (): void {}];
+
+            if ($entry['seal'] !== null) {
+                SealLedger::register([$entry['seal']]);
+            }
+
+            array_push($seals, ...$entry['seals'], ...($entry['seal'] === null ? [] : [$entry['seal']]));
+            array_push($plain, ...$entry['plain']);
+            self::widenedByStores($read, $stores);
+        }
+
+        $openTo = array_values(array_unique(array_map(static fn (array $store): string => (string) $store[0]->stored, $stores)));
+
+        return ['complete' => $complete, 'seals' => $seals, 'plain' => $plain, 'openTo' => $openTo];
+    }
+
+    /**
+     * A merge call's branches without the per-return reads returnedThere() gave, as a call that withdraws them merges
+     * none of their keys, as develop merged none; their drops and seals never stand.
+     *
+     * @template TBranch of MethodAnalysis
+     *
+     * @param  list<TBranch>  $branches
+     * @return list<TBranch>
+     */
+    protected function withoutPerReturnReads(array $branches): array
+    {
+        $held = $this->returnedReads;
+
+        return $held === null ? $branches : array_values(array_filter(
+            $branches,
+            static fn (MethodAnalysis $branch): bool => ! isset($held[$branch]),
+        ));
+    }
+
+    /**
+     * The variables a branch sweep's returns hold, each one the walk reads completely, else null beside the partly read
+     * walk the sweep skips, with the ids each read registered, whether a return holds a key read completely, and
+     * whether the sweep may read each skipped one leniently instead: none does, and every return is an array literal
+     * or a variable. A partly read walk's ids are the caller's to retire where it publishes none of that read.
+     *
+     * The method sweep and a merge closure's share it, the method's over its direct returns only.
+     *
+     * @param  array<Node\Stmt>  $stmts
+     * @param  list<Expr>  $returned  the values the sweep reads
+     * @param  int  $returns  how many values the body returns, the sweep's or not
+     * @return array{
+     *     variables: array<string, TAnalysis|null>,
+     *     partlyRead: array<string, TAnalysis>,
+     *     seals: array<string, list<int>>,
+     *     readsKey: bool,
+     *     lenient: bool,
+     * }
+     */
+    protected function sweptReturnVariables(array $stmts, array $returned, int $returns): array
+    {
+        $variables = [];
+        $partlyRead = [];
+        $seals = [];
+
+        foreach ($returned as $value) {
+            if ($value instanceof Variable && is_string($value->name) && ! array_key_exists($value->name, $variables)) {
+                $before = SealLedger::mark();
+                $read = $this->readVariable($stmts, $value->name);
+                $seals[$value->name] = SealLedger::since($before);
+                $variables[$value->name] = $read !== null && $read->readsCompletely ? $read : null;
+
+                if ($read !== null && ! $read->readsCompletely) {
+                    $partlyRead[$value->name] = $read;
+                }
+            }
+        }
+
+        $readsKey = array_any(
+            $returned,
+            static fn (Expr $value): bool => $value instanceof Array_ && $value->items !== [],
+        ) || array_any(
+            $variables,
+            static fn (?MethodAnalysis $read): bool => $read !== null && $read->properties !== [],
+        );
+        $lenient = ! $readsKey && count(array_filter(
+            $returned,
+            static fn (Expr $value): bool => $value instanceof Array_ || $value instanceof Variable,
+        )) === $returns;
+
+        return [
+            'variables' => $variables,
+            'partlyRead' => $partlyRead,
+            'seals' => $seals,
+            'readsKey' => $readsKey,
+            'lenient' => $lenient,
+        ];
     }
 
     /**
@@ -827,6 +1014,76 @@ trait ReadsReturnedVariables
     }
 
     /**
+     * Each key a read names, not a signature entry.
+     *
+     * @return list<string>
+     */
+    private static function namedKeys(MethodAnalysis $read): array
+    {
+        return array_values(array_filter(
+            array_map(static fn (array $property): string => (string) $property['name'], $read->properties),
+            static fn (string $key): bool => ! IndexSignatureKey::is($key),
+        ));
+    }
+
+    /**
+     * Whether every part a walk holds unread is a doubt's own site, and its shape brings no other key no name names: no
+     * union arm, list, extra or signature entry.
+     */
+    private static function explainsParts(WalkProvenance $record, ArrayShape $shape): bool
+    {
+        $sites = array_map(static fn (WalkDoubt $doubt): Node => $doubt->site, $record->doubts);
+
+        return $shape->arms === [] && $shape->list === null && $shape->extras === null && ! $shape->wide->holdsUnnamedKeys
+            && array_all($shape->opaque, static fn (OpaquePart $part): bool => in_array($part->site, $sites, true));
+    }
+
+    /**
+     * Whether a doubt may touch a key, an append's only where PHP stores the key as an int.
+     */
+    private static function touches(WalkDoubt $doubt, bool $numbered, string $key): bool
+    {
+        return $doubt->covers($key) && (! $numbered || PhpArrayKey::storedInt($key) !== null);
+    }
+
+    /**
+     * Make each of the keys given optional on a read, as a removal may take it.
+     *
+     * @param  list<string>  $keys
+     */
+    private static function takenOptional(MethodAnalysis $read, array $keys): void
+    {
+        foreach ($keys === [] ? [] : $read->properties as $index => $property) {
+            if (in_array($property['name'], $keys, true)) {
+                $read->properties[$index] = MethodAnalysis::withPresence(
+                    $property, optional: true, absent: true, removed: $property['removed'] ?? false,
+                );
+            }
+        }
+    }
+
+    /**
+     * Widen each key a per-return read names by what any typed store of its merge call may write there (C9).
+     *
+     * @param  list<StoreDoubt>  $stores
+     */
+    private static function widenedByStores(MethodAnalysis $read, array $stores): void
+    {
+        foreach ($stores === [] ? [] : $read->properties as $index => $property) {
+            $key = (string) $property['name'];
+            $types = array_map(
+                static fn (array $store): string => (string) $store[0]->stored,
+                array_filter($stores, static fn (array $store): bool => self::touches($store[0], $store[1], $key)),
+            );
+
+            if ($types !== [] && ! IndexSignatureKey::is($key)) {
+                $read->properties[$index]['type'] = BranchJoin::branchUnion([$property['type'], ...array_values($types)], false, true);
+                unset($read->properties[$index]['bodyType'], $read->properties[$index]['fillType']);
+            }
+        }
+    }
+
+    /**
      * A merged value's branch, or null when the host does not read it completely, as variableBranch() decides.
      *
      * @return TAnalysis|null
@@ -837,6 +1094,211 @@ trait ReadsReturnedVariables
         $analysis = $this->mergedValueAnalysis($expr);
 
         return $analysis !== null && $analysis->readsCompletely ? $analysis : $this->setAside($sealMark);
+    }
+
+    /**
+     * Whether a merge closure's variable is read per return here: only while sealing, as each such read is a claim
+     * develop never made; elsewhere the memo frames under way learn that a sealing read would read one (§3.3).
+     */
+    private function readsPerReturn(): bool
+    {
+        if (SealLedger::sealing()) {
+            return true;
+        }
+
+        SealLedger::noteSealable();
+
+        return false;
+    }
+
+    /**
+     * A closure's lone returned variable, read as a method's lone one is, each key a removal alone may take optional;
+     * or, where an unset() the walk cannot name may shrink it, its branch where the walk reads it completely.
+     *
+     * @param  array<Node\Stmt>  $stmts
+     * @return TAnalysis|null
+     */
+    private function loneReturned(array $stmts, string $varName): ?MethodAnalysis
+    {
+        if ($this->unsetsUnnamedKey($stmts, $varName)) {
+            return $this->variableBranch($stmts, $varName);
+        }
+
+        $read = $this->resolveVariableReturnAnalysis($stmts, $varName);
+        $claim = KeyMarks::complete($read) ? null : $this->returnedClaim($read, $varName, true, false);
+
+        if ($claim !== null && $claim['adds'] === [] && $claim['stores'] === []) {
+            self::takenOptional($read, $claim['optional']);
+        }
+
+        return $read;
+    }
+
+    /**
+     * Each returned variable the walk does not read completely, read where it is returned, keyed by its place among the
+     * returns; null where one cannot be, which leaves each such variable skipped.
+     *
+     * @param  array<Node\Stmt>  $stmts  the closure's body
+     * @param  list<Expr>  $returns
+     * @param  array<string, TAnalysis|null>  $variables  the variables the walk reads completely, by name
+     * @return array<int, TAnalysis>|null
+     */
+    private function readEachReturned(array $stmts, array $returns, array $variables): ?array
+    {
+        $reads = [];
+
+        foreach ($returns as $index => $returned) {
+            if (! $returned instanceof Variable || ! is_string($returned->name)
+                || $variables[$returned->name] !== null
+            ) {
+                continue;
+            }
+
+            $read = $this->returnedThere($returned, $returned->name, $stmts);
+
+            if ($read === null) {
+                return null;
+            }
+
+            $reads[$index] = $read;
+        }
+
+        return $reads;
+    }
+
+    /**
+     * What a skipped variable holds where each of its returns sends it, as returnedThere() reads it past a removal too;
+     * none where one of them cannot be read so, as the sweep at develop merged none of its keys.
+     *
+     * @param  array<Node\Stmt>  $stmts  the closure's body
+     * @param  list<Expr>  $returns
+     * @return list<TAnalysis>
+     */
+    private function skippedReads(array $stmts, array $returns, string $varName): array
+    {
+        $reads = [];
+
+        foreach ($returns as $returned) {
+            if (! $returned instanceof Variable || $returned->name !== $varName) {
+                continue;
+            }
+
+            $read = $this->returnedThere($returned, $varName, $stmts, removes: true);
+
+            if ($read === null) {
+                return [];
+            }
+
+            $reads[] = $read;
+        }
+
+        return $reads;
+    }
+
+    /**
+     * What a variable holds where it is returned, walked over the statements that run before that return, as the
+     * walk's record there allows (returnedClaim()); null where no path reaches it or the record declines. The read's
+     * drops, ids and warnings are held, and one fresh id is minted for its claim, until its merge call settles it.
+     *
+     * @param  array<Node\Stmt>  $stmts  the body holding the return
+     * @param  bool  $removes  whether the read's keys a removal may take publish optional, as a skipped read's do
+     * @return TAnalysis|null
+     */
+    private function returnedThere(Variable $returned, string $varName, array $stmts, bool $removes = false): ?MethodAnalysis
+    {
+        $path = $this->statementsBefore($returned, $varName, $stmts)
+            ?? $this->blockPath($returned, $varName, $stmts, partly: true);
+
+        if ($path === null) {
+            return null;
+        }
+
+        [$read, $replay, $dropped] = DroppedUnionArms::deferred(
+            fn (): MethodAnalysis => $this->resolveVariableReturnAnalysis($path, $varName, readsAfter: true),
+        );
+        $claim = $this->returnedClaim($read, $varName, $removes, $dropped);
+
+        if ($claim === null) {
+            return null;
+        }
+
+        // Read before the rows change, which voids the walk's mark.
+        $seals = $claim['complete'] ? KeyMarks::seals($read) : [];
+        $plain = $claim['complete'] ? KeyMarks::plainSeals($read) : [];
+        self::takenOptional($read, $claim['optional']);
+        $seal = SealLedger::sealing() ? SealLedger::seal() : null;
+        $stored = array_map(static fn (array $store): string => (string) $store[0]->stored, $claim['stores']);
+        KeyMarks::onAnalysis($read, $claim['complete'], [...$seals, ...($seal === null ? [] : [$seal])], $stored, $plain);
+        $this->returnedReads ??= new WeakMap;
+        $this->returnedReads[$read] = [
+            'replay' => $replay,
+            'seal' => $seal,
+            'seals' => $seals,
+            'plain' => $plain,
+            'adds' => $claim['adds'],
+            'stores' => $claim['stores'],
+            'complete' => $claim['complete'],
+        ];
+
+        return $read;
+    }
+
+    /**
+     * What a read of a variable where it is returned may publish, as the walk's record there says (§6.2): the keys a
+     * removal may take, optional where $removes, the Adds its merge call checks against every key the call's reads
+     * name, the typed stores under keys it cannot name, and whether every key it may hold was read. Null where it
+     * declines: a part held unread with no doubt of its own, a doubt that may replace or retype a key untyped, an Adds
+     * that may touch a key it names, an int key beside an append, or, unless $removes, a removal.
+     *
+     * @return ReturnedClaim|null
+     */
+    private function returnedClaim(MethodAnalysis $read, string $varName, bool $removes, bool $dropped): ?array
+    {
+        $record = $this->walkedRecords[$read] ?? null;
+        $shape = $this->walkedShapes[$read] ?? null;
+        $named = self::namedKeys($read);
+
+        if ($record === null || $shape === null || count($named) !== count($read->properties)
+            || ! self::explainsParts($record, $shape)) {
+            return null;
+        }
+
+        $typedAt = array_map(
+            static fn (WalkDoubt $doubt): Node => $doubt->site,
+            array_filter($record->doubts, static fn (WalkDoubt $doubt): bool => $doubt->stored !== null),
+        );
+        $optional = [];
+        $adds = [];
+        $stores = [];
+
+        foreach ($record->doubts as $doubt) {
+            // An append lands on the next int key only, as array_push() does.
+            $numbered = $doubt->numbered || ($doubt->site instanceof Node\Stmt && $this->appendedValue($doubt->site, $varName) !== null);
+            $touched = array_values(array_filter($named, static fn (string $key): bool => self::touches($doubt, $numbered, $key)));
+            $declines = match ($doubt->effect) {
+                DoubtEffect::Whole => true,
+                DoubtEffect::Retypes => $doubt->stored === null || ($numbered && $touched !== []),
+                DoubtEffect::Adds => $touched !== [] && ($numbered || ! in_array($doubt->site, $typedAt, true)),
+                DoubtEffect::Removes => ! $removes,
+            };
+
+            if ($declines) {
+                return null;
+            }
+
+            if ($doubt->effect === DoubtEffect::Retypes) {
+                $stores[] = [$doubt, $numbered];
+            } elseif ($doubt->effect === DoubtEffect::Removes) {
+                array_push($optional, ...$touched);
+            } elseif (! $numbered && ! in_array($doubt->site, $typedAt, true)) {
+                $adds[] = $doubt;
+            }
+        }
+
+        $removalsOnly = array_all($record->doubts, static fn (WalkDoubt $doubt): bool => $doubt->effect === DoubtEffect::Removes);
+        $complete = ! $dropped && $removalsOnly && ! $record->opensAny($shape) && ($record->doubts !== [] || KeyMarks::complete($read));
+
+        return ['optional' => array_values(array_unique($optional)), 'adds' => $adds, 'stores' => $stores, 'complete' => $complete];
     }
 
     /**
@@ -932,13 +1394,14 @@ trait ReadsReturnedVariables
 
     /**
      * The statements before a read on its path into the block holding it, which writes the local, as
-     * StatementBlocks::pathTo() finds them; null where the path declines, or where the body may write the local in a
-     * way the walk over that path does not read (VariableWrites::walkReadsEvery()).
+     * StatementBlocks::pathTo() finds them; null where the path declines, or, unless $partly, where none runs first or
+     * the body may write the local in a way the walk over that path does not read (VariableWrites::walkReadsEvery()).
      *
      * @param  array<Node\Stmt>  $stmts  the body holding the read
+     * @param  bool  $partly  whether the walk's record over the path judges what it read, as a per-return read's does
      * @return list<Node\Stmt>|null
      */
-    private function blockPath(Variable $read, string $varName, array $stmts): ?array
+    private function blockPath(Variable $read, string $varName, array $stmts, bool $partly = false): ?array
     {
         $path = StatementBlocks::pathTo(
             $read,
@@ -949,8 +1412,8 @@ trait ReadsReturnedVariables
                 && ! $this->readsVariableIn($value, $varName),
         );
 
-        if ($path === null || $path === []) {
-            return null;
+        if ($partly || $path === null || $path === []) {
+            return $partly ? $path : null;
         }
 
         $walked = $this->fromLastReplacement($path, $varName, readsBefore: true);
@@ -1229,6 +1692,8 @@ trait ReadsReturnedVariables
         // A value left out with a warning (W1) leaves no trace in the record: a join drops it, or `??` or `+=` does.
         $complete = $walk->readsEveryKey() && DroppedUnionArms::warningMark() === $warned;
         $record = $walk->provenance();
+        $this->walkedRecords ??= new WeakMap;
+        $this->walkedRecords[$analysis] = $record;
 
         // C1: each id the result may stand on is the unit's to deliver, and only a complete mark carries one.
         if ($record->minted !== [] || $record->inherited !== []) {
@@ -1618,10 +2083,15 @@ trait ReadsReturnedVariables
                     default => DoubtEffect::Whole,
                 };
 
+                // Past removals only, a removal keeps each earlier one's doubt beside the part it held (M5).
+                $removals = $effect === DoubtEffect::Removes ? $this->removalsOnly($walk->provenance()) : [];
+
                 // The walk keeps the keys held before a write it cannot read, so a claim on one stays to be delivered.
                 if (! $isConditional && ! $adds) {
                     $walk->replaced(true);
                 }
+
+                array_map($walk->doubt(...), $removals);
 
                 if ($nested && ! $keepsKeys) {
                     $walk->loosen(new OpaquePart($stmt, OpaqueKind::UnreadWholeWrite), effect: $effect);
@@ -1940,7 +2410,8 @@ trait ReadsReturnedVariables
         $frame->doubted = $frame->doubted || (! $clean && $stmt !== $frame->live[array_key_first($frame->live)]);
         [$value, $dim] = $this->ownWrite($stmt, $varName) ?? [null, null];
 
-        if ($value === null) {
+        // Two removals only remove, so one over a record only removals doubt reads nothing they may have retyped (M5).
+        if ($value === null || ($dim === null && $this->removesPastRemovals($stmt, $before, $walk))) {
             return;
         }
 
@@ -1956,6 +2427,34 @@ trait ReadsReturnedVariables
         if ($reads && ($dim === null || ($key !== null && ! IndexSignatureKey::is($key)))) {
             $walk->doubt(new WalkDoubt($value, $key === null ? DoubtEffect::Whole : DoubtEffect::Retypes, $key));
         }
+    }
+
+    /**
+     * A record's doubts where every one is a removal, else none.
+     *
+     * @return list<WalkDoubt>
+     */
+    private function removalsOnly(WalkProvenance $record): array
+    {
+        return array_all($record->doubts, static fn (WalkDoubt $doubt): bool => $doubt->effect === DoubtEffect::Removes)
+            ? $record->doubts
+            : [];
+    }
+
+    /**
+     * Whether a statement's whole write only removes keys, as a kept-keys call does, over a record whose every doubt is
+     * a removal too.
+     *
+     * @param  ArrayWalk<TAnalysis>  $walk
+     */
+    private function removesPastRemovals(Node\Stmt $stmt, WalkProvenance $before, ArrayWalk $walk): bool
+    {
+        $removal = static fn (WalkDoubt $doubt): bool => $doubt->effect === DoubtEffect::Removes;
+
+        return array_all($before->doubts, $removal) && array_any(
+            $walk->provenance()->doubts,
+            static fn (WalkDoubt $doubt): bool => $doubt->site === $stmt && $doubt->key === null && $removal($doubt),
+        );
     }
 
     /**

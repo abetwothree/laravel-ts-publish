@@ -49,6 +49,14 @@ final class LiteralMark
     public function __construct(private readonly bool $liftsMerges) {}
 
     /**
+     * Whether a merge whose keys were not all read came before, so no claim a later item makes may stand.
+     */
+    public function followsUnreadMerge(): bool
+    {
+        return $this->mergedUnread;
+    }
+
+    /**
      * An item under a key: one the literal spells carries its value's seals; any other may write any key before it.
      *
      * @param  ?string  $name  the key, or null where the literal does not spell it
@@ -95,20 +103,24 @@ final class LiteralMark
 
     /**
      * A merge() laid where it stands: one not complete blocks the spreads before it, as the T3 ruling counts it a
-     * spread, and may win over any key after it. Null for one no read reached.
+     * spread, and may win over any key after it. As a spread's, its own seals stand unless a merge before it was not
+     * read whole. Null for one no read reached.
      *
      * @param  ValueExpressionResult|MethodAnalysis|null  $read
      */
     public function merged(array|MethodAnalysis|null $read): void
     {
-        if ($read === null || ! KeyMarks::complete($read)) {
+        $complete = $read !== null && KeyMarks::complete($read);
+
+        if (! $complete) {
             $this->dropsSpreads();
-            $this->mergedUnread = true;
         }
 
         if ($read !== null && ! $this->mergedUnread) {
             array_push($this->spread, ...KeyMarks::seals($read));
         }
+
+        $this->mergedUnread = $this->mergedUnread || ! $complete;
     }
 
     /**

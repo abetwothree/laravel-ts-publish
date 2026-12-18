@@ -149,6 +149,20 @@ it('returns all 30 handlers in the documented dispatch order', function () {
     expect($classes)->toBe(resourceExpressionHandlerOrder());
 });
 
+// A function call KnownFunctionCallHandler declines answers unknown, never another handler's type, so the kept-keys
+// fact it reads (KeptKeys::ofFunction()) is the one that call's walk records.
+it('lets no handler after KnownFunctionCallHandler claim a function call', function () {
+    $handlers = ResourceExpressionHandlers::make(resourceExpressionHandlersTestEngine());
+    $known = array_search(KnownFunctionCallHandler::class, array_map(fn (ExpressionHandler $handler): string => $handler::class, $handlers), true);
+    $claims = fn (ExpressionHandler $handler): bool => array_any(
+        $handler->nodeClasses(),
+        fn (string $class): bool => is_a(FuncCall::class, $class, true),
+    );
+
+    expect($known)->toBeInt()
+        ->and(array_filter(array_slice($handlers, (int) $known + 1), $claims))->toBe([]);
+});
+
 // A model's getter body reads the model's own relations, whose only()/except() only RelationFilterHandler types.
 it('keeps RelationFilterHandler in forModelClosures() and excludes ConditionalMethodHandler and ToResourceHandler, same relative order', function () {
     $classes = array_map(

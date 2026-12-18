@@ -13,6 +13,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\ArrayShapes;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeObserver;
 use AbeTwoThree\LaravelTsPublish\Facades\TsTypeString;
 use AbeTwoThree\LaravelTsPublish\Support\TsTypeShape;
+use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\IndexSignatureKey;
 use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\VisibleGaps;
 use Closure;
 use PhpParser\Node;
@@ -55,6 +56,24 @@ final class BranchJoin
         ));
 
         resolve(ShapeObserver::class)->observed($target);
+    }
+
+    /**
+     * Add each key and signature entry only a skipped branch sets, optional; a key the join holds keeps its type and
+     * presence, whatever the skipped branch says of it.
+     */
+    public static function addKeysOnlySkipped(MethodAnalysis $joined, MethodAnalysis $skipped): void
+    {
+        $skipped->dropKeysHeldBy($joined);
+
+        foreach ($skipped->properties as $index => $property) {
+            $named = ! IndexSignatureKey::is($property['name']);
+            $skipped->properties[$index] = MethodAnalysis::withPresence(
+                $property, optional: $named, absent: $named, removed: $named && ($property['removed'] ?? false),
+            );
+        }
+
+        $joined->merge($skipped);
     }
 
     /**

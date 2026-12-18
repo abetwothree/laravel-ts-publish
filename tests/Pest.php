@@ -9,6 +9,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\MethodAnalysis;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\Reading;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\NullShapeObserver;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeObserver;
 use AbeTwoThree\LaravelTsPublish\Ast\AstEngine;
@@ -359,6 +360,21 @@ function gappedValue(string $php, string $resource, ?string $model = null): arra
     };
 
     return $analyzer->resolve(new AstParser()->parseSource('<?php '.$php.';')[0]->expr);
+}
+
+/**
+ * The type gappedValue() reads, read as a resource's publish reads it: in a sealed subject unit, where a claim develop
+ * never made stands only if its seal arrives. Beside it, the units that fell back.
+ *
+ * @param  class-string  $resource
+ * @return array{string, array<string, int>}
+ */
+function publishedValueType(string $php, string $resource): array
+{
+    $read = static fn (): array => gappedValue($php, $resource);
+    $value = SealLedger::publishing(static fn (): array => SealLedger::unit('subject', $read, KeyMarks::sealsIn(...), $read));
+
+    return [$value['type'], SealLedger::stats()['fallbacks']];
 }
 
 /**
