@@ -225,8 +225,10 @@ A method that builds an array in a variable and returns it publishes the keys it
   written past an earlier one, or one a removal may take, publishes optional, and a typed store under a key no literal
   names widens each key the call reads so. It merges none of those keys past a write that may replace, add or retype
   a key it names, as `sort()`, a by-reference call or an untyped store may; where a `return` of the call, on either
-  side, is read not at all or sits inside a `try` or `switch`; or past an earlier merge whose keys were not all read,
-  which Laravel sends over them.
+  side, is read not at all or sits inside a `try` or `switch`; or past an earlier merge that may send a key it does
+  not name with a value no typed store types, since Laravel sends that merge's keys over them. Past one only typed
+  stores or appends leave open, each key is widened by the stored types. A resource with two such merge closures,
+  where a later one is not read in full, publishes as before.
 - A write the walk does not read leaves the keys as the walk read them: a key write inside an expression, as `$d['m'] =
   $d['k'] = 5;` or `$c && ($d['k'] = 5);`, a reference to the variable, as `$r = &$d`, `[&$d]` or a callee that keeps
   one, a by-reference call such as `sort()` or `array_walk()`, an operator with no rule for the key's type, as `+=` of
@@ -317,7 +319,9 @@ writes stay outside that reading:
   where the array is spread. `['k' => 1, ...$this->withMerge()]` publishes the helper's merged `k` beside `1`, though
   only `1` is sent; `[...$this->withMerge(), 'k' => 1]` publishes `k: number`, though Laravel sends the merged value
   wherever the merge runs.
-- An empty or list `merge()` renames the string keys after it to numbers, which publish under their names.
+- An empty or list `merge()` renames the string keys after it to numbers, which publish under their names, and lets a
+  later merge's keys replace the keys before it: `['v' => 'k', $this->merge([]), $this->merge(['v' => 1])]` sends
+  `v: 1` but publishes `v: string`.
 - A value spread the walk cannot read leaves the key before it as it was, as a local written and spread inside one
   block, or a map local given a named key: `['k' => 1, ...$map]` after `$map['k'] = 'x'` publishes `k: number`.
 - The keys an open value holds besides its named ones never replace an earlier key of their name.
