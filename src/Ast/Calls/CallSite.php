@@ -7,6 +7,7 @@ namespace AbeTwoThree\LaravelTsPublish\Ast\Calls;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\HeldCallables;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\Reading;
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
 use AbeTwoThree\LaravelTsPublish\Ast\Concerns\InspectsAstNodes;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionEngine;
@@ -97,6 +98,25 @@ final readonly class CallSite
         }
 
         return '@args:'.hash('xxh128', serialize($keyed)).($marks === [] ? '' : '@marks:'.implode(',', $marks));
+    }
+
+    /**
+     * Retire the ids the passed values carry as bound, as ParameterBinder::bindPassed() does where it binds them, for a
+     * memo hit that binds none (NM4): the reused reading holds no re-mint of these arguments.
+     *
+     * @param  array<string, PassedBinding>  $passed
+     */
+    public static function retirePassed(array $passed): void
+    {
+        if ($passed === [] || ! SealLedger::anyMinted()) {
+            return;
+        }
+
+        foreach ($passed as $binding) {
+            if ($binding['value'] !== null) {
+                SealLedger::retire(KeyMarks::seals($binding['value']), bound: true);
+            }
+        }
     }
 
     /**

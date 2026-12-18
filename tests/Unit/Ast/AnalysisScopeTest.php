@@ -6,6 +6,7 @@ use AbeTwoThree\LaravelTsPublish\Analyzers\ResourceAstAnalyzer;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisMemo;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\RuntimeClass;
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
 use AbeTwoThree\LaravelTsPublish\Ast\Calls\ByReferenceEffect;
 use AbeTwoThree\LaravelTsPublish\Ast\Concerns\Bodies\CollectsLocalVarBindings;
@@ -1119,3 +1120,22 @@ it('puts the typed keys back after a read within() runs, a throw included, and e
     expect($inside)->toBe([])
         ->and($scope->typedKeys)->toBe(['title']);
 })->group('gap-mode');
+
+// C7b (NH2): each value read of a template holding a seal carries its own fresh id, in any sealing mode.
+it('re-mints a template\'s seal on each value read, strips it for a written name, and leaves a walk\'s start the template', function () {
+    $seen = SealLedger::publishing(fn () => SealLedger::unit('test', function (): array {
+        $scope = new AnalysisScope(new ReflectionClass(stdClass::class));
+        $template = SealLedger::seal();
+        SealLedger::register([$template]);
+        $marked = KeyMarks::onValue(['type' => '{ a: number }', 'optional' => false], true, [$template]);
+        $scope->bindValue('row', $marked, template: true);
+        $reads = [$scope->boundValue('row'), SealLedger::suspended(fn (): ?array => $scope->boundValue('row'))];
+        $seed = $scope->seedValue('row');
+        $scope->writtenTemplates['row'] = true;
+
+        return [...$reads, $seed, $scope->boundValue('row')];
+    }, KeyMarks::sealsIn(...), static fn (): array => []));
+
+    expect(array_map(KeyMarks::sealsIn(...), $seen))->toBe([[2], [3], [1], []])
+        ->and(array_map(KeyMarks::complete(...), array_filter($seen)))->toBe([true, true, true, false]);
+});

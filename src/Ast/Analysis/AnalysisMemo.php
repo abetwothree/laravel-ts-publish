@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace AbeTwoThree\LaravelTsPublish\Ast\Analysis;
 
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
 use AbeTwoThree\LaravelTsPublish\Cache\DependencyRecorder;
 use AbeTwoThree\LaravelTsPublish\Cache\PublishedModelRegistry;
 use AbeTwoThree\LaravelTsPublish\Cache\PublishedResourceRegistry;
@@ -15,6 +16,9 @@ use LogicException;
  * Cycle guards and a memo for one publish run, with the read modes that key its answers apart: enum cases read as
  * enums, the gap mode, the declaration mode and an outer declaration's fill. An answer is reused only where it could
  * not differ, and a reuse replays the dependencies, drops, gaps, fills, drop warnings, audit rows and unread spreads.
+ *
+ * Each key keeps a develop slot and a sealing slot (SealLedger): an answer holding a seal is never replayed within the
+ * root that registered it, so each id has one carrier, and a read outside sealing never meets a sealed answer.
  *
  * @phpstan-import-type EmittedWarning from DroppedUnionArms
  * @phpstan-import-type DroppedUnionArm from DroppedUnionArms
@@ -38,6 +42,8 @@ use LogicException;
  *     resources: int,
  *     models: int,
  *     enums: int,
+ *     sealMark: int,
+ *     sealables: int,
  * }
  * @phpstan-type MemoEntry = array{
  *     value: mixed,
@@ -58,6 +64,10 @@ use LogicException;
  *     resources: int,
  *     models: int,
  *     enums: int,
+ *     seals: list<int>,
+ *     sealable: bool,
+ *     root: int,
+ *     generation: int,
  * }
  * @phpstan-type ValueSite = array{Reading, AnalysisScope}
  *
@@ -109,6 +119,12 @@ final class AnalysisMemo
 
     /** @var array<string, list<MemoEntry>> the answers a seed shaped, reused only until the check that seeds ends */
     private array $seededEntries = [];
+
+    /** @var array<string, list<MemoEntry>> each key's sealing slot: answers computed while sealing that hold a seal */
+    private array $sealingEntries = [];
+
+    /** How many answers this run has stored, which numbers each one for evictSince(). */
+    private int $generation = 0;
 
     /**
      * Enter a guarded analysis. Entering one already on the stack returns false instead, which cuts every answer being
@@ -403,58 +419,15 @@ final class AnalysisMemo
         };
         $enums = PublishedEnums::version();
 
-        $stored = $this->seeded === [] ? $this->entries[$key] ?? [] : [
-            ...array_filter($this->entries[$key] ?? [], fn (array $entry): bool => ! $this->seeds($entry['footprint'])),
-            ...$this->seededEntries[$key] ?? [],
-        ];
-
-        foreach ($stored as $entry) {
-            if ($this->reproducible($entry, $enums)) {
-                $this->replay($entry);
-
-                /** @var T $value */
-                $value = $entry['value'];
-
-                return $value;
-            }
-        }
-
-        $this->computations++;
-        $depth = count($this->frames);
-        $this->frames[] = [
-            'footprint' => [],
-            'held' => $this->active,
-            'pathMark' => DependencyRecorder::mark(),
-            'recording' => DependencyRecorder::isRecording(),
-            'dropped' => DroppedUnionArms::dropped(),
-            'droppedAlone' => DroppedUnionArms::droppedAlone(),
-            'droppedOutsideJoins' => DroppedUnionArms::droppedOutsideJoins(),
-            'droppedUncovered' => DroppedUnionArms::droppedUncovered(),
-            'warningMark' => DroppedUnionArms::warningMark(),
-            'auditMark' => DroppedUnionArms::auditMark(),
-            'gapMark' => DroppedUnionArms::gapMark(),
-            'unreadSpreads' => UnreadSpreads::count(),
-            'reentries' => $this->reentries,
-            'cuts' => $this->cuts,
-            'resources' => PublishedResourceRegistry::version(),
-            'models' => PublishedModelRegistry::version(),
-            'enums' => $enums,
-        ];
-
-        try {
-            $value = $compute();
-        } finally {
-            $frame = $this->closeFrame($depth);
-        }
-
-        $this->store($key, $value, $frame);
-
-        return $value;
+        return SealLedger::sealing()
+            ? $this->rememberSealing($key, $compute, $enums)
+            : $this->rememberDeveloping($key, $compute, $enums);
     }
 
     /**
      * A fact's answer, as remember() gives one, computed with the gap and declaration modes off under its plain key,
      * so a read in either mode and one out of it share it: a fact read through gap text could answer each differently.
+     * A fact mints no claim, as no key of it is published, so it reads under SealLedger::suspended() while sealing.
      *
      * @template T
      *
@@ -463,7 +436,32 @@ final class AnalysisMemo
      */
     public function rememberFact(string $key, Closure $compute): mixed
     {
-        return $this->hidingGaps(fn () => $this->remember($key, $compute));
+        $read = fn () => $this->hidingGaps(fn () => $this->remember($key, $compute));
+
+        return SealLedger::sealing() ? SealLedger::suspended($read) : $read();
+    }
+
+    /**
+     * How many answers this run has stored, for evictSince() to return to.
+     */
+    public function generation(): int
+    {
+        return $this->generation;
+    }
+
+    /**
+     * Drop every answer stored since generation() gave $generation, in both slots, so a failed unit's re-read computes
+     * them again and raises their plain warnings as develop does (NM1).
+     */
+    public function evictSince(int $generation): void
+    {
+        if ($generation >= $this->generation) {
+            return;
+        }
+
+        $this->entries = self::storedBy($this->entries, $generation);
+        $this->seededEntries = self::storedBy($this->seededEntries, $generation);
+        $this->sealingEntries = self::storedBy($this->sealingEntries, $generation);
     }
 
     /**
@@ -473,6 +471,7 @@ final class AnalysisMemo
     {
         $this->entries = [];
         $this->seededEntries = [];
+        $this->sealingEntries = [];
         $this->computations = 0;
     }
 
@@ -497,6 +496,27 @@ final class AnalysisMemo
     }
 
     /**
+     * A slot's answers stored by generation $generation, each key with none left dropped.
+     *
+     * @param  array<string, list<MemoEntry>>  $slot
+     * @return array<string, list<MemoEntry>>
+     */
+    private static function storedBy(array $slot, int $generation): array
+    {
+        foreach ($slot as $key => $entries) {
+            $kept = array_values(array_filter($entries, static fn (array $entry): bool => $entry['generation'] <= $generation));
+
+            if ($kept === []) {
+                unset($slot[$key]);
+            } else {
+                $slot[$key] = $kept;
+            }
+        }
+
+        return $slot;
+    }
+
+    /**
      * The marker of each guard in $keys, which a re-entry holds while it lifts the guard.
      *
      * @param  array<string, true>  $keys
@@ -511,6 +531,147 @@ final class AnalysisMemo
         }
 
         return $marks;
+    }
+
+    /**
+     * A key's answer while sealing (§3.3): the sealing slot's where it holds no seal, or its ids may be registered in
+     * this root; else the develop slot's where it holds none and noted none; else a fresh sealing computation, until
+     * the key is past SealLedger::RECOMPUTE_CAP in this root, from where it reads as a read outside sealing does.
+     *
+     * @template T
+     *
+     * @param  Closure(): T  $compute
+     * @return T
+     */
+    private function rememberSealing(string $key, Closure $compute, int $enums): mixed
+    {
+        $sealing = $this->reproducibleIn($this->stored($this->sealingEntries, [], $key), $enums);
+
+        if ($sealing !== null && ($sealing['seals'] === []
+            || ($sealing['root'] !== SealLedger::root() && ! SealLedger::inRoot($sealing['seals'])))) {
+            // One carrier per root: an answer another root stored carries its ids here once.
+            SealLedger::register($sealing['seals']);
+
+            return $this->replayed($sealing);
+        }
+
+        if ($sealing === null) {
+            $develop = $this->reproducibleIn($this->stored($this->entries, $this->seededEntries, $key), $enums);
+
+            if ($develop !== null && $develop['seals'] === [] && ! $develop['sealable']) {
+                return $this->replayed($develop);
+            }
+        }
+
+        if (! SealLedger::recompute($key)) {
+            return SealLedger::suspended(fn () => $this->rememberDeveloping($key, $compute, $enums));
+        }
+
+        return $this->computed($key, $compute, $enums, true);
+    }
+
+    /**
+     * A key's answer outside sealing (§3.3): the develop slot's where it holds no seal, else a fresh computation into
+     * that slot; the sealing slot is never read or written.
+     *
+     * @template T
+     *
+     * @param  Closure(): T  $compute
+     * @return T
+     */
+    private function rememberDeveloping(string $key, Closure $compute, int $enums): mixed
+    {
+        $develop = $this->reproducibleIn($this->stored($this->entries, $this->seededEntries, $key), $enums);
+
+        // A seal a re-mint gave an answer is a carrier of its own read, so each read outside sealing makes its own.
+        return $develop !== null && $develop['seals'] === []
+            ? $this->replayed($develop)
+            : $this->computed($key, $compute, $enums, false);
+    }
+
+    /**
+     * The answers of a key a lookup may replay: outside a seeded check, all of the slot's; inside one, those no seed
+     * shaped, then those a seed did.
+     *
+     * @param  array<string, list<MemoEntry>>  $slot
+     * @param  array<string, list<MemoEntry>>  $seeded
+     * @return list<MemoEntry>
+     */
+    private function stored(array $slot, array $seeded, string $key): array
+    {
+        return $this->seeded === [] ? $slot[$key] ?? [] : [
+            ...array_filter($slot[$key] ?? [], fn (array $entry): bool => ! $this->seeds($entry['footprint'])),
+            ...$seeded[$key] ?? [],
+        ];
+    }
+
+    /**
+     * The first answer computing again now could only reproduce; null where none could.
+     *
+     * @param  list<MemoEntry>  $entries
+     * @return MemoEntry|null
+     */
+    private function reproducibleIn(array $entries, int $enums): ?array
+    {
+        return array_find($entries, fn (array $entry): bool => $this->reproducible($entry, $enums));
+    }
+
+    /**
+     * A stored answer's value, once what computing it recorded is replayed.
+     *
+     * @param  MemoEntry  $entry
+     */
+    private function replayed(array $entry): mixed
+    {
+        $this->replay($entry);
+
+        return $entry['value'];
+    }
+
+    /**
+     * Compute a key's answer in a frame that records what the computation does, and store it.
+     *
+     * @template T
+     *
+     * @param  Closure(): T  $compute
+     * @param  bool  $sealing  whether it computes while sealing, so an answer holding a seal goes in the sealing slot
+     * @return T
+     */
+    private function computed(string $key, Closure $compute, int $enums, bool $sealing): mixed
+    {
+        $this->computations++;
+        $depth = count($this->frames);
+        $this->frames[] = [
+            'footprint' => [],
+            'held' => $this->active,
+            'pathMark' => DependencyRecorder::mark(),
+            'recording' => DependencyRecorder::isRecording(),
+            'dropped' => DroppedUnionArms::dropped(),
+            'droppedAlone' => DroppedUnionArms::droppedAlone(),
+            'droppedOutsideJoins' => DroppedUnionArms::droppedOutsideJoins(),
+            'droppedUncovered' => DroppedUnionArms::droppedUncovered(),
+            'warningMark' => DroppedUnionArms::warningMark(),
+            'auditMark' => DroppedUnionArms::auditMark(),
+            'gapMark' => DroppedUnionArms::gapMark(),
+            'unreadSpreads' => UnreadSpreads::count(),
+            'reentries' => $this->reentries,
+            'cuts' => $this->cuts,
+            'resources' => PublishedResourceRegistry::version(),
+            'models' => PublishedModelRegistry::version(),
+            'enums' => $enums,
+            'sealMark' => SealLedger::mark(),
+            'sealables' => SealLedger::sealables(),
+        ];
+
+        try {
+            $value = $compute();
+        } finally {
+            $frame = $this->closeFrame($depth);
+        }
+
+        $this->store($key, $value, $frame, $sealing);
+
+        return $value;
     }
 
     /**
@@ -583,6 +744,12 @@ final class AnalysisMemo
             $entry['audit'],
         );
         UnreadSpreads::replay($entry['unreadSpreads']);
+
+        // An answer around this one would have sealed where this one would.
+        if ($entry['sealable']) {
+            SealLedger::noteSealable();
+        }
+
         $this->reentries += $entry['reentries'] ?? count(array_intersect_key($entry['footprint'], $this->lifted));
         foreach ($entry['cuts'] as $guard => $count) {
             $this->cuts[$guard] = ($this->cuts[$guard] ?? 0) + $count;
@@ -638,17 +805,23 @@ final class AnalysisMemo
 
     /**
      * Store a computed answer with what it recorded, in place of one computed under the same held guards; one a seed
-     * shaped goes with the seeded answers.
+     * shaped goes with the seeded answers. One computed while sealing that holds a seal, or minted or noted one, goes
+     * in the sealing slot; any other is develop's reading, which both modes share.
      *
      * @param  MemoFrame  $frame
      */
-    private function store(string $key, mixed $value, array $frame): void
+    private function store(string $key, mixed $value, array $frame, bool $sealing): void
     {
         $paths = $frame['recording'] ? DependencyRecorder::since($frame['pathMark']) : [];
         $held = array_intersect_key($frame['held'], $frame['footprint']);
         // A guard a cut read entered held is in its footprint uncounted, so such an answer replays its own count.
         $cut = array_any(array_keys($frame['footprint']), fn (string $key): bool => str_starts_with($key, self::LIFTED));
         $dropped = DroppedUnionArms::dropped() - $frame['dropped'];
+        // Condition 1: an id registered in the window, or carried on the answer from outside it, both seal it.
+        $seals = SealLedger::anyMinted()
+            ? array_values(array_unique([...SealLedger::since($frame['sealMark']), ...KeyMarks::sealsIn($value)]))
+            : [];
+        $sealable = SealLedger::sealables() !== $frame['sealables'];
         $entry = [
             'value' => $value,
             'footprint' => $frame['footprint'],
@@ -671,9 +844,27 @@ final class AnalysisMemo
             'resources' => $frame['resources'],
             'models' => $frame['models'],
             'enums' => $frame['enums'],
+            'seals' => $seals,
+            'sealable' => $sealable,
+            'root' => SealLedger::root(),
+            'generation' => ++$this->generation,
         ];
+        $seeds = $this->seeds($frame['footprint']);
 
-        if ($this->seeds($frame['footprint'])) {
+        if ($sealing && ($seals !== [] || $sealable)) {
+            // A seed shapes an answer only for the check under way, which a sealed answer is computed again in.
+            if (! $seeds) {
+                $this->sealingEntries[$key] = $this->replaced($this->sealingEntries[$key] ?? [], $entry);
+            }
+
+            return;
+        }
+
+        if ($sealing) {
+            $this->sealingEntries[$key] = $this->without($this->sealingEntries[$key] ?? [], $entry);
+        }
+
+        if ($seeds) {
             $this->seededEntries[$key] = $this->replaced($this->seededEntries[$key] ?? [], $entry);
         } else {
             $this->entries[$key] = $this->replaced($this->entries[$key] ?? [], $entry);
@@ -699,6 +890,22 @@ final class AnalysisMemo
         }
 
         return [...$entries, $entry];
+    }
+
+    /**
+     * A key's answers without the one computed under the same held guards as $entry.
+     *
+     * @param  list<MemoEntry>  $entries
+     * @param  MemoEntry  $entry
+     * @return list<MemoEntry>
+     */
+    private function without(array $entries, array $entry): array
+    {
+        return array_values(array_filter(
+            $entries,
+            static fn (array $stored): bool => count($stored['held']) !== count($entry['held'])
+                || array_diff_key($stored['held'], $entry['held']) !== [],
+        ));
     }
 
     /**

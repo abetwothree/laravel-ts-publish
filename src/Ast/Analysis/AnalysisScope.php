@@ -1528,18 +1528,25 @@ final class AnalysisScope
 
     /**
      * The value a name is bound to, as a read of it sees it: with its template's mark where the body writes the name in
-     * no form (writtenTemplates) and the binding's text is the one the mark was stamped for; null where none is bound.
+     * no form (writtenTemplates) and the binding's text is the one the mark was stamped for, each read carrying a fresh
+     * id of each seal the template holds (KeyMarks::reminted()); null where none is bound.
      *
      * @return ValueExpressionResult|null
      */
     public function boundValue(string $name): ?array
     {
-        return isset($this->writtenTemplates[$name]) ? $this->varValueBindings[$name] ?? null : $this->seedValue($name);
+        $value = $this->varValueBindings[$name] ?? null;
+        $template = isset($this->writtenTemplates[$name]) ? null : $this->sealTemplates[$name] ?? null;
+
+        return $value !== null && $template !== null && $template->of === $value['type']
+            ? KeyMarks::reminted($value, $template)
+            : $value;
     }
 
     /**
      * The value a name is bound to, as a walk of it starts from it: with its template's mark while the binding's
-     * text is the one it was stamped for, whatever the body writes, since the walk reads those writes itself.
+     * text is the one it was stamped for, whatever the body writes, since the walk reads those writes itself. Its
+     * seals are the template's own: the walk that starts from it re-mints them as one fresh id of its own.
      *
      * @return ValueExpressionResult|null
      */

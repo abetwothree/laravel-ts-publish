@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read;
 
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\MethodAnalysis;
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyMark;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionHandler;
 use AbeTwoThree\LaravelTsPublish\Support\TsTypeShape;
@@ -114,6 +115,27 @@ final class KeyMarks
     }
 
     /**
+     * The value with a template's mark, its seals re-minted as one fresh id registered in the innermost open unit, as
+     * each read of a templated or captured claim is a carrier of its own whatever sealing() says (C7b, NH2).
+     *
+     * @param  ValueExpressionResult  $value
+     * @return ValueExpressionResult the value with the template's mark where it holds no seal; without a mark where no
+     *                               unit is open to register the fresh id in
+     */
+    public static function reminted(array $value, KeyMark $template): array
+    {
+        if ($template->seals === []) {
+            return [...$value, 'keyMark' => $template];
+        }
+
+        $seal = SealLedger::remint();
+
+        return $seal === null
+            ? self::withoutMark($value)
+            : [...$value, 'keyMark' => self::mark($template->of, $template->complete, [$seal], $template->openTo)];
+    }
+
+    /**
      * Whether every key a read may hold was read: a valid complete mark says so, or, for a value, a text that names
      * every key it may hold.
      *
@@ -139,6 +161,38 @@ final class KeyMarks
         $mark = $read instanceof MethodAnalysis ? self::ofAnalysis($read) : self::ofValue($read);
 
         return $mark->seals ?? [];
+    }
+
+    /**
+     * Every seal a memo answer's valid marks hold: an analysis's, a value's, or each one's inside an array of them.
+     *
+     * @return SealIds
+     */
+    public static function sealsIn(mixed $answer): array
+    {
+        if ($answer instanceof MethodAnalysis) {
+            return self::seals($answer);
+        }
+
+        if (! is_array($answer)) {
+            return [];
+        }
+
+        $mark = $answer['keyMark'] ?? null;
+
+        if ($mark instanceof KeyMark) {
+            return $mark->of === ($answer['type'] ?? null) ? $mark->seals : [];
+        }
+
+        $seals = [];
+
+        foreach ($answer as $item) {
+            if (is_array($item) || $item instanceof MethodAnalysis) {
+                array_push($seals, ...self::sealsIn($item));
+            }
+        }
+
+        return $seals;
     }
 
     /**

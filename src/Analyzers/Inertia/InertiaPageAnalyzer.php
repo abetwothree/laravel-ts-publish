@@ -12,8 +12,10 @@ use AbeTwoThree\LaravelTsPublish\Ast\Analysis\DroppedUnionArms;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\MethodAnalysis;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\Reading;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\RuntimeClass;
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\UnreadSpreads;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Ops\ArrayUnion;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
 use AbeTwoThree\LaravelTsPublish\Ast\AstEngine;
 use AbeTwoThree\LaravelTsPublish\Ast\Composition\CastChannels;
 use AbeTwoThree\LaravelTsPublish\Ast\Composition\FileImportNames;
@@ -163,7 +165,8 @@ class InertiaPageAnalyzer
         $this->markTableReads($context);
         $scope = resolve(AstEngine::class)->bindingsFor($context);
         $analyzer = $this->analyzerFor($context, $scope);
-        $branches = $this->collectComponentBranches($context, $analyzer, $scope);
+        $read = fn (): array => $this->collectComponentBranches($context, $analyzer, $scope);
+        $branches = SealLedger::unit('page', $read, KeyMarks::sealsIn(...), $read);
 
         if ($branches === []) {
             return null;

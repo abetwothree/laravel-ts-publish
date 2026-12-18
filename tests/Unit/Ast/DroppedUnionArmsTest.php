@@ -6,6 +6,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisMemo;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\DroppedUnionArms;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\MethodAnalysis;
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\AstParser;
 use AbeTwoThree\LaravelTsPublish\Ast\Values\ValueResult;
 use AbeTwoThree\LaravelTsPublish\Support\AnalysisWarnings;
@@ -983,3 +984,21 @@ test('a gap stripped warns once, as the drop warned with the mode off, and one a
         ->and($stripped)->toBe([droppedArmPlaceholderMessage('$arm')])
         ->and(droppedArmsRunMessages())->toBe([droppedArmPlaceholderMessage('$dropped')]);
 });
+
+// §4.1: a read thrown away leaves no claim standing, so its unit need not deliver one.
+it('retires the ids a provisional read registered where it is thrown away, and leaves those of one kept', function (bool $kept) {
+    SealLedger::publishing(fn () => SealLedger::unit('test', function () use ($kept): array {
+        DroppedUnionArms::provisional(static function (): int {
+            $seal = SealLedger::seal();
+            SealLedger::register([$seal]);
+
+            return $seal;
+        }, static fn (): bool => $kept);
+
+        return [];
+    }, static fn (): array => [], static fn (): array => []));
+
+    expect(SealLedger::stats())->toMatchArray($kept
+        ? ['retired' => 1, 'fallbacks' => ['test' => 1], 'passes' => []]
+        : ['retired' => 1, 'fallbacks' => [], 'passes' => ['test' => 1]]);
+})->with(['kept' => [true], 'thrown away' => [false]]);

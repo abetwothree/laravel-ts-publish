@@ -6,6 +6,7 @@ use AbeTwoThree\LaravelTsPublish\Analyzers\Inertia\InertiaPageAnalyzer;
 use AbeTwoThree\LaravelTsPublish\Analyzers\Metadata\ModelMetadataAnalyzer;
 use AbeTwoThree\LaravelTsPublish\Analyzers\ResourceAstAnalyzer;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
 use AbeTwoThree\LaravelTsPublish\Ast\AstEngine;
 use AbeTwoThree\LaravelTsPublish\Ast\Calls\ParameterBinder;
@@ -943,3 +944,24 @@ test('reads a value as a scalar parameter receives it in coercive mode', functio
     'a gap arm kept beside a converted arm' => ['int $v', ['type' => 'string | $gap1', 'optional' => false], ['type' => 'number | $gap1', 'optional' => false]],
     'an unknown value left as it is' => ['int $v', ['type' => 'unknown', 'optional' => false], ['type' => 'unknown', 'optional' => false]],
 ]);
+
+// C7a: the binding takes the argument's claim over, so the argument's own id no longer needs a carrier.
+test('retires a passed value\'s ids as bound, and keeps them on the template each read re-mints', function () {
+    [$scope, $stats] = SealLedger::publishing(fn () => SealLedger::unit('test', function (): array {
+        $scope = new AnalysisScope(new ReflectionClass(HelperParameterKindsResource::class), Post::class);
+        $seal = SealLedger::seal();
+        SealLedger::register([$seal]);
+
+        resolve(ParameterBinder::class)->bindPassed(['m' => [
+            'model' => null, 'classes' => null, 'elementModel' => null, 'unsaved' => false, 'refines' => false,
+            'value' => KeyMarks::onValue(['type' => '{ a: number }', 'optional' => false], true, [$seal]),
+            'declaredOnly' => false, 'guard' => null,
+        ]], $scope);
+
+        return [$scope, SealLedger::stats()];
+    }, static fn (): array => [], static fn (): array => []));
+
+    expect($stats['retired'])->toBe(1)
+        ->and($scope->sealTemplates['m']->seals)->toBe([1])
+        ->and(SealLedger::stats()['passes'])->toBe(['test' => 1]);
+});

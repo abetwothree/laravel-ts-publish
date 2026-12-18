@@ -6,6 +6,8 @@ namespace AbeTwoThree\LaravelTsPublish\Ast\Calls;
 
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\DeclaredArms;
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionEngine;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionHandler;
 use AbeTwoThree\LaravelTsPublish\Ast\Docblocks\PropertyDocblockTypeReader;
@@ -601,6 +603,8 @@ final class ParameterBinder
             }
 
             if ($value !== null && ! $loaded) {
+                // C7a: the template takes the argument's claim over, and each read of it carries a fresh id (NM2).
+                SealLedger::retire(KeyMarks::seals($value), bound: true);
                 $scope->bindValue($name, $value, template: true);
             }
         }

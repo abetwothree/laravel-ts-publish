@@ -107,8 +107,9 @@ final class ClassTypeOverride
 
         $declared = new ReflectionClass($class)->getName();
 
+        // G2: a hit raises no warning again, so one a read unit's fallback rolls back must stand (durable()).
         if (! array_key_exists($declared, self::$resolved)) {
-            self::$resolved[$declared] = self::resolveDeclared($declared);
+            self::$resolved[$declared] = AnalysisWarnings::durable(static fn (): ?array => self::resolveDeclared($declared));
         }
 
         return self::$resolved[$class] = self::$resolved[$declared];

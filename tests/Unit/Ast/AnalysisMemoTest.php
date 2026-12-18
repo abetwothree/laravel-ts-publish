@@ -5,6 +5,8 @@ declare(strict_types=1);
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisMemo;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\DroppedUnionArms;
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
 use AbeTwoThree\LaravelTsPublish\Ast\Members\MethodReturnTypeResolver;
 use AbeTwoThree\LaravelTsPublish\Ast\Values\ValueResult;
 use AbeTwoThree\LaravelTsPublish\Cache\DependencyRecorder;
@@ -659,3 +661,248 @@ test('keys a static call through a class\'s name that forwards nothing as a read
         ->and($memo->computations())->toBe($computed)
         ->and(new SevenHelperLevelResource(new Post)->resolve(request())['static_named'])->toBe('base');
 })->group('gap-mode');
+
+/**
+ * Run a read inside one unit of a publish root, where it seals; the result is checked for the seals its marks hold.
+ *
+ * @template T
+ *
+ * @param  Closure(): T  $read
+ * @param  bool  $claimsAll  whether the result counts as carrying every id, so a read that drops some still passes
+ * @return T
+ */
+function memoSealing(Closure $read, bool $claimsAll = false): mixed
+{
+    $sealsOf = $claimsAll ? static fn (): array => range(1, 50) : KeyMarks::sealsIn(...);
+
+    return SealLedger::publishing(fn () => SealLedger::unit('test', $read, $sealsOf, $read));
+}
+
+/**
+ * A computation that counts its runs and, while sealing, mints and registers a seal its answer carries; outside
+ * sealing it answers a value with no mark.
+ *
+ * @param  ArrayObject<int, array{type: string, optional: bool}>  $runs
+ * @return Closure(): array{type: string, optional: bool}
+ */
+function memoMinting(ArrayObject $runs): Closure
+{
+    return function () use ($runs): array {
+        $value = ['type' => '{ a: number }', 'optional' => false];
+
+        if (SealLedger::sealing()) {
+            $seal = SealLedger::seal();
+            SealLedger::register([$seal]);
+            $value = KeyMarks::onValue($value, true, [$seal]);
+        }
+
+        $runs[] = $value;
+
+        return $value;
+    };
+}
+
+describe('the develop and sealing slots (§3.3)', function () {
+    it('replays a develop answer while sealing where it holds no seal and noted none', function () {
+        $memo = resolve(AnalysisMemo::class);
+        $runs = new ArrayObject;
+        $memo->remember('k', memoMinting($runs));
+
+        $sealed = memoSealing(fn (): array => $memo->remember('k', memoMinting($runs)));
+
+        expect(count($runs))->toBe(1)
+            ->and(KeyMarks::sealsIn($sealed))->toBe([]);
+    });
+
+    it('computes while sealing into the sealing slot where the develop answer noted it would seal', function () {
+        $memo = resolve(AnalysisMemo::class);
+        $runs = new ArrayObject;
+        $memo->remember('k', function () use ($runs): array {
+            SealLedger::noteSealable();
+
+            return memoMinting($runs)();
+        });
+
+        $sealed = memoSealing(fn (): array => $memo->remember('k', memoMinting($runs)));
+        $develop = $memo->remember('k', memoMinting($runs));
+
+        expect(count($runs))->toBe(2)
+            ->and(KeyMarks::sealsIn($sealed))->toBe([1])
+            ->and(KeyMarks::sealsIn($develop))->toBe([])
+            ->and(SealLedger::stats()['recomputed'])->toBe(['test' => 1]);
+    });
+
+    it('computes while sealing where the develop answer holds a seal a re-mint gave it', function () {
+        $memo = resolve(AnalysisMemo::class);
+        $runs = new ArrayObject;
+        $template = KeyMarks::mark('{ a: number }', true, [7]);
+        $remint = function () use ($runs, $template): array {
+            $runs[] = [];
+
+            return KeyMarks::reminted(['type' => '{ a: number }', 'optional' => false], $template);
+        };
+
+        $seen = memoSealing(fn (): array => [
+            SealLedger::suspended(fn (): array => $memo->remember('k', $remint)),
+            SealLedger::suspended(fn (): array => $memo->remember('k', $remint)),
+            $memo->remember('k', $remint),
+        ]);
+
+        expect(count($runs))->toBe(3)
+            ->and(array_map(KeyMarks::sealsIn(...), $seen))->toBe([[1], [2], [3]]);
+    });
+
+    it('replays a sealing answer that holds no seal', function () {
+        $memo = resolve(AnalysisMemo::class);
+        $runs = 0;
+        $retired = function () use (&$runs): array {
+            $runs++;
+            $seal = SealLedger::seal();
+            SealLedger::register([$seal]);
+            SealLedger::retire([$seal]);
+
+            return [];
+        };
+
+        memoSealing(fn (): array => [$memo->remember('k', $retired), $memo->remember('k', $retired)]);
+
+        expect($runs)->toBe(1);
+    });
+
+    // Memo Q1, condition 3: one carrier per id, so a sealed answer is computed again within a root.
+    it('computes a sealed answer again within the root that stored it, with a fresh id', function () {
+        $memo = resolve(AnalysisMemo::class);
+        $runs = new ArrayObject;
+
+        $seen = memoSealing(fn (): array => [$memo->remember('k', memoMinting($runs)), $memo->remember('k', memoMinting($runs))]);
+
+        expect(array_map(KeyMarks::sealsIn(...), $seen))->toBe([[1], [2]]);
+    });
+
+    it('replays a sealed answer in another root, registering its ids there, then computes it again in that root', function () {
+        $memo = resolve(AnalysisMemo::class);
+        $runs = new ArrayObject;
+        memoSealing(fn (): array => $memo->remember('k', memoMinting($runs)));
+        $registered = SealLedger::stats()['registered'];
+
+        $seen = memoSealing(fn (): array => [$memo->remember('k', memoMinting($runs)), $memo->remember('k', memoMinting($runs))]);
+
+        expect(array_map(KeyMarks::sealsIn(...), $seen))->toBe([[1], [2]])
+            ->and(count($runs))->toBe(2)
+            ->and(SealLedger::stats()['registered'] - $registered)->toBe(2)
+            ->and(SealLedger::stats()['passes'])->toBe(['test' => 2]);
+    });
+
+    it('computes a key past the cap under suspended(), through the develop slot', function () {
+        $memo = resolve(AnalysisMemo::class);
+        $sealing = [];
+        $compute = function () use (&$sealing): array {
+            $sealing[] = SealLedger::sealing();
+
+            return memoMinting(new ArrayObject)();
+        };
+
+        memoSealing(fn (): array => array_map(fn (): array => $memo->remember('k', $compute), range(1, 10)));
+
+        expect($sealing)->toBe([...array_fill(0, SealLedger::RECOMPUTE_CAP, true), false])
+            ->and(SealLedger::stats())->toMatchArray(['recomputed' => ['test' => SealLedger::RECOMPUTE_CAP], 'capped' => 2]);
+    });
+
+    it('replays a develop answer outside sealing, though it noted it would seal', function () {
+        $memo = resolve(AnalysisMemo::class);
+        $runs = 0;
+        $noting = function () use (&$runs): int {
+            SealLedger::noteSealable();
+
+            return ++$runs;
+        };
+
+        expect([$memo->remember('k', $noting), $memo->remember('k', $noting)])->toBe([1, 1]);
+    });
+
+    // D2: an outside-sealing computation never overwrites the sealing slot, so alternating consumers cost no more.
+    it('leaves the sealing slot to sealing reads, so a key read by turns costs at most the cap in a root', function () {
+        $memo = resolve(AnalysisMemo::class);
+        $runs = new ArrayObject;
+        memoSealing(fn (): array => $memo->remember('k', memoMinting($runs)));
+
+        memoSealing(fn (): array => array_map(
+            fn (int $turn): array => $turn % 2 === 0
+                ? SealLedger::suspended(fn (): array => $memo->remember('k', memoMinting($runs)))
+                : $memo->remember('k', memoMinting($runs)),
+            range(1, 2 * (SealLedger::RECOMPUTE_CAP + 2)),
+        ));
+        $sealingRuns = count(array_filter($runs->getArrayCopy(), static fn (array $value): bool => KeyMarks::sealsIn($value) !== []));
+
+        expect($sealingRuns)->toBe(1 + SealLedger::RECOMPUTE_CAP)
+            ->and(count($runs) - $sealingRuns)->toBe(1)
+            ->and(SealLedger::stats()['fallbacks'])->toBe([]);
+    });
+
+    // Memo Q1, condition 1: an id registered in the window, or one on the answer from outside it, seals the entry.
+    it('seals an answer that registered an id, or carries one from outside, though the other is absent', function (bool $carries) {
+        $memo = resolve(AnalysisMemo::class);
+        $runs = 0;
+
+        memoSealing(function () use ($memo, $carries, &$runs): array {
+            $outer = SealLedger::seal();
+            SealLedger::register([$outer]);
+            $compute = function () use ($carries, $outer, &$runs): array {
+                $runs++;
+                $value = ['type' => '{ a: number }', 'optional' => false];
+
+                if (! $carries) {
+                    SealLedger::register([SealLedger::seal()]);
+                }
+
+                return $carries ? KeyMarks::onValue($value, true, [$outer]) : $value;
+            };
+
+            $memo->remember('k', $compute);
+            $memo->remember('k', $compute);
+
+            return [];
+        }, claimsAll: true);
+
+        expect($runs)->toBe(2);
+    })->with(['an id on the answer' => [true], 'an id registered in the window' => [false]]);
+
+    it('reads and writes only the develop slot inside unsealed()', function () {
+        $memo = resolve(AnalysisMemo::class);
+        $runs = new ArrayObject;
+
+        $seen = memoSealing(fn (): array => [
+            SealLedger::unsealed(fn (): array => $memo->remember('k', memoMinting($runs))),
+            $memo->remember('k', memoMinting($runs)),
+            SealLedger::unsealed(fn (): array => $memo->remember('k', memoMinting($runs))),
+        ]);
+
+        expect(array_map(KeyMarks::sealsIn(...), $seen))->toBe([[], [], []])
+            ->and(count($runs))->toBe(1);
+    });
+
+    // NM1: a failed unit's re-read recomputes what its attempt stored.
+    it('evicts every answer stored since a generation, in both slots', function () {
+        $memo = resolve(AnalysisMemo::class);
+        $runs = new ArrayObject;
+        $memo->remember('before', memoMinting($runs));
+        $generation = $memo->generation();
+        $memo->remember('after', memoMinting($runs));
+        memoSealing(fn (): array => $memo->remember('sealed', memoMinting($runs)));
+
+        $memo->evictSince($generation);
+        $memo->remember('before', memoMinting($runs));
+        $memo->remember('after', memoMinting($runs));
+
+        expect(count($runs))->toBe(4)
+            ->and($memo->keys())->toBe(['before', 'after']);
+    });
+
+    it('reads a fact under suspended(), so it mints nothing while sealing', function () {
+        $memo = resolve(AnalysisMemo::class);
+
+        $sealing = memoSealing(fn (): array => [$memo->rememberFact('fact', SealLedger::sealing(...))]);
+
+        expect($sealing)->toBe([false]);
+    });
+});

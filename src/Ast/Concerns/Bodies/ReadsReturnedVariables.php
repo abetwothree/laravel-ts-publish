@@ -9,6 +9,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Analysis\CarriedReads;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\DroppedUnionArms;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\MethodAnalysis;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\Reading;
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\VariableWrites;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Build\ArrayWalk;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Build\DoubtEffect;
@@ -670,10 +671,13 @@ trait ReadsReturnedVariables
         }
 
         $seed = ObjectMembers::seed($bound, $scope->carriesImports);
+        $complete = KeyMarks::complete($bound);
+        $seals = KeyMarks::seals($bound);
 
-        // A caller's value whose every key was read gives the walk a start it knows (startingRecord()).
-        if ($seed !== null && KeyMarks::complete($bound)) {
-            KeyMarks::onAnalysis($seed, true, []);
+        // A caller's value whose every key was read gives the walk a start it knows (startingRecord()); a template's
+        // seals ride on the seed for the walk that starts from it to re-mint (walkVariable()).
+        if ($seed !== null && ($complete || $seals !== [])) {
+            KeyMarks::onAnalysis($seed, $complete, $seals);
         }
 
         return $seed;
@@ -866,6 +870,7 @@ trait ReadsReturnedVariables
 
         // Read before the rows below change, which voids the walk's mark.
         $complete = KeyMarks::complete($branch);
+        $seals = KeyMarks::seals($branch);
         $walked = $this->walkedShapes[$branch] ?? null;
         $empty = $mayBeEmpty && ! ($walked?->nonEmpty()->yes() ?? false)
             && ArrayShapes::ofAnalysis($branch)->nonEmpty() !== Certainty::Yes;
@@ -878,7 +883,7 @@ trait ReadsReturnedVariables
         $value = new InlineObjectResult()->of($branch);
         $value = $empty ? ValueResult::unionResults([$value, ['type' => 'never[]', 'optional' => false]]) : $value;
 
-        return KeyMarks::onValue($value, $complete, []);
+        return KeyMarks::onValue($value, $complete, $seals);
     }
 
     /**
@@ -1161,7 +1166,7 @@ trait ReadsReturnedVariables
             $this->newVariableAnalysis(...),
             fn (array $result): array => $this->reading()->arrayValue($result),
             $this->namedKey(...),
-            $this->startingRecord($stmts, $varName, $unread, $seed !== null && KeyMarks::complete($seed)),
+            $this->startingRecord($stmts, $varName, $unread, $seed),
         );
         $live = $this->fromLastReplacement($stmts, $varName, readsBefore: true);
         $passed = array_slice($stmts, 0, count($stmts) - count($live));
@@ -1194,7 +1199,16 @@ trait ReadsReturnedVariables
         $this->walkedShapes[$analysis] = $walk->shape();
         resolve(ShapeObserver::class)->observed($analysis);
         // A value left out with a warning (W1) leaves no trace in the record: a join drops it, or `??` or `+=` does.
-        KeyMarks::onAnalysis($analysis, $walk->readsEveryKey() && DroppedUnionArms::warningMark() === $warned, []);
+        $complete = $walk->readsEveryKey() && DroppedUnionArms::warningMark() === $warned;
+        $record = $walk->provenance();
+
+        // C1: each id the result may stand on is the unit's to deliver, and only a complete mark carries one.
+        if ($record->minted !== [] || $record->inherited !== []) {
+            SealLedger::register($record->toRegister());
+            SealLedger::retire($record->toRetire());
+        }
+
+        KeyMarks::onAnalysis($analysis, $complete, $complete ? array_keys($record->seals) : []);
 
         return $analysis;
     }
@@ -1204,14 +1218,22 @@ trait ReadsReturnedVariables
      * enclosing body may have set it, and each reference or unseen write, which may run at any time: one of the body, a
      * by-reference parameter's caller, or an `&` item of any array, which the variable may come to hold.
      *
+     * A seed whose every key was read gives a known start, and one read from a template holding a seal brings a fresh
+     * id of it tied to the whole value, as each read of the template does (C6, C7b).
+     *
      * @param  array<Node\Stmt>  $stmts
      * @param  UnreadWrites  $unread
-     * @param  bool  $known  whether the walk starts from a seed whose every key was read
+     * @param  MethodAnalysis|null  $seed  the keys a parameter holds on entry, if the walk starts from them
      */
-    private function startingRecord(array $stmts, string $varName, array $unread, bool $known = false): WalkProvenance
+    private function startingRecord(array $stmts, string $varName, array $unread, ?MethodAnalysis $seed = null): WalkProvenance
     {
         $start = new Variable($varName);
-        $record = $known ? new WalkProvenance : WalkProvenance::unknownStart($start);
+        $record = $seed !== null && KeyMarks::complete($seed) ? new WalkProvenance : WalkProvenance::unknownStart($start);
+        $reminted = $seed === null || KeyMarks::seals($seed) === [] ? null : SealLedger::remint();
+
+        if ($reminted !== null) {
+            $record = $record->sealed($reminted, '*', true);
+        }
         $writes = [
             ...$unread['references'],
             ...$unread['unseen'],
@@ -2267,6 +2289,7 @@ trait ReadsReturnedVariables
         }
 
         $dropped = DroppedUnionArms::droppedOutsideJoins();
+        $sealMark = SealLedger::mark();
         // A read thrown away below raises no warning; the read of the source that replaces it warns of its own drops. A
         // join's drop beside a typed value is no reason to throw it away: it warns of what it leaves.
         $result = DroppedUnionArms::replaceable(fn (): mixed => $this->analysisScope()->within(
@@ -2282,6 +2305,7 @@ trait ReadsReturnedVariables
 
         // A member the read cannot type, such as one naming a class, was left out, though it may be what is sent.
         $this->selfReadsMissed++;
+        SealLedger::retireSince($sealMark);
 
         return $read($value);
     }

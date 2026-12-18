@@ -8,6 +8,8 @@ use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisMemo;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\DeclaredArms;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\ModelFills;
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
 use AbeTwoThree\LaravelTsPublish\Ast\Calls\ParameterBinder;
 use AbeTwoThree\LaravelTsPublish\Ast\Composition\ReturnShape\DeclaredFill;
 use AbeTwoThree\LaravelTsPublish\Ast\Concerns\Bodies\CollectsLocalVarBindings;
@@ -77,7 +79,7 @@ final class ClosureHandler implements ExpressionHandler, KeepsHeldObjects
             return null;
         }
 
-        return ValueResult::heldObject($scope->within(function () use ($expr, $scope): void {
+        $read = fn (): array => ValueResult::heldObject($scope->within(function () use ($expr, $scope): void {
             $scope->readsCallableReturn = true;
             // A param shadows a same-named outer binding in every table, unless a writer claimed and bound it.
             $scope->releaseUnclaimedParameters($expr);
@@ -90,6 +92,8 @@ final class ClosureHandler implements ExpressionHandler, KeepsHeldObjects
                 $this->bindForeachLoopVariables($expr->stmts, $scope);
             }
         }, fn (): array => $this->resolveBody($expr, $closureReturns, $scope, $engine)));
+
+        return SealLedger::unit('closure', $read, KeyMarks::sealsIn(...), $read);
     }
 
     /**

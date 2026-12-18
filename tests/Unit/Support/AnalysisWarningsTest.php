@@ -66,3 +66,63 @@ it('returns to empty on reset()', function () {
 
     expect(AnalysisWarnings::all())->toBe([]);
 });
+
+// A read unit that falls back reads again as develop does, so what its attempt raised must not stand twice or alone.
+it('rolls back to a mark: the warnings added since go, with their once-keys, and earlier ones stay', function () {
+    AnalysisWarnings::addOnce('Foo', 'before', 'kept-key');
+    $mark = AnalysisWarnings::mark();
+    AnalysisWarnings::addOnce('Foo', 'since', 'freed-key');
+    AnalysisWarnings::addOnce('Foo', 'by text');
+    AnalysisWarnings::add('Foo', 'plain');
+
+    AnalysisWarnings::rollBackTo($mark);
+    AnalysisWarnings::addOnce('Foo', 'again', 'freed-key');
+    AnalysisWarnings::addOnce('Foo', 'not again', 'kept-key');
+    AnalysisWarnings::addOnce('Foo', 'by text');
+
+    expect($mark)->toBe(1)
+        ->and(AnalysisWarnings::all())->toBe([
+            ['subject' => 'Foo', 'message' => 'before'],
+            ['subject' => 'Foo', 'message' => 'again'],
+            ['subject' => 'Foo', 'message' => 'by text'],
+        ]);
+});
+
+it('rolls back an inner mark, then an outer one', function () {
+    $outer = AnalysisWarnings::mark();
+    AnalysisWarnings::add('Foo', 'outer');
+    $inner = AnalysisWarnings::mark();
+    AnalysisWarnings::add('Foo', 'inner');
+
+    AnalysisWarnings::rollBackTo($inner);
+    $afterInner = AnalysisWarnings::all();
+    AnalysisWarnings::rollBackTo($outer);
+
+    expect($afterInner)->toBe([['subject' => 'Foo', 'message' => 'outer']])
+        ->and(AnalysisWarnings::all())->toBe([]);
+});
+
+// G2: a cache outside the memo raises nothing on a hit, so a warning raised behind one must outlive a rollback.
+it('keeps a durable warning through a rollback, with its once-key, beside the others it drops', function () {
+    $mark = AnalysisWarnings::mark();
+    AnalysisWarnings::add('Foo', 'dropped');
+    AnalysisWarnings::durable(static function (): void {
+        AnalysisWarnings::addOnce('Foo', 'cached', 'cache-key');
+    });
+    AnalysisWarnings::addOnce('Foo', 'dropped too', 'other-key');
+
+    AnalysisWarnings::rollBackTo($mark);
+    AnalysisWarnings::addOnce('Foo', 'twice', 'cache-key');
+
+    expect(AnalysisWarnings::all())->toBe([['subject' => 'Foo', 'message' => 'cached']]);
+});
+
+it('makes a warning the attempt already raised durable where a durable read raises it again', function (?string $onceKey) {
+    $mark = AnalysisWarnings::mark();
+    AnalysisWarnings::addOnce('Foo', 'shared', $onceKey);
+    AnalysisWarnings::durable(static fn () => AnalysisWarnings::addOnce('Foo', 'shared', $onceKey));
+
+    AnalysisWarnings::rollBackTo($mark);
+
+    expect(AnalysisWarnings::all())->toBe([['subject' => 'Foo', 'message' => 'shared']]);
+})->with(['by once-key' => ['key'], 'by text' => [null]]);

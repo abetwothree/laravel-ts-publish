@@ -48,6 +48,7 @@ These are the classes a change to the engine usually touches:
 | [`AstParser`], [`MethodLocator`] | Parse a file, cached and recorded as a cache dependency, with a call argument's docblock moved onto the closure it holds, and find one method's AST node, under a trait alias too |
 | [`ParentCallChain`] | The classes whose declaration of a method a call returns the keys of, through `parent::` calls |
 | [`AnalysisMemo`] | The cycle guards and the per-run memo of analyses |
+| [`SealLedger`] | The seals a publish root's units must deliver, and each unit's fallback ([Seal units](#seal-units)) |
 | [`DroppedUnionArms`] | The record of union arms the engine left out |
 | [`ReturnLiteralReader`] | The string, or list of strings, every return of a method spells, for `broadcastAs()`, `getAuthIdentifierName()` and `uniqueIds()`; whether a method returns a literal `null` itself, or can run to its end, for a caster's `get()`; and the expressions a helper returns, for a case read off a helper that names no class |
 
@@ -742,6 +743,17 @@ text that names every key it may hold (`KeyMarks::closedByText()`) is complete w
   copies it as incomplete. A memo key reads `KeyMarks::fingerprint()`, never the object
   (`CallSite::signature()`), and a fixpoint seed is stored without its mark.
 
+### Seal units
+
+A complete mark carries seals: run-unique ids for a claim `develop` never made. [`SealLedger`] tracks them inside a
+publish root (`SealLedger::publishing()`, opened by the resource and route transformers). A unit (`SealLedger::unit()`:
+a method, value or closure read, a resource subject, spread or merge, an Inertia page) passes only where its result
+carries every id its reads registered. Otherwise it settles its drops as `DroppedUnionArms::provisional()` does, retires
+its ids, rolls `AnalysisWarnings` back to its mark (a `durable()` entry, which a cache outside the memo will not replay,
+stays), evicts the memo answers it stored (`AnalysisMemo::evictSince()`), and returns its read with sealing off. While
+sealing, the memo keeps a sealed answer in a second slot, so a sealed read never replays an unsealed one. A walk's start
+re-mints a passed template's seals, and `ParameterBinder` retires the argument's. Nothing mints outside tests yet.
+
 ## Subject mode
 
 Subject mode types `$this->prop` from the declaration `thisMemberClass()` reaches, the runtime class's or the declaring
@@ -1350,6 +1362,7 @@ These pages cover the engine's neighbors:
 [`ResponseExtras`]: ../../src/Ast/Resources/ResponseExtras.php
 [`ReturnLiteralReader`]: ../../src/Ast/Parsing/ReturnLiteralReader.php
 [`RuntimeClass`]: ../../src/Ast/Analysis/RuntimeClass.php
+[`SealLedger`]: ../../src/Ast/Analysis/SealLedger.php
 [`SentAsRead`]: ../../src/Ast/Effects/SentAsRead.php
 [`SubjectPropertyTypeResolver`]: ../../src/Ast/Members/SubjectPropertyTypeResolver.php
 [`ThisPathWrites`]: ../../src/Ast/Effects/ThisPathWrites.php

@@ -7,6 +7,7 @@ namespace AbeTwoThree\LaravelTsPublish\Ast\Handlers\Values;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\DeclaredArms;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\DroppedUnionArms;
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
 use AbeTwoThree\LaravelTsPublish\Ast\Calls\ByReferenceEffect;
 use AbeTwoThree\LaravelTsPublish\Ast\Calls\CallableForms;
 use AbeTwoThree\LaravelTsPublish\Ast\Calls\CallArguments;
@@ -527,6 +528,7 @@ final class VariableHandler implements ExpressionHandler, KeepsHeldObjects
     private function declaredReadingOrTag(string $name, array $span, AnalysisScope $scope, ExpressionEngine $engine): ?array
     {
         $dropped = DroppedUnionArms::dropped();
+        $sealMark = SealLedger::mark();
 
         return DeclaredArms::underDeclaration(
             // A placeholder the tag replaces is never published, so the warning its drop raised is not either.
@@ -538,7 +540,7 @@ final class VariableHandler implements ExpressionHandler, KeepsHeldObjects
                 },
                 fn (array $read, ?Expr $arm): bool => $read[1] === null || ($read[2] !== null && ! in_array($arm, $read[2], true)),
             ),
-            fn (array $read, bool $nested): ?array => $this->filledByTag($read, $span, $dropped, $nested),
+            fn (array $read, bool $nested): ?array => $this->filledByTag($read, $span, $dropped, $nested, $sealMark),
         );
     }
 
@@ -549,11 +551,17 @@ final class VariableHandler implements ExpressionHandler, KeepsHeldObjects
      *
      * @param  TaggedReading  $read  the reading, its replacement and the arms the replacement fills
      * @param  VarDocBinding  $span
+     * @param  int  $sealMark  where SealLedger stood before the reading, so a tag replacing it whole retires its claims
      * @return ValueExpressionResult|null
      */
-    private function filledByTag(array $read, array $span, int $dropped, bool $nested): ?array
+    private function filledByTag(array $read, array $span, int $dropped, bool $nested, int $sealMark): ?array
     {
         [$reading, $replacement, $filledArms] = $read;
+
+        // §4.1: the whole tag stands in the reading's place, so no claim of the reading does.
+        if ($replacement !== null && $filledArms === null) {
+            SealLedger::retireSince($sealMark);
+        }
 
         if ($replacement !== null) {
             return $nested && $filledArms === null ? DeclaredArms::asNested($replacement) : $replacement;

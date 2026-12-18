@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use AbeTwoThree\LaravelTsPublish\Analyzers\ResourceAstAnalyzer;
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Build\ArrayWalk;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Build\DoubtEffect;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Build\WalkDoubt;
@@ -129,7 +130,10 @@ function provenanceHost(string $body, bool $mints = false): WalkProvenanceHost
 {
     $host = new WalkProvenanceHost(new ReflectionClass(WalkProvenanceResource::class));
     $host->mints = $mints;
-    $host->walk(resolve(AstParser::class)->parseSource('<?php '.$body));
+    $walk = static fn () => $host->walk(resolve(AstParser::class)->parseSource('<?php '.$body));
+
+    // The walk's export registers each seal it minted (C1), in a unit here taken to deliver every one.
+    $mints ? SealLedger::publishing(static fn () => SealLedger::unit('test', $walk, static fn (): array => range(1, 99), $walk)) : $walk();
 
     return $host;
 }

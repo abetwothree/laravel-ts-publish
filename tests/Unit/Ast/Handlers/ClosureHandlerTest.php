@@ -6,6 +6,7 @@ use AbeTwoThree\LaravelTsPublish\Analyzers\ResourceAstAnalyzer;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\MethodAnalysis;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\Reading;
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
 use AbeTwoThree\LaravelTsPublish\Ast\Calls\ByReferenceEffect;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionEngine;
@@ -148,6 +149,45 @@ final class ClosureHandlerScopeSpyEngine implements ExpressionEngine
         return Reading::Encoded;
     }
 
+    public function returnArrayAnalysis(Array_ $array, bool $topLevel = false): MethodAnalysis
+    {
+        throw new RuntimeException('returnArrayAnalysis() must not be called in this case');
+    }
+}
+
+/**
+ * An engine whose body returns `$m` as the scope reads it, keeping each read.
+ */
+final class ClosureHandlerCaptureReadsEngine implements ExpressionEngine
+{
+    /** @var list<array{type: string, optional: bool}> */
+    public array $reads = [];
+
+    /** Watches the scope the handler under test mutates. */
+    public function __construct(private AnalysisScope $scope) {}
+
+    /** @return array<string, mixed> */
+    public function resolve(Expr $expr): array
+    {
+        $read = $this->scope->boundValue('m') ?? ['type' => 'unknown', 'optional' => false];
+        $this->reads[] = $read;
+
+        return $read;
+    }
+
+    /** Fails the test: no method is spread in this case. */
+    public function spreadAnalysis(string $methodName, ReflectionClass $built): ?MethodAnalysis
+    {
+        throw new RuntimeException('spreadAnalysis() must not be called in this case');
+    }
+
+    /** Reads every value as `json_encode()` sends it. */
+    public function reading(): Reading
+    {
+        return Reading::Encoded;
+    }
+
+    /** Fails the test: no array is analyzed in this case. */
     public function returnArrayAnalysis(Array_ $array, bool $topLevel = false): MethodAnalysis
     {
         throw new RuntimeException('returnArrayAnalysis() must not be called in this case');
@@ -721,3 +761,29 @@ it('merges a closure\'s @return with its body, replacing only the arms a declara
     ],
     'no @return' => ['fn ($i) => $this->featured_image_url', '(string | null)[]'],
 ]);
+
+// C8 and NH2: a capture carries the claim, not its proof, retires nothing, and each read of it is its own carrier.
+it('reads a captured template not complete with a fresh id per read, and retires nothing in the enclosing unit', function () {
+    $scope = closureHandlerTestScope();
+    $engine = new ClosureHandlerCaptureReadsEngine($scope);
+    $closure = new ClosureExpr(['uses' => [new Node\ClosureUse(new Variable('m'))], 'stmts' => [new Return_(new Variable('m'))]]);
+
+    $retired = null;
+    $result = SealLedger::publishing(function () use ($scope, $closure, $engine, &$retired): array|string {
+        return SealLedger::unit('test', function () use ($scope, $closure, $engine, &$retired): array {
+            $seal = SealLedger::seal();
+            SealLedger::register([$seal]);
+            $scope->bindValue('m', KeyMarks::onValue(['type' => '{ a: number }', 'optional' => false], true, [$seal]), template: true);
+            $values = [(new ClosureHandler)->resolve($closure, $scope, $engine), (new ClosureHandler)->resolve($closure, $scope, $engine)];
+            $retired = SealLedger::stats()['retired'];
+
+            return $values;
+        }, KeyMarks::sealsIn(...), static fn (): string => 'develop');
+    });
+
+    expect(array_map(KeyMarks::sealsIn(...), $engine->reads))->toBe([[2], [3]])
+        ->and(array_map(KeyMarks::complete(...), $engine->reads))->toBe([false, false])
+        ->and($retired)->toBe(0)
+        ->and(SealLedger::stats())->toMatchArray(['passes' => ['closure' => 2], 'fallbacks' => ['test' => 1]])
+        ->and($result)->toBe('develop');
+});

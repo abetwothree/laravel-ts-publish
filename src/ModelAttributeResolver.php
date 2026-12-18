@@ -220,7 +220,10 @@ class ModelAttributeResolver
      */
     public function inspect(string $modelFqcn): ModelInfo
     {
-        return $this->inspections[$modelFqcn] ??= resolve(ModelInspector::class)->inspect($modelFqcn);
+        // G2: a hit raises no warning again, so one a read unit's fallback rolls back must stand (durable()).
+        return $this->inspections[$modelFqcn] ??= AnalysisWarnings::durable(
+            static fn (): ModelInfo => resolve(ModelInspector::class)->inspect($modelFqcn),
+        );
     }
 
     /**
@@ -1641,12 +1644,13 @@ class ModelAttributeResolver
             /** @var Collection<int, AttributeInfo> $attributes */
             $attributes = $data->attributes;
 
+            // Raised once, as the context is cached below, so a read unit's fallback keeps it (durable()).
             if ($attributes->isEmpty() && ! $instance->getConnection()->getSchemaBuilder()->hasTable($instance->getTable())) {
-                AnalysisWarnings::add($modelFqcn, sprintf(
+                AnalysisWarnings::durable(static fn () => AnalysisWarnings::add($modelFqcn, sprintf(
                     'Table [%s] does not exist on connection [%s], so its columns are not published. Run the migrations, then publish again.',
                     $instance->getTable(),
                     $instance->getConnection()->getName(),
-                ));
+                )));
             }
 
             /** @var ReflectionClass<Model> $reflection */
@@ -1699,7 +1703,7 @@ class ModelAttributeResolver
 
             return $this->relationContexts[$modelFqcn] = [
                 'instance' => $instance,
-                'relations' => resolve(ModelInspector::class)->relationsOf($instance),
+                'relations' => AnalysisWarnings::durable(static fn (): Collection => resolve(ModelInspector::class)->relationsOf($instance)),
             ];
         } catch (Throwable $exception) {
             $this->contextFailures[$modelFqcn] = $exception->getMessage();

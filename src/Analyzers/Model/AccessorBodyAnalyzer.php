@@ -7,6 +7,7 @@ namespace AbeTwoThree\LaravelTsPublish\Analyzers\Model;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisMemo;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\DroppedUnionArms;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\Reading;
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
 use AbeTwoThree\LaravelTsPublish\Ast\AstEngine;
 use AbeTwoThree\LaravelTsPublish\Ast\Calls\CallArguments;
 use AbeTwoThree\LaravelTsPublish\Ast\Concerns\InspectsAstNodes;
@@ -98,13 +99,20 @@ final class AccessorBodyAnalyzer
         }
 
         $dropped = DroppedUnionArms::dropped();
+        $sealMark = SealLedger::mark();
 
         try {
-            // A body declined here gives way to what the model declares, so its placeholder is never published.
-            return DroppedUnionArms::replaceable(
+            // A body declined here gives way to what the model declares: neither its placeholder nor its claims stand.
+            $info = DroppedUnionArms::replaceable(
                 fn (): ?array => $this->publishedBody($modelFqcn, $attributeName, $carriesImports, $casesAsLiterals, $dropped, $reading),
                 fn (?array $info): bool => $info !== null,
             );
+
+            if ($info === null) {
+                SealLedger::retireSince($sealMark);
+            }
+
+            return $info;
         } finally {
             $memo->leave($key);
         }

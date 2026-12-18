@@ -712,7 +712,7 @@ final class DroppedUnionArms
 
     /**
      * Run a read its caller may throw away, as a fixpoint check is: where $kept says the value does not stand, neither
-     * its warnings, the gap warnings it held, its count nor its audit entries outlive it.
+     * its warnings, the gap warnings it held, its count, its audit entries nor the seals it registered outlive it.
      *
      * @template TRead
      *
@@ -724,10 +724,12 @@ final class DroppedUnionArms
     {
         $counts = [self::$dropped, self::$droppedAlone, self::$droppedAtJoins, self::$droppedCovered];
         $recorded = self::$arms === null ? null : count(self::$arms);
+        $sealMark = SealLedger::mark();
         $value = self::replaceable($read, $kept);
 
         if (! $kept($value)) {
             [self::$dropped, self::$droppedAlone, self::$droppedAtJoins, self::$droppedCovered] = $counts;
+            SealLedger::retireSince($sealMark);
 
             if ($recorded !== null && self::$arms !== null) {
                 self::$arms = array_slice(self::$arms, 0, $recorded);
