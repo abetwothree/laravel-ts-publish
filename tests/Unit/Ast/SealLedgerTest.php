@@ -16,6 +16,7 @@ use AbeTwoThree\LaravelTsPublish\ModelAttributeResolver;
 use AbeTwoThree\LaravelTsPublish\Support\AnalysisWarnings;
 use AbeTwoThree\LaravelTsPublish\Support\ClassTypeOverride;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\HelperParameterKindsResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Models\MissingTableModel;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Models\UnreadableRelationTrail;
 use Illuminate\Http\Resources\Json\JsonResource;
 use PhpParser\Node\Expr\ArrayDimFetch;
@@ -592,7 +593,7 @@ describe('a cache outside the memo (G2)', function () {
             ->and(array_column(AnalysisWarnings::all(), 'subject'))->toBe([Spark::class]);
     });
 
-    it('keeps a warning a model\'s cached inspection raised where a unit falls back', function (Closure $read) {
+    it('keeps a warning a model\'s cached inspection or context raised where a unit falls back', function (Closure $read, string $model) {
         $result = SealLedger::publishing(fn () => sealUnit(function () use ($read): array {
             $read();
             registeredSeal();
@@ -605,10 +606,11 @@ describe('a cache outside the memo (G2)', function () {
         }));
 
         expect($result)->toBe('develop')
-            ->and(array_column(AnalysisWarnings::all(), 'subject'))->toBe([UnreadableRelationTrail::class]);
+            ->and(array_column(AnalysisWarnings::all(), 'subject'))->toBe([$model]);
     })->with([
-        'its inspection' => [static fn (): mixed => resolve(ModelAttributeResolver::class)->inspect(UnreadableRelationTrail::class)],
-        'its relations alone' => [static fn (): mixed => resolve(ModelAttributeResolver::class)->keyTsType(UnreadableRelationTrail::class)],
+        'its inspection' => [static fn (): mixed => resolve(ModelAttributeResolver::class)->inspect(UnreadableRelationTrail::class), UnreadableRelationTrail::class],
+        'its relations alone' => [static fn (): mixed => resolve(ModelAttributeResolver::class)->keyTsType(UnreadableRelationTrail::class), UnreadableRelationTrail::class],
+        'its missing table' => [static fn (): mixed => resolve(ModelAttributeResolver::class)->resolveAttribute(MissingTableModel::class, 'anything'), MissingTableModel::class],
     ]);
 
     it('marks a walk that reads a cached override alike on the miss and on the hit', function () {

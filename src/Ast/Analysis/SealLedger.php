@@ -22,7 +22,7 @@ use Throwable;
  *     orphans: int}
  * @phpstan-type UnitFrame = array{kind: string, registered: array<int, true>}
  * @phpstan-type RootState = array{frames: list<UnitFrame>, root: int, inRoot: array<int, true>,
- *     recomputes: array<string, int>}
+ *     recomputes: array<string, int>, memo: AnalysisMemo|null}
  *
  * @internal
  */
@@ -89,6 +89,9 @@ final class SealLedger
     /** @var SealStats */
     private static array $stats = self::NO_STATS;
 
+    /** The memo a failed unit of the root under way evicts from, taken once a root: a container lookup a unit costs. */
+    private static ?AnalysisMemo $memo = null;
+
     /**
      * Run one publish root's read: units inside it check their seals, and a memo entry it seals is its own.
      *
@@ -99,7 +102,14 @@ final class SealLedger
      */
     public static function publishing(Closure $publish): mixed
     {
-        $outer = ['frames' => self::$frames, 'root' => self::$root, 'inRoot' => self::$inRoot, 'recomputes' => self::$recomputes];
+        $outer = [
+            'frames' => self::$frames,
+            'root' => self::$root,
+            'inRoot' => self::$inRoot,
+            'recomputes' => self::$recomputes,
+            'memo' => self::$memo,
+        ];
+        self::$memo = resolve(AnalysisMemo::class);
         self::$frames = [];
         self::$root = ++self::$roots;
         self::$inRoot = [];
@@ -334,7 +344,7 @@ final class SealLedger
         $depth = count(self::$frames);
         self::$frames[] = ['kind' => $kind, 'registered' => []];
         $warnings = AnalysisWarnings::mark();
-        $memo = resolve(AnalysisMemo::class);
+        $memo = self::$memo ?? resolve(AnalysisMemo::class);
         $generation = $memo->generation();
         $mark = self::mark();
         /** @var Throwable|null $thrown */
@@ -353,10 +363,14 @@ final class SealLedger
                         return null;
                     }
                 },
-                // A read that throws keeps its warnings, as it would outside a unit.
+                // A read that throws keeps its warnings, as it would outside a unit; with no id to find, the result is
+                // never read, as reading an analysis's seals hashes its rows.
                 static function (mixed $result) use ($sealsOf, $depth, &$thrown, &$delivers): bool {
+                    $registered = self::$frames[$depth]['registered'];
+
                     /** @var T $result */
-                    return $thrown !== null || ($delivers ??= self::delivers(self::$frames[$depth]['registered'], $sealsOf($result)));
+                    return $thrown !== null || ($delivers ??= ($registered === [] && self::$bound === [])
+                        || self::delivers($registered, $sealsOf($result)));
                 },
             );
         } finally {
@@ -461,6 +475,7 @@ final class SealLedger
         self::$recomputes = [];
         self::$sealables = 0;
         self::$stats = self::NO_STATS;
+        self::$memo = null;
     }
 
     /**
@@ -509,6 +524,7 @@ final class SealLedger
         self::$root = $state['root'];
         self::$inRoot = $state['inRoot'];
         self::$recomputes = $state['recomputes'];
+        self::$memo = $state['memo'];
     }
 
     /**

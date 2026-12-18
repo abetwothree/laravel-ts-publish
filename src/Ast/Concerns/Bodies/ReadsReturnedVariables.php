@@ -868,9 +868,8 @@ trait ReadsReturnedVariables
             return null;
         }
 
-        // Read before the rows below change, which voids the walk's mark.
-        $complete = KeyMarks::complete($branch);
-        $seals = KeyMarks::seals($branch);
+        // Read before the rows below change, which voids the walk's mark; once, as each read hashes the rows.
+        $mark = KeyMarks::ofAnalysis($branch);
         $walked = $this->walkedShapes[$branch] ?? null;
         $empty = $mayBeEmpty && ! ($walked?->nonEmpty()->yes() ?? false)
             && ArrayShapes::ofAnalysis($branch)->nonEmpty() !== Certainty::Yes;
@@ -883,7 +882,7 @@ trait ReadsReturnedVariables
         $value = new InlineObjectResult()->of($branch);
         $value = $empty ? ValueResult::unionResults([$value, ['type' => 'never[]', 'optional' => false]]) : $value;
 
-        return KeyMarks::onValue($value, $complete, $seals);
+        return KeyMarks::onValue($value, $mark->complete ?? false, $mark->seals ?? []);
     }
 
     /**
@@ -1228,12 +1227,14 @@ trait ReadsReturnedVariables
     private function startingRecord(array $stmts, string $varName, array $unread, ?MethodAnalysis $seed = null): WalkProvenance
     {
         $start = new Variable($varName);
-        $record = $seed !== null && KeyMarks::complete($seed) ? new WalkProvenance : WalkProvenance::unknownStart($start);
-        $reminted = $seed === null || KeyMarks::seals($seed) === [] ? null : SealLedger::remint();
+        $mark = $seed === null ? null : KeyMarks::ofAnalysis($seed);
+        $record = ($mark->complete ?? false) ? new WalkProvenance : WalkProvenance::unknownStart($start);
+        $reminted = ($mark->seals ?? []) === [] ? null : SealLedger::remint();
 
         if ($reminted !== null) {
             $record = $record->sealed($reminted, '*', true);
         }
+
         $writes = [
             ...$unread['references'],
             ...$unread['unseen'],

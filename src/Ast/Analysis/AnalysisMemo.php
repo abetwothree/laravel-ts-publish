@@ -545,7 +545,9 @@ final class AnalysisMemo
      */
     private function rememberSealing(string $key, Closure $compute, int $enums): mixed
     {
-        $sealing = $this->reproducibleIn($this->stored($this->sealingEntries, [], $key), $enums);
+        $sealing = isset($this->sealingEntries[$key])
+            ? $this->reproducibleIn($this->stored($this->sealingEntries, [], $key), $enums)
+            : null;
 
         if ($sealing !== null && ($sealing['seals'] === []
             || ($sealing['root'] !== SealLedger::root() && ! SealLedger::inRoot($sealing['seals'])))) {
@@ -556,10 +558,12 @@ final class AnalysisMemo
         }
 
         if ($sealing === null) {
-            $develop = $this->reproducibleIn($this->stored($this->entries, $this->seededEntries, $key), $enums);
+            $develop = $this->reproducibleIn($this->developStored($key), $enums);
 
             if ($develop !== null && $develop['seals'] === [] && ! $develop['sealable']) {
-                return $this->replayed($develop);
+                $this->replay($develop);
+
+                return $develop['value'];
             }
         }
 
@@ -581,12 +585,26 @@ final class AnalysisMemo
      */
     private function rememberDeveloping(string $key, Closure $compute, int $enums): mixed
     {
-        $develop = $this->reproducibleIn($this->stored($this->entries, $this->seededEntries, $key), $enums);
+        $develop = $this->reproducibleIn($this->developStored($key), $enums);
 
         // A seal a re-mint gave an answer is a carrier of its own read, so each read outside sealing makes its own.
-        return $develop !== null && $develop['seals'] === []
-            ? $this->replayed($develop)
-            : $this->computed($key, $compute, $enums, false);
+        if ($develop !== null && $develop['seals'] === []) {
+            $this->replay($develop);
+
+            return $develop['value'];
+        }
+
+        return $this->computed($key, $compute, $enums, false);
+    }
+
+    /**
+     * The develop slot's answers of a key a lookup may replay, read in place outside a seeded check, as most are.
+     *
+     * @return list<MemoEntry>
+     */
+    private function developStored(string $key): array
+    {
+        return $this->seeded === [] ? $this->entries[$key] ?? [] : $this->stored($this->entries, $this->seededEntries, $key);
     }
 
     /**
@@ -613,7 +631,13 @@ final class AnalysisMemo
      */
     private function reproducibleIn(array $entries, int $enums): ?array
     {
-        return array_find($entries, fn (array $entry): bool => $this->reproducible($entry, $enums));
+        foreach ($entries as $entry) {
+            if ($this->reproducible($entry, $enums)) {
+                return $entry;
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -860,8 +884,14 @@ final class AnalysisMemo
             return;
         }
 
-        if ($sealing) {
-            $this->sealingEntries[$key] = $this->without($this->sealingEntries[$key] ?? [], $entry);
+        if ($sealing && isset($this->sealingEntries[$key])) {
+            $left = $this->without($this->sealingEntries[$key], $entry);
+
+            if ($left === []) {
+                unset($this->sealingEntries[$key]);
+            } else {
+                $this->sealingEntries[$key] = $left;
+            }
         }
 
         if ($seeds) {
