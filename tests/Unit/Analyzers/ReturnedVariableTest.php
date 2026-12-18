@@ -14,13 +14,19 @@ use AbeTwoThree\LaravelTsPublish\Ast\Parsing\AstParser;
 use AbeTwoThree\LaravelTsPublish\Support\AnalysisWarnings;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CoalesceJoins\CoalesceBoundArgumentResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CoalesceJoins\CoalesceDeclareGuardResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CoalesceJoins\CoalesceGuardedClosureResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CoalesceJoins\CoalesceGuardHelperRoadResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CoalesceJoins\CoalesceGuardLiteralResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CoalesceJoins\CoalesceGuardParentResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CoalesceJoins\CoalesceGuardPropertyResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CoalesceJoins\CoalesceGuardSpreadRoadResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CoalesceJoins\CoalesceJoinsHelpersResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CoalesceJoins\CoalesceLocalSpreadResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CoalesceJoins\CoalesceLoopClosureResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CoalesceJoins\CoalesceMarkCarryResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CoalesceJoins\CoalesceNestedSpreadResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CoalesceJoins\CoalesceNullClosureResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CoalesceJoins\CoalesceSpreadRequestResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\EmptyBranchBlockReadResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ExitingBlockReadResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\KeyBuiltLocalBlockPathResource;
@@ -1160,6 +1166,50 @@ test('a sealed ??= reads as before beside a toArray() return its join does not r
         CoalesceGuardLiteralResource::class,
         'id: number; href: number | string',
         [['id' => 9, 'href' => '/'], ['id' => 1, 'href' => 5]],
+    ],
+]);
+
+// A filled key keeps its default only where no later item may set the key again, as a spread no read reaches may, and
+// a closure's only where it returns on every path, as one that runs past its last return sends null.
+test('a ??= default stands past no unread spread and no closure that may end without a return', function (string $class, string $members, array $sent) {
+    $payloads = array_map(function (array $visit) use ($class): array {
+        $tag = new Tag;
+        $tag->forceFill(['id' => $visit[0], 'name' => 'php']);
+
+        return new $class($tag)->resolve(Request::create('/', 'GET', $visit[1]));
+    }, [[1, []], [9, ['x' => ['a' => 1, 'k' => 5]]]]);
+
+    expect(returnedVariableMembers($class))->toBe($members)->and($payloads)->toBe($sent);
+})->with([
+    'a spread of the request after the key' => [
+        CoalesceSpreadRequestResource::class,
+        'x: { a: number; [key: string]: unknown }',
+        [['x' => ['a' => 1, 'k' => 'z']], ['x' => ['a' => 1, 'k' => 5]]],
+    ],
+    'a spread of stored overrides after the key, in a nested value' => [
+        CoalesceNestedSpreadResource::class,
+        'row: { x: { a: number; [key: string]: unknown } }',
+        [['row' => ['x' => ['a' => 1, 'k' => 5]]], ['row' => ['x' => ['a' => 1, 'k' => 5]]]],
+    ],
+    'a spread of stored overrides after a filled local' => [
+        CoalesceLocalSpreadResource::class,
+        'x: unknown',
+        [['x' => ['a' => 1, 'k' => 5]], ['x' => ['a' => 1, 'k' => 5]]],
+    ],
+    'a when() closure whose only return is guarded' => [
+        CoalesceGuardedClosureResource::class,
+        'f?: unknown',
+        [['f' => null], ['f' => ['a' => 1, 'k' => 'z']]],
+    ],
+    'a when() closure whose only return is in a loop' => [
+        CoalesceLoopClosureResource::class,
+        'f?: unknown',
+        [['f' => null], ['f' => ['a' => 1, 'k' => 'z']]],
+    ],
+    'a when() closure that returns null past its guarded return' => [
+        CoalesceNullClosureResource::class,
+        'f?: { a: number; k: string } | null',
+        [['f' => null], ['f' => ['a' => 1, 'k' => 'z']]],
     ],
 ]);
 

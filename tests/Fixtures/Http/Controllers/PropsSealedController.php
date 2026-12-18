@@ -4,11 +4,15 @@ declare(strict_types=1);
 
 namespace AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Controllers;
 
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Services\StoredOverrides;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
 
-/** Inertia actions whose props local fills with `??=` a key it lacks, then renders it, returned or not. */
+/**
+ * Inertia actions whose props fill with `??=` a key their local lacks, then render it, returned or not, or with a later
+ * spread or a closure prop that may end with null.
+ */
 class PropsSealedController
 {
     /** @var array{a: int} */
@@ -80,5 +84,39 @@ class PropsSealedController
         $props['k'] ??= 'z';
 
         return Inertia::render('PropsSealed/WithOtherKey', $props)->with('extra', 1);
+    }
+
+    /** Renders a filled prop, then spreads stored overrides that may set its key again. */
+    public function spreadStored(): Response
+    {
+        return Inertia::render('PropsSealed/SpreadStored', ['x' => $this->filledRow(), ...new StoredOverrides()->all()]);
+    }
+
+    /** Renders a closure prop that returns a filled local only under a guard, so it may end with null. */
+    public function guardedClosure(Request $request): Response
+    {
+        return Inertia::render('PropsSealed/GuardedClosure', [
+            'f' => function () use ($request) {
+                if ($request->boolean('x')) {
+                    $m = ['a' => 1];
+                    $m['k'] ??= 'z';
+
+                    return $m;
+                }
+            },
+        ]);
+    }
+
+    /**
+     * A local filled with `??=`.
+     *
+     * @return array<string, mixed>
+     */
+    private function filledRow(): array
+    {
+        $m = ['a' => 1];
+        $m['k'] ??= 'z';
+
+        return $m;
     }
 }

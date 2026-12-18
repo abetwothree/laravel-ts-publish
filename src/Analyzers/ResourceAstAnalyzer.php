@@ -1815,7 +1815,8 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
                 $merge = fn (): ResourceAnalysis => $this->analyzeMergeExpression($merged);
                 $mergeResult = $this->scope->readingLevel(static fn (): ResourceAnalysis => SealLedger::unit('merge', $merge, KeyMarks::sealsIn(...), $merge));
                 $writes->record($mergeResult, $index, fromMerge: true, site: $item->value);
-                $mark->merged($spread === null ? $mergeResult : null);
+                // A spread is PHP's unpacking, where a later key wins, so one read here may write any key before it.
+                $item->unpack ? $mark->writesAnyKey() : $mark->merged($mergeResult);
 
                 // A spread's keys stand where it does; only a merge call's are lifted over the keys after it.
                 if ($spread !== null && ! ObjectMembers::isClosed($spread)->yes()) {

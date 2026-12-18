@@ -108,7 +108,9 @@ final class ClosureHandler implements ExpressionHandler, KeepsHeldObjects
     private function resolveBody(ArrowFunction|ClosureExpr $closure, array $closureReturns, AnalysisScope $scope, ExpressionEngine $engine): array
     {
         $resolve = $this->returnResolver($closure, $engine);
-        $readsEveryReturn = $closure instanceof ArrowFunction || OwnReturns::readEvery($closure->stmts, count($closureReturns));
+        // A closure that may run past its last return sends null, which no return it reads holds.
+        $readsEveryReturn = $closure instanceof ArrowFunction
+            || (! $this->canEndWithoutValue($closure) && OwnReturns::readEvery($closure->stmts, count($closureReturns)));
         // An outer declaration fills a covered arm's `unknown` leaf, so under one the union keeps the arm.
         $read = static function () use ($closureReturns, $resolve, $readsEveryReturn, $engine, $scope): array {
             if (count($closureReturns) === 1) {

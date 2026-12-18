@@ -757,6 +757,16 @@ it('reads a filled render prop only where the render is returned as it is built'
         'Inertia.SharedData',
         [['a' => 1, 'k' => 'z', 'extra' => 1], ['a' => 1, 'k' => 'z', 'extra' => 1]],
     ],
+    'a later spread of stored overrides' => [
+        'spreadStored',
+        'Inertia.SharedData & { x: { a: number; [key: string]: unknown } }',
+        [['x' => (object) ['a' => 1, 'k' => 5]], ['x' => (object) ['a' => 1, 'k' => 5]]],
+    ],
+    'a closure prop whose only return is guarded' => [
+        'guardedClosure',
+        'Inertia.SharedData & { f: unknown }',
+        [['f' => null], ['f' => (object) ['a' => 1, 'k' => 'z']]],
+    ],
 ]);
 
 it('reads a props local\'s values as Inertia sends them, as the same literal reads', function () {
