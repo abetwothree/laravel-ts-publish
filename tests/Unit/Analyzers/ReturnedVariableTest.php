@@ -6,10 +6,21 @@ use AbeTwoThree\LaravelTsPublish\Analyzers\Inertia\InertiaSharedDataAnalyzer;
 use AbeTwoThree\LaravelTsPublish\Analyzers\ResourceAnalysis;
 use AbeTwoThree\LaravelTsPublish\Analyzers\ResourceAstAnalyzer;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\DroppedUnionArms;
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
 use AbeTwoThree\LaravelTsPublish\Ast\AstEngine;
 use AbeTwoThree\LaravelTsPublish\Ast\Members\MethodReturnTypeResolver;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\AstParser;
 use AbeTwoThree\LaravelTsPublish\Support\AnalysisWarnings;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CoalesceJoins\CoalesceBoundArgumentResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CoalesceJoins\CoalesceDeclareGuardResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CoalesceJoins\CoalesceGuardHelperRoadResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CoalesceJoins\CoalesceGuardLiteralResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CoalesceJoins\CoalesceGuardParentResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CoalesceJoins\CoalesceGuardPropertyResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CoalesceJoins\CoalesceGuardSpreadRoadResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CoalesceJoins\CoalesceJoinsHelpersResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CoalesceJoins\CoalesceMarkCarryResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\EmptyBranchBlockReadResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ExitingBlockReadResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\KeyBuiltLocalBlockPathResource;
@@ -41,6 +52,7 @@ use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ReturnedCoalesceR
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ReturnedCoalesceSeedWhenResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ReturnedCoalesceSpreadWhenResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ReturnedCoalesceSwitchWhenResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ReturnedCoalesceUnheldSeedResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ReturnedCoalesceUnsetWhenResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ReturnedCoalesceWhenBranchSetResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ReturnedCoalesceWhenClosureResource;
@@ -138,6 +150,7 @@ use Workbench\App\Http\Resources\PostBuiltValuesResource;
 use Workbench\App\Http\Resources\ReturnedParentVariableResource;
 use Workbench\App\Http\Resources\ReturnedVariableBranchesResource;
 use Workbench\App\Http\Resources\ReturnedVariableResource;
+use Workbench\App\Http\Resources\Spreads\BaseFormsSpreadResource;
 use Workbench\App\Http\Resources\TagDefaultsResource;
 use Workbench\App\Http\Resources\TagParentDefaultsResource;
 use Workbench\App\Models\Category;
@@ -223,6 +236,23 @@ function walkedMembers(string $body, string $subject = ReturnedHelperVariableRes
     return implode('; ', array_map(
         fn (array $p): string => $p['name'].($p['optional'] ? '?' : '').': '.$p['type'],
         walkedVariable($body, $subject)->properties,
+    ));
+}
+
+/**
+ * The members the walk of `$d` publishes over a method body given as source, read as a sealed subject unit reads it,
+ * so a `??=` of a key the walk proves the variable lacks writes its default.
+ *
+ * @param  class-string  $subject  the resource whose methods the body calls
+ */
+function sealedWalkedMembers(string $body, string $subject = ReturnedHelperVariableResource::class): string
+{
+    $walk = fn (): ResourceAnalysis => walkedVariable($body, $subject);
+    $analysis = SealLedger::publishing(fn (): ResourceAnalysis => SealLedger::unit('subject', $walk, KeyMarks::sealsIn(...), $walk));
+
+    return implode('; ', array_map(
+        fn (array $p): string => $p['name'].($p['optional'] ? '?' : '').': '.$p['type'],
+        $analysis->properties,
     ));
 }
 
@@ -322,7 +352,7 @@ test('a variable with a write the walk does not read never turns a literal\'s ke
     'a dynamic key' => [ReturnedDynamicKeyResource::class],
     'an appended key' => [ReturnedPushedKeyResource::class],
     'a nested key' => [ReturnedNestedKeyResource::class],
-    'a ??= of a key it does not hold' => [ReturnedCoalesceKeyResource::class],
+    'a ??= of a key it lacks, which the walk now writes as the default, beside a literal holding that key' => [ReturnedCoalesceKeyResource::class],
 ]);
 
 // A written int key is read as resolveKeyName() reads a literal's; beside a named key, a resource keeps it.
@@ -742,6 +772,534 @@ test('a ?? self-read whose default no rule types publishes unknown and warns of 
     ],
     'over a typed key' => ['$d = ["k" => $this->resource->title]; $d["k"] = $d["k"] ?? cache("k");', 'k: unknown'],
 ]);
+
+test('a ??= of a key a sealed walk lacks writes its default, and one it cannot rule out stays unread', function (string $body, string $members) {
+    expect(sealedWalkedMembers($body))->toBe($members);
+})->with([
+    'a literal base' => ['$d = ["a" => 1]; $d["b"] ??= "z";', 'a: number; b: string'],
+    'a literal base holding null' => ['$d = ["a" => null]; $d["b"] ??= "z"; $d["a"] ??= "y";', 'a: string; b: string'],
+    'inside an if' => ['$d = ["a" => 1]; if ($x) { $d["b"] ??= "z"; }', 'a: number; b?: string'],
+    'inside a loop' => ['$d = ["a" => 1]; foreach ($rows as $row) { $d["b"] ??= "z"; }', 'a: number; b?: string'],
+    'inside a try' => ['$d = ["a" => 1]; try { $d["b"] ??= "z"; } catch (Exception $e) {}', 'a: number; b?: string'],
+    'inside a switch case' => ['$d = ["a" => 1]; switch ($x) { case 1: $d["b"] ??= "z"; }', 'a: number; b?: string'],
+    'past a named unset()' => ['$d = ["a" => 1, "b" => 2]; unset($d["b"]); $d["b"] ??= "z";', 'a: number; b: string'],
+    'past an unset() naming no key, which brings none' => [
+        '$d = ["id" => 0, "x" => 1]; unset($d[$k]); $d["by"] ??= "z";',
+        'id: number; x: number',
+    ],
+    'past a += it reads' => ['$d = ["a" => 1]; $d += ["c" => 2]; $d["b"] ??= "z";', 'a: number; c: number; b: string'],
+    'past a whole write in every branch' => [
+        'if ($x) { $d = ["a" => 1]; } else { $d = ["a" => "y"]; } $d["b"] ??= "z";',
+        'a: number | string; b: string',
+    ],
+    'a when() default' => ['$d = ["a" => 1]; $d["b"] ??= $this->when($x, "z");', 'a: number; b?: string'],
+    'a null default' => ['$d = ["a" => 1]; $d["b"] ??= null;', 'a: number; b: null'],
+    'a default the engine cannot type, which could stand over a typed key' => [
+        '$d = ["a" => 1]; $d["b"] ??= $this->resource->nowhere;',
+        'a: number',
+    ],
+    'a default holding a value the engine cannot type' => [
+        '$d = ["a" => 1]; $d["b"] ??= ["x" => $this->resource->nowhere, "y" => 1];',
+        'a: number',
+    ],
+    'a default reading the variable' => ['$d = ["a" => 1]; $d["b"] ??= $d["a"];', 'a: number; b: number'],
+    'a literal default the body spells whole' => [
+        '$d = ["a" => 1]; $d["b"] ??= ["c" => 1, "e" => ["f" => "x"]];',
+        'a: number; b: { c: number; e: { f: string } }',
+    ],
+    'an object default a declaration types, which may hold more keys' => [
+        '/** @var array{c: int} $c */ $c = $this->resource->meta; $d = ["a" => 1]; $d["b"] ??= $c;',
+        'a: number',
+    ],
+    'a literal default holding a value a declaration types' => [
+        '/** @var array{c: int} $c */ $c = $this->resource->meta; $d = ["a" => 1]; $d["b"] ??= ["c" => $c];',
+        'a: number',
+    ],
+    'with no whole write, where a caller may have set it' => ['$d["a"] = 1; $d["b"] ??= "z";', 'a: number'],
+    'past a whole write only a branch makes' => ['if ($x) { $d = ["a" => 1]; } $d["b"] ??= "z";', 'a?: number'],
+    'past Arr::set(), which may set it' => ['$d = ["id" => 0]; \Illuminate\Support\Arr::set($d, "by", 1); $d["by"] ??= "z";', 'id: number'],
+    'past a key write the walk cannot name' => ['$d = ["a" => 1]; $d[$k] = 2; $d["b"] ??= "z";', 'a: number'],
+    'past a whole write the walk cannot read' => ['$d = ["a" => 1]; parse_str($q, $d); $d["b"] ??= "z";', 'a: number'],
+    'past a reference to it' => ['$d = ["a" => 1]; $e = &$d; $d["b"] ??= "z";', 'a: number'],
+    'past a whole write read only partly' => ['$d = $this->resource->toArray(); $d["b"] ??= "z";', ''],
+    'a nested key' => ['$d = ["a" => ["c" => 1]]; $d["a"]["b"] ??= "z";', 'a: { c: number }'],
+    'a key built around a variable' => ['$d = ["a" => 1]; $d["k_{$x}"] ??= "z";', 'a: number'],
+    'an int key, which a keyless item may number' => ['$d = ["a" => 1]; $d[0] ??= "z";', 'a: number'],
+    'an int key a merge() item numbers' => ['$d = ["a" => 1, $this->merge(["b" => 2])]; $d[0] ??= "z";', 'a: number; b: number'],
+    'a literal base spreading a literal' => ['$d = ["b" => 1, ...["c" => 2]]; $d["k"] ??= "z";', 'b: number; c: number; k: string'],
+    'a + base of literals' => ['$d = ["b" => 1] + ["c" => 2]; $d["k"] ??= "z";', 'b: number; c: number'],
+    'a key a later write goes under' => ['$d = ["a" => 1]; $d["k"] ??= []; $d["k"]["x"] = 1;', 'a: number'],
+    'a key a later ??= goes under' => ['$d = ["a" => 1]; $d["k"] ??= ["c" => 1]; $d["k"]["d"] ??= 2;', 'a: number'],
+    'a key a later by-reference call takes' => ['$d = ["a" => 1]; $d["k"] ??= []; array_push($d["k"], 5);', 'a: number'],
+    'a key a later += adds to' => ['$d = ["a" => 1]; $d["k"] ??= []; $d["k"] += ["x" => 1];', 'a: number'],
+    'a key a later write it cannot name may go under' => ['$d = ["a" => 1]; $d["k"] ??= []; $d[$j]["x"] = 1;', 'a: number'],
+    'a key past an earlier return of the variable' => ['$d = ["a" => 1]; if ($x) { return $d; } $d["k"] ??= "z";', 'a: number'],
+    'a key before a later return of the variable' => [
+        '$d = ["a" => 1]; $d["k"] ??= "z"; if ($x) { return $d; }',
+        'a: number; k: string',
+    ],
+    'a key beside a later write under another key, which the read does not allow' => [
+        '$d = ["a" => 1]; $d["k"] ??= "z"; $d["m"]["x"] = 1;',
+        'a: number',
+    ],
+    'a number default a later .= rewrites' => ['$d = ["a" => 1]; $d["k"] ??= 0; $d["k"] .= "x";', 'a: number; k: string'],
+    'a null default a later .= rewrites' => ['$d = ["a" => 1]; $d["k"] ??= null; $d["k"] .= "x";', 'a: number; k: string'],
+    'a null default a later ++ rewrites' => ['$d = ["a" => 1]; $d["k"] ??= null; $d["k"]++;', 'a: number; k: number'],
+    'a number default a later ++ rewrites' => ['$d = ["a" => 1]; $d["k"] ??= 0; $d["k"]++;', 'a: number; k: number'],
+    'a string default a later .= rewrites' => ['$d = ["a" => 1]; $d["k"] ??= ""; $d["k"] .= "x";', 'a: number; k: string'],
+]);
+
+// The walk reads a `??=` only where every other write to the variable is one it reads beside it; any other leaves the
+// default unread, as develop reads it.
+test('a ??= of a key a sealed walk lacks writes its default only beside the writes the read allows', function (string $body, string $members) {
+    expect(sealedWalkedMembers($body))->toBe($members);
+})->with([
+    'a plain = of another key' => ['$d = ["a" => 1]; $d["k"] ??= "z"; $d["m"] = 2;', 'a: number; k: string; m: number'],
+    'a plain = of the key itself' => ['$d = ["a" => 1]; $d["k"] ??= 0; $d["k"] = "x";', 'a: number; k: string'],
+    'a plain = of the variable' => [
+        '$d = ["a" => 1]; $d["k"] ??= "z"; if ($x) { $d = ["a" => 2]; }',
+        'a: number; k?: string',
+    ],
+    'a += of the variable before' => ['$d = ["a" => 1]; $d += ["c" => 2]; $d["k"] ??= "z";', 'a: number; c: number; k: string'],
+    'a += of the variable after' => ['$d = ["a" => 1]; $d["k"] ??= "z"; $d += ["k" => 5];', 'a: number; k: string'],
+    'another ??=' => ['$d = ["a" => 1]; $d["k"] ??= "z"; $d["j"] ??= 1;', 'a: number; k: string; j: number'],
+    'an unset() of a key it names' => ['$d = ["a" => 1]; $d["k"] ??= "z"; unset($d["a"]);', 'k: string'],
+    'a pure read' => ['$d = ["a" => 1]; $d["k"] ??= "z"; $n = count($d); $d["m"] = $d["a"];', 'a: number; k: string; m: number'],
+    'a call that takes it by value' => ['$d = ["a" => 1]; $d["k"] ??= "z"; $s = json_encode($d);', 'a: number; k: string'],
+    'a facade call, which __callStatic() takes by value' => [
+        '$d = ["a" => 1]; $d["k"] ??= "z"; \\Illuminate\\Support\\Facades\\Log::debug("x", $d);',
+        'a: number; k: string',
+    ],
+    'a write the read does not allow, before the last whole write' => [
+        '$d = ["m" => 1]; $d["m"] .= "x"; $d = ["a" => 1]; $d["k"] ??= "z";',
+        'a: number; k: string',
+    ],
+    'a ++ of the key after a null default' => ['$d = ["a" => 1]; $d["k"] ??= null; ++$d["k"];', 'a: number; k: number'],
+    'a -- of the key after a number default' => ['$d = ["a" => 1]; $d["k"] ??= 0; $d["k"]--;', 'a: number; k: number'],
+    'a compound write to another key' => ['$d = ["a" => 1, "m" => 1]; $d["k"] ??= 0; $d["m"] .= "x";', 'a: number; m: string; k: number'],
+    'an unset() naming no key after it' => ['$d = ["a" => 1]; $d["k"] ??= "z"; unset($d[$j]);', 'a: number'],
+    'a nested unset()' => ['$d = ["a" => ["c" => 1]]; $d["k"] ??= "z"; unset($d["a"]["c"]);', 'a: { c: number }'],
+    'an append' => ['$d = ["a" => 1]; $d["k"] ??= "z"; $d[] = 1;', 'a: number'],
+    'a by-reference foreach' => ['$d = ["a" => 1]; $d["k"] ??= "z"; foreach ($d as &$v) { $v = 2; } unset($v);', 'a: number'],
+    'a destructuring write' => ['$d = ["a" => 1]; $d["k"] ??= "z"; [$d["m"]] = [2];', 'a: number'],
+    'a data_set() of another key' => ['$d = ["a" => 1]; $d["k"] ??= "z"; data_set($d, "m", 2);', 'a: number'],
+    'an array_push()' => ['$d = ["a" => 1]; $d["k"] ??= "z"; array_push($d, 2);', 'a: number'],
+    'a call this cannot name' => ['$d = ["a" => 1]; $d["k"] ??= "z"; $other->fill($d);', 'a: number'],
+    'a closure writing it by reference' => ['$d = ["a" => 1]; $d["k"] ??= "z"; $f = function () use (&$d) { $d["m"] = 2; };', 'a: number'],
+]);
+
+// The walk reads a write only as its own statement, never through a reference an array item holds, and a whole write
+// as the keys it may bring only where the body spells them, so a `??=` beside any other stays unread.
+test('a ??= of a key a sealed walk lacks stays unread beside a write the walk may not read as it runs', function (string $body, string $members) {
+    expect(sealedWalkedMembers($body))->toBe($members);
+})->with([
+    'an & item of a literal after it' => [
+        '$d = ["a" => 1]; $d["k"] ??= "z"; $refs = [&$d]; $refs[0]["k"] = 5;',
+        'a: number',
+    ],
+    'an & item of a literal before the last whole write' => [
+        '$refs = [&$d]; $d = ["a" => 1]; $d["k"] ??= "z"; $refs[0]["k"] = 5;',
+        'a: number',
+    ],
+    'an & item of a call_user_func_array() argument' => [
+        '$d = ["a" => 1]; $d["k"] ??= "z"; call_user_func_array([$this, "fill"], [&$d]);',
+        'a: number',
+    ],
+    'an unpacked & item' => ['$d = ["a" => 1]; $d["k"] ??= "z"; $this->fill(...[&$d]);', 'a: number'],
+    'a by-reference destructuring of it' => [
+        '$d = ["a" => 1]; $d["k"] ??= "z"; ["k" => &$r] = $d; $r = 5;',
+        'a: number',
+    ],
+    'a chained key write' => ['$d = ["a" => 1]; $d["k"] ??= "z"; $d["m"] = $d["k"] = 5;', 'a: number; m: unknown'],
+    'a key write inside a condition' => ['$d = ["a" => 1]; $d["k"] ??= "z"; $x && ($d["k"] = 5);', 'a: number'],
+    'a key write as an if condition' => [
+        '$d = ["a" => 1]; $d["k"] ??= "z"; if ($d["k"] = 5) { $d["m"] = 1; }',
+        'a: number; m?: number',
+    ],
+    'a key write inside a call argument' => ['$d = ["a" => 1]; $d["k"] ??= "z"; count([$d["k"] = 5]);', 'a: number'],
+    'a whole = spreading a value the body does not spell' => [
+        '$d = ["a" => 1]; $d["k"] ??= "z"; $d = [...$d, ...$more];',
+        'a: number',
+    ],
+    'a whole = in a branch of a value the body does not spell' => [
+        '$d = ["a" => 1]; $d["k"] ??= "z"; if ($x) { $d = $this->only(["id"]); }',
+        'a?: number; id?: number',
+    ],
+    'a += of a value the body does not spell after a default in a branch' => [
+        '$d = ["a" => 1]; if ($x) { $d["k"] ??= "z"; } $d += $this->only(["id"]);',
+        'a: number; id: number',
+    ],
+    'an extract()' => ['$d = ["a" => 1]; $d["k"] ??= "z"; extract(["d" => ["k" => 5]]);', 'a: number'],
+    'a call this cannot name before the last whole write, which may keep a reference' => [
+        '$o->bind($d); $d = ["a" => 1]; $d["k"] ??= "z"; $o->poke();',
+        'a: number',
+    ],
+    'a reference taken before the last whole write' => [
+        '$e = &$d; $d = ["a" => 1]; $d["k"] ??= "z"; $e["k"] = 5;',
+        'a: number',
+    ],
+    'a closure importing it by reference before the last whole write' => [
+        '$f = function () use (&$d) { $d["k"] = 5; }; $d = ["a" => 1]; $d["k"] ??= "z"; $f();',
+        'a: number',
+    ],
+    'a key a template names, written after it' => [
+        '$d = ["a" => 1]; $d["k_a"] ??= "z"; $d["k_{$x}"] = 5;',
+        'a: number; [key: `k_${string}`]: number | undefined',
+    ],
+    'an unset() of a key a template names, after it' => [
+        '$d = ["a" => 1]; $d["k_a"] ??= "z"; unset($d["k_{$x}"]);',
+        'a: number',
+    ],
+    'a return of it before the last whole write' => [
+        '$d = ["a" => 1]; if ($x) { return $d; } $d = ["a" => 2]; $d["k"] ??= "z";',
+        'a: number',
+    ],
+    'a variable variable' => ['$d = ["a" => 1]; $d["k"] ??= "z"; $n = "d"; $$n["k"] = 5;', 'a: number'],
+    'an eval' => ['$d = ["a" => 1]; $d["k"] ??= "z"; eval("\$d[\"k\"] = 5;");', 'a: number'],
+    'an include' => ['$d = ["a" => 1]; $d["k"] ??= "z"; include "fill.php";', 'a: number'],
+]);
+
+// A whole write reads the variable again, so the default is the walk's to keep only where no later write re-reads it;
+// a `+=` of a literal lays its keys under the default.
+test('a ??= of a key a sealed walk lacks reads as before past a whole write, and stands under a += of a literal', function (string $body, string $members) {
+    expect(sealedWalkedMembers($body))->toBe($members);
+})->with([
+    'a whole = spreading itself and a literal' => [
+        '$d = ["a" => 1]; $d["k"] ??= "z"; $d = [...$d, "m" => 2];',
+        'a: number; m: number',
+    ],
+    'a whole = of a helper returning a literal' => [
+        '$d = ["a" => 1]; $d["k"] ??= "z"; if ($x) { $d = $this->basics(); }',
+        'a?: number; id?: number; name?: unknown',
+    ],
+    'a += of a literal after a default in a branch' => [
+        '$d = ["a" => 1]; if ($x) { $d["k"] ??= "z"; } $d += ["k" => 5];',
+        'a: number; k: string | number',
+    ],
+    'an & item in a closure that imports nothing, whose locals are its own' => [
+        '$d = ["a" => 1]; $d["k"] ??= "z"; $f = function () { $r = [&$d]; $r[0]["k"] = 5; };',
+        'a: number',
+    ],
+]);
+
+// PHP sends a method a class lacks to __call() or __callStatic(), which take their arguments by value; a class that
+// does not load, or a parent:: in a class with none, names no callee.
+test('a ??= of a key a sealed walk lacks reads past a call only where the engine names its callee', function (string $body, string $class, string $members) {
+    expect(sealedWalkedMembers($body, $class))->toBe($members);
+})->with([
+    'a $this-> method the class lacks' => [
+        '$d = ["a" => 1]; $d["k"] ??= "z"; $this->undeclared($d);',
+        ReturnedHelperVariableResource::class,
+        'a: number; k: string',
+    ],
+    'a nullsafe $this?-> method the class lacks' => [
+        '$d = ["a" => 1]; $d["k"] ??= "z"; $this?->undeclared($d);',
+        ReturnedHelperVariableResource::class,
+        'a: number; k: string',
+    ],
+    'a static:: method the class lacks' => [
+        '$d = ["a" => 1]; $d["k"] ??= "z"; static::undeclared($d);',
+        ReturnedHelperVariableResource::class,
+        'a: number; k: string',
+    ],
+    'a parent:: method the parent lacks' => [
+        '$d = ["a" => 1]; $d["k"] ??= "z"; parent::undeclared($d);',
+        ReturnedHelperVariableResource::class,
+        'a: number; k: string',
+    ],
+    'a parent:: call in a class with no parent' => [
+        '$d = ["a" => 1]; $d["k"] ??= "z"; parent::undeclared($d);',
+        stdClass::class,
+        'a: number',
+    ],
+    'a static call on a class that does not load' => [
+        '$d = ["a" => 1]; $d["k"] ??= "z"; \\Missing\\Nowhere::fill($d);',
+        ReturnedHelperVariableResource::class,
+        'a: number',
+    ],
+]);
+
+// §5.7: a default with an arm the engine cannot type is not written, so the key and the warnings read as before.
+test('a ??= default with a value it cannot type reads as before and warns of nothing', function () {
+    AnalysisWarnings::reset();
+
+    expect(sealedWalkedMembers('$d = ["a" => 1]; $d["k"] ??= $x ? "z" : $this->resource->nowhere;'))->toBe('a: number')
+        ->and(AnalysisWarnings::all())->toBe([]);
+});
+
+// A declaration names the keys a value must hold, never one more it may, so only a value the caller's body spells
+// proves a key the helper's argument lacks unset.
+test('a helper\'s ??= of a key its argument lacks writes the default only where the caller\'s body proves the argument\'s keys', function () {
+    $tag = new Tag;
+    $tag->forceFill(['id' => 9, 'name' => 'php']);
+    $open = '{ id: number; [key: string]: unknown }';
+
+    expect(returnedVariableMembers(ReturnedCoalesceUnheldSeedResource::class))->toBe(
+        "passed: { id: number; href: string }; spread: {$open}; local: { id: number; href: string }; "
+        ."built: { id: number; n: number; href: string }; set: Record<string, unknown>; returned: {$open}; "
+        ."property: {$open}; from_row: Record<string, unknown>; documented: { id: number; href: number }; "
+        ."early: {$open}; spread_base: {$open}; host_base: {$open}; "
+        .'local_spread: { id: number; n: number; [key: string]: unknown }; '
+        ."nested: {$open}; returned_early: { id: number }; concatenated: { id: number; href: string }; merged: {$open}; "
+        ."merged_local: {$open}; merged_literal: { id: number; a: number; [key: string]: unknown }; declared: {$open}; "
+        ."merged_built: {$open}; keyless: {$open}; constant_key: {$open}; computed_key: {$open}; "
+        ."variable_key: {$open}; merged_constant_key: {$open}; overlaid: {$open}; "
+        .'replaced: { id?: number; [key: string]: unknown }; '
+        ."plus_after_branch: {$open}; aliased_local: {$open}; handed_local: {$open}; "
+        ."chained_local: { id: number; n: unknown; [key: string]: unknown }; extracted_local: {$open}; "
+        ."handed_base: {$open}; captured_local?: {$open}; "
+        .'captured_built?: { id: number; n: number; [key: string]: unknown }; '
+        .'captured_written?: { id: number }; looped_copy: { [key: `r${string}`]: unknown | undefined }',
+    )->and(new ReturnedCoalesceUnheldSeedResource($tag)->resolve(Request::create('/')))->toBe([
+        'passed' => ['id' => 9, 'href' => '/'],
+        'spread' => ['id' => 1, 'href' => 5],
+        'local' => ['id' => 9, 'href' => '/'],
+        'built' => ['id' => 9, 'n' => 2, 'href' => '/'],
+        'set' => ['id' => 9, 'href' => 5],
+        'returned' => ['id' => 9, 'href' => 5],
+        'property' => ['id' => 1, 'href' => 5],
+        'from_row' => ['id' => 1, 'href' => 5, 'n' => 2],
+        'documented' => ['id' => 9, 'href' => 5],
+        'early' => ['id' => 9, 'href' => 5],
+        'spread_base' => ['id' => 1, 'href' => 5],
+        'host_base' => ['id' => 1, 'href' => 5],
+        'local_spread' => ['id' => 1, 'href' => 5, 'n' => 2],
+        'nested' => ['id' => 9, 'meta' => ['v' => 2]],
+        'returned_early' => ['id' => 9],
+        'concatenated' => ['id' => 9, 'href' => '0x'],
+        'merged' => ['id' => 9, 'href' => 5],
+        'merged_local' => ['id' => 9, 'href' => 5],
+        'merged_literal' => ['id' => 9, 'a' => 1, 'href' => '/'],
+        'declared' => ['id' => 9, 'href' => 5],
+        'merged_built' => ['id' => 9, 'a' => 1, 'href' => 5],
+        'keyless' => ['id' => 9, 0 => 7, 'href' => '/'],
+        'constant_key' => ['id' => 9, 'href' => 5],
+        'computed_key' => ['id' => 9, 'href' => 5],
+        'variable_key' => ['id' => 9, 'href' => 5],
+        'merged_constant_key' => ['id' => 9, 'href' => 5],
+        'overlaid' => ['id' => 1, 'href' => 5],
+        'replaced' => ['id' => 1, 'href' => 5],
+        'plus_after_branch' => ['id' => 9, 'href' => 5],
+        'aliased_local' => ['id' => 9, 'href' => 5],
+        'handed_local' => ['id' => 9, 'href' => 5],
+        'chained_local' => ['id' => 9, 'href' => 5, 'n' => 5],
+        'extracted_local' => ['id' => 1, 'href' => 5],
+        'handed_base' => ['id' => 9, 'href' => 5],
+        'captured_local' => ['id' => 9, 'href' => 5],
+        'captured_built' => ['id' => 9, 'n' => 2, 'href' => 5],
+        'captured_written' => ['id' => 9, 'href' => 5],
+        'looped_copy' => ['r1' => ['id' => 9, 'href' => '/'], 'r2' => ['id' => 9, 'href' => 5]],
+    ]);
+});
+
+// A sealed `??=` stands only where each return its value reaches is one the join reads whole; past a helper, property,
+// merge, `+` or ternary return, or one inside `declare`, the key reads as before, though a literal guard keeps the gain.
+test('a helper\'s sealed ??= reads as before beside a return its value union does not read whole', function () {
+    $sent = array_map(function (int $id): array {
+        $tag = new Tag;
+        $tag->forceFill(['id' => $id, 'name' => 'php']);
+
+        return new CoalesceJoinsHelpersResource($tag)->resolve(Request::create('/'));
+    }, [1, 9]);
+
+    expect(returnedVariableMembers(CoalesceJoinsHelpersResource::class))->toBe(
+        'property_guard: { id: number }; helper_guard: { id: number }; merge_guard: Record<string, unknown>; '
+        .'plus_guard: { id: number }; ternary_guard: { id: number }; declare_guard: Record<string, unknown>; '
+        .'declare_helper_base: { id: number; [key: string]: unknown }; '
+        .'helper_road_guard: { id: number } | { id: number; [key: string]: unknown }; '
+        .'literal_guard: { id: number; href: number } | { id: number; href: string }; '
+        .'returned_twice: { id: number; href: string } | { id: number; href: string; n: number }',
+    )->and($sent)->toBe([
+        [
+            'property_guard' => ['id' => 1, 'href' => '/'], 'helper_guard' => ['id' => 1, 'href' => '/'],
+            'merge_guard' => ['id' => 1, 'href' => '/'], 'plus_guard' => ['id' => 1, 'href' => '/'],
+            'ternary_guard' => ['id' => 2, 'href' => '/'], 'declare_guard' => ['id' => 2, 'href' => '/'],
+            'declare_helper_base' => ['id' => 1, 'href' => '/'], 'helper_road_guard' => ['id' => 1, 'href' => '/'],
+            'literal_guard' => ['id' => 1, 'href' => '/'], 'returned_twice' => ['id' => 1, 'href' => '/', 'n' => 1],
+        ],
+        [
+            'property_guard' => ['id' => 1, 'href' => 5], 'helper_guard' => ['id' => 1, 'href' => 5],
+            'merge_guard' => ['id' => 1, 'href' => 5], 'plus_guard' => ['id' => 9, 'href' => 5],
+            'ternary_guard' => ['id' => 9], 'declare_guard' => ['id' => 9],
+            'declare_helper_base' => ['id' => 1, 'href' => 5], 'helper_road_guard' => ['id' => 1, 'href' => 5],
+            'literal_guard' => ['id' => 1, 'href' => 5], 'returned_twice' => ['id' => 9, 'href' => '/'],
+        ],
+    ]);
+});
+
+test('a sealed ??= reads as before beside a toArray() return its join does not read whole', function (string $class, string $members, array $sent) {
+    $payloads = array_map(function (array $query) use ($class): array {
+        $tag = new Tag;
+        $tag->forceFill(['id' => 9, 'name' => 'php']);
+
+        return new $class($tag)->resolve(Request::create('/', 'GET', $query));
+    }, [[], ['guard' => 1]]);
+
+    expect(returnedVariableMembers($class))->toBe($members)
+        ->and($payloads)->toBe($sent);
+})->with([
+    'a property guard' => [CoalesceGuardPropertyResource::class, '', [['id' => 9, 'href' => '/'], ['id' => 1, 'href' => 5]]],
+    'a parent toArray() guard' => [
+        CoalesceGuardParentResource::class,
+        'id: number; name: string; slug: string; color: string | null; created_at: string | null; '
+            .'updated_at: string | null; posts?: Post[]; products?: Product[]',
+        [['id' => 9, 'href' => '/'], ['id' => 9, 'name' => 'php']],
+    ],
+    'a property guard beside a helper base the helper fills' => [
+        CoalesceGuardHelperRoadResource::class,
+        '',
+        [['id' => 9, 'href' => '/'], ['id' => 1, 'href' => 5]],
+    ],
+    'a property guard beside a spread of a helper the helper fills' => [
+        CoalesceGuardSpreadRoadResource::class,
+        '',
+        [['n' => 1, 'id' => 9, 'href' => '/'], ['id' => 1, 'href' => 5]],
+    ],
+    'a return of the local inside declare' => [CoalesceDeclareGuardResource::class, 'id: number', [['id' => 9, 'href' => '/'], ['id' => 9]]],
+    'a literal guard, which the join reads whole' => [
+        CoalesceGuardLiteralResource::class,
+        'id: number; href: number | string',
+        [['id' => 9, 'href' => '/'], ['id' => 1, 'href' => 5]],
+    ],
+]);
+
+test('a spread helper\'s ??= of a key its base lacks lays the default over the earlier key', function () {
+    expect(returnedVariableMembersOf(BaseFormsSpreadResource::class, [
+        'literal_base_unheld_coalesce', 'helper_base_unheld_coalesce', 'unheld_coalesce',
+    ]))->toBe(
+        'literal_base_unheld_coalesce: { id: number; by: string; n: number }; '
+        .'helper_base_unheld_coalesce: { id: number; by: string; n: number }; unheld_coalesce: { a: number; b: string }',
+    );
+});
+
+// A key's default carries past a later write, a join, a literal, a union or a copy only where each keeps every key the
+// variable holds; a key a write may set, a spread or merge it cannot read, or a return the join does not read loses it.
+// filled_then_branch_declared reads as develop, which types the key from the declaration alone.
+test('a helper\'s ??= default carries past the writes and joins that keep the variable\'s keys, and no other', function () {
+    $sent = array_map(function (int $id): array {
+        $tag = new Tag;
+        $tag->forceFill(['id' => $id, 'name' => 'php']);
+
+        return new CoalesceMarkCarryResource($tag)->resolve(Request::create('/'));
+    }, [1, 9]);
+
+    expect(returnedVariableMembers(CoalesceMarkCarryResource::class))->toBe(
+        'filled: { a: number; k: string }; held_key: { a: number; k: string }; past_return: { a: number }; '
+        .'untyped_default: { a: number; [key: string]: unknown }; '
+        .'chained_key: { a: number; [key: string]: unknown }; '
+        .'matched_key: { a: number; [key: string]: unknown }; '
+        .'filled_then_matched: { a: number; [key: string]: unknown }; '
+        .'filled_then_branch_spread: { a: number; [key: string]: unknown }; '
+        .'filled_then_branch_declared: { a: number; k?: { a: number }; [key: string]: unknown }; '
+        .'held_plus: { a: number; n: number; j: string }; '
+        .'overwrite_reads_key: { a: number; k: unknown[]; [key: string]: unknown }; '
+        .'whole_declared: { a: number; [key: string]: unknown }; plain_overwrite: { a: number; k: string }; '
+        .'keyed_then_spread: { x: { a: number; [key: string]: unknown } }; '
+        .'keyed_then_merge: { x: { a: number; k: string } }; '
+        .'merge_then_keyed: { x: { a: number; [key: string]: unknown } }; '
+        .'spread_last: { id: number; a: number; k: string }; '
+        .'spread_then_unread: { a: number; [key: string]: unknown }; '
+        .'spread_then_computed: { a: number; [key: string]: unknown }; '
+        .'same_text_union: { a: number; k: string }; '
+        .'other_text_union: { a: number; [key: string]: unknown } | { a: number; k: number }; '
+        .'copied: { id: number; k: string }; handed_copy: { id: number; [key: string]: unknown }; '
+        .'bare_return: unknown; declare_guard: Record<string, unknown>; '
+        .'declare_guard_spread: { q: number; a: number }; mapped_declare_guard: unknown',
+    )->and($sent)->toBe([
+        [
+            'filled' => ['a' => 1, 'k' => 'z'],
+            'held_key' => ['a' => 1, 'k' => 'z'],
+            'past_return' => ['a' => 1, 'k' => 'z'],
+            'untyped_default' => ['a' => 1, 'k' => null],
+            'chained_key' => ['a' => 1, 'k' => 5],
+            'matched_key' => ['a' => 1, 'k' => ['h']],
+            'filled_then_matched' => ['a' => 1, 'k' => ['h']],
+            'filled_then_branch_spread' => ['a' => 1, 'k' => 'z'],
+            'filled_then_branch_declared' => ['a' => 1, 'k' => 'z'],
+            'held_plus' => ['a' => 1, 'n' => 1, 'j' => 'z'],
+            'overwrite_reads_key' => ['a' => 1, 'k' => ['z']],
+            'whole_declared' => ['a' => 2, 'k' => 5],
+            'plain_overwrite' => ['a' => 1, 'k' => 'y'],
+            'keyed_then_spread' => ['x' => ['a' => 2], 'k' => 5],
+            'keyed_then_merge' => ['x' => ['a' => 1, 'k' => 'z'], 'k' => 5],
+            'merge_then_keyed' => ['x' => ['a' => 2], 'k' => 5],
+            'spread_last' => ['id' => 0, 'a' => 1, 'k' => 'z'],
+            'spread_then_unread' => ['a' => 1, 'k' => 5, 'x' => ['a' => 2]],
+            'spread_then_computed' => ['a' => 1, 'k' => 'z', 'php' => 1],
+            'same_text_union' => ['a' => 2, 'k' => 'y'],
+            'other_text_union' => ['a' => 2, 'k' => 5],
+            'copied' => ['id' => 1, 'k' => 'z'],
+            'handed_copy' => ['id' => 1, 'k' => 5],
+            'bare_return' => ['a' => 1, 'k' => 'z'],
+            'declare_guard' => ['a' => 1, 'k' => 'z'],
+            'declare_guard_spread' => ['q' => 0, 'a' => 1, 'k' => 'z'],
+            'mapped_declare_guard' => [['a' => 1, 'k' => 'z']],
+        ],
+        [
+            'filled' => ['a' => 1, 'k' => 'z'],
+            'held_key' => ['a' => 1, 'k' => 'z'],
+            'past_return' => ['a' => 1],
+            'untyped_default' => ['a' => 1, 'k' => null],
+            'chained_key' => ['a' => 1, 'k' => 5],
+            'matched_key' => ['a' => 1, 'k' => ['h']],
+            'filled_then_matched' => ['a' => 1, 'k' => ['h']],
+            'filled_then_branch_spread' => ['a' => 2, 'k' => 5],
+            'filled_then_branch_declared' => ['a' => 1, 'k' => ['a' => 2, 'k' => 5]],
+            'held_plus' => ['a' => 1, 'n' => 1, 'j' => 'z'],
+            'overwrite_reads_key' => ['a' => 1, 'k' => ['z']],
+            'whole_declared' => ['a' => 2, 'k' => 5],
+            'plain_overwrite' => ['a' => 1, 'k' => 'y'],
+            'keyed_then_spread' => ['x' => ['a' => 2], 'k' => 5],
+            'keyed_then_merge' => ['x' => ['a' => 1, 'k' => 'z'], 'k' => 5],
+            'merge_then_keyed' => ['x' => ['a' => 2], 'k' => 5],
+            'spread_last' => ['id' => 0, 'a' => 1, 'k' => 'z'],
+            'spread_then_unread' => ['a' => 1, 'k' => 5, 'x' => ['a' => 2]],
+            'spread_then_computed' => ['a' => 1, 'k' => 'z', 'php' => 1],
+            'same_text_union' => ['a' => 1, 'k' => 'z'],
+            'other_text_union' => ['a' => 1, 'k' => 'z'],
+            'copied' => ['id' => 9, 'k' => 'z'],
+            'handed_copy' => ['id' => 9, 'k' => 5],
+            'bare_return' => null,
+            'declare_guard' => ['a' => 1],
+            'declare_guard_spread' => ['q' => 0, 'a' => 1],
+            'mapped_declare_guard' => [['a' => 1]],
+        ],
+    ]);
+});
+
+// A filled local passed to a helper keeps its default there only while the helper reads it as passed; a closure that
+// captures it keeps it only where the body leaves the capture unwritten.
+test('a helper\'s ??= default reaches a helper or closure the local is passed to only where its keys stay as filled', function () {
+    $tag = new Tag;
+    $tag->forceFill(['id' => 9, 'name' => 'php']);
+
+    expect(returnedVariableMembers(CoalesceBoundArgumentResource::class))->toBe(
+        'passed: { row: { a: number; k: string } }; read_twice: { row: { c: unknown } }; '
+        .'transformed: { row: unknown }; unless_null: { row?: { a: number; k: string } }; '
+        .'returned_and_passed: { row: { a: number; k: string }; m: { a: number; k: string } }; '
+        .'stored_and_passed: { r: { a: number; k: string }; s: { a: number; k: string } }; '
+        .'key_rewritten: { data: unknown }; key_kept: { data: unknown }; '
+        .'helper_twice: { row: { a: number; [key: string]: unknown }; u: unknown }; '
+        .'captured_whole: { f?: { a: number; k: string } }; captured_body: { f?: { a: number; k: string } }; '
+        .'captured_written: { label?: unknown }; captured_written_set: { label?: unknown }; '
+        .'captured_offset: { label?: unknown }',
+    )->and(new CoalesceBoundArgumentResource($tag)->resolve(Request::create('/')))->toBe([
+        'passed' => ['row' => ['a' => 1, 'k' => 'z']],
+        'read_twice' => ['row' => ['c' => 'z', 'a' => 1, 'k' => 'z']],
+        'transformed' => ['row' => ['a' => 1, 'k' => 'z']],
+        'unless_null' => ['row' => ['a' => 1, 'k' => 'z']],
+        'returned_and_passed' => ['row' => ['a' => 1, 'k' => 'z'], 'm' => ['a' => 1, 'k' => 'z']],
+        'stored_and_passed' => ['r' => ['a' => 1, 'k' => 'z'], 's' => ['a' => 1, 'k' => 'z']],
+        'key_rewritten' => ['data' => ['a' => 1, 'k' => 5]],
+        'key_kept' => ['data' => ['a' => 1, 'k' => 'z']],
+        'helper_twice' => ['row' => ['a' => 1, 'k' => 'z'], 'u' => 'z'],
+        'captured_whole' => ['f' => ['a' => 1, 'k' => 'z']],
+        'captured_body' => ['f' => ['a' => 1, 'k' => 'z']],
+        'captured_written' => ['label' => 3],
+        'captured_written_set' => ['label' => 3],
+        'captured_offset' => ['label' => 'z'],
+    ]);
+});
 
 // The arm left out is the last write of its key in the branch, or before the branches for the keys held before them.
 test('the join records each branch value it leaves out, a value held before the branches included', function (string $body, array $dropped) {

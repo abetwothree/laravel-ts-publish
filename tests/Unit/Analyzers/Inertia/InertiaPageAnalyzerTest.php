@@ -38,6 +38,7 @@ use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Controllers\MappedPageProps
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Controllers\NullableEnumResourceController;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Controllers\PaginatorSourcesController;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Controllers\PropsLocalController;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Controllers\PropsSealedController;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Controllers\ReassignedRouteModelController;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Controllers\RenderJoinDropController;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Controllers\ResolvedApiCardController;
@@ -496,6 +497,20 @@ it('reads a props local through its writes', function (string $action, string $t
         [[]],
         [['heading' => 'x', 'k1' => 1, 'k2' => 2]],
     ],
+    'a ??= of a key a literal local lacks' => ['coalesceUnheld', '{ heading: string, a: string }', [[]], [['heading' => 'x', 'a' => 'none']]],
+    'a ??= a later .= rewrites' => ['coalesceThenConcat', '{ heading: string, a: string }', [[]], [['heading' => 'x', 'a' => '0x']]],
+    'a ??= beside a later .= of another key' => [
+        'coalesceThenSiblingConcat',
+        '{ heading: string, count: string, a: number }',
+        [[]],
+        [['heading' => 'x', 'count' => '1x', 'a' => 0]],
+    ],
+    'a ??= beside a guard rendering a literal, which the render join reads whole' => [
+        'coalesceGuardLiteralRender',
+        '{ heading: string, k: number | string }',
+        [[], ['x' => 1]],
+        [['heading' => 'x', 'k' => 'none'], ['heading' => 'y', 'k' => 5]],
+    ],
 ]);
 
 // The render call inside the block reads the writes on its path there, so the key every render sends is required.
@@ -682,6 +697,23 @@ it('reads no props from a local the walk cannot follow', function (string $actio
 })->with([
     'a callback\'s own local' => ['shadowed', [[]], [['own' => 1]]],
     'a + over a spread it cannot read' => ['opaquePlus', [['k' => 'x']], [['k' => 'x', 'a' => 1]]],
+    'a ??= over a key a declared spread may hold' => ['coalesceDeclaredSpread', [[]], [['heading' => 'x', 'a' => 1, 'k' => 5]]],
+    'a ??= a reference an array item holds rewrites' => ['coalesceThenRefItem', [[]], [['heading' => 'x', 'a' => 'x']]],
+    'a ??= a by-reference callee call_user_func_array() passes rewrites' => [
+        'coalesceThenCallUserFuncArray',
+        [[]],
+        [['heading' => 'x', 'a' => 'x']],
+    ],
+    'a ??= a chained write rewrites' => ['coalesceThenChainedWrite', [[]], [['heading' => 'x', 'a' => 'x', 'm' => 'x']]],
+    'a ??= extract() overwrites' => ['coalesceThenExtract', [[]], [['heading' => 'x', 'a' => 'x']]],
+    'a ??= over a copy of a local a by-reference method sets' => ['coalesceHandedLocal', [[]], [['heading' => 'x', 'a' => 'x']]],
+    'a ??= a render\'s chained with() sets again' => ['coalesceThenWith', [[]], [['heading' => 'x', 'a' => 5]]],
+    'a ??= a stored response\'s with() sets again' => ['coalesceThenStoredWith', [[]], [['heading' => 'x', 'a' => 5]]],
+    'a ??= beside a guard rendering a declared property' => [
+        'coalesceGuardDeclaredRender',
+        [[], ['x' => 1]],
+        [['heading' => 'x', 'k' => 'none'], ['a' => 1, 'k' => 5]],
+    ],
     'a + over an index signature' => ['loopedPlus', [[]], [['heading' => 'x', 'k1' => 1, 'k2' => 2]]],
     'a +=' => [
         'plusAssigned',
@@ -695,6 +727,35 @@ it('reads no props from a local the walk cannot follow', function (string $actio
         'loopedSelfRead',
         [['x' => 1], []],
         [['heading' => 'x', 'a' => 1, 'b' => 1], ['heading' => 'x', 'b' => 'none']],
+    ],
+]);
+
+// A render's props keep a default only where the render is an own return the page reads; a stored response or a later
+// with() may set the key again, so the page reads as before.
+it('reads a filled render prop only where the render is returned as it is built', function (string $action, string $type, array $sent) {
+    $props = array_map(function (array $query) use ($action): array {
+        $request = Request::create('/', 'GET', $query);
+
+        return (array) inertiaProps(new PropsSealedController()->{$action}($request), $request);
+    }, [[], ['x' => 1]]);
+
+    expect(pageData(PropsSealedController::class.'@'.$action)['pageType'])->toBe($type)
+        ->and($props)->toEqual($sent);
+})->with([
+    'a filled local' => ['filled', 'Inertia.SharedData & { a: number, k: string }', [['a' => 1, 'k' => 'z'], ['a' => 1, 'k' => 'z']]],
+    'a filled local over a declared base' => ['declaredFilled', 'Inertia.SharedData', [['a' => 1, 'k' => 5], ['a' => 1, 'k' => 5]]],
+    'two renders of one component' => [
+        'twoRenders',
+        'Inertia.SharedData & { a: number, k?: string }',
+        [['a' => 2], ['a' => 1, 'k' => 'z']],
+    ],
+    'a stored response' => ['stored', 'Inertia.SharedData', [['a' => 1, 'k' => 'z'], ['a' => 1, 'k' => 'z']]],
+    'a with() of the same key' => ['withSameKey', 'Inertia.SharedData', [['a' => 1, 'k' => 5], ['a' => 1, 'k' => 5]]],
+    'a with() of an array' => ['withArray', 'Inertia.SharedData', [['a' => 1, 'k' => 5], ['a' => 1, 'k' => 5]]],
+    'a with() of another key' => [
+        'withOtherKey',
+        'Inertia.SharedData',
+        [['a' => 1, 'k' => 'z', 'extra' => 1], ['a' => 1, 'k' => 'z', 'extra' => 1]],
     ],
 ]);
 

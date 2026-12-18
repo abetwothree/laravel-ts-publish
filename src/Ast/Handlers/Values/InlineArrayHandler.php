@@ -10,6 +10,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Analysis\Fold\LiteralWrites;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\Reading;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Ops\ShapeSpread;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\ArrayShapes;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ArrayShape;
 use AbeTwoThree\LaravelTsPublish\Ast\Concerns\InspectsAstNodes;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionEngine;
@@ -563,6 +564,12 @@ final class InlineArrayHandler implements ExpressionHandler
 
         $analysis = $engine->returnArrayAnalysis($array);
         $result = new InlineObjectResult()->of($analysis, $analysis->spreadArms());
+        $mark = KeyMarks::ofAnalysis($analysis);
+
+        // C11: the literal's mark, bound to the type it prints as.
+        if ($mark !== null) {
+            $result = KeyMarks::onValue($result, $mark->complete, $mark->seals);
+        }
 
         // The object names only the keys written as a string or an int, so array_keys() may find others in it.
         return array_all($array->items, static fn (ArrayItem $item): bool => ! $item->unpack && ($item->key instanceof String_ || $item->key instanceof Int_))

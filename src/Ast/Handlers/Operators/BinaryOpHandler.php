@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace AbeTwoThree\LaravelTsPublish\Ast\Handlers\Operators;
 
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\VariableWrites;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
 use AbeTwoThree\LaravelTsPublish\Ast\Concerns\InspectsAstNodes;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionEngine;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionHandler;
@@ -151,7 +153,10 @@ final class BinaryOpHandler implements ExpressionHandler
                 $results[] = ['type' => 'number', 'optional' => false];
             }
 
-            return count($results) === 1 ? $results[0] : ValueResult::unionResults($results);
+            $result = count($results) === 1 ? $results[0] : ValueResult::unionResults($results);
+
+            // A spelled write is what was assigned, so a write no scan records may change what the read sees (§2).
+            return KeyMarks::claims($result) && $this->readsUnseenWrite($plus, $scope) ? KeyMarks::withoutMark($result) : $result;
         });
     }
 
@@ -284,6 +289,20 @@ final class BinaryOpHandler implements ExpressionHandler
             ) => self::SCALAR,
             default => self::HIDDEN_KEYS,
         };
+    }
+
+    /**
+     * Whether a `+` reads a local a write no scan records may change before the read, its spelled writes then being
+     * what was assigned rather than what the read sees.
+     */
+    private function readsUnseenWrite(Expr $side, AnalysisScope $scope): bool
+    {
+        if ($side instanceof BinaryOp\Plus) {
+            return $this->readsUnseenWrite($side->left, $scope) || $this->readsUnseenWrite($side->right, $scope);
+        }
+
+        return $side instanceof Variable && is_string($side->name)
+            && VariableWrites::unreadWriteReaches($side, $side->name, $scope);
     }
 
     /**

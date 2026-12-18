@@ -22552,17 +22552,17 @@
                 },
                 {
                     "name": "literal_base_unheld_coalesce",
-                    "type": "{ id: number; by: { name: string | null; email: string | null }; n: number }",
+                    "type": "{ id: number; by: string; n: number }",
                     "optional": false
                 },
                 {
                     "name": "helper_base_unheld_coalesce",
-                    "type": "{ id: number; by: { name: string | null; email: string | null }; n: number }",
+                    "type": "{ id: number; by: string; n: number }",
                     "optional": false
                 },
                 {
                     "name": "unheld_coalesce",
-                    "type": "{ a: number }",
+                    "type": "{ a: number; b: string }",
                     "optional": false
                 },
                 {

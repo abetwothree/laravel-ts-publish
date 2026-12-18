@@ -108,6 +108,82 @@ final class AnalysisWarnings
     }
 
     /**
+     * The warning each durable one added since mark() gave $mark follows, null for one no other precedes, so
+     * reorder() can put it back in place once the read that raised it is read again.
+     *
+     * @return list<AnalysisWarning|null>
+     */
+    public static function durableAnchors(int $mark): array
+    {
+        $anchors = [];
+        $last = null;
+
+        foreach (array_slice(self::$warnings, $mark, null, true) as $at => $warning) {
+            if (isset(self::$durable[$at])) {
+                $anchors[] = $last;
+
+                continue;
+            }
+
+            $last = $warning;
+        }
+
+        return $anchors;
+    }
+
+    /**
+     * Move each durable warning rollBackTo($mark) kept, which stand first after $mark, to follow its anchor where the
+     * re-read raised that again, so a unit's fallback prints them in develop's order (M-A); others stay first.
+     *
+     * @param  list<AnalysisWarning|null>  $anchors  durableAnchors() before the rollback
+     */
+    public static function reorder(int $mark, array $anchors): void
+    {
+        $kept = count($anchors);
+        $end = count(self::$warnings);
+
+        if ($kept === 0 || $mark + $kept >= $end) {
+            return;
+        }
+
+        $placed = [];
+        $order = [];
+
+        for ($at = $mark + $kept; $at < $end; $at++) {
+            $order[] = $at;
+
+            foreach ($anchors as $index => $anchor) {
+                if (! isset($placed[$index]) && $anchor === self::$warnings[$at]) {
+                    $placed[$index] = true;
+                    $order[] = $mark + $index;
+                }
+            }
+        }
+
+        $first = array_map(static fn (int $index): int => $mark + $index, array_keys(array_diff_key($anchors, $placed)));
+        $moved = array_flip([...$first, ...$order]);
+        $warnings = array_slice(self::$warnings, 0, $mark);
+        $durable = array_filter(self::$durable, static fn (int $at): bool => $at < $mark, ARRAY_FILTER_USE_KEY);
+
+        foreach ([...$first, ...$order] as $at) {
+            if (isset(self::$durable[$at])) {
+                $durable[count($warnings)] = true;
+            }
+
+            $warnings[] = self::$warnings[$at];
+        }
+
+        foreach (self::$onceKeys as $onceKey => $at) {
+            if ($at >= $mark) {
+                self::$onceKeys[$onceKey] = $mark + $moved[$at];
+            }
+        }
+
+        self::$warnings = $warnings;
+        self::$durable = $durable;
+    }
+
+    /**
      * Run a read that raises warnings behind a cache other than AnalysisMemo, which a hit never raises again, so
      * rollBackTo() keeps each warning it raises or raises again (G2).
      *

@@ -288,7 +288,9 @@ it('merges a multi-return closure body into a union via ValueResult::unionResult
 
     $result = (new ClosureHandler)->resolve($expr, closureHandlerTestScope(), $engine);
 
-    expect($result)->toBe(['type' => 'string | number', 'optional' => false, 'heldObject' => true]);
+    // J4: every return read and each arm closed by its text, so the union is complete.
+    expect(KeyMarks::withoutMark($result ?? []))->toBe(['type' => 'string | number', 'optional' => false, 'heldObject' => true])
+        ->and(KeyMarks::ofValue($result ?? [])?->complete)->toBeTrue();
 });
 
 it('reads each returned variable of a multi-return closure body through the walk over its writes', function () {

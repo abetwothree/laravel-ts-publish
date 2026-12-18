@@ -21,6 +21,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Contracts\KeepsHeldObjects;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ResolvesReturnedValues;
 use AbeTwoThree\LaravelTsPublish\Ast\Docblocks\DocblockTags;
 use AbeTwoThree\LaravelTsPublish\Ast\Docblocks\PropertyDocblockTypeReader;
+use AbeTwoThree\LaravelTsPublish\Ast\Parsing\OwnReturns;
 use AbeTwoThree\LaravelTsPublish\Ast\Values\ValueResult;
 use AbeTwoThree\LaravelTsPublish\Dtos\Contracts\Datable;
 use AbeTwoThree\LaravelTsPublish\Facades\LaravelTsPublish;
@@ -107,10 +108,24 @@ final class ClosureHandler implements ExpressionHandler, KeepsHeldObjects
     private function resolveBody(ArrowFunction|ClosureExpr $closure, array $closureReturns, AnalysisScope $scope, ExpressionEngine $engine): array
     {
         $resolve = $this->returnResolver($closure, $engine);
+        $readsEveryReturn = $closure instanceof ArrowFunction || OwnReturns::readEvery($closure->stmts, count($closureReturns));
         // An outer declaration fills a covered arm's `unknown` leaf, so under one the union keeps the arm.
-        $read = static fn (): array => count($closureReturns) === 1
-            ? $resolve($closureReturns[0])
-            : ValueResult::analyzeClosureUnion($closureReturns, $engine, $scope, resolve: $resolve, dropsCovered: ! resolve(AnalysisMemo::class)->readsUnderDeclaration());
+        $read = static function () use ($closureReturns, $resolve, $readsEveryReturn, $engine, $scope): array {
+            if (count($closureReturns) === 1) {
+                $single = $resolve($closureReturns[0]);
+
+                return KeyMarks::joinedValues([$single], $single, $readsEveryReturn);
+            }
+
+            return ValueResult::analyzeClosureUnion(
+                $closureReturns,
+                $engine,
+                $scope,
+                resolve: $resolve,
+                dropsCovered: ! resolve(AnalysisMemo::class)->readsUnderDeclaration(),
+                readsEveryReturn: $readsEveryReturn,
+            );
+        };
         $documented = $closure->getDocComment() === null ? null : $this->documentedReturnType($closure, $scope);
 
         if ($documented === null) {

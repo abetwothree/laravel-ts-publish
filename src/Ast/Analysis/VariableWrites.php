@@ -289,6 +289,18 @@ final class VariableWrites
     }
 
     /**
+     * Whether a write no scan records may run before a read of a local in any body seeded around the read, as
+     * unreadWriteRunsBefore() asks of one body.
+     */
+    public static function unreadWriteReaches(Variable $read, string $var, AnalysisScope $scope): bool
+    {
+        return array_any(
+            $scope->bodiesHolding($read),
+            static fn (array $body): bool => self::unreadWriteRunsBefore($body, $read, $var, $scope),
+        );
+    }
+
+    /**
      * Each place a body may write a local that the walk does not read, sorted into plain, reference and unseen writes.
      * The walk reads only the statement forms walkReadsEvery() allows.
      *

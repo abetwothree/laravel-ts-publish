@@ -12,7 +12,6 @@ use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Build\WalkProvenance;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\AstParser;
 use Illuminate\Http\Resources\Json\JsonResource;
 use PhpParser\Node;
-use PhpParser\Node\Expr\AssignOp\Coalesce;
 use PhpParser\Node\Expr\Variable;
 use PhpParser\PrettyPrinter\Standard;
 
@@ -51,7 +50,7 @@ final class WalkProvenanceHost extends ResourceAstAnalyzer
     /** @var list<WalkProvenance> */
     public array $records = [];
 
-    /** Whether each `$m['…'] ??= …` the walk passes at the top level mints a seal, as a fill on a lacking key does. */
+    /** Whether the walk runs sealing, so each `??=` of a key it lacks fills it and mints a seal. */
     public bool $mints = false;
 
     /** @var list<string> each call read as a value, printed, in the order read */
@@ -125,14 +124,6 @@ final class WalkProvenanceHost extends ResourceAstAnalyzer
         foreach ($stmts as $stmt) {
             $this->records[] = $walk->provenance();
             parent::collectVariableArrayAssignments([$stmt], $varName, $isConditional, $walk, $topLevel, $nested);
-
-            if ($this->mints && $stmt instanceof Node\Stmt\Expression && $stmt->expr instanceof Coalesce) {
-                $key = $stmt->expr->var->dim->value;
-                $mint = function () use ($key): void {
-                    $this->provenance = $this->provenance->sealed(count($this->provenance->minted) + 1, $key, false);
-                };
-                $mint->call($walk);
-            }
         }
 
         $this->walk = $walk;
@@ -352,7 +343,8 @@ it('records each write form\'s doubt', function (string $write, array $top, arra
     'a whole write of named keys' => ['$m = [\'b\' => 2];', [], []],
     'a whole write of a constant key' => ['$m = [self::K => 2];', [], []],
     'a whole write of a helper\'s array' => ['$m = $this->cfg;', ['Whole'], ['Whole']],
-    'a whole write of a value that may name no key' => ['$m = [$this->mergeWhen(true, [\'b\' => 1])];', ['Whole'], ['Whole']],
+    'a whole write of a merge whose sides are each read (J2)' => ['$m = [$this->mergeWhen(true, [\'b\' => 1])];', [], []],
+    'a whole write of a value that may name no key' => ['$m = [$this->mergeWhen(true, $this->cfg)];', ['Whole'], ['Whole']],
     'a whole write of a key it cannot name' => ['$m = [$this->resource->pick => 2];', ['Whole'], ['Whole']],
     'a whole write of a reference' => ['$m = [\'b\' => &$x];', ['Whole sticky'], ['Whole sticky']],
     'a whole write it cannot read' => ['$m = $this->resource->toArray();', ['Whole'], ['Whole']],
@@ -693,8 +685,9 @@ it('leaves a fill no proof where the walk read past a write of its key', functio
     'the destructured variable' => ['[$m] = [[\'a\' => 2, \'k\' => 5]]; $m[\'k\'] ??= \'z\'; return $m;', ['Whole']],
 ]);
 
-// A seal stays to be delivered where the statement that drops it may have read what it claims.
-it('carries a seal past a write that reads the variable, and drops it at one that does not', function (
+// A seal stays to be delivered where the statement that drops it may have read what it claims, or where the walk
+// keeps the keys held before a whole value it cannot read.
+it('carries a seal past a write that reads the variable or is not read, and drops it at one that does not', function (
     string $write, array $seals, array $registers,
 ) {
     $record = walkedRecord('$m = [\'a\' => 1]; $m[\'k\'] ??= \'z\'; '.$write.' return $m;', mints: true);
@@ -710,8 +703,8 @@ it('carries a seal past a write that reads the variable, and drops it at one tha
     'a value it cannot read, on the variable' => ['$m = $this->handBack($m);', [], [1]],
     'a call on the key it claims' => ['$m[\'k\'] = $this->handBack($m[\'k\']);', [], [1]],
     'a closure reading the variable' => ['$m[\'k\'] = (fn () => $m[\'k\'])();', [], [1]],
-    'a property' => ['$m = $this->cfg;', [], []],
-    'a value it cannot read' => ['$m = $this->resource->toArray();', [], []],
+    'a property' => ['$m = $this->cfg;', [], [1]],
+    'a value it cannot read' => ['$m = $this->resource->toArray();', [], [1]],
     'a literal at the key it claims' => ['$m[\'k\'] = \'y\';', [], []],
     'a literal at another key' => ['$m[\'j\'] = \'y\';', [1 => 'k'], [1]],
     'a compound write of the key it claims' => ['$m[\'k\'] .= \'y\';', [1 => 'k'], [1]],

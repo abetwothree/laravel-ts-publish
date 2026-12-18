@@ -19,6 +19,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Parsing\MethodContext;
 use AbeTwoThree\LaravelTsPublish\ModelAttributeResolver;
 use AbeTwoThree\LaravelTsPublish\Support\AnalysisWarnings;
 use AbeTwoThree\LaravelTsPublish\Support\ClassTypeOverride;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Controllers\PropsLocalController;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\HelperParameterKindsResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Models\MissingTableModel;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Models\UnreadableRelationTrail;
@@ -107,6 +108,17 @@ class SealLedgerResource extends JsonResource
     protected function rNoWrite(array $row): array
     {
         return $row;
+    }
+
+    /**
+     * Returns its parameter under a key of a literal, never writing it.
+     *
+     * @param  array<string, mixed>  $row
+     * @return array<string, mixed>
+     */
+    protected function vLiteralNoWrite(array $row): array
+    {
+        return ['data' => $row];
     }
 }
 
@@ -791,6 +803,55 @@ describe('a cache outside the memo (G2)', function () {
         'its missing table' => [static fn (): mixed => resolve(ModelAttributeResolver::class)->resolveAttribute(MissingTableModel::class, 'anything'), MissingTableModel::class],
     ]);
 
+    // M-A (P5): the re-read raises the plain warnings again but not the cached one, which goes back where it was raised.
+    it('prints a durable warning a fallen-back unit raised between two plain ones in develop\'s order', function () {
+        $raised = false;
+        $read = function () use (&$raised): string {
+            AnalysisWarnings::addOnce('S', 'plain one');
+
+            if (! $raised) {
+                AnalysisWarnings::durable(static fn () => AnalysisWarnings::addOnce('S', 'durable'));
+                $raised = true;
+            }
+
+            AnalysisWarnings::addOnce('S', 'plain two');
+
+            return 'develop';
+        };
+
+        SealLedger::publishing(fn () => sealUnit(function () use ($read): array {
+            $read();
+            registeredSeal();
+
+            return [];
+        }, unsealedRead: $read));
+
+        expect(array_column(AnalysisWarnings::all(), 'message'))->toBe(['plain one', 'durable', 'plain two']);
+    });
+
+    it('keeps a durable warning first where the re-read raises nothing it followed', function () {
+        $raised = false;
+        $read = function () use (&$raised): string {
+            if (! $raised) {
+                AnalysisWarnings::durable(static fn () => AnalysisWarnings::addOnce('S', 'durable'));
+                $raised = true;
+            }
+
+            AnalysisWarnings::addOnce('S', 'plain');
+
+            return 'develop';
+        };
+
+        SealLedger::publishing(fn () => sealUnit(function () use ($read): array {
+            $read();
+            registeredSeal();
+
+            return [];
+        }, unsealedRead: $read));
+
+        expect(array_column(AnalysisWarnings::all(), 'message'))->toBe(['durable', 'plain']);
+    });
+
     it('marks a walk that reads a cached override alike on the miss and on the hit', function () {
         $host = new SealExportHost(new ReflectionClass(SealLedgerResource::class));
         $body = '$m = ["a" => 1]; $m["s"] = new \\'.Spark::class.'(); return $m;';
@@ -821,10 +882,10 @@ describe('a written templated parameter (C-A)', function () {
             ->and(SealLedger::stats()['passes'])->not->toHaveKey('spread');
     })->with(['vKey', 'vLiteral', 'vBefore', 'vOffset']);
 
-    it('passes where a helper returns the parameter it never writes', function () {
+    it('passes where a helper returns the parameter it never writes', function (string $helper) {
         $host = new SealExportHost(new ReflectionClass(SealLedgerResource::class));
         $host->mintsFor = 'row';
-        $body = "\$row = []; \$row['id'] = 1; \$row['b'] = 2; \$m = \$this->rNoWrite(\$row); return \$m;";
+        $body = "\$row = []; \$row['id'] = 1; \$row['b'] = 2; \$m = \$this->{$helper}(\$row); return \$m;";
 
         SealLedger::publishing(fn () => sealUnit(
             fn (): MethodAnalysis => $host->walkReturned($body),
@@ -834,16 +895,25 @@ describe('a written templated parameter (C-A)', function () {
 
         expect(SealLedger::stats()['passes'])->toHaveKey('spread')
             ->and(SealLedger::stats()['fallbacks'])->not->toHaveKey('spread');
-    });
+    })->with(['rNoWrite', 'vLiteralNoWrite']);
 });
 
 describe('the page unit (C-B)', function () {
     // The render join and the rewrites after it may drop a claim the branches carried, so the unit checks past them.
     it('falls back where the render join drops the props\' seal', function () {
         $pages = new SealedPagesAnalyzer;
-        $data = SealLedger::publishing(fn (): ?array => $pages->action(InertiaPropsWalkController::class, 'blockBuilt'));
+        $data = SealLedger::publishing(fn (): ?array => $pages->action(PropsLocalController::class, 'late'));
 
         expect(SealLedger::stats())->toMatchArray(['fallbacks' => ['page' => 1], 'passes' => []])
+            ->and($data['pageType'] ?? null)->toBe('Inertia.SharedData & { heading: string }');
+    });
+
+    // J3: each render is an own `return`'s value and each branch complete, so the join carries both seals.
+    it('passes where two renders of one component are returned', function () {
+        $pages = new SealedPagesAnalyzer;
+        $data = SealLedger::publishing(fn (): ?array => $pages->action(InertiaPropsWalkController::class, 'blockBuilt'));
+
+        expect(SealLedger::stats())->toMatchArray(['fallbacks' => [], 'passes' => ['page' => 1], 'delivered' => 1])
             ->and($data['pageType'] ?? null)->toBe('Inertia.SharedData & { heading: string, total?: number }');
     });
 

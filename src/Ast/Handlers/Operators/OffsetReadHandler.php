@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace AbeTwoThree\LaravelTsPublish\Ast\Handlers\Operators;
 
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionEngine;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionHandler;
 use AbeTwoThree\LaravelTsPublish\Ast\Values\ClassIdentity;
@@ -19,6 +20,7 @@ use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\PrintedKey;
 use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\VisibleGaps;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\ArrayDimFetch;
+use PhpParser\Node\Expr\Variable;
 use PhpParser\Node\Scalar\Int_;
 use PhpParser\Node\Scalar\String_;
 
@@ -52,7 +54,10 @@ final class OffsetReadHandler implements ExpressionHandler
             return null;
         }
 
-        $holder = ValueResult::unsplit($engine->resolve($expr->var));
+        // A key read sees no key a local may lack, so it claims none (§4.2).
+        $holder = ValueResult::unsplit($expr->var instanceof Variable
+            ? SealLedger::suspended(static fn (): array => $engine->resolve($expr->var))
+            : $engine->resolve($expr->var));
         $read = $this->keyRead($holder, (string) $expr->dim->value);
 
         if ($read === null || ! ($holder['absentKeys'] ?? false) || ! $read['optional']) {

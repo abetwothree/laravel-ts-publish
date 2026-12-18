@@ -9,7 +9,8 @@ use Illuminate\Http\Resources\Json\JsonResource;
 use Workbench\App\Models\Tag;
 
 /**
- * A test-only resource whose returned variable sets a key it does not hold with `??=`, which the walk does not read.
+ * A test-only resource whose returned variable sets with `??=` a key its literal base lacks, which the walk writes as
+ * the default, beside a literal return holding that key.
  *
  * @mixin Tag
  */

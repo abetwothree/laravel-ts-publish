@@ -164,6 +164,18 @@ final class KeyMarks
     }
 
     /**
+     * Whether a value's valid mark says anything: that it is complete, holds a seal, or names an unnamed key's value.
+     *
+     * @param  ValueExpressionResult  $value
+     */
+    public static function claims(array $value): bool
+    {
+        $mark = self::ofValue($value);
+
+        return $mark !== null && ($mark->complete || $mark->seals !== [] || $mark->openTo !== []);
+    }
+
+    /**
      * Every seal a memo answer's valid marks hold: an analysis's, a value's, or each one's inside an array of them.
      *
      * @return SealIds
@@ -249,7 +261,7 @@ final class KeyMarks
             && array_all($branches, static fn (MethodAnalysis $branch): bool => self::complete($branch));
 
         if (! $complete) {
-            unset(self::$analyses[$join]);
+            self::cleared($join);
 
             return;
         }
@@ -258,8 +270,29 @@ final class KeyMarks
     }
 
     /**
+     * Keep a lone branch's mark on the join it is, where every own return was read; clear it otherwise. One branch has
+     * no sibling whose keys a claim could miss, so it need not be complete (§5.3, one branch).
+     */
+    public static function keptAlone(MethodAnalysis $join, bool $readsEveryReturn): void
+    {
+        if (! $readsEveryReturn) {
+            self::cleared($join);
+        }
+    }
+
+    /**
+     * Forget an analysis's mark.
+     */
+    public static function cleared(MethodAnalysis $analysis): void
+    {
+        if (self::$analyses !== null) {
+            unset(self::$analyses[$analysis]);
+        }
+    }
+
+    /**
      * A union of values marked as joined() marks a join: complete, with each arm's seals, only where every own return
-     * was read and every arm is complete; unmarked otherwise.
+     * was read and every arm is complete; unmarked otherwise. A lone return keeps its mark where every one was read.
      *
      * @param  list<ValueExpressionResult>  $arms
      * @param  ValueExpressionResult  $union
@@ -267,6 +300,11 @@ final class KeyMarks
      */
     public static function joinedValues(array $arms, array $union, bool $readsEveryReturn): array
     {
+        // A lone return keeps its own mark, as keptAlone() keeps a lone branch's.
+        if (count($arms) === 1) {
+            return $readsEveryReturn ? $union : self::withoutMark($union);
+        }
+
         $complete = $readsEveryReturn && $arms !== []
             && array_all($arms, static fn (array $arm): bool => self::complete($arm));
 

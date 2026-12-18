@@ -5,6 +5,7 @@ declare(strict_types=1);
 use AbeTwoThree\LaravelTsPublish\Analyzers\ResourceAstAnalyzer;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\Reading;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
 use AbeTwoThree\LaravelTsPublish\Ast\AstEngine;
 use AbeTwoThree\LaravelTsPublish\Ast\Concerns\Bodies\CollectsLocalVarBindings;
 use AbeTwoThree\LaravelTsPublish\Ast\Concerns\Narrowing\CollectsInstanceofGuards;
@@ -585,13 +586,15 @@ describe('ReceiverMethodCallHandler', function () {
     ]);
 
     test('keeps a method body\'s shape around a class-typed only()/except() override, with the classes it returns', function () {
-        expect(resolve(MethodReturnTypeResolver::class)->resolve(ClassTypedFilterOverrideModel::class, 'filterFields'))->toBe([
+        $resolved = resolve(MethodReturnTypeResolver::class)->resolve(ClassTypedFilterOverrideModel::class, 'filterFields') ?? [];
+
+        expect(KeyMarks::withoutMark($resolved))->toBe([
             'type' => '{ own: ClassTypedFilterOverrideModel | null; twin: ClassTypedFilterOverrideModel | null; rest: PriorityType; id: number }',
             'optional' => false,
             'keepsKeys' => true,
             'embeddedEnumFqcns' => [Priority::class],
             'embeddedModelFqcns' => [ClassTypedFilterOverrideModel::class, ClassTypedFilterOverrideModel::class],
-        ]);
+        ])->and(KeyMarks::complete($resolved))->toBeTrue();
     });
 
     // A returned model reaches JSON through toArray(): its columns and appended accessors, kept to `$visible` when that

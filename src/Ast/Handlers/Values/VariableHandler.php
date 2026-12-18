@@ -8,6 +8,8 @@ use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\DeclaredArms;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\DroppedUnionArms;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\VariableWrites;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
 use AbeTwoThree\LaravelTsPublish\Ast\Calls\ByReferenceEffect;
 use AbeTwoThree\LaravelTsPublish\Ast\Calls\CallableForms;
 use AbeTwoThree\LaravelTsPublish\Ast\Calls\CallArguments;
@@ -322,6 +324,21 @@ final class VariableHandler implements ExpressionHandler, KeepsHeldObjects
      * @return ValueExpressionResult|null
      */
     private function boundValue(Variable $variable, string $name, AnalysisScope $scope, ExpressionEngine $engine): ?array
+    {
+        $value = $this->bindingValue($variable, $name, $scope, $engine);
+
+        // The binding is what was assigned, so a write no scan records may change what the read sees (§2).
+        return $value !== null && KeyMarks::claims($value) && VariableWrites::unreadWriteReaches($variable, $name, $scope)
+            ? KeyMarks::withoutMark($value)
+            : $value;
+    }
+
+    /**
+     * What a bare variable's read sees through its bindings, as boundValue() reads it before any claim is checked.
+     *
+     * @return ValueExpressionResult|null
+     */
+    private function bindingValue(Variable $variable, string $name, AnalysisScope $scope, ExpressionEngine $engine): ?array
     {
         $gap = $scope->gapAt($variable);
 

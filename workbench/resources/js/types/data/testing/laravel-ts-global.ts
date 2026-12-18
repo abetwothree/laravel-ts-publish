@@ -6974,9 +6974,9 @@ declare global {
             joined_local_base: { c: number };
             returned_whole_ternary: Record<string, unknown>;
             ternary_base_unheld_coalesce: { id: number; by: { name: string | null; email: string | null } };
-            literal_base_unheld_coalesce: { id: number; by: { name: string | null; email: string | null }; n: number };
-            helper_base_unheld_coalesce: { id: number; by: { name: string | null; email: string | null }; n: number };
-            unheld_coalesce: { a: number };
+            literal_base_unheld_coalesce: { id: number; by: string; n: number };
+            helper_base_unheld_coalesce: { id: number; by: string; n: number };
+            unheld_coalesce: { a: number; b: string };
             credited_title: string;
             credited_flag: boolean;
             name: string | null;

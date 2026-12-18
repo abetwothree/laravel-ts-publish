@@ -32,6 +32,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Calls\ByReferenceEffect;
 use AbeTwoThree\LaravelTsPublish\Ast\Composition\IndexSignatureReconciler;
 use AbeTwoThree\LaravelTsPublish\Ast\Concerns\InspectsAstNodes;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionHandler;
+use AbeTwoThree\LaravelTsPublish\Ast\Parsing\OwnReturns;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\StatementBlocks;
 use AbeTwoThree\LaravelTsPublish\Ast\Receivers\CollectionSteps;
 use AbeTwoThree\LaravelTsPublish\Ast\Values\InlineObjectResult;
@@ -363,6 +364,7 @@ trait ReadsReturnedVariables
         // Such a value is read as the body's other reads read it, which can leave out the type of a key that is sent.
         $stands = fn (?MethodAnalysis $branch): bool => $branch !== null && $this->selfReadsMissed === $missed;
         $keeps = null;
+        $sealMark = SealLedger::mark();
         $branch = $plain !== null ? $walk() : DroppedUnionArms::provisional(
             fn (): ?MethodAnalysis => $this->walkingToBlockRead($stmts, $walk),
             function (?MethodAnalysis $branch) use (&$keeps, $stands, $keepsUntypedKeys): bool {
@@ -370,7 +372,14 @@ trait ReadsReturnedVariables
             },
         );
 
-        return $stands($branch) && ($plain !== null || $keeps === true) ? $branch : null;
+        if ($stands($branch) && ($plain !== null || $keeps === true)) {
+            return $branch;
+        }
+
+        // A walk read and set aside publishes nothing it claimed (§4.2).
+        SealLedger::retireSince($sealMark);
+
+        return null;
     }
 
     /**
@@ -506,9 +515,10 @@ trait ReadsReturnedVariables
      *
      * One per returned array, `[]` included, per returned variable the walk reads completely, however often returned,
      * or returned alone with no unset() it cannot name, as a method's lone one is read, and per other value
-     * mergedValueBranch() reads, with whether every return was read completely.
+     * mergedValueBranch() reads, with whether every return was read completely, and whether the returns read are
+     * every own return of the closure (§5.3).
      *
-     * @return array{list<TAnalysis>, bool}
+     * @return array{list<TAnalysis>, bool, bool}
      */
     protected function closureReturnBranches(Expr $closure): array
     {
@@ -553,7 +563,9 @@ trait ReadsReturnedVariables
         // A guard's `return []` merges nothing, so beside a branch that sets a key it is a branch like any other.
         $setsKey = array_any($branches, fn (MethodAnalysis $branch): bool => $branch->properties !== []);
 
-        return [$setsKey ? $branches : [], $complete];
+        $readsEvery = ! $closure instanceof ClosureExpr || OwnReturns::readEvery($stmts, count($returns));
+
+        return [$setsKey ? $branches : [], $complete, $readsEvery];
     }
 
     /**
@@ -821,9 +833,10 @@ trait ReadsReturnedVariables
      */
     private function mergedValueBranch(Expr $expr): ?MethodAnalysis
     {
+        $sealMark = SealLedger::mark();
         $analysis = $this->mergedValueAnalysis($expr);
 
-        return $analysis !== null && $analysis->readsCompletely ? $analysis : null;
+        return $analysis !== null && $analysis->readsCompletely ? $analysis : $this->setAside($sealMark);
     }
 
     /**
@@ -841,9 +854,20 @@ trait ReadsReturnedVariables
         bool $topLevel = true,
         bool $readsAfter = false,
     ): ?MethodAnalysis {
+        $sealMark = SealLedger::mark();
         $read = $this->readVariable($stmts, $varName, $topLevel, $readsAfter);
 
-        return $read !== null && $read->readsCompletely ? $read : null;
+        return $read !== null && $read->readsCompletely ? $read : $this->setAside($sealMark);
+    }
+
+    /**
+     * Retire what a read set aside claimed since $sealMark, as it publishes none of it (§4.2); null for its caller.
+     */
+    private function setAside(int $sealMark): null
+    {
+        SealLedger::retireSince($sealMark);
+
+        return null;
     }
 
     /**
@@ -1592,8 +1616,9 @@ trait ReadsReturnedVariables
                     default => DoubtEffect::Whole,
                 };
 
+                // The walk keeps the keys held before a write it cannot read, so a claim on one stays to be delivered.
                 if (! $isConditional && ! $adds) {
-                    $walk->replaced($readsVar);
+                    $walk->replaced(true);
                 }
 
                 if ($nested && ! $keepsKeys) {
@@ -1674,7 +1699,7 @@ trait ReadsReturnedVariables
             return $read;
         }
 
-        // $var['key'] ??= expr on a key the walk holds; writesUnreadKey() left one it does not hold unread.
+        // $var['key'] ??= expr on a key the walk holds, or one it proves the variable lacks.
         if ($stmt instanceof ExpressionStmt
             && $stmt->expr instanceof CoalesceAssign
             && $stmt->expr->var instanceof ArrayDimFetch
@@ -1683,7 +1708,7 @@ trait ReadsReturnedVariables
             && $stmt->expr->var->dim !== null
             && ($keyName = $this->namedKey($stmt->expr->var->dim)) !== null) {
             $default = $stmt->expr->expr;
-            $walk->coalesce($keyName, fn (MethodAnalysis $state): array => $this->analysisScope()->readingKey(
+            $filling = fn (MethodAnalysis $state): array => $this->analysisScope()->readingKey(
                 $keyName,
                 fn (): array => $this->readAgainstWalk(
                     $default,
@@ -1691,7 +1716,15 @@ trait ReadsReturnedVariables
                     static fn (): MethodAnalysis => $state,
                     $this->analyzeValueExpression(...),
                 ),
-            ), $isConditional, $default);
+            );
+
+            // A key the walk cannot prove unset stays unread, as writesUnreadKey() leaves any other write.
+            if (! $walk->coalesce($keyName, $filling, $isConditional, $default, $stmt->getStartFilePos() > $this->sealsFrom())) {
+                $walk->holdOpaque(new OpaquePart($stmt, OpaqueKind::UnnamedKeyWrite));
+                $walk->landed($stmt->expr);
+
+                return null;
+            }
 
             if (! IndexSignatureKey::is($keyName)) {
                 $walk->landedOn($keyName, $stmt->expr);
@@ -2461,9 +2494,10 @@ trait ReadsReturnedVariables
 
         $key = $target->var instanceof Variable && $target->dim !== null ? $this->namedKey($target->dim) : null;
 
-        // The key-write arm reads an assignment to a named key; anything else keeps only a key the walk already holds.
+        // The key-write arm reads an assignment to a named key, and the `??=` arm any `??=` of one; anything else keeps
+        // only a key the walk already holds.
         return $key === null
-            || (! $write instanceof Assign && ! $walk->holds($key));
+            || (! $write instanceof Assign && ! $write instanceof CoalesceAssign && ! $walk->holds($key));
     }
 
     /**
@@ -2696,6 +2730,29 @@ trait ReadsReturnedVariables
         $frame->unreadSites ??= VariableWrites::unreadSites($frame->stmts, $frame->var, $this->analysisScope());
 
         return $frame->unreadSites[$stmt->getStartFilePos()] ?? [];
+    }
+
+    /**
+     * Where the first own `return` whose value reads the variable ends, or PHP_INT_MAX where none does: a `??=` past it
+     * claims nothing, as that `return` may send the variable without the key.
+     */
+    private function sealsFrom(): int
+    {
+        $frame = $this->frame();
+
+        if ($frame->sealsFrom !== null) {
+            return $frame->sealsFrom;
+        }
+
+        $ends = [];
+
+        foreach (OwnReturns::of($frame->stmts) as [$return]) {
+            if ($return->expr !== null && $this->readsVariableIn($return->expr, $frame->var)) {
+                $ends[] = $return->getEndFilePos();
+            }
+        }
+
+        return $frame->sealsFrom = $ends === [] ? PHP_INT_MAX : min($ends);
     }
 
     /**

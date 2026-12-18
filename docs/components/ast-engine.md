@@ -734,8 +734,9 @@ text that names every key it may hold (`KeyMarks::closedByText()`) is complete w
 - **Who stamps.** The returned-variable walk stamps its analysis, and the value an inline read of it gives, complete
   only where `ArrayWalk::readsEveryKey()` holds and no left-out value warned while it ran. `AstEngine::analyzeMethod()`
   copies the mark onto its clone.
-- **Who may trust it.** Only the walk, for a parameter's start, a whole write and a `+=` operand. Nothing published
-  reads a mark yet, so a mark changes no type.
+- **Who may trust it.** The walk, for a parameter's start, a whole write, a `+=` operand and a `??=` fill, which a
+  complete mark lets write its default. A local's binding or spelled write is what was assigned, so a read a write no
+  scan records may reach takes no claim (`VariableWrites::unreadWriteReaches()`).
 - **Where it may not go.** `AnalysisScope::bindValue()` is the one writer of `varValueBindings` and strips the mark. A
   passed argument's mark stays as a template in `$sealTemplates`. A value read (`boundValue()`) takes it back only
   while it holds and the body writes the name in no form (`$writtenTemplates`, noted once as the body is seeded); where
@@ -755,7 +756,8 @@ settles its drops as `DroppedUnionArms::unitRead()` does, retires its ids, rolls
 (`AnalysisMemo::evictSince()`), and returns its read with sealing off. A unit holds only a gap's warnings and raises the
 rest where develop does, so a unit that passes prints develop's warnings in develop's order. While sealing, the memo
 keeps a sealed answer in a second slot, so a sealed read never replays an unsealed one. A walk's start re-mints a passed
-template's seals, and `ParameterBinder` retires the argument's. Nothing mints outside tests yet.
+template's seals, and `ParameterBinder` retires the argument's. A `??=` fill mints; a merge closure's body reads its
+captures as a closure does, incomplete.
 
 ## Subject mode
 

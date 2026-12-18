@@ -26,6 +26,18 @@ use PhpParser\Node\Stmt\TryCatch;
 final class OwnReturns
 {
     /**
+     * Whether a join of $taken returns reads every own return of a body: each swept, and as many as it holds (§5.3).
+     *
+     * @param  array<Stmt>  $stmts
+     */
+    public static function readEvery(array $stmts, int $taken): bool
+    {
+        $own = self::of($stmts);
+
+        return $taken === count($own) && array_all($own, static fn (array $return): bool => $return[1]);
+    }
+
+    /**
      * Each of a body's own returns, flagged true when no `switch`, `try`, bare or `declare` block encloses it.
      *
      * A return is a statement, and only a nested function or class holds one inside an expression, so the statement

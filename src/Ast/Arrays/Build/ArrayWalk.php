@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace AbeTwoThree\LaravelTsPublish\Ast\Arrays\Build;
 
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\MethodAnalysis;
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Ops\ArrayUnion;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Ops\JoinOptions;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Ops\ShapeJoin;
@@ -429,20 +430,27 @@ final class ArrayWalk
     }
 
     /**
-     * Fill a held key as `??=` does: a value that is not null stays, and the default lands where it is unset or null.
+     * Fill a key as `??=` does: a held value that is not null stays, and the default lands where it is unset or null.
+     * A key the walk does not hold is filled only where fillLacking() proves it unset; false where it is not.
      *
      * A value left out itself, as `when()` is, or a closure or Inertia prop object, is set and not null, so it stays as
      * published, and the default lands only past a plain null or a path that leaves the key unset.
      *
      * @param  Closure(MethodAnalysis): ValueExpressionResult  $default  the default, read against the keys held
      * @param  Expr|null  $written  the default's expression, noted where the engine cannot type it, as a write's is
+     * @param  bool  $pastReturn  whether a `return` that sends the variable may run before the write
      */
-    public function coalesce(string $key, Closure $default, bool $conditional, ?Expr $written = null): void
-    {
+    public function coalesce(
+        string $key,
+        Closure $default,
+        bool $conditional,
+        ?Expr $written = null,
+        bool $pastReturn = true,
+    ): bool {
         $at = ShapeWrites::firstOf($this->held->entries, $key);
 
         if ($at === null) {
-            return;
+            return $this->fillLacking($key, $default, $conditional, $written, $pastReturn);
         }
 
         $heldType = $this->held->entries[$at]->value->type();
@@ -455,7 +463,7 @@ final class ArrayWalk
         $keptType = $paths->objectNull ? $heldType : TsTypeString::withoutNullArm($heldType);
 
         if (! ($signature || $nullLands || ($heldOptional && ($paths->unset || (! $leftOut && ! $paths->object))))) {
-            return;
+            return true;
         }
 
         $filling = $default($this->state());
@@ -464,7 +472,7 @@ final class ArrayWalk
         if ($signature) {
             $this->held = ShapeWrites::signatureWritten($this->held, $key, ($this->arrayValue)($filling));
 
-            return;
+            return true;
         }
 
         // A join that leaves the default out beside a typed value warns of it, as of any untyped write.
@@ -517,6 +525,8 @@ final class ArrayWalk
             $paths->objectNull || $fills->objectNull,
             $fills->plainNull || ($conditional && $paths->plainNull),
         );
+
+        return true;
     }
 
     /**
@@ -831,6 +841,50 @@ final class ArrayWalk
         foreach ($exits as $exit) {
             $this->provenance = WalkProvenance::joined($this->provenance, $exit->within($this->held, $this->paths));
         }
+    }
+
+    /**
+     * Whether the walk proves the variable lacks a key: it holds every key it may by name, with no part, signature,
+     * list or spread arm that brings one no name names, and not this one. An int key a keyless item may number never.
+     */
+    private function lacks(string $key): bool
+    {
+        $held = $this->held;
+
+        return ! IndexSignatureKey::is($key) && (string) (int) $key !== $key && ! $this->holds($key)
+            && $this->opaque === [] && $held->arms === [] && $held->wide->readsCompletely && $held->isSealed();
+    }
+
+    /**
+     * Fill a key the walk proves the variable lacks with `??=`'s default, a claim develop never makes: only while
+     * sealing, where the walk read every write before it, no `return` of the variable may run first, and the default
+     * reads complete with no arm left out. The seal it mints stands on the key until the walk ends (C1).
+     *
+     * @param  Closure(MethodAnalysis): ValueExpressionResult  $default
+     */
+    private function fillLacking(string $key, Closure $default, bool $conditional, ?Expr $written, bool $pastReturn): bool
+    {
+        if ($pastReturn || ! $this->provenance->complete() || ! $this->lacks($key)) {
+            return false;
+        }
+
+        // A read outside sealing never reads the default, so a memo entry made there is told to compute again.
+        if (! SealLedger::sealing()) {
+            SealLedger::noteSealable();
+
+            return false;
+        }
+
+        $filling = SealLedger::attempt(fn (): array => $default($this->state()), KeyMarks::complete(...));
+
+        if ($filling === null) {
+            return false;
+        }
+
+        $this->writeName($key, $filling, $conditional, $written);
+        $this->provenance = $this->provenance->sealed(SealLedger::seal(), $key, false);
+
+        return true;
     }
 
     /**

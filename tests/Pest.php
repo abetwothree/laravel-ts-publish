@@ -8,6 +8,7 @@ use AbeTwoThree\LaravelTsPublish\Analyzers\ResourceAstAnalyzer;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\MethodAnalysis;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\Reading;
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\NullShapeObserver;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeObserver;
 use AbeTwoThree\LaravelTsPublish\Ast\AstEngine;
@@ -218,7 +219,8 @@ function analyzedImportNames(string $class, string $method = 'toArray'): array
  */
 function pageData(string $uses): ?array
 {
-    return new InertiaPageAnalyzer()->analyze(['uses' => $uses]);
+    // As ts:publish reads it (RouteTransformer), so a page's claims are checked as they are where it publishes.
+    return SealLedger::publishing(static fn (): ?array => new InertiaPageAnalyzer()->analyze(['uses' => $uses]));
 }
 
 /**

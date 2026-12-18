@@ -28,6 +28,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Parsing\CallMatcher;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\InertiaRenderLocator;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\MethodContext;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\MethodLocator;
+use AbeTwoThree\LaravelTsPublish\Ast\Parsing\OwnReturns;
 use AbeTwoThree\LaravelTsPublish\Ast\Values\TokenKind;
 use AbeTwoThree\LaravelTsPublish\Attributes\TsCasts;
 use AbeTwoThree\LaravelTsPublish\Cache\DependencyRecorder;
@@ -42,6 +43,7 @@ use AbeTwoThree\LaravelTsPublish\Support\PhpArrayKey;
 use AbeTwoThree\LaravelTsPublish\Support\TopLevelRenumbering;
 use Closure;
 use Illuminate\Support\Str;
+use PhpParser\Node;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\Array_;
 use PhpParser\Node\Expr\ArrayItem;
@@ -94,6 +96,9 @@ class InertiaPageAnalyzer
 
     /** @var WeakMap<ResourceAnalysis, Expr>|null the props value each page analysis was read from, a drop's name */
     private ?WeakMap $propsSources = null;
+
+    /** @var array<string, bool> each component of the action read last, whether every render of it is an own return */
+    private array $returnedRenders = [];
 
     /**
      * Analyze a controller action and extract Inertia page data.
@@ -218,10 +223,15 @@ class InertiaPageAnalyzer
         AnalysisScope $scope,
     ): array {
         $calls = [];
+        $returned = $this->ownReturnedValues($context->method->stmts ?? []);
+        $this->returnedRenders = [];
 
         foreach (resolve(InertiaRenderLocator::class)->findRenderCalls($context->method) as $call) {
             if ($call->nameArg instanceof String_) {
-                $calls[$call->nameArg->value][] = $call->propsArg;
+                $component = $call->nameArg->value;
+                $calls[$component][] = $call->propsArg;
+                $this->returnedRenders[$component] = ($this->returnedRenders[$component] ?? true)
+                    && $call->node !== null && isset($returned[spl_object_id($call->node)]);
             }
         }
 
@@ -242,8 +252,12 @@ class InertiaPageAnalyzer
         AnalysisScope $scope,
         ?Closure $keepsUntypedKeys = null,
     ): array {
+        // No props sends the empty array, every key of which is read.
         if ($propsArg === null) {
-            return [new ResourceAnalysis];
+            $empty = new ResourceAnalysis;
+            KeyMarks::onAnalysis($empty, true, []);
+
+            return [$empty];
         }
 
         $analyses = $this->readProps($propsArg, $context, $analyzer, $scope, $keepsUntypedKeys)
@@ -421,10 +435,14 @@ class InertiaPageAnalyzer
         /** @var array<string, list<string>> $externalImports */
         $externalImports = [];
 
-        foreach ($branches as $analyses) {
+        foreach ($branches as $component => $analyses) {
             $sources = array_map(fn (ResourceAnalysis $page): ?Expr => $this->propsSources[$page] ?? null, $analyses);
             [$analyses, $sent] = $this->renumberEach($analyses, $subject);
             $analysis = count($analyses) === 1 ? $analyses[0] : $analyzer->droppingReturnJoin($analyses, $sources);
+            $returned = $this->returnedRenders[$component] ?? false;
+            count($analyses) === 1
+                ? KeyMarks::keptAlone($analysis, $returned)
+                : KeyMarks::joined($analyses, $analysis, $returned);
             $keys = array_column($analysis->properties, 'name');
             $castKeys = $this->castKeysAsSent(array_keys($overrides), $sent, $keys, $subject);
             $sentOverrides = TopLevelRenumbering::rekey(array_intersect_key($overrides, $castKeys), $castKeys);
@@ -1006,7 +1024,34 @@ class InertiaPageAnalyzer
 
         $analyses = $this->literalProps($literals, $analyzer);
 
-        return count($analyses) === 1 ? $analyses[0] : $analyzer->droppingReturnJoin($analyses, $literals);
+        if (count($analyses) === 1) {
+            return $analyses[0];
+        }
+
+        // Each literal the operand may hold is a branch, so every one is read.
+        $join = $analyzer->droppingReturnJoin($analyses, $literals);
+        KeyMarks::joined($analyses, $join, true);
+
+        return $join;
+    }
+
+    /**
+     * The value of each own `return` of a body no `switch`, `try` or bare block encloses, by object id (J3).
+     *
+     * @param  array<Node\Stmt>  $stmts
+     * @return array<int, true>
+     */
+    private function ownReturnedValues(array $stmts): array
+    {
+        $values = [];
+
+        foreach (OwnReturns::of($stmts) as [$return, $swept]) {
+            if ($swept && $return->expr !== null) {
+                $values[spl_object_id($return->expr)] = true;
+            }
+        }
+
+        return $values;
     }
 
     /**

@@ -26,6 +26,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Dispatch\ResourceExpressionHandlers;
 use AbeTwoThree\LaravelTsPublish\Ast\Members\SubjectPropertyTypeResolver;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\MethodContext;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\MethodLocator;
+use AbeTwoThree\LaravelTsPublish\Ast\Parsing\OwnReturns;
 use AbeTwoThree\LaravelTsPublish\Ast\Resources\ModelClassResolver;
 use AbeTwoThree\LaravelTsPublish\Ast\Values\ClassIdentity;
 use AbeTwoThree\LaravelTsPublish\Ast\Values\ValueResult;
@@ -502,7 +503,11 @@ final class AstEngine
             return null;
         }
 
-        $result = DroppedUnionArms::leftOut(ValueResult::unionResults($results), $left, $scope);
+        $result = KeyMarks::joinedValues(
+            $results,
+            DroppedUnionArms::leftOut(ValueResult::unionResults($results), $left, $scope),
+            OwnReturns::readEvery($stmts, count($returns)),
+        );
 
         return $this->canEndWithoutValue($function)
             ? [...$result, 'type' => TsTypeString::withNullArm($result['type'])]

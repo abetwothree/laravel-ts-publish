@@ -58,29 +58,50 @@ class InertiaRenderLocator
             return [];
         }
 
+        $calls = [];
+
+        foreach ($this->renderNodes($method->stmts) as $node) {
+            $args = $this->renderArguments($node);
+
+            $calls[] = new RenderCall(
+                ($args->named('component') ?? $args->at(0))?->value,
+                $this->propsOf($node),
+                $node,
+            );
+        }
+
+        return $calls;
+    }
+
+    /**
+     * Every Inertia render call among statements, a nested function's included, in source order.
+     *
+     * @param  array<Node>  $stmts
+     * @return list<StaticCall|FuncCall|MethodCall>
+     */
+    public function renderNodes(array $stmts): array
+    {
         $nodes = (new NodeFinder)->find(
-            $method->stmts,
+            $stmts,
             fn (Node $node): bool => $this->matcher->isStaticCallTo($node, 'Inertia', 'render')
                 || $this->isInertiaHelperCall($node)
                 || $this->isInertiaHelperRenderCall($node),
         );
 
-        $calls = [];
+        return array_values(array_filter(
+            $nodes,
+            static fn (Node $node): bool => $node instanceof StaticCall || $node instanceof FuncCall || $node instanceof MethodCall,
+        ));
+    }
 
-        foreach ($nodes as $node) {
-            if (! $node instanceof StaticCall && ! $node instanceof FuncCall && ! $node instanceof MethodCall) {
-                continue; // @codeCoverageIgnore
-            }
+    /**
+     * The props argument a render call passes, whichever form it takes; null where it passes none.
+     */
+    public function propsOf(StaticCall|FuncCall|MethodCall $render): ?Expr
+    {
+        $args = $this->renderArguments($render);
 
-            $args = $this->renderArguments($node);
-
-            $calls[] = new RenderCall(
-                ($args->named('component') ?? $args->at(0))?->value,
-                ($args->named('props') ?? $args->at(1))?->value,
-            );
-        }
-
-        return $calls;
+        return ($args->named('props') ?? $args->at(1))?->value;
     }
 
     /**

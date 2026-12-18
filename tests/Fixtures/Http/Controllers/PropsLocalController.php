@@ -16,6 +16,9 @@ use Workbench\App\Models\Post;
 /** Inertia actions whose props argument is a local the action writes before, and after, its render call. */
 class PropsLocalController
 {
+    /** @var array{a: int} */
+    private array $defaults = ['a' => 1, 'k' => 5];
+
     /** Renders a literal local grown by a key write. */
     public function grown(): Response
     {
@@ -530,6 +533,143 @@ class PropsLocalController
         return Inertia::render('PropsLocal/CoalesceTrueOrClosure', $props);
     }
 
+    /** Renders a literal local's key it lacks, which `??=` fills. */
+    public function coalesceUnheld(): Response
+    {
+        $props = ['heading' => 'x'];
+        $props['a'] ??= 'none';
+
+        return Inertia::render('PropsLocal/CoalesceUnheld', $props);
+    }
+
+    /** Renders a local spreading a declared array whose shape names fewer keys than it holds, then a `??=` of one. */
+    public function coalesceDeclaredSpread(): Response
+    {
+        $props = ['heading' => 'x', ...$this->defaults];
+        $props['k'] ??= 'none';
+
+        return Inertia::render('PropsLocal/CoalesceDeclaredSpread', $props);
+    }
+
+    /** Renders a local's key `??=` fills with a number, which a later `.=` makes a string. */
+    public function coalesceThenConcat(): Response
+    {
+        $props = ['heading' => 'x'];
+        $props['a'] ??= 0;
+        $props['a'] .= 'x';
+
+        return Inertia::render('PropsLocal/CoalesceThenConcat', $props);
+    }
+
+    /** Renders a local whose `??=` fills one key while a later `.=` makes another key a string. */
+    public function coalesceThenSiblingConcat(): Response
+    {
+        $props = ['heading' => 'x', 'count' => 1];
+        $props['a'] ??= 0;
+        $props['count'] .= 'x';
+
+        return Inertia::render('PropsLocal/CoalesceThenSiblingConcat', $props);
+    }
+
+    /** Renders a local's key `??=` fills, which a reference an array item took before the local's literal rewrites. */
+    public function coalesceThenRefItem(): Response
+    {
+        $refs = [&$props];
+        $props = ['heading' => 'x'];
+        $props['a'] ??= 0;
+        $refs[0]['a'] = 'x';
+
+        return Inertia::render('PropsLocal/CoalesceThenRefItem', $props);
+    }
+
+    /** Renders a local's key `??=` fills, which a callee `call_user_func_array()` passes it by reference rewrites. */
+    public function coalesceThenCallUserFuncArray(): Response
+    {
+        $props = ['heading' => 'x'];
+        $props['a'] ??= 0;
+        call_user_func_array([$this, 'fillA'], [&$props]);
+
+        return Inertia::render('PropsLocal/CoalesceThenCallUserFuncArray', $props);
+    }
+
+    /** Renders a local's key `??=` fills, which a chained write rewrites inside another key's value. */
+    public function coalesceThenChainedWrite(): Response
+    {
+        $props = ['heading' => 'x'];
+        $props['a'] ??= 0;
+        $props['m'] = $props['a'] = 'x';
+
+        return Inertia::render('PropsLocal/CoalesceThenChainedWrite', $props);
+    }
+
+    /** Renders a local's key `??=` fills, which extract() then overwrites. */
+    public function coalesceThenExtract(): Response
+    {
+        $props = ['heading' => 'x'];
+        $props['a'] ??= 0;
+        extract(['props' => ['heading' => 'x', 'a' => 'x']]);
+
+        return Inertia::render('PropsLocal/CoalesceThenExtract', $props);
+    }
+
+    /** Renders a copy of a local a by-reference method sets a key of, which `??=` then fills. */
+    public function coalesceHandedLocal(): Response
+    {
+        $base = ['heading' => 'x'];
+        $self = $this;
+        $self->fillA($base);
+        $props = $base;
+        $props['a'] ??= 0;
+
+        return Inertia::render('PropsLocal/CoalesceHandedLocal', $props);
+    }
+
+    /** Renders a local's key `??=` fills, which the response's `with()` then sets again. */
+    public function coalesceThenWith(): Response
+    {
+        $props = ['heading' => 'x'];
+        $props['a'] ??= 'none';
+
+        return Inertia::render('PropsLocal/CoalesceThenWith', $props)->with('a', 5);
+    }
+
+    /** Renders a local's key `??=` fills into a response stored first, whose `with()` then sets the key again. */
+    public function coalesceThenStoredWith(): Response
+    {
+        $props = ['heading' => 'x'];
+        $props['a'] ??= 'none';
+        $response = Inertia::render('PropsLocal/CoalesceThenStoredWith', $props);
+        $response->with('a', 5);
+
+        return $response;
+    }
+
+    /** Renders a declared property on a guard, else a local's key `??=` fills. */
+    public function coalesceGuardDeclaredRender(Request $request): Response
+    {
+        if ($request->boolean('x')) {
+            return Inertia::render('PropsLocal/CoalesceGuardDeclaredRender', $this->defaults);
+        }
+
+        $props = ['heading' => 'x'];
+        $props['k'] ??= 'none';
+
+        return Inertia::render('PropsLocal/CoalesceGuardDeclaredRender', $props);
+    }
+
+    /** Renders a literal on a guard, else a local's key `??=` fills, which the render join reads whole. */
+    public function coalesceGuardLiteralRender(Request $request): Response
+    {
+        if ($request->boolean('x')) {
+            return Inertia::render('PropsLocal/CoalesceGuardLiteralRender', ['heading' => 'y', 'k' => 5]);
+        }
+
+        $props = ['heading' => 'x'];
+        $props['k'] ??= 'none';
+
+        return Inertia::render('PropsLocal/CoalesceGuardLiteralRender', $props);
+    }
+
     /** Renders a local whose key a block may set, which a write reading the local itself fills otherwise. */
     public function coalesceSelfRead(Request $request): Response
     {
@@ -749,6 +889,16 @@ class PropsLocalController
         }
 
         return Inertia::render('PropsLocal/ExitingLoopRender', $props);
+    }
+
+    /**
+     * Sets a key on the props it takes by reference.
+     *
+     * @param  array<string, mixed>  $props
+     */
+    private function fillA(array &$props): void
+    {
+        $props['a'] = 'x';
     }
 
     /** A label that may be missing, which one action passes as a callable and another wraps in an always prop. */

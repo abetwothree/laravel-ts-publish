@@ -202,6 +202,10 @@ A method that builds an array in a variable and returns it publishes the keys it
 - A `??=` of a key a helper's array, a parent `toArray()` or a parameter's argument holds optionally keeps the key's
   type, as over a `when()` value, though the key may be unset there and the default sent: after
   `$d = $this->base(); $d['k'] ??= 'x';`, `k?: number` publishes where `base()` sets `k` only in a branch.
+- A `??=` of a key the walk proves the variable lacks publishes its default only where every later write, spread,
+  `merge()`, join, helper call and closure on its way keeps the variable's keys. Elsewhere it reads as before: past a
+  key written through a private class constant, a render's or stored response's `with()`, a closure capturing the
+  variable after a write, or a write no scan records, as through `$o = $this; $o->fill($d);` (#161).
 - A value that reads a key of the variable, as `$d['k'] = $d['k'] ?? $this->fallback();` does, reads it as the walk
   holds it only where nothing else in the value leaves out an arm, a helper's dropped return or a closure's covered one
   aside. Where a ternary in `fallback()` leaves one out, `$d['k']` is left out and warned of too, so `k: string`
@@ -210,11 +214,12 @@ A method that builds an array in a variable and returns it publishes the keys it
   `$this->resource->toArray()`, a helper or a parent `toArray()` that returns something the walk cannot read, or a
   literal with a `$this->`, `self::` or `static::` helper spread the analyzer declines, and one with a write the walk
   does not read, such as `$data[] = …`, a key no literal or literal local names, a nested key, `sort($data)` or any
-  other by-reference call, or a `??=` to a key it does not hold. When no branch read completely has a key and every
-  `return` is a literal or a variable, none inside a `try`, a `switch` or a bare block, it publishes the writes the walk
-  reads instead, beside `[key: string]: unknown` for a helper read as a value whose base or key write the walk could
-  not read; with a `return` of another kind, the first `return` is read. A merge closure that returns only a
-  variable merges what the walk reads too, but nothing where an `unset()` the walk cannot name may remove a key.
+  other by-reference call, or a `??=` to a key it does not hold but cannot prove absent. When no branch read completely
+  has a key and every `return` is a literal or a variable, none inside a `try`, a `switch` or a bare block, it publishes
+  the writes the walk reads instead, beside `[key: string]: unknown` for a helper read as a value whose base or key
+  write the walk could not read; with a `return` of another kind, the first `return` is read. A merge closure that
+  returns only a variable merges what the walk reads too, but nothing where an `unset()` the walk cannot name may remove
+  a key.
 - A write the walk does not read leaves the keys as the walk read them: a key write inside an expression, as `$d['m'] =
   $d['k'] = 5;` or `$c && ($d['k'] = 5);`, a reference to the variable, as `$r = &$d`, `[&$d]` or a callee that keeps
   one, a by-reference call such as `sort()` or `array_walk()`, an operator with no rule for the key's type, as `+=` of
