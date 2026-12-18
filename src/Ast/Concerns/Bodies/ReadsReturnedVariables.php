@@ -117,6 +117,7 @@ use WeakMap;
  * @phpstan-import-type NameSet from CarriedReads
  *
  * @phpstan-type CompoundKeyWrite = array{string, AssignOp|PreInc|PostInc|PreDec|PostDec}
+ * @phpstan-type OwnWrite = array{Expr, Expr|null}
  *
  * @internal
  */
@@ -1958,7 +1959,7 @@ trait ReadsReturnedVariables
      * The value a statement's own write lands, with the key it lands on, null for the whole variable; null for any
      * other statement, an append and a write inside a key included.
      *
-     * @return array{Expr, Expr|null}|null
+     * @return OwnWrite|null the value written and the key it lands on
      */
     private function ownWrite(Node\Stmt $stmt, string $varName): ?array
     {
