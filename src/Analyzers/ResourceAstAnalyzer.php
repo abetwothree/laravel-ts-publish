@@ -708,12 +708,13 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
     /**
      * The arrays a merge argument can merge, one analysis each: a literal, a value, or each array a closure returns.
      *
-     * mergedValueAnalysis() reads a value; an argument the analysis cannot read is not read completely.
+     * mergedValueAnalysis() reads a value; an argument the analysis cannot read is not read completely. Beside the
+     * branches, empty where the argument merges no array the analysis reads, come whether every one was read
+     * completely, whether they are every array it can return, the per-return reads of a closure's skipped variables,
+     * and whether every return was read.
      *
      * @param  bool  $perReturn  whether a closure's partly read variable may be read per return (§6.2)
-     * @return array{list<ResourceAnalysis>, bool, bool, list<ResourceAnalysis>, bool} the branches, empty where the
-     *                                                                                 argument merges no array the analysis reads; whether every one was read completely; whether they are every
-     *                                                                                 array it can return; the per-return reads of a closure's skipped variables; whether every return was read
+     * @return array{list<ResourceAnalysis>, bool, bool, list<ResourceAnalysis>, bool}
      */
     protected function resolveMergedBranches(Expr $expr, bool $perReturn = true): array
     {

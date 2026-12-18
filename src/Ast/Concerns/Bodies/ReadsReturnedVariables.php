@@ -150,7 +150,7 @@ trait ReadsReturnedVariables
     /** @var WeakMap<MethodAnalysis, WalkProvenance>|null each walk's record where its result leaves it */
     private ?WeakMap $walkedRecords = null;
 
-    /** @var WeakMap<MethodAnalysis, ReturnedRead>|null each read returnedThere() gave, until its merge call settles it */
+    /** @var WeakMap<MethodAnalysis, ReturnedRead>|null each read returnedThere() gave, until its merge call settles */
     private ?WeakMap $returnedReads = null;
 
     /** @var WeakMap<Expr, bool>|null each kept-keys answer the walks of the closure being read share */

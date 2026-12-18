@@ -217,9 +217,16 @@ A method that builds an array in a variable and returns it publishes the keys it
   other by-reference call, or a `??=` to a key it does not hold but cannot prove absent. When no branch read completely
   has a key and every `return` is a literal or a variable, none inside a `try`, a `switch` or a bare block, it publishes
   the writes the walk reads instead, beside `[key: string]: unknown` for a helper read as a value whose base or key
-  write the walk could not read; with a `return` of another kind, the first `return` is read. A merge closure that
-  returns only a variable merges what the walk reads too, but nothing where an `unset()` the walk cannot name may remove
-  a key.
+  write the walk could not read; with a `return` of another kind, the first `return` is read. A skipped variable adds,
+  optional, each key no read branch sets, but a key a read branch sets keeps its type and presence though the skipped
+  `return` may not send it. A merge closure that returns only a variable merges what the walk reads too, each key a
+  removal such as `array_filter()` may take optional, but nothing where an `unset()` the walk cannot name may remove a
+  key. One with several returns reads a variable the walk reads only partly where each `return` sends it, so a key
+  written past an earlier one, or one a removal may take, publishes optional, and a typed store under a key no literal
+  names widens each key the call reads so. It merges none of those keys past a write that may replace, add or retype
+  a key it names, as `sort()`, a by-reference call or an untyped store may; where a `return` of the call, on either
+  side, is read not at all or sits inside a `try` or `switch`; or past an earlier merge whose keys were not all read,
+  which Laravel sends over them.
 - A write the walk does not read leaves the keys as the walk read them: a key write inside an expression, as `$d['m'] =
   $d['k'] = 5;` or `$c && ($d['k'] = 5);`, a reference to the variable, as `$r = &$d`, `[&$d]` or a callee that keeps
   one, a by-reference call such as `sort()` or `array_walk()`, an operator with no rule for the key's type, as `+=` of
