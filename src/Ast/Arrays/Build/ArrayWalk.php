@@ -641,11 +641,11 @@ final class ArrayWalk
 
     /**
      * Make each key the walk holds optional before a whole write it cannot read, which may replace them all, and hold
-     * the keys $brought brings unread; an unset() brings none.
+     * the keys $brought brings unread, doubted as $effect; an unset() brings none.
      *
      * @param  Node|null  $site  where an unset() stands; null for the variable
      */
-    public function loosen(?OpaquePart $brought, ?Node $site = null): void
+    public function loosen(?OpaquePart $brought, ?Node $site = null, DoubtEffect $effect = DoubtEffect::Whole): void
     {
         $this->nonEmptyProof = false;
         $this->held = ShapeWrites::mapped($this->held, null, self::mayLose(...));
@@ -657,7 +657,7 @@ final class ArrayWalk
         if ($brought === null) {
             $this->doubtRemoval($site);
         } else {
-            $this->holdOpaque($brought, DoubtEffect::Whole);
+            $this->holdOpaque($brought, $effect);
         }
     }
 

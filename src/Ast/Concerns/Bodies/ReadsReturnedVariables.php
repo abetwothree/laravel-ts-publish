@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace AbeTwoThree\LaravelTsPublish\Ast\Concerns\Bodies;
 
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisMemo;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\CarriedReads;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\DroppedUnionArms;
@@ -33,10 +34,12 @@ use AbeTwoThree\LaravelTsPublish\Ast\Concerns\InspectsAstNodes;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionHandler;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\StatementBlocks;
 use AbeTwoThree\LaravelTsPublish\Ast\Values\InlineObjectResult;
+use AbeTwoThree\LaravelTsPublish\Ast\Values\KeptKeys;
 use AbeTwoThree\LaravelTsPublish\Ast\Values\ObjectMembers;
 use AbeTwoThree\LaravelTsPublish\Ast\Values\ValueResult;
 use AbeTwoThree\LaravelTsPublish\Facades\JsEmitter;
 use AbeTwoThree\LaravelTsPublish\Facades\TsTypeString;
+use AbeTwoThree\LaravelTsPublish\Support\AnalysisWarnings;
 use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\IndexSignatureKey;
 use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\ShadowedArms;
 use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\VisibleGaps;
@@ -60,6 +63,7 @@ use PhpParser\Node\Expr\ClassConstFetch;
 use PhpParser\Node\Expr\Closure as ClosureExpr;
 use PhpParser\Node\Expr\ConstFetch;
 use PhpParser\Node\Expr\FuncCall;
+use PhpParser\Node\Expr\MethodCall;
 use PhpParser\Node\Expr\PostDec;
 use PhpParser\Node\Expr\PostInc;
 use PhpParser\Node\Expr\PreDec;
@@ -1581,18 +1585,20 @@ trait ReadsReturnedVariables
                 $keepsKeys = $stmt instanceof ExpressionStmt && $this->keepsEveryKey($stmt->expr, $varName);
                 // Only a `+` the variable leads keeps each key's value too; a merge may give a held key another.
                 $adds = $keepsKeys && $assigned instanceof BinaryOp\Plus;
+                $effect = match (true) {
+                    $adds => DoubtEffect::Adds,
+                    ! $keepsKeys && $this->keepsSomeKeys($assigned, $varName, $walk) => DoubtEffect::Removes,
+                    default => DoubtEffect::Whole,
+                };
 
                 if (! $isConditional && ! $adds) {
                     $walk->replaced($readsVar);
                 }
 
                 if ($nested && ! $keepsKeys) {
-                    $walk->loosen(new OpaquePart($stmt, OpaqueKind::UnreadWholeWrite));
+                    $walk->loosen(new OpaquePart($stmt, OpaqueKind::UnreadWholeWrite), effect: $effect);
                 } else {
-                    $walk->holdOpaque(
-                        new OpaquePart($stmt, OpaqueKind::UnreadWholeWrite),
-                        $adds ? DoubtEffect::Adds : DoubtEffect::Whole,
-                    );
+                    $walk->holdOpaque(new OpaquePart($stmt, OpaqueKind::UnreadWholeWrite), $effect);
                 }
 
                 return null;
@@ -2309,6 +2315,62 @@ trait ReadsReturnedVariables
         SealLedger::retireSince($sealMark);
 
         return $read($value);
+    }
+
+    /**
+     * Whether a value the walk could not read keeps only some of the keys the variable held, each as it was: the call
+     * it is says so of the variable (KeptKeys), read as the write reads it, through the copy readAgainstWalk() binds.
+     *
+     * @param  ArrayWalk<TAnalysis>  $walk
+     */
+    private function keepsSomeKeys(Expr $value, string $varName, ArrayWalk $walk): bool
+    {
+        if (! $this->takesVariable($value, $varName)) {
+            return false;
+        }
+
+        $missed = $this->selfReadsMissed;
+        $warnings = AnalysisWarnings::mark();
+        $memo = resolve(AnalysisMemo::class);
+        $generation = $memo->generation();
+
+        // A read only asked what the call says: it mints no claim, and leaves no count, warning, drop or answer behind.
+        try {
+            [$read, $result] = SealLedger::suspended(fn (): array => DroppedUnionArms::provisional(
+                fn (): array => $this->analysisScope()->readingLevel(fn (): array => $this->readAgainstWalk(
+                    $value,
+                    $varName,
+                    $walk->state(...),
+                    fn (Expr $read): array => [$read, $this->analyzeValueExpression($read)],
+                )),
+                static fn (): bool => false,
+            ));
+        } finally {
+            $this->selfReadsMissed = $missed;
+            AnalysisWarnings::rollBackTo($warnings);
+            $memo->evictSince($generation);
+        }
+
+        $operand = KeptKeys::operand($result, $read);
+        $named = $read === $value ? $varName : AnalysisScope::walkAlias($varName);
+
+        return $operand instanceof Variable && $operand->name === $named;
+    }
+
+    /**
+     * Whether a value is a call passed the variable itself, as `array_filter($m)` is, or a chain of calls rooted at one,
+     * as `collect($m)->except(['a'])->all()` is.
+     */
+    private function takesVariable(Expr $value, string $varName): bool
+    {
+        $root = $value;
+
+        while ($root instanceof MethodCall && ! $root->isFirstClassCallable()) {
+            $root = $root->var;
+        }
+
+        return ($root instanceof FuncCall || $root instanceof StaticCall) && ! $root->isFirstClassCallable()
+            && array_any($root->getArgs(), static fn (Arg $arg): bool => $arg->value instanceof Variable && $arg->value->name === $varName);
     }
 
     /**

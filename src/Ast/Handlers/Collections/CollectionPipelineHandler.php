@@ -13,6 +13,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionHandler;
 use AbeTwoThree\LaravelTsPublish\Ast\Receivers\CollectionSteps;
 use AbeTwoThree\LaravelTsPublish\Ast\Receivers\ReceiverClassResolver;
 use AbeTwoThree\LaravelTsPublish\Ast\Receivers\ReceiverType;
+use AbeTwoThree\LaravelTsPublish\Ast\Values\KeptKeys;
 use AbeTwoThree\LaravelTsPublish\Ast\Values\ValueResult;
 use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\ArrayArms;
 use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\VisibleGaps;
@@ -53,6 +54,18 @@ final class CollectionPipelineHandler implements ExpressionHandler
             return null;
         }
 
+        $result = $this->pipelined($expr, $scope, $engine);
+
+        return $result === null ? null : KeptKeys::of($result, $expr, CollectionSteps::keptKeysOf($expr));
+    }
+
+    /**
+     * Resolve a chain rooted at `collect($arg)` through its steps, or decline where a step leaves the items unread.
+     *
+     * @return ValueExpressionResult|null
+     */
+    private function pipelined(MethodCall $expr, AnalysisScope $scope, ExpressionEngine $engine): ?array
+    {
         [$steps, $root] = CollectionSteps::chain($expr);
         $items = CallArguments::collectArgument($root);
         $rootResult = $items === null ? null : $this->collectedItems($items, $scope, $engine);

@@ -54,7 +54,8 @@ use PhpParser\Node\Expr;
  *      unsplit?: array{of: string, print: ObjectPrint},
  *      typedByClass?: true,
  *      shape?: ShapeChannel,
- *      keyMark?: KeyMark
+ *      keyMark?: KeyMark,
+ *      keysWithin?: KeysWithin
  * }
  * @phpstan-type ObjectPrint = array{
  *      type: string,
@@ -72,6 +73,7 @@ use PhpParser\Node\Expr;
  *      shape?: ShapeChannel
  * }
  * @phpstan-type ShapeChannel = array{of: string, shape: ArrayShape}
+ * @phpstan-type KeysWithin = array{of: string, node: Expr, operand: Expr}
  *
  * `directEnumFqcn` says the value holds this enum, and its type may spell the enum's override instead of its
  * `…Type`, so test EnumNames::readsType() before treating the enum's name as spelled. `resolvedFqcn` says the
@@ -130,6 +132,10 @@ use PhpParser\Node\Expr;
  * `keyMark` says whether every key the value may hold was read, trusted while its `of` is still the value's type
  * (KeyMarks::ofValue()). A binding stores a value without it (AnalysisScope::bindValue()), and a memo key reads its
  * fingerprint, never the object (CallSite::signature()).
+ *
+ * `keysWithin` says the call `node` keeps some of the keys `operand` holds, each with the value it had, and adds none,
+ * trusted while its `of` is still the value's type and the value is still that call's own: a handler that copies the
+ * field past its own call leaves `node` naming another. A binding and a memo key read a value without it.
  *
  * @internal
  */

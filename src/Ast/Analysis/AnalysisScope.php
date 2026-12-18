@@ -1495,15 +1495,16 @@ final class AnalysisScope
     }
 
     /**
-     * Bind a name to a value, which the binding holds without its mark. A template's mark, a call's argument's, stays
-     * beside it for each read to take back (boundValue()) until the body seeded next notes it writes the name; any
-     * other binding drops the name's template.
+     * Bind a name to a value, which the binding holds without its mark or the call its keys are bound by. A template's
+     * mark, a call's argument's, stays beside it for each read to take back (boundValue()) until the body seeded next
+     * notes it writes the name; any other binding drops the name's template.
      *
      * @param  ValueExpressionResult  $value
      */
     public function bindValue(string $name, array $value, bool $template = false): void
     {
         $mark = $template ? KeyMarks::ofValue($value) : null;
+        unset($value['keysWithin']);
         $this->varValueBindings[$name] = KeyMarks::withoutMark($value);
         unset($this->writtenTemplates[$name]);
 

@@ -328,3 +328,47 @@ it('walks each step CollectionSteps says keeps the items', function (string $php
     'a relation\'s tap() then first()' => ['$this->comments->tap(fn () => null)->first()', 'Comment | null'],
     'a relation\'s sort() then values(), kept' => ['$this->comments->sort()->values()', 'Comment[]'],
 ]);
+
+// collect() holds its argument's items, and only(), except() of top-level keys, filter() and reject() keep some of
+// them, each as it was, which all() hands back; any other step may add, move or retype one. A list's chain is the
+// pipeline's to read, and a shape's all() reads the receiver chain.
+it('says which operand bounds the keys of a collect() chain all() hands back', function (string $php, ?string $operand) {
+    expect(keysWithinOperand($php))->toBe($operand);
+})->with([
+    'except() of a list' => ['collect($x)->except([0])->all()', '$x'],
+    'only() of a list' => ['collect($x)->only([0, 1])->all()', '$x'],
+    'filter() of a list' => ['collect($x)->filter()->all()', '$x'],
+    'filter() of a list by value' => ['collect($x)->filter(fn ($v) => $v > 1)->all()', '$x'],
+    'reject() of a list' => ['collect($x)->reject(fn ($v) => $v > 1)->all()', '$x'],
+    'two steps of a list' => ['collect($x)->filter()->except([0])->all()', '$x'],
+    'all() of a list alone' => ['collect($x)->all()', '$x'],
+    'all() of a shape alone' => ['collect($m)->all()', '$m'],
+    'except() of a shape' => ['collect($m)->except([\'a\'])->all()', '$m'],
+    'except() of one key of a shape' => ['collect($m)->except(\'a\')->all()', '$m'],
+    'only() of a shape' => ['collect($m)->only([\'a\', \'zz\'])->all()', '$m'],
+    'except() of a dotted key' => ['collect($m)->except([\'a.b\'])->all()', null],
+    'except() of keys it cannot read' => ['collect($x)->except($this->resource->keys)->all()', null],
+    'filter() with a by-reference closure' => ['collect($x)->filter(function (&$v) { return true; })->all()', null],
+    'merge() before all()' => ['collect($m)->except([\'a\'])->merge($x)->all()', null],
+    'put() before all()' => ['collect($x)->filter()->put(\'z\', 1)->all()', null],
+    'values() before all()' => ['collect($x)->filter()->values()->all()', null],
+    'map() before all()' => ['collect($x)->filter()->map(fn ($v) => $v)->all()', null],
+    'keyBy() before all()' => ['collect($x)->filter()->keyBy(fn ($v) => $v)->all()', null],
+    'no all()' => ['collect($x)->filter()', null],
+    'values() last' => ['collect($x)->filter()->values()', null],
+    'toArray() last' => ['collect($x)->filter()->toArray()', null],
+    'a collection held in a variable' => ['$this->resource->comments->filter()->all()', null],
+]);
+
+it('types the collect() chains that say what bounds their keys as before', function (string $php, string $type) {
+    $scope = collectionPipelineScope();
+    $scope->bindValue('m', ['type' => '{ a: number; b: null }', 'optional' => false]);
+    $scope->bindValue('x', ['type' => 'number[]', 'optional' => false, 'listKeys' => true]);
+
+    expect(collectionPipelineEngine($scope)->resolve(collectionPipelineExpr($php))['type'])->toBe($type);
+})->with([
+    ['collect($x)->except([0])->all()', 'number[] | Record<string, number>'],
+    ['collect($x)->filter()->all()', 'number[] | Record<string, number>'],
+    ['collect($m)->except([\'a\'])->all()', 'unknown[] | Record<string, unknown>'],
+    ['collect($m)->all()', '{ a: number; b: null }'],
+]);

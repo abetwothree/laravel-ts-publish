@@ -33,6 +33,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Receivers\ReceiverClassResolver;
 use AbeTwoThree\LaravelTsPublish\Ast\Receivers\ReceiverMethodReturnResolver;
 use AbeTwoThree\LaravelTsPublish\Ast\Receivers\ReceiverType;
 use AbeTwoThree\LaravelTsPublish\Ast\Values\ClassIdentity;
+use AbeTwoThree\LaravelTsPublish\Ast\Values\KeptKeys;
 use AbeTwoThree\LaravelTsPublish\Ast\Values\ValueResult;
 use AbeTwoThree\LaravelTsPublish\Facades\TsTypeString;
 use AbeTwoThree\LaravelTsPublish\Support\ImportMaps;
@@ -108,7 +109,13 @@ final class VariableHandler implements ExpressionHandler, KeepsHeldObjects
         $result = $this->resolveRead($expr, $scope, $engine);
 
         // Only a bare variable is the closure or prop it holds; a read through it, as `$items->map(…)`, is a value.
-        return $result === null || $expr instanceof Variable ? $result : ValueResult::withoutHeldObject($result);
+        if ($result === null || $expr instanceof Variable) {
+            return $result;
+        }
+
+        $result = ValueResult::withoutHeldObject($result);
+
+        return $expr instanceof MethodCall ? KeptKeys::of($result, $expr, CollectionSteps::keptKeysOf($expr)) : $result;
     }
 
     /**

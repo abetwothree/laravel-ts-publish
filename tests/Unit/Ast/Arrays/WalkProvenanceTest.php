@@ -53,6 +53,9 @@ final class WalkProvenanceHost extends ResourceAstAnalyzer
     /** Whether each `$m['…'] ??= …` the walk passes at the top level mints a seal, as a fill on a lacking key does. */
     public bool $mints = false;
 
+    /** @var list<string> each call read as a value, printed, in the order read */
+    public array $calls = [];
+
     /** The outermost walk of `$m`, which ends last. */
     private ?ArrayWalk $walk = null;
 
@@ -87,6 +90,18 @@ final class WalkProvenanceHost extends ResourceAstAnalyzer
     public function takeByReference(): void
     {
         $this->analysisScope()->referenceParameters['m'] = true;
+    }
+
+    /**
+     * Read a value as the resource does, keeping each call read.
+     */
+    protected function analyzeValueExpression(Node\Expr $expr): array
+    {
+        if ($expr instanceof Node\Expr\CallLike) {
+            $this->calls[] = new Standard()->prettyPrintExpr($expr);
+        }
+
+        return parent::analyzeValueExpression($expr);
     }
 
     /**
@@ -344,7 +359,7 @@ it('records each write form\'s doubt', function (string $write, array $top, arra
     'a call on the variable' => ['$m = $this->handBack($m);', ['Whole'], ['Whole']],
     'Arr::prepend() on the variable' => ['$m = \\Illuminate\\Support\\Arr::prepend($m, 1);', ['Whole'], ['Whole']],
     'array_merge() on the variable' => ['$m = array_merge($m, $this->resource->toArray());', ['Whole'], ['Whole']],
-    'array_filter() on the variable' => ['$m = array_filter($m);', ['Whole'], ['Whole']],
+    'array_filter() on the variable' => ['$m = array_filter($m);', ['Removes'], ['Removes']],
     'a spread of the variable' => ['$m = [...$m, ...$this->resource->toArray()];', ['Whole'], ['Whole']],
     'a spread of the variable beside a named key' => ['$m = [...$m, \'b\' => 2];', ['Whole'], ['Whole']],
     'a + the variable leads' => ['$m = $m + $this->resource->toArray();', ['Adds but a,n'], ['Adds but a,n']],
@@ -1340,3 +1355,75 @@ it('publishes past a loop what its one reading read', function () {
     expect(gappedValue('[$this->merge(function () { '.$body.' })]', WalkProvenanceResource::class)['type'])
         ->toBe('{ current?: number; previous: number }');
 });
+
+// A call that only takes keys from the variable leaves each it keeps as it was; a value past another handler, a
+// collection step that may add, move or retype one, or a call on another value may hold any.
+it('records a call that only takes keys from the variable as Removes, and any other as Whole', function (string $write, array $doubts) {
+    $start = '$m = [\'a\' => 1, \'n\' => 1]; ';
+
+    expect(doubtLabels(walkedRecord($start.$write.' return $m;')))->toBe($doubts)
+        ->and(doubtLabels(walkedRecord($start.'if ($this->resource->on) { '.$write.' } return $m;')))->toBe($doubts);
+})->with([
+    'array_filter() by key' => ['$m = array_filter($m, null, ARRAY_FILTER_USE_KEY);', ['Removes']],
+    'array_filter() by value' => ['$m = array_filter($m, fn ($v) => $v > 0);', ['Removes']],
+    'array_filter() by value, mode 0' => ['$m = array_filter($m, fn ($v) => $v > 0, 0);', ['Removes']],
+    'array_filter() by key with a callback' => ['$m = array_filter($m, fn ($k) => $k !== \'a\', ARRAY_FILTER_USE_KEY);', ['Removes']],
+    'array_filter() by both' => ['$m = array_filter($m, fn ($v, $k) => $v > 0, ARRAY_FILTER_USE_BOTH);', ['Removes']],
+    'array_filter() with a by-reference callback' => ['$m = array_filter($m, function (&$v) { return true; });', ['Whole']],
+    'array_diff_key()' => ['$m = array_diff_key($m, [\'a\' => true]);', ['Removes']],
+    'array_intersect_key()' => ['$m = array_intersect_key($m, [\'a\' => true]);', ['Removes']],
+    'Arr::except()' => ['$m = \Illuminate\Support\Arr::except($m, [\'a\']);', ['Removes']],
+    'Arr::except() of a dotted key' => ['$m = \Illuminate\Support\Arr::except($m, [\'a.b\']);', ['Whole']],
+    'Arr::only() of a key the array lacks' => ['$m = \Illuminate\Support\Arr::only($m, [\'a\', \'zz\']);', ['Removes']],
+    'collect()->except()->all()' => ['$m = collect($m)->except([\'a\'])->all();', ['Removes']],
+    'merge() before all()' => ['$m = collect($m)->except([\'a\'])->merge($this->cfg)->all();', ['Whole']],
+    'put() before all()' => ['$m = collect($m)->except([\'a\'])->put(\'z\', 1)->all();', ['Whole']],
+    'values() before all()' => ['$m = collect($m)->except([\'a\'])->values()->all();', ['Whole']],
+    'map() before all()' => ['$m = collect($m)->except([\'a\'])->map(fn ($v) => $v)->all();', ['Whole']],
+    'array_values() of array_filter()' => ['$m = array_values(array_filter($m));', ['Whole']],
+    'array_map() over array_filter()' => ['$m = array_map(fn ($v) => $v, array_filter($m));', ['Whole']],
+    'a + of array_filter()' => ['$m = array_filter($m) + $this->cfg;', ['Whole']],
+    'array_filter() of a property' => ['$m = array_filter($this->cfg);', ['Whole']],
+    'array_filter() of another local' => ['$m = array_filter($o);', ['Whole']],
+    'array_filter() of a key of the variable' => ['$m = array_filter($m[\'a\']);', ['Whole']],
+]);
+
+// A walk it can read binds the variable's keys to a copy the read names, which the fact must name; one it cannot read
+// leaves the read the variable's own, past which an earlier doubt still stands.
+it('reads a removal through the copy a readable walk binds, and through the variable elsewhere', function (string $start, array $doubts, string $read) {
+    $host = provenanceHost($start.' $m = array_filter($m); return $m;');
+
+    expect(doubtLabels($host->records[array_key_last($host->records)]))->toBe($doubts)
+        ->and($host->calls)->toContain($read);
+})->with([
+    'a readable walk' => ['$m = [\'a\' => 1, \'b\' => null];', ['Removes'], '\\array_filter($@m)'],
+    'an empty walk' => ['$m = [];', ['Removes'], '\\array_filter($m)'],
+    'a walk it cannot read' => ['$m = $this->resource->toArray();', ['Removes', 'Whole'], '\\array_filter($m)'],
+]);
+
+// Nothing reads a removal's doubt yet, so a merge closure publishes what it did, with one return or with two.
+it('records Removes for a removal in a merge closure, and reads the closure as before', function (string $body, array $doubts, string $type) {
+    expect(doubtLabels(walkedRecord($body)))->toBe($doubts)
+        ->and(gappedValue('[\'id\' => 1, $this->merge(function () { '.$body.' })]', WalkProvenanceResource::class)['type'])->toBe($type);
+})->with([
+    'one return' => [
+        '$m = [\'v\' => 0, \'w\' => 2]; $m = array_filter($m); return $m;',
+        ['Removes'],
+        '{ id: number; v: number; w: number }',
+    ],
+    'two returns' => [
+        '$m = [\'v\' => 0, \'w\' => 2]; $m = array_filter($m); if ($this->resource->on) { return $m; } $m[\'t\'] = \'x\'; return $m;',
+        ['Removes', 'Removes t'],
+        '{ id: number }',
+    ],
+    'one return past Arr::except()' => [
+        '$m = [\'v\' => 1, \'w\' => 2]; $m = \Illuminate\Support\Arr::except($m, [\'v\']); return $m;',
+        ['Removes'],
+        '{ id: number; v: number; w: number }',
+    ],
+    'two returns past collect()->except()->all()' => [
+        '$m = [\'v\' => 1, \'w\' => 2]; $m = collect($m)->except(\'v\')->all(); if ($this->resource->on) { return $m; } $m[\'t\'] = \'x\'; return $m;',
+        ['Removes', 'Removes t'],
+        '{ id: number }',
+    ],
+]);

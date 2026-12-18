@@ -1194,3 +1194,33 @@ it('resolves new NamedPayloadResource(payload: $this->whenLoaded(…)) through t
         'resourceFqcn' => NamedPayloadResource::class,
     ]);
 });
+
+// Arr::only() keeps some of its array's top-level keys, and Arr::except() takes some away, but a dotted key or one it
+// cannot read may reach into a value and take a key out of it.
+it('says which operand bounds the keys of Arr::only() and of Arr::except() of top-level keys', function (string $php, ?string $operand) {
+    expect(keysWithinOperand($php))->toBe($operand);
+})->with([
+    'Arr::except() of a list of keys' => ['\Illuminate\Support\Arr::except($m, [\'a\'])', '$m'],
+    'Arr::except() of one key' => ['\Illuminate\Support\Arr::except($m, \'a\')', '$m'],
+    'Arr::except() of an int key' => ['\Illuminate\Support\Arr::except($m, [0, 1])', '$m'],
+    'Arr::except() of another variable' => ['\Illuminate\Support\Arr::except($x, [0])', '$x'],
+    'Arr::except() by name' => ['\Illuminate\Support\Arr::except(keys: [\'a\'], array: $m)', '$m'],
+    'Arr::only()' => ['\Illuminate\Support\Arr::only($m, [\'a\'])', '$m'],
+    'Arr::only() of a key the array lacks' => ['\Illuminate\Support\Arr::only($m, [\'a\', \'zz\'])', '$m'],
+    'Arr::only() of keys it cannot read' => ['\Illuminate\Support\Arr::only($m, $this->resource->keys)', '$m'],
+    'Arr::only() of a dotted key' => ['\Illuminate\Support\Arr::only($m, [\'a.b\'])', '$m'],
+    'Arr::except() of a dotted key' => ['\Illuminate\Support\Arr::except($m, [\'a.b\'])', null],
+    'Arr::except() of one dotted key' => ['\Illuminate\Support\Arr::except($m, \'a.b\')', null],
+    'Arr::except() of keys it cannot read' => ['\Illuminate\Support\Arr::except($m, $this->resource->keys)', null],
+    'Arr::except() of a spread' => ['\Illuminate\Support\Arr::except(...$x)', null],
+    'Arr::forget()' => ['\Illuminate\Support\Arr::forget($m, [\'a\'])', null],
+    'Arr::add()' => ['\Illuminate\Support\Arr::add($m, \'c\', 1)', null],
+    'Arr::where()' => ['\Illuminate\Support\Arr::where($m, fn ($v) => $v)', null],
+]);
+
+it('types Arr::except() and Arr::only() as before, though each now says what bounds its keys', function (string $php) {
+    expect(staticCallHandlerResolveOnCategory($php))->toBe('unknown[]');
+})->with([
+    ['\Illuminate\Support\Arr::except([\'a\' => 1], [\'a\'])'],
+    ['\Illuminate\Support\Arr::only([\'a\' => 1], [\'a\'])'],
+]);

@@ -14,6 +14,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionEngine;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionHandler;
 use AbeTwoThree\LaravelTsPublish\Ast\Receivers\ReceiverClassResolver;
 use AbeTwoThree\LaravelTsPublish\Ast\Receivers\ReceiverType;
+use AbeTwoThree\LaravelTsPublish\Ast\Values\KeptKeys;
 use AbeTwoThree\LaravelTsPublish\Ast\Values\ReflectedTypeAcceptor;
 use AbeTwoThree\LaravelTsPublish\Ast\Values\ValueResult;
 use AbeTwoThree\LaravelTsPublish\Facades\LaravelTsPublish;
@@ -46,7 +47,8 @@ use stdClass;
 /**
  * A call to a known PHP built-in function typed from its reflected return type, `array_filter()`, `array_values()`,
  * `array_keys()` and `array_map()` as the array they send, and Laravel helpers whose shape is knowable: `config()`,
- * `auth()->user()`, `request()->user()`, `now()`, `today()`, `str()`, `url()` and `collect()`.
+ * `auth()->user()`, `request()->user()`, `now()`, `today()`, `str()`, `url()` and `collect()`. `array_filter()`,
+ * `array_diff_key()` and `array_intersect_key()` say which array bounds their keys (KeptKeys).
  *
  * @phpstan-import-type ValueExpressionResult from ExpressionHandler
  *
@@ -83,7 +85,20 @@ final class KnownFunctionCallHandler implements ExpressionHandler
             }
 
             if ($name === 'array_filter') {
-                return $this->arrayFilterRule(CallArguments::for($expr, new ReflectionFunction('array_filter')), $scope, $engine);
+                $arguments = CallArguments::for($expr, new ReflectionFunction('array_filter'));
+                $kept = KeptKeys::writesThrough($arguments->named('callback')?->value) ? null : $this->keptFrom($arguments);
+                $filtered = $this->arrayFilterRule($arguments, $scope, $engine);
+
+                // No later handler claims a function call, so the unknown this answers is what a decline leaves.
+                return $kept === null ? $filtered : KeptKeys::of($filtered ?? ValueResult::unknown(), $expr, $kept);
+            }
+
+            if ($name === 'array_diff_key' || $name === 'array_intersect_key') {
+                $kept = $this->keptFrom(CallArguments::for($expr, new ReflectionFunction($name)));
+
+                if ($kept !== null) {
+                    return KeptKeys::of(ValueResult::unknown(), $expr, $kept);
+                }
             }
 
             if ($name === 'array_values') {
@@ -253,6 +268,15 @@ final class KnownFunctionCallHandler implements ExpressionHandler
         // The default stands in only for a MISSING key, never for a present-but-null value, so it
         // unions alongside the chain's own `null` arm rather than removing it.
         return DroppedUnionArms::leftOut(ValueResult::unionResults([$result, $defaultResult]), $left, $scope);
+    }
+
+    /**
+     * The array a call that keeps some of its keys is passed, as `array_filter()`, `array_diff_key()` and
+     * `array_intersect_key()` each are; null where an unpack hides it.
+     */
+    private function keptFrom(CallArguments $arguments): ?Expr
+    {
+        return $arguments->hasUnpack() ? null : $arguments->named('array')?->value;
     }
 
     /**
