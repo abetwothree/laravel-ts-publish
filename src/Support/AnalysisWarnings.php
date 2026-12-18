@@ -9,7 +9,7 @@ use Closure;
 /**
  * Per-run analysis warnings, printed by ts:publish after the summary. Static like DependencyRecorder.
  *
- * A read unit that reads again as develop does rolls back what its attempt raised (rollBackTo()), but keeps what a
+ * A read unit that reads again unsealed rolls back what its attempt raised (rollBackTo()), but keeps what a
  * cache outside the memo raised (durable()), as that cache raises nothing on the hit the re-read makes.
  *
  * @phpstan-type AnalysisWarning = array{subject: string, message: string}
@@ -109,7 +109,7 @@ final class AnalysisWarnings
 
     /**
      * Run a read that raises warnings behind a cache other than AnalysisMemo, which a hit never raises again, so
-     * rollBackTo() keeps each warning it raises or raises again (G2).
+     * rollBackTo() keeps each warning it raises or raises again.
      *
      * @template T
      *

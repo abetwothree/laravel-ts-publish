@@ -1544,7 +1544,7 @@ final class AnalysisScope
             return $value;
         }
 
-        // Re-mint, then strip (C-A): the fresh id stands with no carrier, so the unit cannot pass the argument's claim.
+        // Re-mint, then strip: the fresh id stands with no carrier, so the unit cannot pass the argument's claim.
         return isset($this->writtenTemplates[$name])
             ? KeyMarks::withoutMark(KeyMarks::reminted($value, $template))
             : KeyMarks::reminted($value, $template);

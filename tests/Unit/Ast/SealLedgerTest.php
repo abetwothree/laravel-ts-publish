@@ -346,7 +346,7 @@ function registeredSeal(): int
 }
 
 /**
- * The analysis a unit publishes for the walk of `$m` over a body, its re-read falling back to develop's walk.
+ * The analysis a unit publishes for the walk of `$m` over a body, its re-read falling back to the unsealed walk.
  *
  * @return array{MethodAnalysis|string, SealExportHost}
  */
@@ -511,7 +511,7 @@ describe('a unit', function () {
     })->with(['the outer unit carries them' => [true], 'the outer unit drops them' => [false]]);
 
     // D3: a re-read never falls back again, and its registrations go to the failed unit's parent.
-    it('runs a unit inside unsealed() as its develop read, opening no frame', function () {
+    it('runs a unit inside unsealed() as its unsealed read, opening no frame', function () {
         $seen = [];
         $result = SealLedger::publishing(function () use (&$seen) {
             return sealUnit(function () use (&$seen): array {

@@ -116,7 +116,7 @@ final class KeyMarks
 
     /**
      * The value with a template's mark, its seals re-minted as one fresh id registered in the innermost open unit, as
-     * each read of a templated or captured claim is a carrier of its own whatever sealing() says (C7b, NH2).
+     * each read of a templated or captured claim is a carrier of its own whatever sealing() says.
      *
      * @param  ValueExpressionResult  $value
      * @return ValueExpressionResult the value with the template's mark where it holds no seal; without a mark where no

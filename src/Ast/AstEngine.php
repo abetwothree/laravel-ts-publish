@@ -107,7 +107,7 @@ final class AstEngine
                 },
             );
 
-            // NM4: a reused answer binds no argument, so the arguments' ids go as bindPassed() would retire them.
+            // A reused answer binds no argument, so the arguments' ids go as bindPassed() would retire them.
             if (! $computed) {
                 CallSite::retirePassed($passed);
             }
@@ -118,7 +118,7 @@ final class AstEngine
             return $copy;
         };
 
-        // A caller that passes arguments resolved them in a unit of its own, which this read belongs to (I2).
+        // A caller that passes arguments resolved them in a unit of its own, which this read belongs to.
         return $passed === [] ? SealLedger::unit('method', $read, KeyMarks::sealsIn(...), $read) : $read();
     }
 

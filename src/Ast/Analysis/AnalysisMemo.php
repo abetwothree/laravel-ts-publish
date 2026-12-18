@@ -17,7 +17,7 @@ use LogicException;
  * enums, the gap mode, the declaration mode and an outer declaration's fill. An answer is reused only where it could
  * not differ, and a reuse replays the dependencies, drops, gaps, fills, drop warnings, audit rows and unread spreads.
  *
- * Each key keeps a develop slot and a sealing slot (SealLedger): an answer holding a seal is never replayed within the
+ * Each key keeps a plain slot and a sealing slot (SealLedger): an answer holding a seal is never replayed within the
  * root that registered it, so each id has one carrier, and a read outside sealing never meets a sealed answer.
  *
  * @phpstan-import-type EmittedWarning from DroppedUnionArms
@@ -421,7 +421,7 @@ final class AnalysisMemo
 
         return SealLedger::sealing()
             ? $this->rememberSealing($key, $compute, $enums)
-            : $this->rememberDeveloping($key, $compute, $enums);
+            : $this->rememberPlain($key, $compute, $enums);
     }
 
     /**
@@ -451,7 +451,7 @@ final class AnalysisMemo
 
     /**
      * Drop every answer stored since generation() gave $generation, in both slots, so a failed unit's re-read computes
-     * them again and raises their plain warnings as develop does (NM1).
+     * them again and raises their plain warnings anew.
      */
     public function evictSince(int $generation): void
     {
@@ -534,8 +534,8 @@ final class AnalysisMemo
     }
 
     /**
-     * A key's answer while sealing (§3.3): the sealing slot's where it holds no seal, or its ids may be registered in
-     * this root; else the develop slot's where it holds none and noted none; else a fresh sealing computation, until
+     * A key's answer while sealing: the sealing slot's where it holds no seal, or its ids may be registered in this
+     * root; else the plain slot's where it holds none and noted none; else a fresh sealing computation, until
      * the key is past SealLedger::RECOMPUTE_CAP in this root, from where it reads as a read outside sealing does.
      *
      * @template T
@@ -558,24 +558,24 @@ final class AnalysisMemo
         }
 
         if ($sealing === null) {
-            $develop = $this->reproducibleIn($this->developStored($key), $enums);
+            $plain = $this->reproducibleIn($this->plainStored($key), $enums);
 
-            if ($develop !== null && $develop['seals'] === [] && ! $develop['sealable']) {
-                $this->replay($develop);
+            if ($plain !== null && $plain['seals'] === [] && ! $plain['sealable']) {
+                $this->replay($plain);
 
-                return $develop['value'];
+                return $plain['value'];
             }
         }
 
         if (! SealLedger::recompute($key)) {
-            return SealLedger::suspended(fn () => $this->rememberDeveloping($key, $compute, $enums));
+            return SealLedger::suspended(fn () => $this->rememberPlain($key, $compute, $enums));
         }
 
         return $this->computed($key, $compute, $enums, true);
     }
 
     /**
-     * A key's answer outside sealing (§3.3): the develop slot's where it holds no seal, else a fresh computation into
+     * A key's answer outside sealing: the plain slot's where it holds no seal, else a fresh computation into
      * that slot; the sealing slot is never read or written.
      *
      * @template T
@@ -583,26 +583,26 @@ final class AnalysisMemo
      * @param  Closure(): T  $compute
      * @return T
      */
-    private function rememberDeveloping(string $key, Closure $compute, int $enums): mixed
+    private function rememberPlain(string $key, Closure $compute, int $enums): mixed
     {
-        $develop = $this->reproducibleIn($this->developStored($key), $enums);
+        $plain = $this->reproducibleIn($this->plainStored($key), $enums);
 
         // A seal a re-mint gave an answer is a carrier of its own read, so each read outside sealing makes its own.
-        if ($develop !== null && $develop['seals'] === []) {
-            $this->replay($develop);
+        if ($plain !== null && $plain['seals'] === []) {
+            $this->replay($plain);
 
-            return $develop['value'];
+            return $plain['value'];
         }
 
         return $this->computed($key, $compute, $enums, false);
     }
 
     /**
-     * The develop slot's answers of a key a lookup may replay, read in place outside a seeded check, as most are.
+     * The plain slot's answers of a key a lookup may replay, read in place outside a seeded check, as most are.
      *
      * @return list<MemoEntry>
      */
-    private function developStored(string $key): array
+    private function plainStored(string $key): array
     {
         return $this->seeded === [] ? $this->entries[$key] ?? [] : $this->stored($this->entries, $this->seededEntries, $key);
     }
@@ -830,7 +830,7 @@ final class AnalysisMemo
     /**
      * Store a computed answer with what it recorded, in place of one computed under the same held guards; one a seed
      * shaped goes with the seeded answers. One computed while sealing that holds a seal, or minted or noted one, goes
-     * in the sealing slot; any other is develop's reading, which both modes share.
+     * in the sealing slot; any other goes in the plain slot, which both modes share.
      *
      * @param  MemoFrame  $frame
      */
@@ -841,7 +841,7 @@ final class AnalysisMemo
         // A guard a cut read entered held is in its footprint uncounted, so such an answer replays its own count.
         $cut = array_any(array_keys($frame['footprint']), fn (string $key): bool => str_starts_with($key, self::LIFTED));
         $dropped = DroppedUnionArms::dropped() - $frame['dropped'];
-        // Condition 1: an id registered in the window, or carried on the answer from outside it, both seal it.
+        // An id registered in the window seals the answer, and so does one it carries from outside the window.
         $seals = SealLedger::anyMinted()
             ? array_values(array_unique([...SealLedger::since($frame['sealMark']), ...KeyMarks::sealsIn($value)]))
             : [];

@@ -565,7 +565,7 @@ final class VariableHandler implements ExpressionHandler, KeepsHeldObjects
     {
         [$reading, $replacement, $filledArms] = $read;
 
-        // §4.1: the whole tag stands in the reading's place, so no claim of the reading does.
+        // The whole tag stands in the reading's place, so no claim of the reading does.
         if ($replacement !== null && $filledArms === null) {
             SealLedger::retireSince($sealMark);
         }
@@ -886,7 +886,7 @@ final class VariableHandler implements ExpressionHandler, KeepsHeldObjects
             }
 
             // A declared type fills a gap set aside and takes its warning away, so it must not hide a write the text
-            // misses: a value of another class of one name, or a write that leaves an arm left() did not read otherwise.
+            // misses: a value of another class of one name, or a write leaving an arm left() did not read otherwise.
             if ($setsAside && $missed) {
                 return null;
             }

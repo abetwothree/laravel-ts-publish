@@ -702,8 +702,8 @@ function memoMinting(ArrayObject $runs): Closure
     };
 }
 
-describe('the develop and sealing slots (§3.3)', function () {
-    it('replays a develop answer while sealing where it holds no seal and noted none', function () {
+describe('the plain and sealing slots', function () {
+    it('replays a plain answer while sealing where it holds no seal and noted none', function () {
         $memo = resolve(AnalysisMemo::class);
         $runs = new ArrayObject;
         $memo->remember('k', memoMinting($runs));
@@ -714,7 +714,7 @@ describe('the develop and sealing slots (§3.3)', function () {
             ->and(KeyMarks::sealsIn($sealed))->toBe([]);
     });
 
-    it('computes while sealing into the sealing slot where the develop answer noted it would seal', function () {
+    it('computes while sealing into the sealing slot where the plain answer noted it would seal', function () {
         $memo = resolve(AnalysisMemo::class);
         $runs = new ArrayObject;
         $memo->remember('k', function () use ($runs): array {
@@ -724,15 +724,15 @@ describe('the develop and sealing slots (§3.3)', function () {
         });
 
         $sealed = memoSealing(fn (): array => $memo->remember('k', memoMinting($runs)));
-        $develop = $memo->remember('k', memoMinting($runs));
+        $plain = $memo->remember('k', memoMinting($runs));
 
         expect(count($runs))->toBe(2)
             ->and(KeyMarks::sealsIn($sealed))->toBe([1])
-            ->and(KeyMarks::sealsIn($develop))->toBe([])
+            ->and(KeyMarks::sealsIn($plain))->toBe([])
             ->and(SealLedger::stats()['recomputed'])->toBe(['test' => 1]);
     });
 
-    it('computes while sealing where the develop answer holds a seal a re-mint gave it', function () {
+    it('computes while sealing where the plain answer holds a seal a re-mint gave it', function () {
         $memo = resolve(AnalysisMemo::class);
         $runs = new ArrayObject;
         $template = KeyMarks::mark('{ a: number }', true, [7]);
@@ -793,7 +793,7 @@ describe('the develop and sealing slots (§3.3)', function () {
             ->and(SealLedger::stats()['passes'])->toBe(['test' => 2]);
     });
 
-    it('computes a key past the cap under suspended(), through the develop slot', function () {
+    it('computes a key past the cap under suspended(), through the plain slot', function () {
         $memo = resolve(AnalysisMemo::class);
         $sealing = [];
         $compute = function () use (&$sealing): array {
@@ -808,7 +808,7 @@ describe('the develop and sealing slots (§3.3)', function () {
             ->and(SealLedger::stats())->toMatchArray(['recomputed' => ['test' => SealLedger::RECOMPUTE_CAP], 'capped' => 2]);
     });
 
-    it('replays a develop answer outside sealing, though it noted it would seal', function () {
+    it('replays a plain answer outside sealing, though it noted it would seal', function () {
         $memo = resolve(AnalysisMemo::class);
         $runs = 0;
         $noting = function () use (&$runs): int {
@@ -867,7 +867,7 @@ describe('the develop and sealing slots (§3.3)', function () {
         expect($runs)->toBe(2);
     })->with(['an id on the answer' => [true], 'an id registered in the window' => [false]]);
 
-    it('reads and writes only the develop slot inside unsealed()', function () {
+    it('reads and writes only the plain slot inside unsealed()', function () {
         $memo = resolve(AnalysisMemo::class);
         $runs = new ArrayObject;
 

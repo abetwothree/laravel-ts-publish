@@ -1202,11 +1202,11 @@ trait ReadsReturnedVariables
         $this->walkedShapes ??= new WeakMap;
         $this->walkedShapes[$analysis] = $walk->shape();
         resolve(ShapeObserver::class)->observed($analysis);
-        // A value left out with a warning (W1) leaves no trace in the record: a join drops it, or `??` or `+=` does.
+        // A value left out with a warning leaves no trace in the record: a join drops it, or `??` or `+=` does.
         $complete = $walk->readsEveryKey() && DroppedUnionArms::warningMark() === $warned;
         $record = $walk->provenance();
 
-        // C1: each id the result may stand on is the unit's to deliver, and only a complete mark carries one.
+        // Each id the result may stand on is the unit's to deliver, and only a complete mark carries one.
         if ($record->minted !== [] || $record->inherited !== []) {
             SealLedger::register($record->toRegister());
             SealLedger::retire($record->toRetire());
@@ -1223,7 +1223,7 @@ trait ReadsReturnedVariables
      * by-reference parameter's caller, or an `&` item of any array, which the variable may come to hold.
      *
      * A seed whose every key was read gives a known start, and one read from a template holding a seal brings a fresh
-     * id of it tied to the whole value, as each read of the template does (C6, C7b).
+     * id of it tied to the whole value, as each read of the template does.
      *
      * @param  array<Node\Stmt>  $stmts
      * @param  UnreadWrites  $unread

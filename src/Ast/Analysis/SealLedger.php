@@ -10,8 +10,8 @@ use LogicException;
 use Throwable;
 
 /**
- * The ledger of seals: run-unique ids of claims develop never made. A read unit registers each claim it brings and
- * publishes only where every one it registered arrives on its result; otherwise it reads again as develop reads.
+ * The ledger of seals: run-unique ids of claims the unsealed read never makes. A read unit registers each claim it
+ * brings and publishes only where every one it registered arrives on its result; otherwise it reads again unsealed.
  *
  * Seals are minted only while sealing() holds: inside publishing(), with a unit open, and outside unsealed() and
  * suspended(). A re-mint of an existing claim, and a walk's export of one, register in any mode while a unit is open.
@@ -28,7 +28,7 @@ use Throwable;
  */
 final class SealLedger
 {
-    /** Sealing computations of one memo key in one root, the first included, before hits compute suspended (D2). */
+    /** Sealing computations of one memo key in one root, the first included, before hits compute suspended. */
     public const int RECOMPUTE_CAP = 8;
 
     /** @var SealStats the counts a run starts from */
@@ -74,7 +74,7 @@ final class SealLedger
     /** @var array<int, true> each id registered in the publish root under way */
     private static array $inRoot = [];
 
-    /** @var array<int, true> each id retired at a binding, which no unit's result may hold (NM2) */
+    /** @var array<int, true> each id retired at a binding, which no unit's result may hold */
     private static array $bound = [];
 
     /** @var array<string, int> how many sealing computations each memo key made in the root under way */
@@ -200,7 +200,7 @@ final class SealLedger
      * Retire ids no unit need deliver any longer, as a discarded read or a binding that takes the claim over does.
      *
      * @param  SealIds  $seals
-     * @param  bool  $bound  retired at a binding, so seeing one on a unit result is a logic error (NM2)
+     * @param  bool  $bound  retired at a binding, so seeing one on a unit result is a logic error
      */
     public static function retire(array $seals, bool $bound = false): void
     {
@@ -265,7 +265,7 @@ final class SealLedger
     }
 
     /**
-     * Count one sealing computation of a memo key in this root; false once the key is past the cap (D2).
+     * Count one sealing computation of a memo key in this root; false once the key is past the cap.
      */
     public static function recompute(string $key): bool
     {
@@ -313,8 +313,8 @@ final class SealLedger
 
     /**
      * Run a read unit: it publishes its read only where every id registered in it arrives on the result, and reads
-     * again as develop reads otherwise, with the attempt's warnings, drops and memo answers gone. Outside publishing()
-     * it is the read; inside unsealed() it is the develop read, and opens no frame.
+     * again unsealed otherwise, with the attempt's warnings, drops and memo answers gone. Outside publishing() it is
+     * the read; inside unsealed() it is the unsealed read, and opens no frame.
      *
      * @template T
      *
@@ -392,7 +392,7 @@ final class SealLedger
     }
 
     /**
-     * Run a read as develop reads it: no claim is minted, and a unit inside it opens no frame.
+     * Run a read unsealed: no claim is minted, and a unit inside it opens no frame.
      *
      * @template T
      *
@@ -411,7 +411,7 @@ final class SealLedger
     }
 
     /**
-     * Run a read that mints no new claim, as a key-blind consumer's is: develop's reading at that position. A unit
+     * Run a read that mints no new claim, as a key-blind consumer's is: the unsealed reading at that position. A unit
      * inside it still opens its frame, which a re-mint registers in.
      *
      * @template T
