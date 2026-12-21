@@ -10,6 +10,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Calls\CallArguments;
 use AbeTwoThree\LaravelTsPublish\Ast\Calls\NamedFunction;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\StatementBlocks;
 use AbeTwoThree\LaravelTsPublish\Ast\Values\ObjectMembers;
+use AbeTwoThree\LaravelTsPublish\Cache\DependencyRecorder;
 use Closure;
 use PhpParser\Node;
 use PhpParser\Node\Arg;
@@ -73,6 +74,7 @@ use WeakMap;
  * @phpstan-type UnreadWrites = array{plain: list<array{Node, Expr}>, references: list<Node>, unseen: list<Node>}
  * @phpstan-type UnseenCandidates = list<array{Node, list<string>|null}>
  * @phpstan-type BodyScan = NamedWrites|UnreadWrites|UnseenCandidates
+ * @phpstan-type BodyScanEntry = array{last: int, scan: BodyScan, paths: list<string>, recording: bool}
  *
  * @phpstan-import-type ByReferenceForm from AnalysisScope
  *
@@ -80,7 +82,7 @@ use WeakMap;
  */
 final class VariableWrites
 {
-    /** @var WeakMap<Node, array<string, array{int, BodyScan}>>|null each body's scans, by its first statement */
+    /** @var WeakMap<Node, array<string, BodyScanEntry>>|null each body's scans, by its first statement */
     private static ?WeakMap $bodyScans = null;
 
     /**
@@ -614,15 +616,32 @@ final class VariableWrites
         $key = $what.'|'.count($body).'|'
             .($scope === null ? '' : $scope->declaringClass->getName().'|'.$scope->runtime->class->getName());
         $cache = self::$bodyScans ??= new WeakMap;
-        $scans = $cache[$first] ?? [];
+        $entry = $cache[$first][$key] ?? null;
+        $recording = DependencyRecorder::isRecording();
 
-        // The count and the last statement's id catch another body that starts at the same statement.
-        if (! isset($scans[$key]) || $scans[$key][0] !== $last) {
-            $scans[$key] = [$last, $scan()];
+        // The count and the last statement's id catch another body that starts at the same statement, and a scan made
+        // while dependencies went unrecorded has none to replay into a recording run.
+        if ($entry === null || $entry['last'] !== $last || (! $entry['recording'] && $recording)) {
+            $mark = DependencyRecorder::mark();
+            $result = $scan();
+            $scans = $cache[$first] ?? [];
+            $scans[$key] = [
+                'last' => $last,
+                'scan' => $result,
+                'paths' => $recording ? array_values(array_unique(DependencyRecorder::since($mark))) : [],
+                'recording' => $recording,
+            ];
             $cache[$first] = $scans;
+
+            return $result;
         }
 
-        return $scans[$key][1];
+        // A hit replays the files the scan's readers recorded, so a generation reading only the cache still names them.
+        foreach ($entry['paths'] as $path) {
+            DependencyRecorder::record($path);
+        }
+
+        return $entry['scan'];
     }
 
     /**

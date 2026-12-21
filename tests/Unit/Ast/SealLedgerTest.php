@@ -8,9 +8,12 @@ use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\DroppedUnionArms;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\MethodAnalysis;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\VariableWrites;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
 use AbeTwoThree\LaravelTsPublish\Ast\Calls\ParameterBinder;
 use AbeTwoThree\LaravelTsPublish\Ast\Composition\ReturnShape\ReturnMembers;
+use AbeTwoThree\LaravelTsPublish\Ast\Parsing\AstParser;
+use AbeTwoThree\LaravelTsPublish\Cache\DependencyRecorder;
 use AbeTwoThree\LaravelTsPublish\ModelAttributeResolver;
 use AbeTwoThree\LaravelTsPublish\Support\AnalysisWarnings;
 use AbeTwoThree\LaravelTsPublish\Support\ClassTypeOverride;
@@ -627,6 +630,36 @@ describe('a cache outside the memo (G2)', function () {
             ->and(KeyMarks::complete($miss))->toBeTrue()
             ->and(array_column(AnalysisWarnings::all(), 'subject'))->toBe([Spark::class]);
     });
+
+    // A generation that only hits the cache must still name the helper's file, or editing it leaves the types stale.
+    it('records a called helper\'s file on each recorded scan of a body, cached or not', function (bool $scannedUnrecorded) {
+        require_once dirname(__DIR__, 2).'/Fixtures/Stubs/ByReferenceHelperFunction.php.stub';
+        $helper = 'AbeTwoThree\\LaravelTsPublish\\Tests\\Fixtures\\Stubs\\byReferenceHelper';
+        $body = new AstParser()->parseSource('<?php $v = 1; \\'.$helper.'($v);');
+        $recordedScan = static function () use ($body): array {
+            DependencyRecorder::start();
+
+            try {
+                VariableWrites::of($body);
+
+                return DependencyRecorder::paths();
+            } finally {
+                DependencyRecorder::stop();
+            }
+        };
+
+        if ($scannedUnrecorded) {
+            VariableWrites::of($body);
+        }
+
+        $file = (string) new ReflectionFunction($helper)->getFileName();
+
+        expect($recordedScan())->toBe([$file])
+            ->and($recordedScan())->toBe([$file]);
+    })->with([
+        'first scanned while recording' => [false],
+        'first scanned unrecorded' => [true],
+    ]);
 });
 
 describe('a written templated parameter (C-A)', function () {
