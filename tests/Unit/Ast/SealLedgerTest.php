@@ -614,6 +614,20 @@ describe('one carrier per registration', function () {
             return [sealedValue([$seal])];
         })))->toThrow(LogicException::class, 'a binding retired');
     });
+
+    it('reads again unsealed where a unit result holds an id a binding retired, in a publish', function () {
+        SealLedger::throwsOnMisuse(false);
+
+        $result = SealLedger::publishing(fn () => sealUnit(function (): array {
+            $seal = registeredSeal();
+            SealLedger::retire([$seal], bound: true);
+
+            return [sealedValue([$seal])];
+        }, unsealedRead: static fn (): string => 'develop'));
+
+        expect($result)->toBe('develop')
+            ->and(SealLedger::stats())->toMatchArray(['fallbacks' => ['test' => 1], 'passes' => []]);
+    });
 });
 
 describe('re-mints (NH2)', function () {
