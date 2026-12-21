@@ -8,6 +8,7 @@ use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Services\StoredOverrides;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
+use RuntimeException;
 
 /**
  * Inertia actions whose props fill with `??=` a key their local lacks, then render it, returned or not, beside a spread
@@ -57,6 +58,19 @@ class PropsSealedController
         $page = Inertia::render('PropsSealed/Stored', $props);
 
         return $page;
+    }
+
+    /** Renders a filled local returned inside a `try`, a return the branch sweep does not read. */
+    public function tried(): Response
+    {
+        $props = ['a' => 1];
+        $props['k'] ??= 'z';
+
+        try {
+            return Inertia::render('PropsSealed/Tried', $props);
+        } catch (RuntimeException) {
+            abort(500);
+        }
     }
 
     /** Renders a filled local, then sets its filled key again through with(). */

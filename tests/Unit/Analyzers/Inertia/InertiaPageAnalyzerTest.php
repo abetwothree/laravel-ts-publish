@@ -752,6 +752,7 @@ it('reads a filled render prop only where the render is returned as it is built'
         [['a' => 2], ['a' => 1, 'k' => 'z']],
     ],
     'a stored response' => ['stored', 'Inertia.SharedData', [['a' => 1, 'k' => 'z'], ['a' => 1, 'k' => 'z']]],
+    'a render returned inside a try' => ['tried', 'Inertia.SharedData', [['a' => 1, 'k' => 'z'], ['a' => 1, 'k' => 'z']]],
     'a with() of the same key' => ['withSameKey', 'Inertia.SharedData', [['a' => 1, 'k' => 5], ['a' => 1, 'k' => 5]]],
     'a with() of an array' => ['withArray', 'Inertia.SharedData', [['a' => 1, 'k' => 5], ['a' => 1, 'k' => 5]]],
     'a with() of another key' => [

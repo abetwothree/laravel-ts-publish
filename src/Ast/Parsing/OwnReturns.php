@@ -72,6 +72,26 @@ final class OwnReturns
     }
 
     /**
+     * The object id of each value a body's own returns hold where only `if` and loop blocks enclose them, so a reader
+     * can tell an expression the body returns as it is built.
+     *
+     * @param  array<Stmt>  $stmts
+     * @return array<int, true>
+     */
+    public static function sweptValueIds(array $stmts): array
+    {
+        $ids = [];
+
+        foreach (self::of($stmts) as [$return, $swept]) {
+            if ($swept && $return->expr !== null) {
+                $ids[spl_object_id($return->expr)] = true;
+            }
+        }
+
+        return $ids;
+    }
+
+    /**
      * The own returns of statements, each flagged with $swept unless a block the sweep skips encloses it.
      *
      * @param  array<Stmt>  $stmts

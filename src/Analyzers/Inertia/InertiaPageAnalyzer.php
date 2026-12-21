@@ -43,7 +43,6 @@ use AbeTwoThree\LaravelTsPublish\Support\PhpArrayKey;
 use AbeTwoThree\LaravelTsPublish\Support\TopLevelRenumbering;
 use Closure;
 use Illuminate\Support\Str;
-use PhpParser\Node;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\Array_;
 use PhpParser\Node\Expr\ArrayItem;
@@ -226,7 +225,7 @@ class InertiaPageAnalyzer
         AnalysisScope $scope,
     ): array {
         $calls = [];
-        $returned = $this->ownReturnedValues($context->method->stmts ?? []);
+        $returned = OwnReturns::sweptValueIds($context->method->stmts ?? []);
         $this->returnedRenders = [];
 
         foreach (resolve(InertiaRenderLocator::class)->findRenderCalls($context->method) as $call) {
@@ -1031,25 +1030,6 @@ class InertiaPageAnalyzer
         KeyMarks::joined($analyses, $join, true);
 
         return $join;
-    }
-
-    /**
-     * The value of each own `return` of a body no `switch`, `try` or bare block encloses, by object id.
-     *
-     * @param  array<Node\Stmt>  $stmts
-     * @return array<int, true>
-     */
-    private function ownReturnedValues(array $stmts): array
-    {
-        $values = [];
-
-        foreach (OwnReturns::of($stmts) as [$return, $swept]) {
-            if ($swept && $return->expr !== null) {
-                $values[spl_object_id($return->expr)] = true;
-            }
-        }
-
-        return $values;
     }
 
     /**
