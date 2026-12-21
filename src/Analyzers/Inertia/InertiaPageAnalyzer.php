@@ -96,8 +96,8 @@ class InertiaPageAnalyzer
     /** @var WeakMap<ResourceAnalysis, Expr>|null the props value each page analysis was read from, a drop's name */
     private ?WeakMap $propsSources = null;
 
-    /** @var array<string, bool> each component of the action read last, whether every render of it is an own return */
-    private array $returnedRenders = [];
+    /** @var WeakMap<ResourceAnalysis, true>|null the read's analyses of components only own returns render */
+    private ?WeakMap $returnedPages = null;
 
     /** @var list<int> each seal the page under way is printed from; not a parameter, as apps override buildPageData() */
     private array $pageSeals = [];
@@ -176,6 +176,8 @@ class InertiaPageAnalyzer
         $read = function () use ($context, $controllerClass, $methodName): array {
             $scope = resolve(AstEngine::class)->bindingsFor($context);
             $analyzer = $this->analyzerFor($context, $scope);
+            // Proof lives for one read, so branches an override built or kept from another read are not vouched for.
+            $this->returnedPages = new WeakMap;
             $branches = $this->collectComponentBranches($context, $analyzer, $scope);
 
             if ($branches === []) {
@@ -226,18 +228,27 @@ class InertiaPageAnalyzer
     ): array {
         $calls = [];
         $returned = OwnReturns::sweptValueIds($context->method->stmts ?? []);
-        $this->returnedRenders = [];
+        $everyReturned = [];
 
         foreach (resolve(InertiaRenderLocator::class)->findRenderCalls($context->method) as $call) {
             if ($call->nameArg instanceof String_) {
                 $component = $call->nameArg->value;
                 $calls[$component][] = $call->propsArg;
-                $this->returnedRenders[$component] = ($this->returnedRenders[$component] ?? true)
+                $everyReturned[$component] = ($everyReturned[$component] ?? true)
                     && $call->node !== null && isset($returned[spl_object_id($call->node)]);
             }
         }
 
-        return array_map(fn (array $propsArgs): array => $this->componentProps($propsArgs, $context, $analyzer, $scope), $calls);
+        $branches = array_map(fn (array $propsArgs): array => $this->componentProps($propsArgs, $context, $analyzer, $scope), $calls);
+        $proven = $this->returnedPages ??= new WeakMap;
+
+        foreach (array_keys(array_filter($everyReturned)) as $component) {
+            foreach ($branches[$component] as $analysis) {
+                $proven[$analysis] = true;
+            }
+        }
+
+        return $branches;
     }
 
     /**
@@ -434,9 +445,10 @@ class InertiaPageAnalyzer
 
         foreach ($branches as $component => $analyses) {
             $sources = array_map(fn (ResourceAnalysis $page): ?Expr => $this->propsSources[$page] ?? null, $analyses);
+            $returned = $analyses !== []
+                && array_all($analyses, fn (ResourceAnalysis $page): bool => isset($this->returnedPages[$page]));
             [$analyses, $sent] = $this->renumberEach($analyses, $subject);
             $analysis = count($analyses) === 1 ? $analyses[0] : $analyzer->droppingReturnJoin($analyses, $sources);
-            $returned = $this->returnedRenders[$component] ?? false;
             count($analyses) === 1
                 ? KeyMarks::keptAlone($analysis, $returned)
                 : KeyMarks::joined($analyses, $analysis, $returned);

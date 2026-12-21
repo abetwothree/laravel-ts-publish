@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use AbeTwoThree\LaravelTsPublish\Analyzers\Inertia\InertiaPageAnalyzer;
+use AbeTwoThree\LaravelTsPublish\Analyzers\ResourceAnalysis;
 use AbeTwoThree\LaravelTsPublish\Analyzers\ResourceAstAnalyzer;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisMemo;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
@@ -13,6 +15,8 @@ use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
 use AbeTwoThree\LaravelTsPublish\Ast\Calls\ParameterBinder;
 use AbeTwoThree\LaravelTsPublish\Ast\Composition\ReturnShape\ReturnMembers;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\AstParser;
+use AbeTwoThree\LaravelTsPublish\Ast\Parsing\InertiaRenderLocator;
+use AbeTwoThree\LaravelTsPublish\Ast\Parsing\MethodContext;
 use AbeTwoThree\LaravelTsPublish\Cache\DependencyRecorder;
 use AbeTwoThree\LaravelTsPublish\ModelAttributeResolver;
 use AbeTwoThree\LaravelTsPublish\Support\AnalysisWarnings;
@@ -28,6 +32,7 @@ use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\TsPublish\Analyzers\Inertia\Seal
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\TsPublish\Analyzers\Inertia\SixParameterPageDataAnalyzer;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\TsPublish\Analyzers\SealExportHost;
 use PhpParser\Node\Expr\Variable;
+use PhpParser\Node\Scalar\String_;
 use Workbench\App\Http\Controllers\InertiaPropsWalkController;
 use Workbench\App\Models\Post;
 use Workbench\App\Packages\Ui\Spark;
@@ -735,6 +740,53 @@ describe('the page unit (C-B)', function () {
         'through the parent' => [false, ['fallbacks' => [], 'passes' => ['page' => 1], 'delivered' => 1], 1],
         'without the parent' => [true, ['fallbacks' => ['page' => 1], 'passes' => []], 2],
     ]);
+
+    // An override that collects without the parent proves nothing, whatever an earlier read of the analyzer proved.
+    it('vouches only for branches the collector built in the read under way', function () {
+        $pages = new class extends InertiaPageAnalyzer
+        {
+            public bool $skipsParent = false;
+
+            /**
+             * The action's props analyses, read without the parent's proof and sealed where asked.
+             *
+             * @return array<string, list<ResourceAnalysis>>
+             */
+            protected function collectComponentBranches(
+                MethodContext $context,
+                ResourceAstAnalyzer $analyzer,
+                AnalysisScope $scope,
+            ): array {
+                if (! $this->skipsParent) {
+                    return parent::collectComponentBranches($context, $analyzer, $scope);
+                }
+
+                $branches = [];
+                $seal = SealLedger::sealing() ? SealLedger::seal() : null;
+
+                foreach (resolve(InertiaRenderLocator::class)->findRenderCalls($context->method) as $call) {
+                    if ($call->nameArg instanceof String_) {
+                        foreach ($this->analyzeProps($call->propsArg, $context, $analyzer, $scope) as $analysis) {
+                            $seal === null || KeyMarks::onAnalysis($analysis, true, [$seal]);
+                            $branches[$call->nameArg->value][] = $analysis;
+                        }
+                    }
+                }
+
+                $seal === null || SealLedger::register([$seal]);
+
+                return $branches;
+            }
+        };
+        $uses = ['uses' => InertiaPropsWalkController::class.'@plusOperator'];
+
+        SealLedger::publishing(fn (): ?array => $pages->analyze($uses));
+        $pages->skipsParent = true;
+        SealLedger::publishing(fn (): ?array => $pages->analyze($uses));
+
+        expect(SealLedger::stats())->toMatchArray(['fallbacks' => ['page' => 1], 'passes' => ['page' => 1]])
+            ->and(AnalysisWarnings::all())->toBe([]);
+    });
 });
 
 describe('warning order (I-A)', function () {
