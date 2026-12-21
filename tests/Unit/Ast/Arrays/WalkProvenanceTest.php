@@ -2,133 +2,18 @@
 
 declare(strict_types=1);
 
-use AbeTwoThree\LaravelTsPublish\Analyzers\ResourceAstAnalyzer;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisMemo;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
-use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Build\ArrayWalk;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Build\DoubtEffect;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Build\WalkDoubt;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Build\WalkProvenance;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\AstParser;
-use Illuminate\Http\Resources\Json\JsonResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\WalkProvenanceChainResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\WalkProvenanceResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\TsPublish\Analyzers\WalkProvenanceHost;
 use PhpParser\Node;
 use PhpParser\Node\Expr\Variable;
 use PhpParser\PrettyPrinter\Standard;
-
-/**
- * The resource each walked body runs on: a key constant, an array property, and helpers by value and by reference.
- */
-class WalkProvenanceResource extends JsonResource
-{
-    public const string K = 'n';
-
-    /** @var array<string, int> */
-    protected array $cfg = ['c' => 1];
-
-    /**
-     * Write an int through a reference.
-     */
-    protected function setInt(mixed &$value): void
-    {
-        $value = 5;
-    }
-
-    /**
-     * Hand back a value taken by value.
-     */
-    protected function handBack(mixed $value): mixed
-    {
-        return $value;
-    }
-}
-
-/**
- * An analyzer that keeps what the walk of `$m` records: before each top-level statement and once the walk is over.
- */
-final class WalkProvenanceHost extends ResourceAstAnalyzer
-{
-    /** @var list<WalkProvenance> */
-    public array $records = [];
-
-    /** Whether the walk runs sealing, so each `??=` of a key it lacks fills it and mints a seal. */
-    public bool $mints = false;
-
-    /** @var list<string> each call read as a value, printed, in the order read */
-    public array $calls = [];
-
-    /** The outermost walk of `$m`, which ends last. */
-    private ?ArrayWalk $walk = null;
-
-    /**
-     * Walk `$m` over a body, or over some of its statements, keeping what it records.
-     *
-     * @param  array<Node\Stmt>  $body
-     * @param  array<Node\Stmt>|null  $walked
-     */
-    public function walk(array $body, ?array $walked = null): void
-    {
-        $this->seedVarBindings(null, $body);
-        $this->resolveVariableReturnAnalysis($walked ?? $body, 'm');
-        $this->records[] = $this->walk->provenance();
-    }
-
-    /**
-     * Walk to one read of `$m` inside a block of a body, keeping what it records.
-     *
-     * @param  array<Node\Stmt>  $body
-     */
-    public function readIn(Variable $read, array $body): void
-    {
-        $this->seedVarBindings(null, $body);
-        $this->walkedLocal($read, $body);
-        $this->records[] = $this->walk->provenance();
-    }
-
-    /**
-     * Mark `$m` a by-reference parameter of the body to walk.
-     */
-    public function takeByReference(): void
-    {
-        $this->analysisScope()->referenceParameters['m'] = true;
-    }
-
-    /**
-     * Read a value as the resource does, keeping each call read.
-     */
-    protected function analyzeValueExpression(Node\Expr $expr): array
-    {
-        if ($expr instanceof Node\Expr\CallLike) {
-            $this->calls[] = new Standard()->prettyPrintExpr($expr);
-        }
-
-        return parent::analyzeValueExpression($expr);
-    }
-
-    /**
-     * Keep the record before each top-level statement, minting a seal past each fill where asked.
-     */
-    protected function collectVariableArrayAssignments(
-        array $stmts,
-        string $varName,
-        bool $isConditional,
-        ArrayWalk $walk,
-        bool $topLevel = true,
-        bool $nested = false,
-    ): void {
-        if ($nested || $varName !== 'm') {
-            parent::collectVariableArrayAssignments($stmts, $varName, $isConditional, $walk, $topLevel, $nested);
-
-            return;
-        }
-
-        foreach ($stmts as $stmt) {
-            $this->records[] = $walk->provenance();
-            parent::collectVariableArrayAssignments([$stmt], $varName, $isConditional, $walk, $topLevel, $nested);
-        }
-
-        $this->walk = $walk;
-    }
-}
 
 /**
  * The host that walked `$m` over a body given as source.
@@ -1452,85 +1337,6 @@ it('keeps each removal past removals only, and doubts a removal past any other w
     'array_filter() past a store under a key no literal names' => ['$m[$this->resource->k] = 1; $m = array_filter($m);', ['Removes', 'Whole'], 1],
     'array_filter() past a whole write it cannot read' => ['$m = $this->resource->toArray(); $m = array_filter($m);', ['Removes', 'Whole'], 1],
 ]);
-
-/**
- * Static helpers that each pass the array they are given on to the next, down to one whose value no walk reads.
- */
-final class WalkProvenanceChain
-{
-    /**
-     * Hand the array to middle() twice.
-     *
-     * @param  array<string, mixed>  $x
-     * @return array<string, mixed>
-     */
-    public static function outer(array $x): array
-    {
-        $x = ['a' => 1, 'b' => 2];
-        $x = self::middle($x);
-        $x = self::middle($x);
-
-        return $x;
-    }
-
-    /**
-     * Hand the array to inner() twice.
-     *
-     * @param  array<string, mixed>  $x
-     * @return array<string, mixed>
-     */
-    public static function middle(array $x): array
-    {
-        $x = ['a' => 1, 'b' => 2];
-        $x = self::inner($x);
-        $x = self::inner($x);
-
-        return $x;
-    }
-
-    /**
-     * Hand back a copy of the array no walk reads.
-     *
-     * @param  array<string, mixed>  $x
-     */
-    public static function inner(array $x): mixed
-    {
-        return json_decode((string) json_encode($x), true);
-    }
-}
-
-/**
- * A resource that reassigns its array from a chain of static helpers, two and three levels deep.
- */
-class WalkProvenanceChainResource extends JsonResource
-{
-    /**
-     * Reassign the array from a helper that calls one more.
-     *
-     * @return array<string, mixed>
-     */
-    public function twoLevels(mixed $request): array
-    {
-        $m = ['a' => 1];
-        $m = WalkProvenanceChain::middle($m);
-
-        return ['v' => $m];
-    }
-
-    /**
-     * Reassign the array from a helper that calls two more, each twice.
-     *
-     * @return array<string, mixed>
-     */
-    public function threeLevels(mixed $request): array
-    {
-        $m = ['a' => 1];
-        $m = WalkProvenanceChain::outer($m);
-
-        return ['v' => $m];
-    }
-}
-
 // A whole write the walk cannot read is read again only where its call can say which keys it keeps: a helper passed
 // the array is not, so a chain of them costs what each body costs once.
 it('reads a chain of static helpers that reassign the array once each', function (string $method, int $computed, array $keys) {

@@ -508,7 +508,7 @@ final class SealLedger
     }
 
     /**
-     * Whether a result carries every id a unit registered; a misuse where it carries one a binding retired.
+     * Whether a result carries every id a unit registered; a misuse, and never, where it carries one a binding retired.
      *
      * @param  array<int, true>  $registered
      * @param  SealIds  $carried
@@ -519,6 +519,8 @@ final class SealLedger
 
         if (self::$bound !== [] && array_intersect_key($carries, self::$bound) !== []) {
             self::misuse('A unit result holds a seal a binding retired.');
+
+            return false;
         }
 
         return array_diff_key($registered, $carries) === [];
