@@ -616,7 +616,7 @@ final class VariableWrites
         $cache = self::$bodyScans ??= new WeakMap;
         $scans = $cache[$first] ?? [];
 
-        // The entry holds no node, so the WeakMap can drop it with the body; the count and last id catch another body.
+        // The count and the last statement's id catch another body that starts at the same statement.
         if (! isset($scans[$key]) || $scans[$key][0] !== $last) {
             $scans[$key] = [$last, $scan()];
             $cache[$first] = $scans;
