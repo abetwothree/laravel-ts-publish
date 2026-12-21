@@ -712,6 +712,14 @@ Overriding `shapeTypeInfo()` no longer changes a value object's shape, since `sh
 through `docblockTypeInfo()`, which carries the class behind each token. Override `shapeMemberTypes()` instead, and
 return `tokenFqcns` for each member naming an enum or a model, or that member publishes `unknown`.
 
+### A bound `InertiaPageAnalyzer` subclass's `buildPageData()` override is trusted with the page
+
+A page whose props read makes a claim `develop` never made publishes that reading only where the claim reaches the
+page; otherwise the action is read again without it. An override that builds the page without calling the parent
+cannot hand the claim over, so it runs twice and any state its first call changed stays changed. An override that calls
+the parent and then replaces the page is published as it returns, even where its own join of the branches drops the
+claim. No public subclass of the analyzer was found, so keep an override safe to repeat and build on the parent's page.
+
 ### A `#[TsCasts]` value that spells an imported name inside a string, template or comment keeps the import
 
 `TsTypeString::typeNameOccursIn()` decides which imports a type still needs, and it counts a name wherever its token
