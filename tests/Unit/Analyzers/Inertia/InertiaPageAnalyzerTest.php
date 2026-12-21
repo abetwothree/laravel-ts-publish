@@ -7,6 +7,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisMemo;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\MethodAnalysis;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\Reading;
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
 use AbeTwoThree\LaravelTsPublish\Ast\AstEngine;
 use AbeTwoThree\LaravelTsPublish\Ast\Composition\FileImportNames;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\MethodContext;
@@ -65,6 +66,7 @@ use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Providers\QueryMacroServiceProvi
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Services\CardPropsBuilder;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Services\PostPages;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Services\QueriedIdStats;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\TsPublish\Analyzers\Inertia\SixParameterPageDataAnalyzer;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Analyzers\Inertia\Fixtures\AlikeWithExtrasController;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Analyzers\Inertia\Fixtures\ControllerWithAmbiguousCastSpelling;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Analyzers\Inertia\Fixtures\ControllerWithCastKeyEdges;
@@ -951,6 +953,18 @@ test('analyze() degrades to null and records a warning when analysis throws', fu
     expect($warnings)->toHaveCount(1)
         ->and($warnings[0]['subject'])->toBe(PostInertiaController::class.'@index')
         ->and($warnings[0]['message'])->toContain('TypeError');
+});
+
+// ─── An app's subclass ────────────────────────────────────────────
+
+// An app may bind its own subclass, so an override written against the released signature must still load.
+it('publishes through a buildPageData() override with the six parameters it was released with', function () {
+    $uses = InertiaPropsWalkController::class.'@plusOperator';
+    $pages = new SixParameterPageDataAnalyzer;
+
+    expect(SealLedger::publishing(fn (): ?array => $pages->analyze(['uses' => $uses])))->toBe(pageData($uses))
+        ->and($pages->built)->toBe([$uses])
+        ->and(AnalysisWarnings::all())->toBe([]);
 });
 
 // ─── #[TsCasts] overrides ─────────────────────────────────────────

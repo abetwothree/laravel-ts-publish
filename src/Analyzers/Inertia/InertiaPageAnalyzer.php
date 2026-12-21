@@ -95,6 +95,9 @@ class InertiaPageAnalyzer
     /** @var WeakMap<ResourceAnalysis, Expr>|null the props value each page analysis was read from, a drop's name */
     private ?WeakMap $propsSources = null;
 
+    /** @var list<int> each seal the page under way is printed from; not a parameter, as apps override buildPageData() */
+    private array $pageSeals = [];
+
     /**
      * Analyze a controller action and extract Inertia page data.
      *
@@ -176,7 +179,7 @@ class InertiaPageAnalyzer
             }
 
             $parsed = $this->parseTsCastsFromMethod($controllerClass, $methodName);
-            $seals = [];
+            $this->pageSeals = [];
             $page = $this->buildPageData(
                 $branches,
                 $analyzer,
@@ -184,10 +187,9 @@ class InertiaPageAnalyzer
                 $parsed['importPaths'] ?? [], // @phpstan-ignore nullCoalesce.offset (a 2.7-shaped override omits it)
                 $parsed['optionalOverrides'] ?? [],
                 $controllerClass.'@'.$methodName,
-                $seals,
             );
 
-            return ['page' => $page, 'seals' => $seals];
+            return ['page' => $page, 'seals' => $this->pageSeals];
         };
 
         return SealLedger::unit('page', $read, static fn (array $read): array => $read['seals'], $read)['page'];
@@ -393,10 +395,6 @@ class InertiaPageAnalyzer
      * @param  array<string, string>  $importPaths  each override's `import` path, by its key
      * @param  array<array-key, bool>  $optionalOverrides  each override's own `optional` flag, by its key
      * @param  string  $subject  the `Controller@method` action a warning names
-     * @param  list<int>  $seals  each seal the props analysis a page type is printed from still holds, for its unit
-     *
-     * @param-out list<int> $seals
-     *
      * @return InertiaPageData
      */
     protected function buildPageData(
@@ -406,7 +404,6 @@ class InertiaPageAnalyzer
         array $importPaths,
         array $optionalOverrides = [],
         string $subject = '',
-        array &$seals = [],
     ): array {
         $components = array_keys($branches);
         /** @var list<string> $pageTypes */
@@ -455,7 +452,7 @@ class InertiaPageAnalyzer
 
             // Read once the rows are final, so a claim the render join or a rewrite dropped fails the page unit.
             if (SealLedger::anyMinted()) {
-                array_push($seals, ...KeyMarks::seals($analysis));
+                array_push($this->pageSeals, ...KeyMarks::seals($analysis));
             }
 
             $props = $this->collectProps($analysis);

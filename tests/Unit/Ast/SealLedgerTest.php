@@ -22,6 +22,7 @@ use AbeTwoThree\LaravelTsPublish\Support\ClassTypeOverride;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\HelperParameterKindsResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Models\MissingTableModel;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Models\UnreadableRelationTrail;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\TsPublish\Analyzers\Inertia\SixParameterPageDataAnalyzer;
 use Illuminate\Http\Resources\Json\JsonResource;
 use PhpParser\Node\Expr\ArrayDimFetch;
 use PhpParser\Node\Expr\Assign;
@@ -870,6 +871,21 @@ describe('the page unit (C-B)', function () {
 
         expect(SealLedger::stats())->toMatchArray(['fallbacks' => [], 'passes' => ['page' => 1], 'delivered' => 1]);
     });
+
+    // An app's override keeps the released signature, so it hands seals over only by calling the parent.
+    it('passes an app\'s six-parameter buildPageData() override only where it calls the parent', function (bool $skipsParent, array $stats, int $builds) {
+        $pages = new SixParameterPageDataAnalyzer;
+        $pages->sealsProps = true;
+        $pages->skipsParent = $skipsParent;
+        SealLedger::publishing(fn (): ?array => $pages->analyze(['uses' => InertiaPropsWalkController::class.'@plusOperator']));
+
+        expect(SealLedger::stats())->toMatchArray($stats)
+            ->and($pages->built)->toHaveCount($builds)
+            ->and(AnalysisWarnings::all())->toBe([]);
+    })->with([
+        'through the parent' => [false, ['fallbacks' => [], 'passes' => ['page' => 1], 'delivered' => 1], 1],
+        'without the parent' => [true, ['fallbacks' => ['page' => 1], 'passes' => []], 2],
+    ]);
 });
 
 describe('warning order (I-A)', function () {
