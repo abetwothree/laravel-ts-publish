@@ -2958,11 +2958,13 @@ function owedWalk(string $body): array
  * an owe the binding took over and retired, as ParameterBinder::bindPassed() binds a parameter.
  *
  * @param  list<int>  $template  set to the template's own ids
+ * @param  bool  $sealed  whether the template holds a seal beside its owe
+ * @param  bool  $complete  whether the template says every key of the value was read
  * @return array{string, list<array{list<int>, list<int>, bool}>, array<string, int>}
  */
-function templatedWalk(string $body, array &$template): array
+function templatedWalk(string $body, array &$template, bool $sealed = true, bool $complete = true): array
 {
-    return sealedWalk($body, static function () use (&$template): ResourceAstAnalyzer {
+    return sealedWalk($body, static function () use (&$template, $sealed, $complete): ResourceAstAnalyzer {
         $analyzer = new class(new ReflectionClass(ReturnedHelperVariableResource::class), Post::class) extends ResourceAstAnalyzer
         {
             /** @var array<string, mixed> the value `$d` is bound to on entry */
@@ -2980,12 +2982,15 @@ function templatedWalk(string $body, array &$template): array
                 return $this->resolveVariableReturnAnalysis($stmts, 'd');
             }
         };
-        $ids = SealLedger::sealing() ? [SealLedger::seal(), SealLedger::seal()] : [];
+        $ids = SealLedger::sealing() ? array_map(static fn (): int => SealLedger::seal(), range(0, (int) $sealed)) : [];
         SealLedger::register($ids);
         SealLedger::retire($ids, bound: true);
         $template = $ids === [] ? $template : $ids;
         $analyzer->bound = KeyMarks::onValue(
-            ['type' => '{ a?: number }', 'optional' => false], true, array_slice($ids, 0, 1), owes: array_slice($ids, 1),
+            ['type' => '{ a?: number }', 'optional' => false],
+            $complete,
+            array_slice($ids, 0, (int) $sealed),
+            owes: array_slice($ids, (int) $sealed),
         );
 
         return $analyzer;
@@ -3077,4 +3082,16 @@ test('a sealed walk from a templated seed owes a fresh id of each owe the templa
 })->with([
     'a key it pays with' => ['$d["n"] = 1;', 'a?: number; n: number', [[[3], [4], true]], []],
     'a key on one path' => ['if ($x) { $d["n"] = 1; }', 'a?: number; n?: number', [[[3], [4], false], [[], [], false]], ['subject' => 1]],
+]);
+
+// A template of an owe alone is re-minted as any other, so the walk owes afresh and mints no seal; one whose keys were
+// not all read starts the walk unknown, which exports nothing, so the subject falls back.
+test('a sealed walk from a templated seed of an owe alone owes afresh, and from one not read completely falls back', function (bool $sealed, bool $complete, array $ids, string $members, array $marks, array $fallbacks) {
+    $template = [];
+
+    expect(templatedWalk('$d["n"] = 1;', $template, $sealed, $complete))->toBe([$members, $marks, $fallbacks])
+        ->and($template)->toBe($ids);
+})->with([
+    'an owe alone' => [false, true, [1], 'a?: number; n: number', [[[], [2], true]], []],
+    'keys not all read' => [true, false, [1, 2], 'a?: number; n: number', [[[], [], false], [[], [], false]], ['subject' => 1]],
 ]);

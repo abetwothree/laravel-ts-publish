@@ -14,7 +14,7 @@ use PhpParser\Node;
  * value may itself hold a key no read named.
  *
  * @phpstan-type DoubtList = list<WalkDoubt>
- * @phpstan-type SealKeys = array<int, list<string>>
+ * @phpstan-type ClaimKeys = array<int, list<string>>
  * @phpstan-type OpenKeys = array<array-key, true>
  *
  * @internal
@@ -25,7 +25,7 @@ final readonly class WalkProvenance
      * Hold a walk's doubts, the seals and owes it minted or took from a value it consumed, and its open keys.
      *
      * @param  DoubtList  $doubts
-     * @param  SealKeys  $seals  each held id, a seal or an owe => the keys it stands on, `['*']` for the whole value
+     * @param  ClaimKeys  $claims  each held id, a seal or an owe => the keys it stands on, `['*']` for the whole value
      * @param  list<int>  $minted  every id this walk minted, held or dropped
      * @param  list<int>  $inherited  every id that entered from a value the walk consumed, held or dropped
      * @param  list<int>  $carried  dropped ids a dropping statement may have read on, as it names the variable
@@ -34,7 +34,7 @@ final readonly class WalkProvenance
      */
     public function __construct(
         public array $doubts = [],
-        public array $seals = [],
+        public array $claims = [],
         public array $minted = [],
         public array $inherited = [],
         public array $carried = [],
@@ -51,7 +51,7 @@ final readonly class WalkProvenance
     }
 
     /**
-     * Joined paths: every doubt of each, sparing what each path that holds it spares, the seals any path holds, and
+     * Joined paths: every doubt of each, sparing what each path that holds it spares, the claims any path holds, and
      * the union of the rest.
      */
     public static function joined(self ...$records): self
@@ -77,26 +77,26 @@ final readonly class WalkProvenance
     {
         $open = $this->open;
         unset($open[$key]);
-        $seals = [];
+        $claims = [];
 
-        foreach ($this->seals as $seal => $keys) {
+        foreach ($this->claims as $claim => $keys) {
             $left = in_array('*', $keys, true) ? $keys : array_values(array_diff($keys, [$key]));
 
             if ($left !== []) {
-                $seals[$seal] = $left;
+                $claims[$claim] = $left;
             }
         }
 
         return $this->dropping(
             array_map(static fn (WalkDoubt $doubt): WalkDoubt => $doubt->sparing($key), $this->doubts),
-            $seals,
+            $claims,
             $readsVar,
             $open,
         );
     }
 
     /**
-     * An unconditional replacement: only sticky doubts outlive it, and no key stays open; every seal is dropped,
+     * An unconditional replacement: only sticky doubts outlive it, and no key stays open; every claim is dropped,
      * carried where $readsVar.
      */
     public function replaced(bool $readsVar): self
@@ -119,7 +119,7 @@ final readonly class WalkProvenance
         $open[$key] = true;
 
         return new self(
-            $this->doubts, $this->seals, $this->minted, $this->inherited, $this->carried, $open, $this->owes,
+            $this->doubts, $this->claims, $this->minted, $this->inherited, $this->carried, $open, $this->owes,
         );
     }
 
@@ -166,7 +166,7 @@ final readonly class WalkProvenance
         );
 
         return new self(
-            $doubts, $this->seals, $this->minted, $this->inherited, $this->carried, $this->open, $this->owes,
+            $doubts, $this->claims, $this->minted, $this->inherited, $this->carried, $this->open, $this->owes,
         );
     }
 
@@ -177,7 +177,7 @@ final readonly class WalkProvenance
      */
     public function heldSeals(): array
     {
-        return array_values(array_diff(array_keys($this->seals), $this->owes));
+        return array_values(array_diff(array_keys($this->claims), $this->owes));
     }
 
     /**
@@ -187,7 +187,7 @@ final readonly class WalkProvenance
      */
     public function heldOwes(): array
     {
-        return array_values(array_intersect(array_keys($this->seals), $this->owes));
+        return array_values(array_intersect(array_keys($this->claims), $this->owes));
     }
 
     /**
@@ -197,7 +197,7 @@ final readonly class WalkProvenance
      */
     public function plain(): array
     {
-        $onKeys = array_keys(array_filter($this->seals, static fn (array $keys): bool => ! in_array('*', $keys, true)));
+        $onKeys = array_keys(array_filter($this->claims, static fn (array $keys): bool => ! in_array('*', $keys, true)));
 
         return array_values(array_intersect($onKeys, $this->minted));
     }
@@ -219,7 +219,7 @@ final readonly class WalkProvenance
      */
     public function toRetire(): array
     {
-        return array_values(array_filter($this->inherited, fn (int $seal): bool => ! $this->stands($seal)));
+        return array_values(array_filter($this->inherited, fn (int $claim): bool => ! $this->stands($claim)));
     }
 
     /**
@@ -279,26 +279,26 @@ final readonly class WalkProvenance
     }
 
     /**
-     * Whether a seal is held, or was dropped by a statement that may have read it on.
+     * Whether a claim is held, or was dropped by a statement that may have read it on.
      */
-    private function stands(int $seal): bool
+    private function stands(int $claim): bool
     {
-        return isset($this->seals[$seal]) || in_array($seal, $this->carried, true);
+        return isset($this->claims[$claim]) || in_array($claim, $this->carried, true);
     }
 
     /**
-     * The record with other doubts, fewer seals and other open keys, the dropped seals carried where $readsVar.
+     * The record with other doubts, fewer claims and other open keys, the dropped claims carried where $readsVar.
      *
      * @param  DoubtList  $doubts
-     * @param  SealKeys  $seals
+     * @param  ClaimKeys  $claims
      * @param  OpenKeys  $open
      */
-    private function dropping(array $doubts, array $seals, bool $readsVar, array $open): self
+    private function dropping(array $doubts, array $claims, bool $readsVar, array $open): self
     {
-        $dropped = $readsVar ? array_keys(array_diff_key($this->seals, $seals)) : [];
+        $dropped = $readsVar ? array_keys(array_diff_key($this->claims, $claims)) : [];
         $carried = [...$this->carried, ...$dropped];
 
-        return new self($doubts, $seals, $this->minted, $this->inherited, $carried, $open, $this->owes);
+        return new self($doubts, $claims, $this->minted, $this->inherited, $carried, $open, $this->owes);
     }
 
     /**
@@ -322,17 +322,17 @@ final readonly class WalkProvenance
             }
         }
 
-        $seals = $this->seals;
+        $claims = $this->claims;
 
         // A claim held on two paths stands on each key either path ties it to, and on the whole value where one does.
-        foreach ($other->seals as $seal => $keys) {
-            $both = array_values(array_unique([...$seals[$seal] ?? [], ...$keys]));
-            $seals[$seal] = in_array('*', $both, true) ? ['*'] : $both;
+        foreach ($other->claims as $claim => $keys) {
+            $both = array_values(array_unique([...$claims[$claim] ?? [], ...$keys]));
+            $claims[$claim] = in_array('*', $both, true) ? ['*'] : $both;
         }
 
         return new self(
             $doubts,
-            $seals,
+            $claims,
             array_values(array_unique([...$this->minted, ...$other->minted])),
             array_values(array_unique([...$this->inherited, ...$other->inherited])),
             array_values(array_unique([...$this->carried, ...$other->carried])),

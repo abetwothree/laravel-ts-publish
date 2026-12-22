@@ -169,20 +169,20 @@ describe('the record', function () {
     it('drops the seals of the key a write fixes, and every seal at a replacement', function () {
         $record = new WalkProvenance()->sealed(1, 'k', false)->sealed(2, 'j', false)->sealed(3, 'k', true);
 
-        expect($record->seals)->toBe([1 => ['k'], 2 => ['j'], 3 => ['k']])
+        expect($record->claims)->toBe([1 => ['k'], 2 => ['j'], 3 => ['k']])
             ->and($record->minted)->toBe([1, 2])
             ->and($record->inherited)->toBe([3])
-            ->and($record->sparing('k', false)->seals)->toBe([2 => ['j']])
-            ->and($record->sparing('other', false)->seals)->toBe($record->seals)
-            ->and($record->replaced(false)->seals)->toBe([]);
+            ->and($record->sparing('k', false)->claims)->toBe([2 => ['j']])
+            ->and($record->sparing('other', false)->claims)->toBe($record->claims)
+            ->and($record->replaced(false)->claims)->toBe([]);
     });
 
     it('keeps a seal on the whole value past a key write, which leaves every other key it claims', function () {
         $record = new WalkProvenance()->sealed(1, '*', true);
 
-        expect($record->sparing('k', false)->seals)->toBe([1 => ['*']])
-            ->and($record->sparing('*', false)->seals)->toBe([1 => ['*']])
-            ->and($record->replaced(false)->seals)->toBe([]);
+        expect($record->sparing('k', false)->claims)->toBe([1 => ['*']])
+            ->and($record->sparing('*', false)->claims)->toBe([1 => ['*']])
+            ->and($record->replaced(false)->claims)->toBe([]);
     });
 
     it('registers a dropped seal only where the statement that dropped it may have read it', function () {
@@ -190,7 +190,7 @@ describe('the record', function () {
 
         expect($record->toRegister())->toBe([1, 2])
             ->and($record->replaced(true)->toRegister())->toBe([1, 2])
-            ->and($record->replaced(true)->seals)->toBe([])
+            ->and($record->replaced(true)->claims)->toBe([])
             ->and($record->replaced(false)->toRegister())->toBe([])
             ->and($record->sparing('k', true)->toRegister())->toBe([1, 2])
             ->and($record->sparing('k', false)->toRegister())->toBe([2]);
@@ -213,7 +213,7 @@ describe('the record', function () {
         $before = new WalkProvenance()->sealed(1, 'k', false);
         $joined = WalkProvenance::joined($before->sparing('k', false), $before, $before->sealed(2, 'j', false));
 
-        expect($joined->seals)->toBe([1 => ['k'], 2 => ['j']])
+        expect($joined->claims)->toBe([1 => ['k'], 2 => ['j']])
             ->and($joined->toRegister())->toBe([1, 2])
             ->and(WalkProvenance::joined($before->sparing('k', true), $before->sparing('k', false))->toRegister())->toBe([1]);
     });
@@ -223,12 +223,12 @@ describe('the record', function () {
         $record = new WalkProvenance()->inheriting([1], [2], ['a', 'k']);
         $none = new WalkProvenance()->inheriting([1], [2], []);
 
-        expect($record->seals)->toBe([1 => ['a', 'k'], 2 => ['a', 'k']])
+        expect($record->claims)->toBe([1 => ['a', 'k'], 2 => ['a', 'k']])
             ->and([$record->minted, $record->inherited, $record->owes])->toBe([[], [1, 2], [2]])
             ->and([$record->heldSeals(), $record->heldOwes()])->toBe([[1], [2]])
             ->and($record->toRegister())->toBe([])
             ->and($record->toRetire())->toBe([])
-            ->and($none->seals)->toBe([])
+            ->and($none->claims)->toBe([])
             ->and([$none->heldSeals(), $none->heldOwes()])->toBe([[], []])
             ->and($none->toRetire())->toBe([1, 2])
             ->and(new WalkProvenance()->inheriting([], [], ['a']))->toEqual(new WalkProvenance);
@@ -238,9 +238,9 @@ describe('the record', function () {
         $record = new WalkProvenance()->inheriting([1], [2], ['a', 'k']);
         $past = $record->sparing('a', true);
 
-        expect($past->seals)->toBe([1 => ['k'], 2 => ['k']])
+        expect($past->claims)->toBe([1 => ['k'], 2 => ['k']])
             ->and($past->carried)->toBe([])
-            ->and($past->sparing('k', false)->seals)->toBe([])
+            ->and($past->sparing('k', false)->claims)->toBe([])
             ->and($past->sparing('k', false)->owes)->toBe([2])
             ->and($past->sparing('k', false)->toRetire())->toBe([1, 2])
             ->and($past->sparing('k', true)->toRetire())->toBe([])
@@ -253,10 +253,10 @@ describe('the record', function () {
         $joined = WalkProvenance::joined($left, new WalkProvenance()->inheriting([1], [2], ['k']));
         $whole = WalkProvenance::joined($left, new WalkProvenance()->inheriting([1], [], ['*']));
 
-        expect($joined->seals)->toBe([1 => ['a', 'k'], 2 => ['a', 'k']])
-            ->and($joined->sparing('a', false)->seals)->toBe([1 => ['k'], 2 => ['k']])
-            ->and($whole->seals)->toBe([1 => ['*'], 2 => ['a']])
-            ->and($whole->sparing('a', false)->seals)->toBe([1 => ['*']])
+        expect($joined->claims)->toBe([1 => ['a', 'k'], 2 => ['a', 'k']])
+            ->and($joined->sparing('a', false)->claims)->toBe([1 => ['k'], 2 => ['k']])
+            ->and($whole->claims)->toBe([1 => ['*'], 2 => ['a']])
+            ->and($whole->sparing('a', false)->claims)->toBe([1 => ['*']])
             ->and($whole->owes)->toBe([2]);
     });
 
@@ -641,7 +641,7 @@ it('carries a seal past a write that reads the variable or is not read, and drop
     $record = walkedRecord('$m = [\'a\' => 1]; $m[\'k\'] ??= \'z\'; '.$write.' return $m;', mints: true);
 
     expect($record->minted)->toBe([1])
-        ->and($record->seals)->toBe($seals)
+        ->and($record->claims)->toBe($seals)
         ->and($record->toRegister())->toBe($registers)
         ->and($record->toRetire())->toBe([]);
 })->with([

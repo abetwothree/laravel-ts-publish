@@ -603,7 +603,7 @@ it('keeps a seal a path that left early holds, though the body then drops it', f
         $walk->returned();
     }
 
-    expect($walk->provenance()->seals)->toBe([7 => ['k']])
+    expect($walk->provenance()->claims)->toBe([7 => ['k']])
         ->and($walk->provenance()->toRegister())->toBe([7]);
 })->with(['loop', 'return']);
 
@@ -618,9 +618,9 @@ it('inherits the seals and owes of a whole write read whole, tied to the whole v
     );
     $record = $walk->provenance();
 
-    expect($record->seals)->toBe([7 => ['*'], 8 => ['*']])
+    expect($record->claims)->toBe([7 => ['*'], 8 => ['*']])
         ->and([$record->inherited, $record->owes])->toBe([[7, 8], [8]])
-        ->and($partly->provenance()->seals)->toBe([])
+        ->and($partly->provenance()->claims)->toBe([])
         ->and($partly->provenance()->inherited)->toBe([]);
 })->with(['always' => [false], 'maybe' => [true]]);
 
@@ -633,7 +633,7 @@ it('drops the seals held before a whole write that always runs, then holds the w
         ArrayShapes::ofAnalysis(walkAnalysis(['b' => 'number'])), false, new Array_, false, KeyMarks::mark('{ b: number }', true, [7]),
     );
 
-    expect($walk->provenance()->seals)->toBe([7 => ['*']])
+    expect($walk->provenance()->claims)->toBe([7 => ['*']])
         ->and($walk->provenance()->toRegister())->toBe([]);
 });
 
@@ -653,7 +653,7 @@ it('ties a += value\'s seals and owes to the keys it may lay, a key every path h
     $walk->plus(ArrayShapes::ofAnalysis(walkAnalysis($added)), false, new Array_, mark: KeyMarks::mark('{}', true, [7], owes: [8]));
     $record = $walk->provenance();
 
-    expect($record->seals)->toBe($seals)
+    expect($record->claims)->toBe($seals)
         ->and([$record->inherited, $record->owes])->toBe([[7, 8], [8]])
         ->and($record->toRetire())->toBe($retired);
 })->with([
@@ -673,7 +673,7 @@ it('takes no claim from a += value read in part', function () {
     $walk = arrayWalk(walkAnalysis(['k' => 'string']));
     $walk->plus(ArrayShapes::ofAnalysis(walkAnalysis(['a' => 'number'])), false, new Array_, mark: KeyMarks::mark('{}', false, [7], owes: [8]));
 
-    expect($walk->provenance()->seals)->toBe([])
+    expect($walk->provenance()->claims)->toBe([])
         ->and($walk->provenance()->inherited)->toBe([]);
 });
 

@@ -1553,7 +1553,7 @@ final class AnalysisScope
     /**
      * The value a name is bound to, as a walk of it starts from it: with its template's mark while the binding's
      * text is the one it was stamped for, whatever the body writes, since the walk reads those writes itself. Its
-     * seals are the template's own: the walk that starts from it re-mints them as one fresh id of its own.
+     * ids are the template's own: the walk that starts from it re-mints one fresh seal and a fresh unpaid owe of each.
      *
      * @return ValueExpressionResult|null
      */
