@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use AbeTwoThree\LaravelTsPublish\Analyzers\ResourceAnalysis;
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\LiteralMark;
 
@@ -153,4 +154,81 @@ test('a merge read in part keeps the claims of the merges before it where only t
         [['merged', true, [1]], ['merged', false, [2], ['string']], ['merged', false, [], ['number']], ['merged', false, []]],
         [true, ['string', 'number'], []],
     ],
+]);
+
+/**
+ * A value of a type, stamped complete with the seals and owes given.
+ *
+ * @param  list<int>  $seals
+ * @param  list<int>  $owes
+ * @return array{type: string, optional: bool}
+ */
+function literalOwing(string $type, array $seals, array $owes): array
+{
+    return KeyMarks::onValue(['type' => $type, 'optional' => false], true, $seals, owes: $owes);
+}
+
+/**
+ * The analysis a literal stamps once its items are laid, holding a required `id` row where $withId says so.
+ */
+function literalStamped(LiteralMark $mark, bool $withId): ResourceAnalysis
+{
+    $analysis = new ResourceAnalysis;
+
+    if ($withId) {
+        $analysis->addProperty('id', ['type' => 'number', 'optional' => false]);
+    }
+
+    $mark->stamp($analysis);
+
+    return $analysis;
+}
+
+// A spread or a merge of a value that may be empty passes its owe on unpaid: only the literal's own keys can pay it.
+test('a literal carries a spread\'s or a merge\'s owes, paid only where its own stamp holds a key it always sends', function (string $item, string $type, bool $withId, bool $paid) {
+    $mark = new LiteralMark(false);
+    $value = literalOwing($type, [1], [2]);
+
+    if ($item === 'spread') {
+        $mark->spread($value);
+    } else {
+        $mark->merged($value);
+    }
+
+    $analysis = literalStamped($mark, $withId);
+
+    expect(KeyMarks::seals($analysis))->toBe([1])
+        ->and(KeyMarks::owes($analysis))->toBe([2])
+        ->and(KeyMarks::ofAnalysis($analysis)?->paid)->toBe($paid)
+        ->and(KeyMarks::deliveredIn($analysis))->toBe($paid ? [1, 2] : [1]);
+})->with([
+    'a spread beside a required key' => ['spread', '{ a?: number }', true, true],
+    'a spread alone' => ['spread', '{ a?: number }', false, false],
+    'a paid spread alone, which pays nothing here' => ['spread', '{ a: number }', false, false],
+    'a merge beside a required key' => ['merged', '{ a?: number }', true, true],
+    'a merge alone' => ['merged', '{ a?: number }', false, false],
+]);
+
+// A keyed value is the literal's own key: its owe is delivered as a seal while paid, and dropped where it is not.
+test('a literal delivers a keyed value\'s owes only while that value is paid, so an unpaid one fails the unit', function (string $type, bool $passes) {
+    $result = SealLedger::publishing(fn () => SealLedger::unit('test', function () use ($type): ResourceAnalysis {
+        $seal = SealLedger::seal();
+        $owe = SealLedger::seal();
+        SealLedger::register([$seal, $owe]);
+        $mark = new LiteralMark(false);
+        $mark->keyed('row', literalOwing($type, [$seal], [$owe]));
+
+        return literalStamped($mark, true);
+    }, KeyMarks::deliveredIn(...), static fn (): string => 'develop'));
+
+    expect($result === 'develop')->toBe(! $passes);
+
+    if ($passes) {
+        assert($result instanceof ResourceAnalysis);
+        expect(KeyMarks::seals($result))->toBe([1, 2])
+            ->and(KeyMarks::owes($result))->toBe([]);
+    }
+})->with([
+    'a paid value' => ['{ a: number }', true],
+    'an unpaid value' => ['{ a?: number }', false],
 ]);

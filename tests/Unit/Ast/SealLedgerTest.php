@@ -481,6 +481,187 @@ describe('a failed unit\'s memo answers (NM1)', function () {
     });
 });
 
+describe('refused joins (J2)', function () {
+    it('refuses joins in a unit that reads a value and in every unit below one, and nowhere else', function (array $kinds, bool $refused) {
+        $seen = [];
+        $read = function () use (&$seen): array {
+            $seen = [SealLedger::joinsRefused(), SealLedger::joining()];
+
+            return [];
+        };
+        $nested = array_reduce(
+            array_reverse($kinds),
+            static fn (Closure $inner, string $kind): Closure => static fn (): mixed => sealUnit($inner, kind: $kind),
+            $read,
+        );
+
+        SealLedger::publishing($nested);
+
+        expect($seen)->toBe([$refused, ! $refused]);
+    })->with([
+        'value' => [['value'], true],
+        'method-value' => [['method-value'], true],
+        'closure' => [['closure'], true],
+        'subject' => [['subject'], false],
+        'spread' => [['spread'], false],
+        'merge' => [['merge'], false],
+        'page' => [['page'], false],
+        'method' => [['method'], false],
+        'a subject below a value' => [['value', 'subject'], true],
+        'a spread below a closure' => [['closure', 'spread'], true],
+        'a method below a method-value' => [['method-value', 'method'], true],
+        'a value below a subject' => [['subject', 'value'], true],
+    ]);
+
+    // M-4: the refusal lives on the frame stack, which a throw and a nested root put back.
+    it('keeps the refusal of the unit around a unit that throws and around a nested publish root', function (string $outer, string $inner) {
+        $seen = [];
+        SealLedger::publishing(function () use ($outer, $inner, &$seen): array {
+            return sealUnit(function () use ($inner, &$seen): array {
+                try {
+                    sealUnit(static fn (): never => throw new RuntimeException('boom'), kind: $inner);
+                } catch (RuntimeException) {
+                }
+
+                $seen['after a throw'] = SealLedger::joinsRefused();
+                $seen['in a nested root'] = SealLedger::publishing(
+                    static fn (): bool => sealUnit(SealLedger::joinsRefused(...), static fn (): array => [], kind: 'subject'),
+                );
+                $seen['after a nested root'] = SealLedger::joinsRefused();
+
+                return [];
+            }, kind: $outer);
+        });
+
+        $refused = $outer === 'value';
+        expect($seen)->toBe(['after a throw' => $refused, 'in a nested root' => false, 'after a nested root' => $refused]);
+    })->with([
+        'a subject throws inside a value' => ['value', 'subject'],
+        'a value throws inside a subject' => ['subject', 'value'],
+    ]);
+
+    it('joins only while sealing', function () {
+        $seen = ['outside' => SealLedger::joining()];
+
+        SealLedger::publishing(function () use (&$seen): void {
+            $seen['root'] = SealLedger::joining();
+            sealUnit(function () use (&$seen): array {
+                $seen['unit'] = SealLedger::joining();
+                $seen['suspended'] = SealLedger::suspended(SealLedger::joining(...));
+                $seen['unsealed'] = SealLedger::unsealed(SealLedger::joining(...));
+
+                return [];
+            }, kind: 'subject');
+        });
+
+        expect($seen)->toBe(['outside' => false, 'root' => false, 'unit' => true, 'suspended' => false, 'unsealed' => false]);
+    });
+});
+
+describe('a refusal (J4, J5)', function () {
+    it('makes its unit fall back, though a provisional read that raised it is thrown away', function () {
+        $result = SealLedger::publishing(fn () => sealUnit(
+            fn (): array => [DroppedUnionArms::provisional(SealLedger::refuse(...), static fn (): bool => false)],
+            static fn (): array => [],
+            static fn (): string => 'develop',
+        ));
+
+        expect($result)->toBe('develop')
+            ->and(SealLedger::stats())->toMatchArray(['minted' => 1, 'registered' => 1, 'fallbacks' => ['test' => 1]]);
+    });
+
+    it('stands past every site that discards a read', function (Closure $discard) {
+        $standing = null;
+        $result = SealLedger::publishing(function () use ($discard, &$standing): array|string {
+            return sealUnit(function () use ($discard, &$standing): array {
+                $mark = SealLedger::mark();
+                $discard($mark);
+                $standing = SealLedger::since($mark);
+
+                return [];
+            }, unsealedRead: static fn (): string => 'develop');
+        });
+
+        expect($standing)->toBe([1])
+            ->and($result)->toBe('develop');
+    })->with([
+        'retire()' => [function (int $mark): void {
+            SealLedger::refuse();
+            SealLedger::retire(SealLedger::since($mark));
+        }],
+        'retireSince()' => [function (int $mark): void {
+            SealLedger::refuse();
+            SealLedger::retireSince($mark);
+        }],
+        'attempt()\'s decline' => [static fn (): mixed => SealLedger::attempt(SealLedger::refuse(...), static fn (): bool => false)],
+        'a bound retire' => [function (int $mark): void {
+            SealLedger::refuse();
+            SealLedger::retire(SealLedger::since($mark), bound: true);
+        }],
+    ]);
+
+    it('is cleared by its unit\'s fallback, so a later unit retires the id as any other', function () {
+        $result = SealLedger::publishing(function (): array {
+            $first = sealUnit(function (): array {
+                SealLedger::refuse();
+
+                return [];
+            }, unsealedRead: static fn (): string => 'develop');
+            $second = sealUnit(function (): array {
+                SealLedger::register([1]);
+                SealLedger::retire([1]);
+
+                return [];
+            }, unsealedRead: static fn (): string => 'develop');
+
+            return [$first, $second];
+        });
+
+        expect($result)->toBe(['develop', []]);
+    });
+
+    it('is cleared by reset()', function () {
+        try {
+            SealLedger::publishing(fn () => sealUnit(function (): never {
+                SealLedger::refuse();
+
+                throw new RuntimeException('boom');
+            }));
+        } catch (RuntimeException) {
+        }
+
+        SealLedger::reset();
+        $result = SealLedger::publishing(fn () => sealUnit(function (): array {
+            SealLedger::retire([registeredSeal()]);
+
+            return [];
+        }, unsealedRead: static fn (): string => 'develop'));
+
+        expect($result)->toBe([]);
+    });
+
+    it('is set aside by a nested publish root and put back when it ends', function () {
+        $standing = null;
+        SealLedger::publishing(function () use (&$standing): array {
+            return sealUnit(function () use (&$standing): array {
+                $mark = SealLedger::mark();
+                SealLedger::refuse();
+                SealLedger::refuse();
+                [$first, $second] = SealLedger::since($mark);
+
+                SealLedger::publishing(static fn () => SealLedger::retire([$first]));
+                SealLedger::retire([$second]);
+                $standing = SealLedger::since($mark);
+
+                return [];
+            }, unsealedRead: static fn (): array => []);
+        });
+
+        expect($standing)->toBe([2])
+            ->and(SealLedger::stats()['retired'])->toBe(2);
+    });
+});
+
 describe('the cost guard', function () {
     it('allows each memo key eight sealing computations per root, counted under the unit\'s kind', function () {
         $allowed = SealLedger::publishing(fn () => sealUnit(

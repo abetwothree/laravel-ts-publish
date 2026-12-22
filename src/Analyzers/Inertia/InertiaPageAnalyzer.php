@@ -481,7 +481,7 @@ class InertiaPageAnalyzer
 
             // Read once the rows are final, so a claim the render join or a rewrite dropped fails the page unit.
             if (SealLedger::anyMinted()) {
-                array_push($this->pageSeals, ...KeyMarks::seals($analysis));
+                array_push($this->pageSeals, ...KeyMarks::deliveredIn($analysis));
             }
 
             $props = $this->collectProps($analysis);

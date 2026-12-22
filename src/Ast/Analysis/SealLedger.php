@@ -15,14 +15,15 @@ use Throwable;
  *
  * Seals are minted only while sealing() holds: inside publishing(), with a unit open, and outside unsealed() and
  * suspended(). A re-mint of an existing claim, and a walk's export of one, register in any mode while a unit is open.
+ * A read that cannot join its arms refuses (refuse()): an id no carrier holds, so its unit reads again unsealed.
  *
  * @phpstan-type SealIds = list<int>
  * @phpstan-type SealStats = array{minted: int, registered: int, delivered: int, retired: int,
  *     fallbacks: array<string, int>, passes: array<string, int>, recomputed: array<string, int>, capped: int,
  *     orphans: int}
- * @phpstan-type UnitFrame = array{kind: string, registered: array<int, true>}
+ * @phpstan-type UnitFrame = array{kind: string, registered: array<int, true>, refusesJoins: bool}
  * @phpstan-type RootState = array{frames: list<UnitFrame>, root: int, inRoot: array<int, true>,
- *     recomputes: array<string, int>, memo: AnalysisMemo|null}
+ *     recomputes: array<string, int>, memo: AnalysisMemo|null, refused: array<int, true>}
  *
  * @internal
  */
@@ -30,6 +31,9 @@ final class SealLedger
 {
     /** Sealing computations of one memo key in one root, the first included, before hits compute suspended. */
     public const int RECOMPUTE_CAP = 8;
+
+    /** The unit kinds that read a value, which develop types as its arms' union: closer than a join of them. */
+    private const array REFUSES_JOINS = ['value' => true, 'method-value' => true, 'closure' => true];
 
     /** @var SealStats the counts a run starts from */
     private const array NO_STATS = [
@@ -77,6 +81,9 @@ final class SealLedger
     /** @var array<int, true> each id retired at a binding, which no unit's result may hold */
     private static array $bound = [];
 
+    /** @var array<int, true> each refusal standing, which only its unit's fallback or a reset clears */
+    private static array $refused = [];
+
     /** @var array<string, int> how many sealing computations each memo key made in the root under way */
     private static array $recomputes = [];
 
@@ -108,12 +115,14 @@ final class SealLedger
             'inRoot' => self::$inRoot,
             'recomputes' => self::$recomputes,
             'memo' => self::$memo,
+            'refused' => self::$refused,
         ];
         self::$memo = resolve(AnalysisMemo::class);
         self::$frames = [];
         self::$root = ++self::$roots;
         self::$inRoot = [];
         self::$recomputes = [];
+        self::$refused = [];
         self::$publishing++;
 
         try {
@@ -131,6 +140,24 @@ final class SealLedger
     public static function sealing(): bool
     {
         return self::$publishing > 0 && self::$frames !== [] && self::$unsealed === 0 && self::$suspended === 0;
+    }
+
+    /**
+     * Whether a read may join a branched or merged base's arms here: while sealing(), in no unit that refuses joins.
+     */
+    public static function joining(): bool
+    {
+        return self::sealing() && ! self::joinsRefused();
+    }
+
+    /**
+     * Whether the innermost unit refuses joins: it reads a value, or a unit around it does.
+     */
+    public static function joinsRefused(): bool
+    {
+        $innermost = array_key_last(self::$frames);
+
+        return $innermost !== null && self::$frames[$innermost]['refusesJoins'];
     }
 
     /**
@@ -168,6 +195,17 @@ final class SealLedger
     }
 
     /**
+     * Register an id no carrier holds in the innermost unit, so it falls back: a join whose arm was not read whole.
+     * No discard site retires it (retire()); only that unit's fallback, or a reset, clears it.
+     */
+    public static function refuse(): void
+    {
+        $refusal = self::seal();
+        self::register([$refusal]);
+        self::$refused[$refusal] = true;
+    }
+
+    /**
      * Register ids the innermost unit must deliver on its result; orphans where none is open.
      *
      * @param  SealIds  $seals
@@ -197,7 +235,8 @@ final class SealLedger
     }
 
     /**
-     * Retire ids no unit need deliver any longer, as a discarded read or a binding that takes the claim over does.
+     * Retire ids no unit need deliver any longer, as a discarded read or a binding that takes the claim over does; a
+     * refusal stands, so a caller that keeps a join's gate never publishes past the reader that refused it.
      *
      * @param  SealIds  $seals
      * @param  bool  $bound  retired at a binding, so seeing one on a unit result is a logic error
@@ -205,6 +244,10 @@ final class SealLedger
     public static function retire(array $seals, bool $bound = false): void
     {
         foreach ($seals as $seal) {
+            if (isset(self::$refused[$seal])) {
+                continue;
+            }
+
             if ($bound) {
                 self::$bound[$seal] = true;
             }
@@ -334,7 +377,11 @@ final class SealLedger
         }
 
         $depth = count(self::$frames);
-        self::$frames[] = ['kind' => $kind, 'registered' => []];
+        self::$frames[] = [
+            'kind' => $kind,
+            'registered' => [],
+            'refusesJoins' => isset(self::REFUSES_JOINS[$kind]) || self::joinsRefused(),
+        ];
         $warnings = AnalysisWarnings::mark();
         $memo = self::$memo ?? resolve(AnalysisMemo::class);
         $generation = $memo->generation();
@@ -383,6 +430,7 @@ final class SealLedger
             return $result;
         }
 
+        self::clearRefusalsSince($mark);
         self::retireSince($mark);
         $anchors = AnalysisWarnings::durableAnchors($warnings);
         AnalysisWarnings::rollBackTo($warnings);
@@ -501,6 +549,7 @@ final class SealLedger
         self::$standing = [];
         self::$inRoot = [];
         self::$bound = [];
+        self::$refused = [];
         self::$recomputes = [];
         self::$sealables = 0;
         self::$stats = self::NO_STATS;
@@ -524,6 +573,20 @@ final class SealLedger
         }
 
         return array_diff_key($registered, $carries) === [];
+    }
+
+    /**
+     * Clear the refusals registered since mark() gave $mark, as a unit that falls back for them does, so they retire.
+     */
+    private static function clearRefusalsSince(int $mark): void
+    {
+        if (self::$refused === []) {
+            return;
+        }
+
+        foreach (array_slice(self::$log, $mark) as $seal) {
+            unset(self::$refused[$seal]);
+        }
     }
 
     /**
@@ -556,6 +619,7 @@ final class SealLedger
         self::$inRoot = $state['inRoot'];
         self::$recomputes = $state['recomputes'];
         self::$memo = $state['memo'];
+        self::$refused = $state['refused'];
     }
 
     /**

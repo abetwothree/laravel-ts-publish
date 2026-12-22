@@ -878,7 +878,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
             return $this->methodShaped($analysis, $method, $members, keepsUnresolvedNames: true, fillsPositions: true);
         };
 
-        return $this->inGapExtent(static fn (): ResourceAnalysis => SealLedger::unit('spread', $read, KeyMarks::sealsIn(...), $read));
+        return $this->inGapExtent(static fn (): ResourceAnalysis => SealLedger::unit('spread', $read, KeyMarks::passedIn(...), $read));
     }
 
     /**
@@ -1223,7 +1223,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
                 ?? SealLedger::suspended(fn (): ?ResourceAnalysis => $this->ownFirstReturnAnalysis($stmts));
             $analysis = $this->scope->typingKeys(
                 $typesKeys ? $members->typedKeys() : [],
-                static fn (): ?ResourceAnalysis => SealLedger::unit('subject', $read, KeyMarks::sealsIn(...), $read),
+                static fn (): ?ResourceAnalysis => SealLedger::unit('subject', $read, KeyMarks::deliveredIn(...), $read),
                 $typesKeys ? $members->declaredKeys() : [],
             );
 
@@ -1881,7 +1881,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
                 $before = $mark->mayBeatLaterMerge() ? null : $mark->mergedOpenTo();
                 $appended = $mark->mergedAppends();
                 $merge = fn (): ResourceAnalysis => $this->analyzeMergeExpression($merged, $before, $appended);
-                $mergeResult = $this->scope->readingLevel(static fn (): ResourceAnalysis => SealLedger::unit('merge', $merge, KeyMarks::sealsIn(...), $merge));
+                $mergeResult = $this->scope->readingLevel(static fn (): ResourceAnalysis => SealLedger::unit('merge', $merge, KeyMarks::passedIn(...), $merge));
                 $open = $this->mergedOpenTo[$mergeResult] ?? null;
                 $sent = $item->unpack || $open === null ? null : self::sentUnderAnyKey(array_keys($mergedNames), $open);
 

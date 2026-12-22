@@ -7,14 +7,21 @@ namespace AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\MethodAnalysis;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyMark;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyPresence;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionHandler;
 use AbeTwoThree\LaravelTsPublish\Support\TsTypeShape;
+use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\IndexSignatureKey;
+use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\PrintedKey;
 use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\VisibleGaps;
 use WeakMap;
 
 /**
  * Stamps, reads, interns and joins the marks that say whether every key a value or an analysis may hold was read. A
  * mark is bound to its text: a value's to its type, an analysis's to a hash of its rows, so any change voids it.
+ *
+ * An owe says a read may be empty. Each stamp decides afresh whether it is paid, and only a paid owe is delivered.
+ * Only the joins, copied() and the re-mints here, and LiteralMark's spreads and merges, carry owes on; any other mark
+ * made drops them, so their unit falls back.
  *
  * @phpstan-import-type ValueExpressionResult from ExpressionHandler
  *
@@ -42,6 +49,8 @@ final class KeyMarks
      * @param  SealIds  $seals
      * @param  list<string>  $openTo
      * @param  SealIds  $plain  the seals under a key the value spells itself; any not among $seals are dropped
+     * @param  SealIds  $owes
+     * @param  bool  $paid  whether the read is never empty; false where it holds no owe
      */
     public static function mark(
         string $of,
@@ -49,6 +58,8 @@ final class KeyMarks
         array $seals = [],
         array $openTo = [],
         array $plain = [],
+        array $owes = [],
+        bool $paid = false,
     ): KeyMark {
         $seals = array_values(array_unique($seals));
         $openTo = array_values(array_unique($openTo));
@@ -59,7 +70,15 @@ final class KeyMarks
         $key = $of."\0".($complete ? '1' : '0')."\0".implode(',', $seals)."\0".implode("\0", $openTo);
         $key .= "\1".implode(',', $plain);
 
-        return self::$interned[$key] ??= new KeyMark($of, $complete, $seals, $openTo, $plain);
+        if ($owes === []) {
+            $paid = false;
+        } else {
+            $owes = array_values(array_unique($owes));
+            sort($owes);
+            $key .= "\2".implode(',', $owes).($paid ? "\2" : '');
+        }
+
+        return self::$interned[$key] ??= new KeyMark($of, $complete, $seals, $openTo, $plain, $owes, $paid);
     }
 
     /**
@@ -75,12 +94,15 @@ final class KeyMarks
     }
 
     /**
-     * The value stamped with a mark bound to its type.
+     * The value stamped with a mark bound to its type, its owes paid where every arm of the type prints a key without
+     * its `?`, or where $armsPaid says every arm of the join it is was never empty.
      *
      * @param  ValueExpressionResult  $value
      * @param  SealIds  $seals
      * @param  list<string>  $openTo
      * @param  SealIds  $plain
+     * @param  SealIds  $owes
+     * @param  bool  $armsPaid  whether every arm of the join the value is was paid or held a key it always sends
      * @return ValueExpressionResult
      */
     public static function onValue(
@@ -89,8 +111,12 @@ final class KeyMarks
         array $seals,
         array $openTo = [],
         array $plain = [],
+        array $owes = [],
+        bool $armsPaid = false,
     ): array {
-        return [...$value, 'keyMark' => self::mark($value['type'], $complete, $seals, $openTo, $plain)];
+        $paid = $owes !== [] && ($armsPaid || self::holdsRequiredKey($value));
+
+        return [...$value, 'keyMark' => self::mark($value['type'], $complete, $seals, $openTo, $plain, $owes, $paid)];
     }
 
     /**
@@ -108,11 +134,14 @@ final class KeyMarks
     }
 
     /**
-     * Stamp an analysis with a mark bound to its rows and flags as they stand.
+     * Stamp an analysis with a mark bound to its rows and flags as they stand, its owes paid where a row is a key it
+     * always sends, or where $armsPaid says every arm of the join it is was never empty.
      *
      * @param  SealIds  $seals
      * @param  list<string>  $openTo
      * @param  SealIds  $plain
+     * @param  SealIds  $owes
+     * @param  bool  $armsPaid  whether every arm of the join the analysis is was paid or held a key it always sends
      */
     public static function onAnalysis(
         MethodAnalysis $analysis,
@@ -120,13 +149,25 @@ final class KeyMarks
         array $seals,
         array $openTo = [],
         array $plain = [],
+        array $owes = [],
+        bool $armsPaid = false,
     ): void {
+        $paid = $owes !== [] && ($armsPaid || self::holdsRequiredKey($analysis));
         self::$analyses ??= new WeakMap;
-        self::$analyses[$analysis] = self::mark(self::textOf($analysis), $complete, $seals, $openTo, $plain);
+        self::$analyses[$analysis] = self::mark(
+            self::textOf($analysis),
+            $complete,
+            $seals,
+            $openTo,
+            $plain,
+            $owes,
+            $paid,
+        );
     }
 
     /**
-     * Give a copy of an analysis the mark its original holds, which stays valid while the copy's rows are the same.
+     * Give a copy of an analysis the mark its original holds, which stays valid while the copy's rows are the same: its
+     * owes and their paid bit with its seals, as the copy carries them in place of the original.
      */
     public static function copied(MethodAnalysis $from, MethodAnalysis $to): void
     {
@@ -136,24 +177,32 @@ final class KeyMarks
     }
 
     /**
-     * The value with a template's mark, its seals re-minted as one fresh id registered in the innermost open unit, as
-     * each read of a templated or captured claim is a carrier of its own whatever sealing() says.
+     * The value with a template's mark, its seals re-minted as one fresh id and each owe as a fresh unpaid one, all
+     * registered in the innermost open unit, as each read of a templated or captured claim is a carrier of its own
+     * whatever sealing() says.
      *
      * @param  ValueExpressionResult  $value
-     * @return ValueExpressionResult the value with the template's mark where it holds no seal; without a mark where no
-     *                               unit is open to register the fresh id in
+     * @return ValueExpressionResult the value with the template's mark where it holds no seal and no owe; without a
+     *                               mark where no unit is open to register the fresh ids in
      */
     public static function reminted(array $value, KeyMark $template): array
     {
-        if ($template->seals === []) {
+        if ($template->seals === [] && $template->owes === []) {
             return [...$value, 'keyMark' => $template];
         }
 
-        $seal = SealLedger::remint();
+        $seals = self::reminting($template->seals === [] ? 0 : 1);
+        $owes = $seals === null ? null : self::reminting(count($template->owes));
 
-        return $seal === null
+        return $seals === null || $owes === null
             ? self::withoutMark($value)
-            : [...$value, 'keyMark' => self::mark($template->of, $template->complete, [$seal], $template->openTo)];
+            : [...$value, 'keyMark' => self::mark(
+                $template->of,
+                $template->complete,
+                $seals,
+                $template->openTo,
+                owes: $owes,
+            )];
     }
 
     /**
@@ -172,7 +221,7 @@ final class KeyMarks
     }
 
     /**
-     * The seals a read's valid mark holds.
+     * The seals a read's valid mark holds, never its owes.
      *
      * @param  ValueExpressionResult|MethodAnalysis  $read
      * @return SealIds
@@ -198,7 +247,32 @@ final class KeyMarks
     }
 
     /**
-     * Whether a value's valid mark says anything: that it is complete, holds a seal, or names an unnamed key's value.
+     * The owes a read's valid mark holds, each an id that says the read may be empty.
+     *
+     * @param  ValueExpressionResult|MethodAnalysis  $read
+     * @return SealIds
+     */
+    public static function owes(array|MethodAnalysis $read): array
+    {
+        $mark = $read instanceof MethodAnalysis ? self::ofAnalysis($read) : self::ofValue($read);
+
+        return $mark->owes ?? [];
+    }
+
+    /**
+     * The ids a read's valid mark delivers where it stands: its seals, and its owes while it is paid.
+     *
+     * @param  ValueExpressionResult|MethodAnalysis  $read
+     * @return SealIds
+     */
+    public static function delivered(array|MethodAnalysis $read): array
+    {
+        return self::idsOf($read instanceof MethodAnalysis ? self::ofAnalysis($read) : self::ofValue($read), false);
+    }
+
+    /**
+     * Whether a value's valid mark says anything: that it is complete, holds a seal or an owe, or names an unnamed
+     * key's value.
      *
      * @param  ValueExpressionResult  $value
      */
@@ -206,39 +280,40 @@ final class KeyMarks
     {
         $mark = self::ofValue($value);
 
-        return $mark !== null && ($mark->complete || $mark->seals !== [] || $mark->openTo !== []);
+        return $mark !== null && ($mark->complete || $mark->seals !== [] || $mark->owes !== [] || $mark->openTo !== []);
     }
 
     /**
-     * Every seal a memo answer's valid marks hold: an analysis's, a value's, or each one's inside an array of them.
+     * Every seal and every owe, paid or not, a memo answer's valid marks hold: an analysis's, a value's, or each one's
+     * inside an array of them. The memo records them, so a replay registers each where it is read again.
      *
      * @return SealIds
      */
     public static function sealsIn(mixed $answer): array
     {
-        if ($answer instanceof MethodAnalysis) {
-            return self::seals($answer);
-        }
+        return self::idsIn($answer, true);
+    }
 
-        if (! is_array($answer)) {
-            return [];
-        }
+    /**
+     * The ids a unit's result delivers, read as sealsIn() reads them: every seal, and each owe only while its mark is
+     * paid, so a result that may be empty fails a unit that owes for it.
+     *
+     * @return SealIds
+     */
+    public static function deliveredIn(mixed $answer): array
+    {
+        return self::idsIn($answer, false);
+    }
 
-        $mark = $answer['keyMark'] ?? null;
-
-        if ($mark instanceof KeyMark) {
-            return $mark->of === ($answer['type'] ?? null) ? $mark->seals : [];
-        }
-
-        $seals = [];
-
-        foreach ($answer as $item) {
-            if (is_array($item) || $item instanceof MethodAnalysis) {
-                array_push($seals, ...self::sealsIn($item));
-            }
-        }
-
-        return $seals;
+    /**
+     * The ids a spread's or a merge's unit passes on to the literal around it: every seal and every owe, paid or not,
+     * as that literal's own stamp decides whether an owe is paid.
+     *
+     * @return SealIds
+     */
+    public static function passedIn(mixed $answer): array
+    {
+        return self::sealsIn($answer);
     }
 
     /**
@@ -252,7 +327,8 @@ final class KeyMarks
 
     /**
      * What a value's mark adds to its text for a memo key: whether it is complete where its text alone is not,
-     * whether it holds a seal, and what an unnamed key may hold; never the seal ids. Empty where it adds nothing.
+     * whether it holds a seal, whether it holds an owe and that owe is paid, and what an unnamed key may hold; never
+     * the ids. Empty where it adds nothing.
      *
      * @param  ValueExpressionResult  $value
      */
@@ -265,8 +341,9 @@ final class KeyMarks
         }
 
         $complete = $mark->complete && ! self::closedByText($value['type']);
+        $owes = $mark->owes === [] ? '' : ($mark->paid ? 'p' : 'o');
 
-        return ($complete ? 'c' : '').($mark->seals === [] ? '' : 's')
+        return ($complete ? 'c' : '').($mark->seals === [] ? '' : 's').$owes
             .($mark->openTo === [] ? '' : '>'.implode('|', $mark->openTo));
     }
 
@@ -284,8 +361,9 @@ final class KeyMarks
     }
 
     /**
-     * Stamp a join of branches complete, with the seals each branch holds, only where every own return was read and
-     * every branch is complete; clear its mark otherwise, a single branch the join is itself included.
+     * Stamp a join of branches complete, with the seals and the owes each branch holds, only where every own return was
+     * read and every branch is complete; clear its mark otherwise, a single branch the join is itself included. Its
+     * owes are paid where every branch is paid or holds a key it always sends, as the join's own rows may not.
      *
      * @param  list<MethodAnalysis>  $branches
      */
@@ -300,11 +378,15 @@ final class KeyMarks
             return;
         }
 
+        $owes = array_merge(...array_map(self::owes(...), $branches));
+
         self::onAnalysis(
             $join,
             true,
             array_merge(...array_map(self::seals(...), $branches)),
             plain: array_merge(...array_map(self::plainSeals(...), $branches)),
+            owes: $owes,
+            armsPaid: $owes !== [] && array_all($branches, self::neverEmpty(...)),
         );
     }
 
@@ -330,8 +412,9 @@ final class KeyMarks
     }
 
     /**
-     * A union of values marked as joined() marks a join: complete, with each arm's seals, only where every own return
-     * was read and every arm is complete; unmarked otherwise. A lone return keeps its mark where every one was read.
+     * A union of values marked as joined() marks a join: complete, with each arm's seals and owes, only where every own
+     * return was read and every arm is complete; unmarked otherwise. A lone return keeps its mark where every one was
+     * read.
      *
      * @param  list<ValueExpressionResult>  $arms
      * @param  ValueExpressionResult  $union
@@ -351,11 +434,15 @@ final class KeyMarks
             return self::withoutMark($union);
         }
 
+        $owes = array_merge(...array_map(self::owes(...), $arms));
+
         return self::onValue(
             $union,
             true,
             array_merge(...array_map(self::seals(...), $arms)),
             plain: array_merge(...array_map(self::plainSeals(...), $arms)),
+            owes: $owes,
+            armsPaid: $owes !== [] && array_all($arms, self::neverEmpty(...)),
         );
     }
 
@@ -367,6 +454,111 @@ final class KeyMarks
         self::$interned = [];
         self::$closed = [];
         self::$analyses = null;
+    }
+
+    /**
+     * As many fresh ids as asked, each registered in the innermost open unit; null where none is open.
+     *
+     * @return SealIds|null
+     */
+    private static function reminting(int $count): ?array
+    {
+        $ids = [];
+
+        for ($at = 0; $at < $count; $at++) {
+            $id = SealLedger::remint();
+
+            if ($id === null) {
+                return null;
+            }
+
+            $ids[] = $id;
+        }
+
+        return $ids;
+    }
+
+    /**
+     * Every seal a memo answer's valid marks hold, beside every owe where $unpaid says so, else each paid one.
+     *
+     * @return SealIds
+     */
+    private static function idsIn(mixed $answer, bool $unpaid): array
+    {
+        if ($answer instanceof MethodAnalysis) {
+            return self::idsOf(self::ofAnalysis($answer), $unpaid);
+        }
+
+        if (! is_array($answer)) {
+            return [];
+        }
+
+        $mark = $answer['keyMark'] ?? null;
+
+        if ($mark instanceof KeyMark) {
+            return self::idsOf($mark->of === ($answer['type'] ?? null) ? $mark : null, $unpaid);
+        }
+
+        $ids = [];
+
+        foreach ($answer as $item) {
+            if (is_array($item) || $item instanceof MethodAnalysis) {
+                array_push($ids, ...self::idsIn($item, $unpaid));
+            }
+        }
+
+        return $ids;
+    }
+
+    /**
+     * A mark's seals, beside its owes where it is paid or $unpaid says to take them all.
+     *
+     * @return SealIds
+     */
+    private static function idsOf(?KeyMark $mark, bool $unpaid): array
+    {
+        if ($mark === null) {
+            return [];
+        }
+
+        return $mark->owes === [] || ! ($unpaid || $mark->paid) ? $mark->seals : [...$mark->seals, ...$mark->owes];
+    }
+
+    /**
+     * Whether a join's arm is never empty: its valid mark is paid, or it holds a key it always sends.
+     *
+     * @param  ValueExpressionResult|MethodAnalysis  $arm
+     */
+    private static function neverEmpty(array|MethodAnalysis $arm): bool
+    {
+        $mark = $arm instanceof MethodAnalysis ? self::ofAnalysis($arm) : self::ofValue($arm);
+
+        return ($mark !== null && $mark->paid) || self::holdsRequiredKey($arm);
+    }
+
+    /**
+     * Whether a read always sends some key: a named row no path leaves unset or removes, or a key every arm of a
+     * value's type prints without its `?`, which keyPresence never records facts for.
+     *
+     * @param  ValueExpressionResult|MethodAnalysis  $read
+     */
+    private static function holdsRequiredKey(array|MethodAnalysis $read): bool
+    {
+        if ($read instanceof MethodAnalysis) {
+            return array_any(
+                $read->properties,
+                static fn (array $row): bool => KeyPresence::ofRow($row)->isSure()
+                    && ! IndexSignatureKey::is($row['name']),
+            );
+        }
+
+        $arms = TsTypeShape::splitTopLevel($read['type'], ['|']);
+
+        return $arms !== [] && array_all($arms, static fn (string $arm): bool => array_any(
+            TsTypeShape::members($arm) ?? [],
+            static fn (array $member): bool => ! str_ends_with($member[0], '?')
+                && PrintedKey::decode($member[0]) !== null,
+        ));
     }
 
     /**

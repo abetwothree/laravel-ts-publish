@@ -403,6 +403,7 @@ final class AnalysisMemo
      * found held, since only those can cut a fresh computation short somewhere else; one a seed shaped is kept apart.
      * So is one computed while a read needs enum cases as their enums, shows gaps or marks declared arms, each under
      * its own key; the gap mode brings the marks, so its key says both, and an outer declaration too where one is.
+     * One sealed where joins are refused (SealLedger::joinsRefused()) is keyed apart too, as it reads no join.
      *
      * @template T
      *
@@ -418,8 +419,13 @@ final class AnalysisMemo
             default => '',
         };
         $enums = PublishedEnums::version();
+        $sealing = SealLedger::sealing();
 
-        return SealLedger::sealing()
+        if ($sealing && SealLedger::joinsRefused()) {
+            $key .= '@joinsRefused';
+        }
+
+        return $sealing
             ? $this->rememberSealing($key, $compute, $enums)
             : $this->rememberPlain($key, $compute, $enums);
     }

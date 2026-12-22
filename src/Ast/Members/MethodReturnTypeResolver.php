@@ -107,7 +107,7 @@ final class MethodReturnTypeResolver
             return $value;
         };
 
-        return SealLedger::unit('method-value', $read, KeyMarks::sealsIn(...), $read);
+        return SealLedger::unit('method-value', $read, KeyMarks::deliveredIn(...), $read);
     }
 
     /**

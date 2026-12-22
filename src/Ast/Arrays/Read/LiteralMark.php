@@ -15,6 +15,9 @@ use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionHandler;
  * keys before it and wins over the keys after it, as its filter() unions them. That filter() lifts a merge() item a
  * spread holds too, though the spread's read shows its keys as the spread's own.
  *
+ * A spread's or a merge's owes pass on unpaid, as only the literal's own keys say whether it may be empty; a keyed
+ * value's owes are delivered as seals while that value is paid, and dropped where it is not, so its unit falls back.
+ *
  * @phpstan-import-type ValueExpressionResult from ExpressionHandler
  * @phpstan-import-type SealIds from KeyMarks
  *
@@ -48,6 +51,9 @@ final class LiteralMark
 
     /** @var SealIds every seal an item laid under a key the literal or a spread in it spells, never a merge() item */
     private array $plain = [];
+
+    /** @var SealIds each spread's or merge's owes, whatever later items write: only the stamp's own keys pay them */
+    private array $owes = [];
 
     /** @var array<string, true> the keys the items so far spell */
     private array $names = [];
@@ -91,7 +97,8 @@ final class LiteralMark
     }
 
     /**
-     * An item under a key the analysis names, as a literal or a constant it reads: it carries its value's seals.
+     * An item under a key the analysis names, as a literal or a constant it reads: it carries its value's seals, and
+     * its owes while that value is paid.
      *
      * @param  ValueExpressionResult|MethodAnalysis  $value
      */
@@ -101,8 +108,9 @@ final class LiteralMark
         $this->complete = $this->complete && KeyMarks::complete($value);
 
         if (! $this->mergedUnread) {
-            array_push($this->keyed, ...KeyMarks::seals($value));
-            array_push($this->plain, ...KeyMarks::seals($value));
+            $delivered = KeyMarks::delivered($value);
+            array_push($this->keyed, ...$delivered);
+            array_push($this->plain, ...$delivered);
         }
     }
 
@@ -156,6 +164,10 @@ final class LiteralMark
             array_push($this->mergeSeals, ...$seals);
         }
 
+        if ($read !== null) {
+            array_push($this->owes, ...KeyMarks::owes($read));
+        }
+
         if ($complete) {
             return;
         }
@@ -192,11 +204,17 @@ final class LiteralMark
     }
 
     /**
-     * Stamp the literal's analysis, once its rows are final.
+     * Stamp the literal's analysis, once its rows are final, which decides whether the owes it carries are paid.
      */
     public function stamp(MethodAnalysis $analysis): void
     {
-        KeyMarks::onAnalysis($analysis, $this->complete, [...$this->keyed, ...$this->spread], plain: $this->plain);
+        KeyMarks::onAnalysis(
+            $analysis,
+            $this->complete,
+            [...$this->keyed, ...$this->spread],
+            plain: $this->plain,
+            owes: $this->owes,
+        );
     }
 
     /**
@@ -224,6 +242,10 @@ final class LiteralMark
             $plain = $mayMerge ? KeyMarks::plainSeals($read) : $seals;
             array_push($this->spread, ...($beaten ? $plain : $seals));
             array_push($this->plain, ...$plain);
+        }
+
+        if ($read !== null) {
+            array_push($this->owes, ...KeyMarks::owes($read));
         }
 
         $this->mergedUnread = $this->mergedUnread || $mayMerge;
