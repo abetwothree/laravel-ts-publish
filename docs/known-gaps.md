@@ -318,16 +318,27 @@ a helper read for a nested value, which the package leaves unread: the keys writ
 `array_merge()` of such arrays publishes their keys as the later ones replace the earlier. A local joins its writes the
 same way, each write an arm, where each branch of an `if`/`elseif`/`else`, or a `try` and its `catch`, writes it, or
 where an `if`, `match`, `switch`, `try` or loop rewrites it after an earlier write. That holds only where every arm is
-a literal keyed by names, another such ternary, `match` or `array_merge()`, a local, or a `$this->`, `self::`,
-`static::` or `parent::` helper, each read in full with every key a name, every key typed, no `merge()` or
-`mergeWhen()` item, and nothing left out or warned of. Elsewhere it reads as before:
+a literal keyed by names, another such ternary, `match` or `array_merge()`, a local, a `$this->` helper, or the
+`parent::` call of the method being read, as `parent::toArray()` in `toArray()`, each read in full with every key a
+name, every key typed, no `merge()` or `mergeWhen()` item, and nothing left out or warned of. Elsewhere it reads as
+before:
 
-- An arm with an int key, a spread or a `merge()` item, or one read only in part or with a key it cannot type, such as
-  a helper returning `array<string, string>`, leaves the whole ternary unread: its helper is one the engine
+- An arm with an int key, a spread or a `merge()` item, one that is a `+` or a `self::`, `static::` or other `parent::`
+  helper, or one read only in part or with a key it cannot type, such as a helper returning `array<string, string>`,
+  leaves the whole ternary unread: its helper is one the engine
   [cannot read](#a-spread-whose-helper-the-engine-cannot-read-whole-can-mistype-the-keys-it-writes), and `toArray()`
-  returning it publishes none of its keys. The rest of that method publishes as it would without the ternary.
-- A joined array that a later `unset()`, or a `when()` value written over one of its keys, may leave empty publishes
-  as before.
+  returning it publishes none of its keys. The rest of that method publishes as it would without the ternary. Only where
+  the arm fails once it is read, as that `array<string, string>` does, do the method's other such ternaries publish as
+  before too.
+- In a local, an `EnumResource`, a `Record`, a list of objects, or an object no literal spells, such as a value object a
+  property holds, publishes as before, in an arm or a later write, and takes the method's other such ternaries with it:
+  `$d = $c ? ['a' => 1] : ['b' => 1];` then `$d['k'] = EnumResource::make($this->status);` publishes `k` alone. A
+  ternary holding one joins where it is returned with no local.
+- A `+` with such a ternary as an operand, and an `array_merge()` of one spread in place or through a local nothing
+  writes again, publish as before. So does a joined array spread beside a property's array or a ternary, `?:` or `??`
+  spread in place, as `[...$d, ...($c ? ['e' => 1] : [])]`, or before any array not read in full.
+- A joined array sent whole that may be empty, by a `[]` arm, a `when()` value or a later `unset()`, publishes as
+  before.
 - A local an `if` without `else`, a loop, a `match` or a `switch` writes with no write before it, a parameter, a local
   a by-reference call reshapes, and a local one of whose writes reads it publish as before.
 - A long chain of `$this->` helpers, each a ternary or `match` over the helper before it in every arm (eight two-way
@@ -358,6 +369,10 @@ writes stay outside that reading:
 - An empty or list `merge()` renames the string keys after it to numbers, which publish under their names, and lets a
   later merge's keys replace the keys before it: `['v' => 'k', $this->merge([]), $this->merge(['v' => 1])]` sends
   `v: 1` but publishes `v: string`.
+- An `=` of a key past a `merge()` a local holds publishes the type it writes, though Laravel sends the merged value:
+  `$r = ['b' => 's', $this->merge(['a' => 1])]; $r['a'] = true;` publishes `a: boolean`. Where the merged array is a
+  ternary or `match`, any later statement that writes or removes a key of the local leaves the ternary's keys out, and
+  where an inner array `$r['in']` holds that merge, `$r['in'] += ['a' => true];` publishes `a: boolean`.
 - A value spread the walk cannot read leaves the key before it as it was, as a local written and spread inside one
   block, or a map local given a named key: `['k' => 1, ...$map]` after `$map['k'] = 'x'` publishes `k: number`.
 - The keys an open value holds besides its named ones never replace an earlier key of their name.
@@ -1292,14 +1307,15 @@ column holding `{"theme":"dark"}` is sent as that object. A `json` cast, which L
 
 ### A closure nothing calls, and a first-class callable Inertia calls through a property, publish the wrong type
 
-`'k' => fn () => 1` publishes `number`, though Laravel sends the `Closure` as `{}`: only a first-class callable such
-as `strlen(...)` is read by where it sits. A property's type is the same for every reader, so a first-class callable a
-constructor writes, as in `$this->stamp = now(...)`, publishes `Record<string, never>`, and `ts:publish` warns, even
-in a page prop `'stamp' => $this->stamp`, though Inertia calls it. A closure held in a local and passed to a helper,
-read as a value or spread, publishes what it returns, as in `$f = fn () => 1; $this->hold($f)` where `hold($v)` returns
-`['v' => $v]`: `{ v: number }`, though Laravel sends `{ v: {} }`. Inertia calls a page prop's closure once, so a closure
-that closure returns is sent as `{}` too: `'a' => fn () => $f` publishes what `$f` returns, and `fn () => $f ?? 5`
-that less its `null`, beside `5`'s type. Type that key with `#[TsCasts]`.
+`'k' => fn () => 1` publishes `number`, in an arm of a joined ternary too, though Laravel sends the `Closure` as `{}`:
+only a first-class callable such as `strlen(...)` is read by where it sits. A property's type is the same for every
+reader, so a first-class callable a constructor writes, as in `$this->stamp = now(...)`, publishes
+`Record<string, never>`, and `ts:publish` warns, even in a page prop `'stamp' => $this->stamp`, though Inertia calls it.
+A closure held in a local and passed to a helper, read as a value or spread, publishes what it returns, as in
+`$f = fn () => 1; $this->hold($f)` where `hold($v)` returns `['v' => $v]`: `{ v: number }`, though Laravel sends
+`{ v: {} }`. Inertia calls a page prop's closure once, so a closure that closure returns is sent as `{}` too:
+`'a' => fn () => $f` publishes what `$f` returns, and `fn () => $f ?? 5` that less its `null`, beside `5`'s type. Type
+that key with `#[TsCasts]`.
 
 ### A `transform()` callable no literal names publishes the callable's own type
 

@@ -11,7 +11,7 @@ use Workbench\App\ValueObjects\CreditLine;
 
 /**
  * A test-only resource whose helpers join arms keyed by a class constant, or a local's writes in each statement that
- * branches, one form to a key (GH-161 PR #192 T7, T11).
+ * branches, or keep a `self::` arm unjoined, one form to a key (GH-161 PR #192 T1, T7, T11).
  *
  * @property-read CreditLine $resource
  */
@@ -32,12 +32,19 @@ class JoinArmFormsResource extends JsonResource
             'intConstant' => [...$this->intConstant()],
             'besideIntConstant' => [...$this->besideIntConstant()],
             'besideSignature' => [...$this->besideSignature()],
+            'selfArm' => [...$this->selfArm()],
             'tried' => [...$this->tried()],
             'looped' => [...$this->looped()],
             'switched' => [...$this->switched()],
             'elseIf' => [...$this->elseIf()],
             'matched' => [...$this->matched()],
         ];
+    }
+
+    /** @return array<string, mixed> */
+    private static function fixed(): array
+    {
+        return ['a' => 1];
     }
 
     /** @return array<string, mixed> */
@@ -84,6 +91,15 @@ class JoinArmFormsResource extends JsonResource
         $row['k'] = 1;
 
         return ['signature' => $signature, 'row' => $row];
+    }
+
+    /** @return array<string, mixed> */
+    private function selfArm(): array
+    {
+        $row = $this->resource->flag ? self::fixed() : ['z' => 1];
+        $row['k'] = 1;
+
+        return $row;
     }
 
     /** @return array<string, mixed> */

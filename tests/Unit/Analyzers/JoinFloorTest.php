@@ -797,6 +797,12 @@ it('joins arms keyed by a class constant that holds a name', function (string $k
     ],
 ]);
 
+// PR #192 T1: docs/known-gaps.md says a `self::` arm publishes as before the joins, though a `$this->` one joins.
+it('reads no join of an arm a self:: helper gives', function () {
+    expect(joinFloorKey(JoinArmFormsResource::class, 'selfArm'))
+        ->toBe(['{ k: number }', ['{"a":1,"k":1}', '{"z":1,"k":1}']]);
+});
+
 // PR #192 T11: every statement that writes a local in branches. Each copies the local first, so the row reads the join
 // of its writes (BaseForm::JoinedLocal) and no walk of the branches themselves.
 it('joins a local written in each statement that branches', function (string $key, string $type, array $sent) {
