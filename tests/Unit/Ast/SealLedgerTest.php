@@ -620,7 +620,7 @@ describe('a refusal (J4, J5)', function () {
         expect($result)->toBe(['develop', []]);
     });
 
-    it('is cleared by reset()', function () {
+    it('ends with the root a unit\'s throw ends, so the next root retires the id as any other', function () {
         try {
             SealLedger::publishing(fn () => sealUnit(function (): never {
                 SealLedger::refuse();
@@ -630,7 +630,6 @@ describe('a refusal (J4, J5)', function () {
         } catch (RuntimeException) {
         }
 
-        SealLedger::reset();
         $result = SealLedger::publishing(fn () => sealUnit(function (): array {
             SealLedger::retire([registeredSeal()]);
 
@@ -638,6 +637,21 @@ describe('a refusal (J4, J5)', function () {
         }, unsealedRead: static fn (): string => 'develop'));
 
         expect($result)->toBe([]);
+    });
+
+    // A refusal outside every root is an orphan no publishing() sets aside, so only reset() clears it.
+    it('is cleared by reset(), so a bound retire of its id counts again', function () {
+        SealLedger::throwsOnMisuse(false);
+        SealLedger::refuse();
+        SealLedger::reset();
+        SealLedger::retire([1], bound: true);
+
+        $result = SealLedger::publishing(fn () => sealUnit(
+            static fn (): array => [sealedValue([1])],
+            unsealedRead: static fn (): string => 'develop',
+        ));
+
+        expect($result)->toBe('develop');
     });
 
     it('is set aside by a nested publish root and put back when it ends', function () {

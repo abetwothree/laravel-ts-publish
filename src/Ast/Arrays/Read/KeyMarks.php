@@ -479,14 +479,14 @@ final class KeyMarks
     }
 
     /**
-     * Every seal a memo answer's valid marks hold, beside every owe where $unpaid says so, else each paid one.
+     * Every seal a memo answer's valid marks hold, beside every owe where $everyOwe says so, else each paid one.
      *
      * @return SealIds
      */
-    private static function idsIn(mixed $answer, bool $unpaid): array
+    private static function idsIn(mixed $answer, bool $everyOwe): array
     {
         if ($answer instanceof MethodAnalysis) {
-            return self::idsOf(self::ofAnalysis($answer), $unpaid);
+            return self::idsOf(self::ofAnalysis($answer), $everyOwe);
         }
 
         if (! is_array($answer)) {
@@ -496,14 +496,14 @@ final class KeyMarks
         $mark = $answer['keyMark'] ?? null;
 
         if ($mark instanceof KeyMark) {
-            return self::idsOf($mark->of === ($answer['type'] ?? null) ? $mark : null, $unpaid);
+            return self::idsOf($mark->of === ($answer['type'] ?? null) ? $mark : null, $everyOwe);
         }
 
         $ids = [];
 
         foreach ($answer as $item) {
             if (is_array($item) || $item instanceof MethodAnalysis) {
-                array_push($ids, ...self::idsIn($item, $unpaid));
+                array_push($ids, ...self::idsIn($item, $everyOwe));
             }
         }
 
@@ -511,17 +511,17 @@ final class KeyMarks
     }
 
     /**
-     * A mark's seals, beside its owes where it is paid or $unpaid says to take them all.
+     * A mark's seals, beside its owes where it is paid or $everyOwe says to take them all.
      *
      * @return SealIds
      */
-    private static function idsOf(?KeyMark $mark, bool $unpaid): array
+    private static function idsOf(?KeyMark $mark, bool $everyOwe): array
     {
         if ($mark === null) {
             return [];
         }
 
-        return $mark->owes === [] || ! ($unpaid || $mark->paid) ? $mark->seals : [...$mark->seals, ...$mark->owes];
+        return $mark->owes === [] || ! ($everyOwe || $mark->paid) ? $mark->seals : [...$mark->seals, ...$mark->owes];
     }
 
     /**
@@ -562,8 +562,8 @@ final class KeyMarks
     }
 
     /**
-     * The text an analysis's mark is bound to: a hash of each row's name, type and optional flag, and of the flags
-     * that say whether its keys were read.
+     * The text an analysis's mark is bound to: a hash of each row's name, type and presence, and of the flags that say
+     * whether its keys were read. A row's presence decides whether an owe is paid, so a change to it alone voids it.
      */
     private static function textOf(MethodAnalysis $analysis): string
     {
@@ -571,7 +571,8 @@ final class KeyMarks
             .($analysis->holdsUnnamedKeys ? '1' : '0');
 
         foreach ($analysis->properties as $property) {
-            $text .= "\0".$property['name']."\1".$property['type']."\1".($property['optional'] ? '1' : '0');
+            $text .= "\0".$property['name']."\1".$property['type']."\1".($property['optional'] ? '1' : '0')
+                .(($property['absent'] ?? false) ? 'a' : '').(($property['removed'] ?? false) ? 'r' : '');
         }
 
         return hash('xxh128', $text);

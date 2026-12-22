@@ -92,6 +92,8 @@ describe('a mark', function () {
     })->with([
         'a type' => [fn (MethodAnalysis $analysis) => $analysis->properties[0]['type'] = 'string'],
         'an optional flag' => [fn (MethodAnalysis $analysis) => $analysis->properties[0]['optional'] = true],
+        'an absent fact alone' => [fn (MethodAnalysis $analysis) => $analysis->properties[0]['absent'] = true],
+        'a removed fact alone' => [fn (MethodAnalysis $analysis) => $analysis->properties[0]['removed'] = true],
         'a row added' => [fn (MethodAnalysis $analysis) => $analysis->addProperty('b', ['type' => 'number', 'optional' => false])],
         'read completely' => [fn (MethodAnalysis $analysis) => $analysis->readsCompletely = false],
         'unread keys' => [fn (MethodAnalysis $analysis) => $analysis->holdsUnreadKeys = true],
@@ -278,6 +280,18 @@ describe('an owe', function () {
             ->and(KeyMarks::ofAnalysis($analysis)?->paid)->toBeFalse()
             ->and(KeyMarks::owes($analysis))->toBe([9]);
     });
+
+    // KeyPresence::written() can leave a key `removed` and not optional, so a rewrite may change its presence alone.
+    it('is never delivered paid past a rewrite of the paying key\'s presence alone', function (string $fact) {
+        $analysis = keyMarksOwing(['optional' => false]);
+        KeyMarks::onAnalysis($analysis, true, [4], owes: [9]);
+        $delivered = KeyMarks::deliveredIn($analysis);
+        $analysis->properties[0][$fact] = true;
+
+        expect($delivered)->toBe([4, 9])
+            ->and(KeyMarks::ofAnalysis($analysis))->toBeNull()
+            ->and(KeyMarks::deliveredIn($analysis))->toBe([]);
+    })->with(['absent' => ['absent'], 'removed' => ['removed']]);
 
     it('is paid on a value only where every arm of its type prints a key without its ?', function (string $type, bool $paid) {
         expect(KeyMarks::ofValue(keyMarksOwingValue($type))?->paid)->toBe($paid);
