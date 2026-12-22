@@ -677,7 +677,7 @@ it('lands a helper\'s default on a key the array passed to it may lack', functio
             '{"n":1,"k":1}',
         ],
     ],
-    // filter() renumbers a default laid past an empty merge(), so the array passed says nothing of why a key is optional.
+    // filter() renumbers a default laid past an empty merge(), so such an array says nothing of why a key is optional.
     'a ??= past a merge() that may be empty' => [
         'pastMerge',
         '{ b: string; a?: number }',
@@ -687,6 +687,16 @@ it('lands a helper\'s default on a key the array passed to it may lack', functio
         'addedPastMerge',
         '{ b: string; a?: number }',
         ['{"b":"s","0":"none"}', '{"b":"s","a":1}'],
+    ],
+    'a ??= past two arms printed alike, each a merge() that may be empty' => [
+        'eitherMerge',
+        '{ b: string; a?: number }',
+        ['{"b":"s","0":"none"}', '{"b":"s","a":1}', '{"b":"t","0":"none"}', '{"b":"t","a":1}'],
+    ],
+    'a ??= past two arms printed alike, one such a merge() and one a when() value' => [
+        'mergeOrWhen',
+        '{ b: string; a?: number }',
+        ['{"b":"s","0":"none"}', '{"b":"s","a":1}', '{"b":"t","a":1}', '{"b":"t"}'],
     ],
 ]);
 

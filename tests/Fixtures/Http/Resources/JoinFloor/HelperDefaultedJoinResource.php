@@ -44,6 +44,9 @@ class HelperDefaultedJoinResource extends JsonResource
 
         $eitherWay['k'] = 1;
 
+        $mergesIt = ['b' => 's', $this->merge($this->extras())];
+        $holdsWhen = ['b' => 't', 'a' => $this->when($this->resource->flag, 1)];
+
         return [
             'coalesced' => [...$this->filled($joined)],
             'added' => [...$this->summed($joined)],
@@ -54,6 +57,8 @@ class HelperDefaultedJoinResource extends JsonResource
             'spreadArm' => ['a' => 5, ...($this->resource->pick === 'x' ? $eitherWay : $built)],
             'pastMerge' => [...$this->filled(['b' => 's', $this->merge($this->extras())])],
             'addedPastMerge' => [...$this->summed(['b' => 's', $this->merge($this->extras())])],
+            'eitherMerge' => [...$this->filled($this->resource->pick === 'x' ? $mergesIt : ['b' => 't', $this->merge($this->extras())])],
+            'mergeOrWhen' => [...$this->filled($this->resource->pick === 'x' ? $mergesIt : $holdsWhen)],
         ];
     }
 
