@@ -998,8 +998,8 @@ may be `[]`, a branch lacking the key), and `removed`, its value may be removed 
 from a printed type cannot tell them apart: `InlineObjectResult::of()` records each optional key's facts in the value's
 `keyPresence`, a declared `@return` shape and `resolve()`'s keys record each `?` as `absent`, a union keeps every arm's
 record, a spread reads them back (`ObjectMembers::writtenMembers()`), and a `?` with no record is read as either. A
-seed reads them back the same way where it was read whole; in any other its `?` reads as `removed`
-(`ObjectMembers::members()`), so the walk's `??=` keeps the key's type.
+seed reads them back the same way where it was read whole and can lift no `merge()`; in any other its `?` reads as
+`removed` (`ObjectMembers::members()`), so the walk's `??=` keeps the key's type.
 
 `merge()` takes only keys the analysis does not hold, a signature entry aside, and throws otherwise: a literal's fold
 writes each key once ([ResourceAstAnalyzer § One fold per literal](resource-ast-analyzer.md#one-fold-per-literal)), and

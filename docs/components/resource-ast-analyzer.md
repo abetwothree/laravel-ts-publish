@@ -104,9 +104,10 @@ answers; see [AST engine § Handler ordering](ast-engine.md#handler-ordering).
   `??` or `match` with only some such arms (`mayHoldObject`) keeps the null its objects resolve to, and joins the
   default only past its plain arms' null; the default joins only past a plain `null`, or where a path may leave the key
   unset, as a branch, a `switch` case or a keyless `mergeWhen()` item can (`WalkKeyState`). A whole write's key, and one
-  of a seed read whole, may be unset where its row says `absent`; the keys of any other seed count as set. A written
-  value that reads the variable itself reads the keys the walk holds there (`readAgainstWalk()`), or, where the walk
-  cannot spell them, reads as the body's other reads do, which a page declines. A merge closure's body is seeded as
+  of a seed read whole that can lift no `merge()`, may be unset where its row says `absent`; the keys of any other seed
+  count as set. A written value that reads the variable itself reads the keys the walk holds there
+  (`readAgainstWalk()`), or, where the walk cannot spell them, reads as the body's other reads do, which a page
+  declines. A merge closure's body is seeded as
   `ClosureHandler` seeds a closure's, so a local it assigns shadows the method's of its name. A closure's returns and a
   method's read as a value share the walk through `ResolvesReturnedValues::resolveReturned()`, which walks a seeded
   parameter the body writes rather than reading its binding; a value read of a local built by keys shares it through
