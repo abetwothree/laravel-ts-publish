@@ -12,6 +12,7 @@ use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\Chained
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\ChainedRefusedLinkResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\ChainedSameArmLinksResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\ChainedUnderWayLinkResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\CoalescedJoinResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\FallThroughArmBesideHelperResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\FallThroughArmBesideJoinHelperResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\FallThroughArmBesideSharedKeyResource;
@@ -86,8 +87,7 @@ use Workbench\App\ValueObjects\MailRecipient;
 
 /**
  * What a resource over a CreditLine publishes, one `name: type` or `name?: type` per key, the units whose sealed read
- * failed and those of them that passed with joins refused, and each distinct payload Laravel sends for it over the
- * line's flag and pick and the `c` query, or the message of what a run throws.
+ * failed and those of them that passed with joins refused, and each distinct payload Laravel sends for it.
  *
  * @param  class-string<JsonResource>  $resource
  * @return array{string, array<string, int>, array<string, int>, list<string>}
@@ -98,6 +98,32 @@ function joinFloorReading(string $resource): array
         ->map(fn (array $p, string $name): string => $name.($p['optional'] ? '?' : '').': '.$p['type'])
         ->implode('; ');
     $stats = SealLedger::stats();
+
+    return [$members, $stats['fallbacks'], $stats['joinless'], joinFloorPayloads($resource)];
+}
+
+/**
+ * The type one key of a resource over a CreditLine publishes, and each distinct value Laravel sends for that key.
+ *
+ * @param  class-string<JsonResource>  $resource
+ * @return array{string, list<string>}
+ */
+function joinFloorKey(string $resource, string $key): array
+{
+    $type = (new ResourceTransformer($resource))->properties[$key]['type'];
+
+    return [$type, joinFloorPayloads($resource, $key)];
+}
+
+/**
+ * Each distinct payload Laravel sends for a resource over the line's flag and pick and the `c` query, or for one key of
+ * it, or the message of what a run throws.
+ *
+ * @param  class-string<JsonResource>  $resource
+ * @return list<string>
+ */
+function joinFloorPayloads(string $resource, ?string $key = null): array
+{
     $sent = [];
 
     foreach ([true, false] as $flag) {
@@ -106,7 +132,8 @@ function joinFloorReading(string $resource): array
                 $line = new CreditLine(new MailRecipient('Ada', 'a@x'), 'hi', $flag, $pick);
 
                 try {
-                    $sent[] = (string) json_encode((new $resource($line))->resolve(Request::create('/', 'GET', $query)));
+                    $resolved = (new $resource($line))->resolve(Request::create('/', 'GET', $query));
+                    $sent[] = (string) json_encode($key === null ? $resolved : $resolved[$key]);
                 } catch (Throwable $thrown) {
                     $sent[] = 'throws: '.$thrown->getMessage();
                 }
@@ -117,7 +144,7 @@ function joinFloorReading(string $resource): array
     $sent = array_values(array_unique($sent));
     sort($sent);
 
-    return [$members, $stats['fallbacks'], $stats['joinless'], $sent];
+    return $sent;
 }
 
 // §14.1: a unit whose join fails re-reads with joins refused, so the `??=` fill beside it keeps develop's reading.
@@ -545,4 +572,20 @@ it('joins an arm a helper fills from its argument, unless the argument may lift 
         ['subject' => 1],
         ['[]', '{"a":1}', '{"b":2}'],
     ],
+]);
+
+// PR #192 T3: past a join, a key one arm lacks is unset on that path, so `??=` lands its default there though another
+// arm holds the key through `when()`; where every arm holds it so, none lands.
+it('lands a default on the path of a join that lacks the key, beside a when() value', function (string $key, string $type, array $sent) {
+    expect(joinFloorKey(CoalescedJoinResource::class, $key))->toBe([$type, $sent]);
+})->with([
+    'A1, A5: a ternary' => ['ternary', '{ id: number; by?: number | string }', ['{"id":1,"by":7}', '{"id":1}', '{"id":2,"by":"z"}']],
+    'A2: a null default' => ['nullDefault', '{ id: number; by?: number | null }', ['{"id":1,"by":7}', '{"id":1}', '{"id":2,"by":null}']],
+    'A3: an if and else' => ['ifElse', '{ id: number; by?: number | string }', ['{"id":1,"by":7}', '{"id":1}', '{"id":2,"by":"z"}']],
+    'A4: an array_merge()' => ['merged', '{ id: number; by?: number | string }', ['{"id":1,"by":"z"}', '{"id":1,"by":7}', '{"id":1}']],
+    'M2: a match' => ['matched', '{ id: number; by?: number | string }', ['{"id":1,"by":7}', '{"id":1}', '{"id":2,"by":"z"}']],
+    'A8: a helper returning from an if' => ['helper', '{ id: number; by?: number | string }', ['{"id":1,"by":7}', '{"id":1}', '{"id":2,"by":"z"}']],
+    'A6: a when() value in every arm' => ['everyArm', '{ id: number; by?: number }', ['{"id":1,"by":7}', '{"id":1}', '{"id":2,"by":8}', '{"id":2}']],
+    'A7: no when() value' => ['plain', '{ id: number; by: number | string }', ['{"id":1,"by":7}', '{"id":2,"by":"z"}']],
+    'M1: a +=' => ['plus', '{ id: number; by?: number | string }', ['{"id":1,"by":7}', '{"id":1}', '{"id":2,"by":"z"}']],
 ]);

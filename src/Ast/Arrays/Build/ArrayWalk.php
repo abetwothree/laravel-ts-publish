@@ -1205,7 +1205,8 @@ final class ArrayWalk
                 $name,
                 $conditional,
                 $at === null ? null : $this->held->entries[$at]->value->type(),
-                isset($unset[$name]),
+                // A key a join's arm lacks holds no value on that path, though another arm's may only be removed.
+                isset($unset[$name]) || ShapeWrites::presenceOf($entry)->absent,
                 $entry->value->channels['heldObjectKeys'] ?? null,
                 $entry->value->type(),
             );
