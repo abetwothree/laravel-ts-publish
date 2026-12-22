@@ -197,8 +197,10 @@ A method that builds an array in a variable and returns it publishes the keys it
   that ends in `abort()`, and a `continue` or `break` is not followed: after
   `foreach (…) { if (…) { $d['a'] = 1; continue; } $d['a'] = 'x'; }`, `a?: string` publishes, though Laravel can send
   `1`. A `switch` case, a `try` body and a `catch` are read in sequence instead: a key first set there is optional, and
-  a key re-set there publishes only its last write's type. A compound write or an increment there, or past an early
-  `return $data;`, publishes the operator's result beside the value held before it.
+  a key re-set there publishes only its last write's type. A write in a `match` arm is not read at all where the local
+  is returned or given a key: `$l = ['a' => 1]; match (true) { $c => $l = ['a' => 'x'], default => null }; return $l;`
+  publishes `a: number`, and a key first set there publishes nowhere. A compound write or an increment there, or past an
+  early `return $data;`, publishes the operator's result beside the value held before it.
 - A `??=` or `+=` of a key held optionally by the shape a docblock declares for a parameter or for the argument passed
   to it, by an argument that may hold a `merge()`, or by the array another key holds, keeps the key's type, as over a
   `when()` value, though the key may be unset there and the default sent: with `@param array{k?: int} $d`,
@@ -313,50 +315,36 @@ a helper read for a nested value, which the package leaves unread: the keys writ
 
 ### A ternary, `match` or `array_merge()` of arrays is joined only where every arm is read in full
 
-`return $c ? ['by' => $this->author] : ['id' => 1];` in `toArray()` publishes each literal's keys optional,
-`{ by?: …; id?: number }`, as does a helper returning it that a literal spreads, or a local built on it; an
-`array_merge()` of such arrays publishes their keys as the later ones replace the earlier. A local that every branch of
-an `if`/`elseif`/`else` writes, or that an `if` or a loop writes again, joins those writes the same way. So does one a
-`try` and its `catch` write, or a `match`, `switch` or `try` writes again, but only while no statement writes a key of
-it. Every arm has to be a literal keyed by names, another such ternary, `match` or `array_merge()`, a local written only
-whole, a `$this->` helper, or `parent::toArray()` in `toArray()`, and has to be read in full, with a type for every key.
+`return $c ? ['by' => $this->author] : ['id' => 1];` as the only `return` of `toArray()` publishes
+`{ by?: …; id?: number }`, where every arm is a literal of named, typed keys, one of them always sent. So does a `match`
+or an `array_merge()` of such literals, and the spread of a helper whose body is that one `return`. A local holding one
+of scalar values joins it, returned or held by the literal returned, once a statement gives it another scalar key
+(`$d['q'] = 1;`). Returned or spread, a local also joins the literals of scalar values that every branch of an
+`if`/`elseif`/`else` writes to it, or that an `if` or a loop writes to it again. Those a `try`, `switch` or `match`
+writes to it again join only where a literal spreads the local and no statement writes a key of it.
 
-One that is not joined publishes none of its arms' keys: `toArray()` or a helper returning it publishes only the keys a
-later statement writes. Where a statement writes a key of the local holding it, a spread of that local adds no key, and
-the local read as a value is `unknown`. These are not joined:
+An array not joined publishes none of its arms' keys where it is returned. A local holding it, once given a key, reads
+`unknown` as a value and adds no key as a spread. It can also keep the method's other arrays from joining. The common
+cases follow, not the full list; `$d` is a local that would join:
 
-- One with any other arm: an int key, a spread, a `merge()` item, a `+`, a local given a key, a `self::`, `static::` or
-  other `parent::` helper, a helper returning `array<string, string>`, or a literal with a key the engine cannot type.
-- In a local, one with an `EnumResource`, a `Record`, a list of objects, or an object no literal spells, such as a value
-  object a property holds, in an arm or a later write: `$d = $c ? ['a' => 1] : ['b' => 1];` then
-  `$d['k'] = EnumResource::make($this->status);` publishes `k` alone. Returned with no local, it is joined.
-- A `+` with such a ternary as an operand, returned or held by a local given a key. An `array_merge()` of one, spread in
-  place, or held by a local that no statement gives a key and that is spread or read as a value.
-- One sent whole that may be empty, by a `[]` arm, a `when()` value or a later `unset()`.
-- One a parameter holds; one in a local passed by reference, or rewritten from itself by `$d = array_merge($d, …);` or,
-  unless it is returned, by `$d = [...$d, …];`; and one that first writes its local inside an `if` without `else`, a
-  loop, a `match` or a `switch`.
-- A long chain of `$this->` helpers, each a ternary or `match` over the helper before it in every arm (eight two-way
-  ones, six three-way ones): its read multiplies with each helper, so the engine stops at a budget.
-- One in a `toArray()` with another `return`, one returned from inside a `try`, `switch` or `declare`, and one in a
-  helper with no return type that can end without a value, which counts a last statement that is an `if`/`else` even
-  where each branch returns. Declaring the helper `: array` joins it.
+- An `EnumResource`, a `Record`, a value object or a list of objects in the local:
+  `$d['k'] = EnumResource::make($this->status); return $d;` publishes `k` alone.
+- One of those beside `$d` in a returned local:
+  `$r = ['status' => EnumResource::make($this->status), 'n' => [...$d]]; return $r;` publishes
+  `n: Record<string, unknown>`. Return the literal itself and `$d` joins.
+- A property's array, a ternary in place or a local holding a ternary, spread beside `$d`:
+  `return [...$this->resource->labels, 'n' => [...$d]];` publishes the same `n`.
+- An arm that is a `self::` or `static::` helper, or has an int key or a `merge()`.
+- A ternary from a helper with no return type that can end without a value, which counts one ending in an `if`/`else`.
+  Declare it `: array`.
+- A helper read as a value: `'row' => $this->card()`, where `card()` returns `['id' => 1, ...$d]`, publishes
+  `row: { id: number }`. Spread it, `'row' => [...$this->card()]`, and `$d` joins.
 
-A ternary read as a value, in place, from a helper or from a local nothing writes again, as `'row' => $this->h()`, keeps
-the union of its arms, `{ a: number } | { b: string }`, on purpose: that says more than one object of optional keys.
+A ternary read as a value, as `'row' => $this->h()`, keeps the union of its arms, `{ a: number } | { b: string }`, on
+purpose: that says more than one object of optional keys.
 
-One array can also keep a method's others from joining. None is joined where the array the method returns, or an inner
-one that spreads a joined array, also spreads, before or after it, a property's array, a map, a helper the engine
-[cannot read](#a-spread-whose-helper-the-engine-cannot-read-whole-can-mistype-the-keys-it-writes), a local holding one
-of the arrays above, or a ternary, `?:`, `??` or `match` in place:
-`return [...$this->resource->labels, 'n' => [...$d]];` publishes `n: Record<string, unknown>` for a joined `$d`. A
-spread helper or local holding an `EnumResource`, a value object, a `Record` or a key the engine cannot type does so to
-at least the joined arrays written before it. Under a key of its own, as `'n' => [...$x]`, an unread array leaves the
-others joined where the form of an arm stops it, such as an int key or a `self::` helper, but not where what the arm
-holds does, such as an `array<string, string>` helper, an untyped key or a local's `EnumResource`.
-
-Return each literal from its own branch of an `if`, in a helper of its own where the array spreads anything else:
-`'n' => [...$this->row()]`.
+Instead, return each literal from its own branch of an `if`, in a helper of its own, spread under the key:
+`'n' => [...$this->row()]`. That joins beside every case above.
 
 ### A key an array writes twice follows PHP and `filter()`, except where the write is out of the literal's sight
 
@@ -377,8 +365,11 @@ writes stay outside that reading:
   merged value: `$r = ['b' => 's', $this->merge(['a' => 1])]; $r['a'] = true;` publishes `a: boolean`.
 - Where that merged array is a ternary, a `match`, or a helper's that a `??=` gave a key, any statement that writes or
   removes a key of the local loses the merged keys. The local read as a value is `unknown`, its spread adds no key, and
-  returned whole it publishes only its other keys, where `+=` too publishes the type it writes: `$r += ['a' => true];`
-  publishes `a: boolean`, as does `$r['in'] += ['a' => true];` where `$r['in']` holds the merge.
+  returned whole it publishes only its other keys, without one a `??=` adds, where `+=` too publishes the type it
+  writes: `$r += ['a' => true];` publishes `a: boolean`, as does `$r['in'] += ['a' => true];` where `$r['in']` holds the
+  merge. With no such statement, a spread of the local after another key still drops the merged keys. With no `merge()`,
+  `$extras = $this->extras(); $row = ['b' => 's', ...$extras]; $row['q'] = 2;` loses the keys of an `extras()` that has
+  a `return [];` guard and a `??=`.
 - A write to an inner array past its `mergeWhen()`, by `=`, `??=` or `+=`, keeps the merged type alone:
   `$r = ['in' => ['b' => 's', $this->mergeWhen($c, ['a' => 1])]]; $r['in']['a'] = true;` publishes `a?: number`, though
   `true` is sent where the merge does not run.

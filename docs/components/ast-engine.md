@@ -798,11 +798,12 @@ argument's. A `??=` fill mints; a merge closure's body reads its captures as a c
   variable under way, then read whole, typed and keyed by names with no `merge()` it may lift, nothing dropped or
   warned. `ArmJoin::localForm()` admits a local's spelled writes (`spelledWrites()`) as a join's arms under the same
   gate. Outside a joining frame either gate notes the read would have sealed (`noteSealable()`). An arm that fails at
-  read time calls `SealLedger::refuse()`, an id no carrier holds, so its unit falls back to the read with joins
-  refused. A statement that writes or removes a key past a `merge()`, in a local that holds a claim a value brought,
-  refuses too (`ArrayWalk::refuseClaimsPastMerge()`), as `filter()` sends the merged value over it. A join mints one seal
-  and one owe, ORs its arms' may-lift bits, and is never plain. A spread or subject unit whose body can end without a
-  value refuses joins from its first read (`SealLedger::unit()`'s `$refusesJoins`). `ResourceAstAnalyzer` reads a
+  read time calls `SealLedger::refuse()`, an id no carrier holds, so its unit falls back to the read with joins refused.
+  An arm the gate stops mints no id, so the unit's other joins still pass unless their literal spreads the array it left
+  unread. A statement that writes or removes a key past a `merge()`, in a local that holds a claim a value brought,
+  refuses too (`ArrayWalk::refuseClaimsPastMerge()`), as `filter()` sends the merged value over it. A join mints one
+  seal and one owe, ORs its arms' may-lift bits, and is never plain. A spread or subject unit whose body can end without
+  a value refuses joins from its first read (`SealLedger::unit()`'s `$refusesJoins`). `ResourceAstAnalyzer` reads a
   `toArray()` whose returns the sweep cannot read sealed only where its lone own return is the one value the body can
   end with.
 - **Remembered base reads.** [`BaseReadMemo`], one per scope, keeps the gates and joins of one base read, so a chain of
