@@ -877,11 +877,12 @@ trait ReadsReturnedVariables
         $seed = ObjectMembers::seed($bound, $scope->carriesImports);
         $complete = KeyMarks::complete($bound);
         $seals = KeyMarks::seals($bound);
+        $owes = KeyMarks::owes($bound);
 
         // A caller's value whose every key was read gives the walk a start it knows (startingRecord()); a template's
-        // seals ride on the seed for the walk that starts from it to re-mint (walkVariable()).
-        if ($seed !== null && ($complete || $seals !== [])) {
-            KeyMarks::onAnalysis($seed, $complete, $seals);
+        // seals and owes ride on the seed for the walk that starts from it to re-mint (walkVariable()).
+        if ($seed !== null && ($complete || $seals !== [] || $owes !== [])) {
+            KeyMarks::onAnalysis($seed, $complete, $seals, owes: $owes);
         }
 
         return $seed;
@@ -1839,9 +1840,15 @@ trait ReadsReturnedVariables
             SealLedger::retire($record->toRetire());
         }
 
-        // A key the walk fills is one the variable spells itself, never one a merge() item it holds lays.
-        $plain = array_values(array_intersect(array_keys(array_diff($record->seals, ['*'])), $record->minted));
-        KeyMarks::onAnalysis($analysis, $complete, $complete ? array_keys($record->seals) : [], plain: $plain);
+        // A key the walk fills is one the variable spells itself, never one a merge() item it holds lays. Its owes go
+        // out unpaid, and this last stamp alone says whether its keys pay them.
+        KeyMarks::onAnalysis(
+            $analysis,
+            $complete,
+            $complete ? $record->heldSeals() : [],
+            plain: $record->plain(),
+            owes: $complete ? $record->heldOwes() : [],
+        );
 
         return $analysis;
     }
@@ -1851,8 +1858,9 @@ trait ReadsReturnedVariables
      * enclosing body may have set it, and each reference or unseen write, which may run at any time: one of the body, a
      * by-reference parameter's caller, or an `&` item of any array, which the variable may come to hold.
      *
-     * A seed whose every key was read gives a known start, and one read from a template holding a seal brings a fresh
-     * id of it tied to the whole value, as each read of the template does.
+     * A seed whose every key was read gives a known start, and one read from a template holding seals or owes brings
+     * fresh ids of them tied to the whole value, the owes unpaid, as each read of the template does
+     * (KeyMarks::reminted()); with no unit open to register them in, the start is unknown.
      *
      * @param  array<Node\Stmt>  $stmts
      * @param  UnreadWrites  $unread
@@ -1863,11 +1871,11 @@ trait ReadsReturnedVariables
         $start = new Variable($varName);
         $mark = $seed === null ? null : KeyMarks::ofAnalysis($seed);
         $record = ($mark->complete ?? false) ? new WalkProvenance : WalkProvenance::unknownStart($start);
-        $reminted = ($mark->seals ?? []) === [] ? null : SealLedger::remint();
-
-        if ($reminted !== null) {
-            $record = $record->sealed($reminted, '*', true);
-        }
+        $seals = $this->freshIds(($mark->seals ?? []) === [] ? 0 : 1);
+        $owes = $seals === null ? null : $this->freshIds(count($mark->owes ?? []));
+        $record = $seals === null || $owes === null
+            ? WalkProvenance::unknownStart($start)
+            : $record->inheriting($seals, $owes, ['*']);
 
         $writes = [
             ...$unread['references'],
@@ -1881,6 +1889,28 @@ trait ReadsReturnedVariables
         }
 
         return $record;
+    }
+
+    /**
+     * Fresh ids of a template's claims, each registered in the innermost open unit; null where none is open.
+     *
+     * @return list<int>|null
+     */
+    private function freshIds(int $count): ?array
+    {
+        $ids = [];
+
+        for ($at = 0; $at < $count; $at++) {
+            $id = SealLedger::remint();
+
+            if ($id === null) {
+                return null;
+            }
+
+            $ids[] = $id;
+        }
+
+        return $ids;
     }
 
     /**
@@ -2246,7 +2276,7 @@ trait ReadsReturnedVariables
                 $isConditional,
                 $assigned,
                 $readsVar,
-                KeyMarks::complete($baseAnalysis),
+                KeyMarks::ofAnalysis($baseAnalysis),
             );
 
             return $read;
@@ -2277,7 +2307,7 @@ trait ReadsReturnedVariables
                 $isConditional,
                 $added,
                 $this->plusLeftOut($added),
-                KeyMarks::complete($addedAnalysis),
+                KeyMarks::ofAnalysis($addedAnalysis),
             );
 
             return $read;

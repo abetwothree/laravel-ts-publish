@@ -169,10 +169,10 @@ describe('the record', function () {
     it('drops the seals of the key a write fixes, and every seal at a replacement', function () {
         $record = new WalkProvenance()->sealed(1, 'k', false)->sealed(2, 'j', false)->sealed(3, 'k', true);
 
-        expect($record->seals)->toBe([1 => 'k', 2 => 'j', 3 => 'k'])
+        expect($record->seals)->toBe([1 => ['k'], 2 => ['j'], 3 => ['k']])
             ->and($record->minted)->toBe([1, 2])
             ->and($record->inherited)->toBe([3])
-            ->and($record->sparing('k', false)->seals)->toBe([2 => 'j'])
+            ->and($record->sparing('k', false)->seals)->toBe([2 => ['j']])
             ->and($record->sparing('other', false)->seals)->toBe($record->seals)
             ->and($record->replaced(false)->seals)->toBe([]);
     });
@@ -180,7 +180,8 @@ describe('the record', function () {
     it('keeps a seal on the whole value past a key write, which leaves every other key it claims', function () {
         $record = new WalkProvenance()->sealed(1, '*', true);
 
-        expect($record->sparing('k', false)->seals)->toBe([1 => '*'])
+        expect($record->sparing('k', false)->seals)->toBe([1 => ['*']])
+            ->and($record->sparing('*', false)->seals)->toBe([1 => ['*']])
             ->and($record->replaced(false)->seals)->toBe([]);
     });
 
@@ -212,9 +213,70 @@ describe('the record', function () {
         $before = new WalkProvenance()->sealed(1, 'k', false);
         $joined = WalkProvenance::joined($before->sparing('k', false), $before, $before->sealed(2, 'j', false));
 
-        expect($joined->seals)->toBe([1 => 'k', 2 => 'j'])
+        expect($joined->seals)->toBe([1 => ['k'], 2 => ['j']])
             ->and($joined->toRegister())->toBe([1, 2])
             ->and(WalkProvenance::joined($before->sparing('k', true), $before->sparing('k', false))->toRegister())->toBe([1]);
+    });
+
+    // C3 and C4: what a value the walk consumed claims stands on the keys it lays, so it lays none past a held key.
+    it('inherits a consumed value\'s seals and owes, tied to the keys it lays, and drops them where it lays none', function () {
+        $record = new WalkProvenance()->inheriting([1], [2], ['a', 'k']);
+        $none = new WalkProvenance()->inheriting([1], [2], []);
+
+        expect($record->seals)->toBe([1 => ['a', 'k'], 2 => ['a', 'k']])
+            ->and([$record->minted, $record->inherited, $record->owes])->toBe([[], [1, 2], [2]])
+            ->and([$record->heldSeals(), $record->heldOwes()])->toBe([[1], [2]])
+            ->and($record->toRegister())->toBe([])
+            ->and($record->toRetire())->toBe([])
+            ->and($none->seals)->toBe([])
+            ->and([$none->heldSeals(), $none->heldOwes()])->toBe([[], []])
+            ->and($none->toRetire())->toBe([1, 2])
+            ->and(new WalkProvenance()->inheriting([], [], ['a']))->toEqual(new WalkProvenance);
+    });
+
+    it('drops a claim tied to several keys once a write fixes each, carried where the last write reads the variable', function () {
+        $record = new WalkProvenance()->inheriting([1], [2], ['a', 'k']);
+        $past = $record->sparing('a', true);
+
+        expect($past->seals)->toBe([1 => ['k'], 2 => ['k']])
+            ->and($past->carried)->toBe([])
+            ->and($past->sparing('k', false)->seals)->toBe([])
+            ->and($past->sparing('k', false)->owes)->toBe([2])
+            ->and($past->sparing('k', false)->toRetire())->toBe([1, 2])
+            ->and($past->sparing('k', true)->toRetire())->toBe([])
+            ->and($record->replaced(false)->toRetire())->toBe([1, 2])
+            ->and($record->replaced(true)->toRetire())->toBe([]);
+    });
+
+    it('joins the keys a claim stands on across paths, the whole value over any key', function () {
+        $left = new WalkProvenance()->inheriting([1], [2], ['a']);
+        $joined = WalkProvenance::joined($left, new WalkProvenance()->inheriting([1], [2], ['k']));
+        $whole = WalkProvenance::joined($left, new WalkProvenance()->inheriting([1], [], ['*']));
+
+        expect($joined->seals)->toBe([1 => ['a', 'k'], 2 => ['a', 'k']])
+            ->and($joined->sparing('a', false)->seals)->toBe([1 => ['k'], 2 => ['k']])
+            ->and($whole->seals)->toBe([1 => ['*'], 2 => ['a']])
+            ->and($whole->sparing('a', false)->seals)->toBe([1 => ['*']])
+            ->and($whole->owes)->toBe([2]);
+    });
+
+    it('keeps its owes past a doubt, an opened key and a body that repeats', function () {
+        $record = new WalkProvenance()->inheriting([], [2], ['*']);
+
+        expect($record->doubted(new WalkDoubt(new Variable('m'), DoubtEffect::Whole))->owes)->toBe([2])
+            ->and($record->opened('k')->owes)->toBe([2])
+            ->and($record->repeating(new WalkProvenance, [])->owes)->toBe([2])
+            ->and($record->replaced(false)->owes)->toBe([2]);
+    });
+
+    // A fill's seal sits under a key the variable spells itself; a claim it took in may sit under any.
+    it('names plain only the seals it minted on a key', function () {
+        $record = new WalkProvenance()->sealed(1, 'k', false)->sealed(2, '*', false)->sealed(3, 'k', true)
+            ->inheriting([4], [5], ['j']);
+
+        expect($record->plain())->toBe([1])
+            ->and($record->heldSeals())->toBe([1, 2, 3, 4])
+            ->and($record->heldOwes())->toBe([5]);
     });
 });
 
@@ -583,7 +645,7 @@ it('carries a seal past a write that reads the variable or is not read, and drop
         ->and($record->toRegister())->toBe($registers)
         ->and($record->toRetire())->toBe([]);
 })->with([
-    'no write' => ['', [1 => 'k'], [1]],
+    'no write' => ['', [1 => ['k']], [1]],
     'array_merge() on the variable' => ['$m = array_merge($m, $this->cfg);', [], [1]],
     'a spread of the variable' => ['$m = [...$m, ...$this->cfg];', [], [1]],
     'a value it cannot read, on the variable' => ['$m = $this->handBack($m);', [], [1]],
@@ -592,9 +654,9 @@ it('carries a seal past a write that reads the variable or is not read, and drop
     'a property' => ['$m = $this->cfg;', [], [1]],
     'a value it cannot read' => ['$m = $this->resource->toArray();', [], [1]],
     'a literal at the key it claims' => ['$m[\'k\'] = \'y\';', [], []],
-    'a literal at another key' => ['$m[\'j\'] = \'y\';', [1 => 'k'], [1]],
-    'a compound write of the key it claims' => ['$m[\'k\'] .= \'y\';', [1 => 'k'], [1]],
-    'a literal at the key on one path' => ['if ($this->resource->on) { $m[\'k\'] = \'y\'; }', [1 => 'k'], [1]],
+    'a literal at another key' => ['$m[\'j\'] = \'y\';', [1 => ['k']], [1]],
+    'a compound write of the key it claims' => ['$m[\'k\'] .= \'y\';', [1 => ['k']], [1]],
+    'a literal at the key on one path' => ['if ($this->resource->on) { $m[\'k\'] = \'y\'; }', [1 => ['k']], [1]],
     'a literal at the key on every path' => ['if ($this->resource->on) { $m[\'k\'] = \'y\'; } else { $m[\'k\'] = \'x\'; }', [], []],
 ]);
 

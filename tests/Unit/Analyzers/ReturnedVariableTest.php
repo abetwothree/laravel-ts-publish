@@ -269,7 +269,7 @@ function walkedMembers(string $body, string $subject = ReturnedHelperVariableRes
 function sealedWalkedMembers(string $body, string $subject = ReturnedHelperVariableResource::class): string
 {
     $walk = fn (): ResourceAnalysis => walkedVariable($body, $subject);
-    $analysis = SealLedger::publishing(fn (): ResourceAnalysis => SealLedger::unit('subject', $walk, KeyMarks::sealsIn(...), $walk));
+    $analysis = SealLedger::publishing(fn (): ResourceAnalysis => SealLedger::unit('subject', $walk, KeyMarks::deliveredIn(...), $walk));
 
     return implode('; ', array_map(
         fn (array $p): string => $p['name'].($p['optional'] ? '?' : '').': '.$p['type'],
@@ -2874,4 +2874,207 @@ test('a compound write the walk reads in sequence publishes the operator\'s resu
     'a ++ of null in a catch (F07)' => ['$d = []; $d["k"] = null; try { $y = 1; } catch (Exception $e) { $d["k"]++; }', 'k: number | null'],
     'a ++ of null past an early return (F08)' => ['$d = []; $d["k"] = null; if ($x) { return $d; } $d["k"]++;', 'k: number | null'],
     'a .= past an early return (Y10)' => ['$d = []; $d["k"] = 0; if ($x) { return $d; } $d["k"] .= "x";', 'k: number | string'],
+]);
+
+/**
+ * The walk of `$d` read as a sealed subject unit reads it, each read on an analyzer of its own.
+ *
+ * @param  Closure(): ResourceAstAnalyzer  $analyzer  a fresh analyzer for each read, whose walkD() walks `$d`
+ * @return array{string, list<array{list<int>, list<int>, bool}>, array<string, int>} the members published, each read's
+ *                                                                                    seals, owes and paid bit, and the
+ *                                                                                    units that fell back
+ */
+function sealedWalk(string $body, Closure $analyzer): array
+{
+    $stmts = resolve(AstParser::class)->parseSource('<?php '.$body);
+    $marks = [];
+    $walk = static function () use ($analyzer, $stmts, &$marks): ResourceAnalysis {
+        $analysis = $analyzer()->walkD($stmts);
+        $mark = KeyMarks::ofAnalysis($analysis);
+        $marks[] = [$mark->seals ?? [], $mark->owes ?? [], $mark->paid ?? false];
+
+        return $analysis;
+    };
+    $analysis = SealLedger::publishing(static fn (): ResourceAnalysis => SealLedger::unit('subject', $walk, KeyMarks::deliveredIn(...), $walk));
+
+    return [
+        implode('; ', array_map(
+            static fn (array $p): string => $p['name'].($p['optional'] ? '?' : '').': '.$p['type'],
+            $analysis->properties,
+        )),
+        $marks,
+        SealLedger::stats()['fallbacks'],
+    ];
+}
+
+/**
+ * The sealed walk of `$d` with `$this->basics()` standing for a join that may be empty: it reads `{ a?: number }` whole
+ * and, while the read seals, owes an id, as a join with an arm that has no required key does.
+ *
+ * @return array{string, list<array{list<int>, list<int>, bool}>, array<string, int>}
+ */
+function owedWalk(string $body): array
+{
+    return sealedWalk($body, static fn (): ResourceAstAnalyzer => new class(new ReflectionClass(ReturnedHelperVariableResource::class), Post::class) extends ResourceAstAnalyzer
+    {
+        /**
+         * The walk of `$d` over a body.
+         *
+         * @param  array<Node\Stmt>  $stmts
+         */
+        public function walkD(array $stmts): ResourceAnalysis
+        {
+            return $this->resolveVariableReturnAnalysis($stmts, 'd');
+        }
+
+        /**
+         * Read `basics()` as an owing join, and any other method as the resource does.
+         *
+         * @param  ReflectionClass<object>|null  $on
+         */
+        protected function analyzeThisMethodSpread(
+            string $methodName,
+            bool $topLevel = true,
+            ?Node\Expr $call = null,
+            ?ReflectionClass $on = null,
+        ): ?ResourceAnalysis {
+            if ($methodName !== 'basics') {
+                return parent::analyzeThisMethodSpread($methodName, $topLevel, $call, $on);
+            }
+
+            $analysis = new ResourceAnalysis;
+            $analysis->addProperty('a', ['type' => 'number', 'optional' => true]);
+            $owes = SealLedger::sealing() ? [SealLedger::seal()] : [];
+            SealLedger::register($owes);
+            KeyMarks::onAnalysis($analysis, true, [], owes: $owes);
+
+            return $analysis;
+        }
+    });
+}
+
+/**
+ * The sealed walk of `$d` bound on entry to `{ a?: number }` by a template that, while the read seals, holds a seal and
+ * an owe the binding took over and retired, as ParameterBinder::bindPassed() binds a parameter.
+ *
+ * @param  list<int>  $template  set to the template's own ids
+ * @return array{string, list<array{list<int>, list<int>, bool}>, array<string, int>}
+ */
+function templatedWalk(string $body, array &$template): array
+{
+    return sealedWalk($body, static function () use (&$template): ResourceAstAnalyzer {
+        $analyzer = new class(new ReflectionClass(ReturnedHelperVariableResource::class), Post::class) extends ResourceAstAnalyzer
+        {
+            /** @var array<string, mixed> the value `$d` is bound to on entry */
+            public array $bound = [];
+
+            /**
+             * The walk of `$d` over a body, `$d` bound to its template first.
+             *
+             * @param  array<Node\Stmt>  $stmts
+             */
+            public function walkD(array $stmts): ResourceAnalysis
+            {
+                $this->analysisScope()->bindValue('d', $this->bound, template: true);
+
+                return $this->resolveVariableReturnAnalysis($stmts, 'd');
+            }
+        };
+        $ids = SealLedger::sealing() ? [SealLedger::seal(), SealLedger::seal()] : [];
+        SealLedger::register($ids);
+        SealLedger::retire($ids, bound: true);
+        $template = $ids === [] ? $template : $ids;
+        $analyzer->bound = KeyMarks::onValue(
+            ['type' => '{ a?: number }', 'optional' => false], true, array_slice($ids, 0, 1), owes: array_slice($ids, 1),
+        );
+
+        return $analyzer;
+    });
+}
+
+// C3 and C4: the helper's fill claims `k`, which the walk carries to its result where it reads every write; where it
+// does not, or the value assigned was not read whole, the subject falls back to develop's reading.
+test('a sealed walk keeps the claims of a whole write or a += read whole', function (string $body, string $members, array $fallbacks) {
+    expect(sealedWalkedMembers($body, CoalesceMarkCarryResource::class))->toBe($members)
+        ->and(SealLedger::stats()['fallbacks'])->toBe($fallbacks);
+})->with([
+    'a whole write' => ['$d = $this->filled();', 'a: number; k: string', []],
+    'a whole write, then a key' => ['$d = $this->filled(); $d["n"] = 1;', 'a: number; k: string; n: number', []],
+    'a whole write on one path' => ['$d = ["x" => 0]; if ($x) { $d = $this->filled(); }', 'x?: number; a?: number; k?: string', []],
+    'a whole write, then a key it cannot name' => ['$d = $this->filled(); $d[$q] = 1;', 'a: number', ['subject' => 1]],
+    'a += of new keys' => ['$d = ["x" => 0]; $d += $this->filled();', 'x: number; a: number; k: string', []],
+    'a += of a key it holds and one it lays' => ['$d = ["a" => 0]; $d += $this->filled();', 'a: number; k: string', []],
+    'a += of keys it holds' => ['$d = ["a" => 0, "k" => "q"]; $d += $this->filled();', 'a: number; k: string', []],
+    // P2g: the spread of `$d` reads a value no mark covers, so the walk is not read whole and exports no seal.
+    'a whole write spreading itself beside a key it cannot type' => [
+        '$d = ["a" => $this->resource->loose]; $d = [...$d, ...$this->filled()];',
+        'a: number',
+        ['subject' => 1],
+    ],
+]);
+
+test('a sealed walk exports no seal of a whole write spreading itself beside a key it cannot type (P2g)', function () {
+    [, $marks] = sealedWalk(
+        '$d = ["a" => $this->resource->loose]; $d = [...$d, ...$this->filled()];',
+        static fn (): ResourceAstAnalyzer => new class(new ReflectionClass(CoalesceMarkCarryResource::class), Tag::class) extends ResourceAstAnalyzer
+        {
+            /**
+             * The walk of `$d` over a body.
+             *
+             * @param  array<Node\Stmt>  $stmts
+             */
+            public function walkD(array $stmts): ResourceAnalysis
+            {
+                return $this->resolveVariableReturnAnalysis($stmts, 'd');
+            }
+        },
+    );
+
+    expect($marks[0][0])->toBe([]);
+});
+
+// An owe rides the walk unpaid, and only the walk's last stamp pays it: a key the walk later takes away, or overwrites
+// with a value Laravel may leave out, pays nothing, so the subject falls back (O1, O3b, O5b).
+test('a sealed walk pays an owe it carries only where its result holds a required key', function (string $body, string $members, array $marks, array $fallbacks) {
+    expect(owedWalk($body))->toBe([$members, $marks, $fallbacks]);
+})->with([
+    'a whole write, then a key' => ['$d = $this->basics(); $d["n"] = 2;', 'a?: number; n: number', [[[], [1], true]], []],
+    'a += onto a key' => ['$d = ["n" => 1]; $d += $this->basics();', 'n: number; a?: number', [[[], [1], true]], []],
+    'a += of keys it holds' => ['$d = ["a" => 1]; $d += $this->basics();', 'a: number', [[[], [], false]], []],
+    'the paying key unset (O1)' => [
+        '$d = ["n" => 2, ...$this->basics()]; unset($d["n"]);',
+        'a?: number',
+        [[[], [1], false], [[], [], false]],
+        ['subject' => 1],
+    ],
+    'the paying key unset on a path (O3b)' => [
+        '$d = $this->basics(); $d["n"] = 2; if ($x) { unset($d["n"]); }',
+        'a?: number; n?: number',
+        [[[], [1], false], [[], [], false]],
+        ['subject' => 1],
+    ],
+    'the paying key overwritten by when() (O5b)' => [
+        '$d = $this->basics(); $d["n"] = 2; $d["n"] = $this->when($x, 3);',
+        'a?: number; n?: number',
+        [[[], [1], false], [[], [], false]],
+        ['subject' => 1],
+    ],
+    'a key it cannot name' => [
+        '$d = $this->basics(); $d["n"] = 2; $d[$q] = 1;',
+        'a?: number; n: number',
+        [[[], [], false], [[], [], false]],
+        ['subject' => 1],
+    ],
+]);
+
+// The binding took the template's ids over, so each walk from it owes and seals afresh, and the template's are never
+// delivered (SealLedger::delivers() would throw on one).
+test('a sealed walk from a templated seed owes a fresh id of each owe the template holds', function (string $body, string $members, array $marks, array $fallbacks) {
+    $template = [];
+
+    expect(templatedWalk($body, $template))->toBe([$members, $marks, $fallbacks])
+        ->and($template)->toBe([1, 2]);
+})->with([
+    'a key it pays with' => ['$d["n"] = 1;', 'a?: number; n: number', [[[3], [4], true]], []],
+    'a key on one path' => ['if ($x) { $d["n"] = 1; }', 'a?: number; n?: number', [[[3], [4], false], [[], [], false]], ['subject' => 1]],
 ]);

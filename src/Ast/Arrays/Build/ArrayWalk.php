@@ -14,6 +14,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Print\ShapeLowering;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\ArrayShapes;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ArrayShape;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyMark;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyPresence;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\OpaqueKind;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\OpaquePart;
@@ -303,22 +304,28 @@ final class ArrayWalk
 
     /**
      * Land a whole write `$var = value` of a value read as $whole. A write that always runs replaces every key held
-     * before it, and every part held unread, unless its value spreads the variable into itself.
+     * before it, and every part held unread, unless its value spreads the variable into itself. A value whose every
+     * key was read brings its claims, which stand on all it holds.
      *
      * @param  bool  $readsVar  whether the value names the variable
-     * @param  bool  $complete  whether the value's mark says each key and value it holds was read
+     * @param  KeyMark|null  $mark  the value's valid mark: whether each key and value it holds was read, and its claims
      */
     public function assign(
         ArrayShape $whole,
         bool $conditional,
         Expr $value,
         bool $readsVar = true,
-        bool $complete = false,
+        ?KeyMark $mark = null,
     ): void {
+        $complete = $mark !== null && $mark->complete;
         $this->nonEmptyProof = false;
 
         if (! $conditional) {
             $this->replaced($readsVar);
+        }
+
+        if ($complete) {
+            $this->provenance = $this->provenance->inheriting($mark->seals, $mark->owes, ['*']);
         }
 
         if (! $complete && ! $this->namesEveryKey($value, $whole)) {
@@ -350,18 +357,25 @@ final class ArrayWalk
     /**
      * Land a `$var += value` of a value read as $added: PHP's union keeps every key already set, so a held key takes
      * the value only where some path left it unset, as ArrayUnion::plus() lays it, and the new keys and each signature
-     * entry join. A key every path holds drops the value's channels along with its value.
+     * entry join. A key every path holds drops the value's channels along with its value, and the claims a value
+     * whose every key was read brings stand only on the keys it may lay.
      *
      * @param  PlusLeftOut|null  $leftOut  hears of each value ArrayUnion::plus() leaves out
-     * @param  bool  $complete  whether the value's mark says each key and value it holds was read
+     * @param  KeyMark|null  $mark  the value's valid mark: whether each key and value it holds was read, and its claims
      */
     public function plus(
         ArrayShape $added,
         bool $conditional,
         Expr $value,
         ?Closure $leftOut = null,
-        bool $complete = false,
+        ?KeyMark $mark = null,
     ): void {
+        $complete = $mark !== null && $mark->complete;
+
+        if ($complete) {
+            $this->provenance = $this->provenance->inheriting($mark->seals, $mark->owes, $this->keysLaid($added));
+        }
+
         $this->doubtAdded($added, $value, $complete);
 
         if (! $complete) {
@@ -916,6 +930,23 @@ final class ArrayWalk
         if (! $sealed) {
             $this->doubt(new WalkDoubt($value, DoubtEffect::Adds, spares: $certain));
         }
+    }
+
+    /**
+     * The keys a `+=` value may lay: each it names that some path may lack, or `*` where it may hold one no name names.
+     *
+     * @return list<string>
+     */
+    private function keysLaid(ArrayShape $added): array
+    {
+        if (! $added->isSealed() || $added->arms !== []) {
+            return ['*'];
+        }
+
+        $named = static fn (ShapeKey|ShapeSignature $entry): string => $entry->writtenName();
+        $names = array_map($named, $added->entries);
+
+        return array_values(array_diff($names, $this->provenance->certainKeys($this->held)));
     }
 
     /**

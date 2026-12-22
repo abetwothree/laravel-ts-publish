@@ -9,6 +9,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Build\WalkDoubt;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Build\WalkProvenance;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Print\ShapeLowering;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\ArrayShapes;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ArrayShape;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyPresence;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyValue;
@@ -602,9 +603,79 @@ it('keeps a seal a path that left early holds, though the body then drops it', f
         $walk->returned();
     }
 
-    expect($walk->provenance()->seals)->toBe([7 => 'k'])
+    expect($walk->provenance()->seals)->toBe([7 => ['k']])
         ->and($walk->provenance()->toRegister())->toBe([7]);
 })->with(['loop', 'return']);
+
+// C3: a value read whole claims what it holds, which a write that runs lays whole; one read in part brings no claim.
+it('inherits the seals and owes of a whole write read whole, tied to the whole value, whether or not it runs', function (bool $conditional) {
+    $mark = KeyMarks::mark('{ a: number }', true, [7], owes: [8]);
+    $walk = arrayWalk(walkAnalysis(['old' => 'string']));
+    $walk->assign(ArrayShapes::ofAnalysis(walkAnalysis(['a' => 'number'])), $conditional, new Array_, false, $mark);
+    $partly = arrayWalk(walkAnalysis(['old' => 'string']));
+    $partly->assign(
+        ArrayShapes::ofAnalysis(walkAnalysis(['a' => 'number'])), $conditional, new Array_, false, KeyMarks::mark('{ a: number }', false, [7], owes: [8]),
+    );
+    $record = $walk->provenance();
+
+    expect($record->seals)->toBe([7 => ['*'], 8 => ['*']])
+        ->and([$record->inherited, $record->owes])->toBe([[7, 8], [8]])
+        ->and($partly->provenance()->seals)->toBe([])
+        ->and($partly->provenance()->inherited)->toBe([]);
+})->with(['always' => [false], 'maybe' => [true]]);
+
+it('drops the seals held before a whole write that always runs, then holds the written value\'s', function () {
+    $walk = arrayWalk(walkAnalysis(['a' => 'number']));
+    (function (): void {
+        $this->provenance = $this->provenance->sealed(5, 'a', false);
+    })->call($walk);
+    $walk->assign(
+        ArrayShapes::ofAnalysis(walkAnalysis(['b' => 'number'])), false, new Array_, false, KeyMarks::mark('{ b: number }', true, [7]),
+    );
+
+    expect($walk->provenance()->seals)->toBe([7 => ['*']])
+        ->and($walk->provenance()->toRegister())->toBe([]);
+});
+
+// C4: PHP's union keeps each key every path holds, so the value's claims stand only on the keys it may lay.
+it('ties a += value\'s seals and owes to the keys it may lay, a key every path holds keeping its own', function (
+    array $held, ?WalkDoubt $doubt, array $added, array $seals, array $retired,
+) {
+    $walk = arrayWalk(walkAnalysis($held));
+    (function (): void {
+        $this->provenance = $this->provenance->sealed(5, 'k', false);
+    })->call($walk);
+
+    if ($doubt !== null) {
+        $walk->doubt($doubt);
+    }
+
+    $walk->plus(ArrayShapes::ofAnalysis(walkAnalysis($added)), false, new Array_, mark: KeyMarks::mark('{}', true, [7], owes: [8]));
+    $record = $walk->provenance();
+
+    expect($record->seals)->toBe($seals)
+        ->and([$record->inherited, $record->owes])->toBe([[7, 8], [8]])
+        ->and($record->toRetire())->toBe($retired);
+})->with([
+    'a new key' => [['k' => 'string'], null, ['a' => 'number', 'k' => 'number'], [5 => ['k'], 7 => ['a'], 8 => ['a']], []],
+    'only keys it holds' => [['a' => 'number', 'k' => 'string'], null, ['a' => 'number', 'k' => 'number'], [5 => ['k']], [7, 8]],
+    'a key a write may have taken' => [
+        ['a' => 'number', 'k' => 'string'],
+        new WalkDoubt(new Variable('x'), DoubtEffect::Removes, 'a'),
+        ['a' => 'number', 'k' => 'number'],
+        [5 => ['k'], 7 => ['a'], 8 => ['a']],
+        [],
+    ],
+    'a signature' => [['k' => 'string'], null, ['[key: string]' => 'number'], [5 => ['k'], 7 => ['*'], 8 => ['*']], []],
+]);
+
+it('takes no claim from a += value read in part', function () {
+    $walk = arrayWalk(walkAnalysis(['k' => 'string']));
+    $walk->plus(ArrayShapes::ofAnalysis(walkAnalysis(['a' => 'number'])), false, new Array_, mark: KeyMarks::mark('{}', false, [7], owes: [8]));
+
+    expect($walk->provenance()->seals)->toBe([])
+        ->and($walk->provenance()->inherited)->toBe([]);
+});
 
 it('doubts each unread site no arm landed', function () {
     $landed = new Variable('read');
