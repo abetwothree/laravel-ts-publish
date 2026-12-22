@@ -2024,11 +2024,12 @@ final class AnalysisScope
     }
 
     /**
-     * A template as a closure captures it: what it claims crosses, the proof that its keys were read whole does not.
+     * A template as a closure captures it: what it claims and owes crosses, the proof that its keys were read whole
+     * does not.
      */
     private static function captured(KeyMark $template): KeyMark
     {
-        return KeyMarks::mark($template->of, false, $template->seals, $template->openTo);
+        return KeyMarks::mark($template->of, false, $template->seals, $template->openTo, owes: $template->owes);
     }
 
     /**

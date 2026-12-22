@@ -314,6 +314,41 @@ it('passes a closure the templates it captures without their completeness, an ar
         ->and($scope->sealTemplates['m']->complete)->toBeTrue();
 });
 
+// The binding retired the argument's owe, so a capture that dropped it would leave a read of the parameter owing
+// nothing.
+it('passes a closure the owes of a template it captures, so each read in its body owes a fresh id', function (
+    Closure|ArrowFunction $function,
+) {
+    $read = static function () use ($function): array {
+        $scope = new AnalysisScope(new ReflectionClass(stdClass::class));
+        $seal = SealLedger::seal();
+        $owe = SealLedger::seal();
+        SealLedger::register([$seal, $owe]);
+        $value = KeyMarks::onValue(['type' => '{ a: number }', 'optional' => false], true, [$seal], owes: [$owe]);
+        $scope->bindValue('m', $value, template: true);
+
+        return $scope->within(
+            fn (AnalysisScope $entered) => $entered->enterClosureBody($function),
+            fn (): array => [$scope->sealTemplates['m'], $scope->boundValue('m')],
+        );
+    };
+    [$template, $bound] = SealLedger::publishing(static fn (): array => SealLedger::unit(
+        'test',
+        $read,
+        static fn (): array => [1, 2, 3, 4],
+        static fn (): array => [],
+    ));
+    $marks = [KeyMarks::seals($bound), KeyMarks::owes($bound), KeyMarks::ofValue($bound)?->paid];
+
+    expect([$template->seals, $template->owes, $template->complete])->toBe([[1], [2], false])
+        ->and($marks)->toBe([[3], [4], false]);
+})->with([
+    'a closure\'s import' => [fn (): Closure => new Closure(['uses' => [new Node\ClosureUse(new Variable('m'))]])],
+    'an arrow function\'s enclosing scope' => [fn (): ArrowFunction => new ArrowFunction([
+        'expr' => new Variable('m'),
+    ])],
+]);
+
 // Every writer of a value binding goes through bindValue(), so a name it rebinds keeps no template of an earlier value.
 it('drops a name\'s template where an unpassed closure parameter binds it to its default', function () {
     $scope = new AnalysisScope(new ReflectionClass(PostResource::class), Post::class);
