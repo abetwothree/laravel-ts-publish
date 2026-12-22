@@ -171,6 +171,63 @@ it('keeps apart a read where a join may be read and one in a unit that refuses j
     expect($joining)->toBe([true, false]);
 });
 
+it('reuses a read a unit inside it passed, and never one a unit inside it fell back in', function (bool $refuses, int $computes) {
+    $memo = new BaseReadMemo;
+    $node = new Variable('a');
+    $passes = [];
+
+    inSealUnit(function () use ($memo, $node, $refuses, &$passes): void {
+        $count = 0;
+        $link = function () use ($refuses): ResourceAnalysis {
+            if ($refuses && SealLedger::joining()) {
+                SealLedger::refuse();
+            }
+
+            // A recompute the run's memo counts, as a helper read again makes.
+            SealLedger::recompute('helper');
+
+            return new ResourceAnalysis;
+        };
+        $read = function () use ($link, &$count): ResourceAnalysis {
+            $count++;
+
+            return SealLedger::unit('spread', $link, KeyMarks::passedIn(...), $link);
+        };
+
+        inMemoSession($memo, fn (): array => [
+            $memo->remembered('read', [$node], [], $read, declined: null),
+            $memo->remembered('read', [$node], [], $read, declined: null),
+        ]);
+        $passes[] = $count;
+    });
+
+    expect($passes[0])->toBe($computes);
+})->with([
+    'a unit that falls back' => [true, 2],
+    'a unit that passes' => [false, 1],
+]);
+
+it('keeps apart, where joins are refused, a read inside a merge() and one outside it', function () {
+    $memo = new BaseReadMemo;
+    $node = new Variable('a');
+    $joinless = [];
+
+    inSealUnit(function () use ($memo, $node, &$joinless): void {
+        $read = function () use (&$joinless): bool {
+            $joinless[] = SealLedger::mergesJoinless();
+
+            return true;
+        };
+        $remembered = static fn (): bool => $memo->remembered('read', [$node], [], $read, declined: null);
+        $merge = static fn (): bool => SealLedger::unit('merge', $remembered, static fn (): array => [], $remembered);
+        $refusing = static fn (): bool => $remembered() && $merge() && $remembered();
+
+        inMemoSession($memo, fn (): bool => SealLedger::unit('test', $refusing, static fn (): array => [], $refusing, true));
+    });
+
+    expect($joinless)->toBe([false, true]);
+});
+
 it('reuses an analysis as a copy of its own, its ids registered afresh', function () {
     $memo = new BaseReadMemo;
     $node = new Variable('a');

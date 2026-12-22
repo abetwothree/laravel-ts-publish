@@ -6,6 +6,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Analysis\BaseReadMemo;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\ChainedClosureValueLinksResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\ChainedCrossedLinksResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\ChainedHelperCallsResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\ChainedHelperMergeLinksResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\ChainedHelperValueLinksResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\ChainedMergeLinksResource;
@@ -79,7 +80,6 @@ use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\NullRet
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\ObjectArmJoinResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\ReturnedHelperFilledArmResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\ReturnedJoinedLocalResource;
-use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\ShortHelperValueChainResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\ThrowingJoinHelperResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\VoidReturningArmResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\WritePastMergeResource;
@@ -476,6 +476,28 @@ it('reads a chain of branched locals once a link', function (string $resource, s
         'x: { k0: number; z: number }',
         ['{"x":{"k0":0,"z":1}}'],
     ],
+    'an own helper\'s value in each link, which opens a unit' => [
+        ChainedHelperValueLinksResource::class,
+        'x: { k0: number; '.implode('; ', array_map(fn (int $at): string => "k{$at}?: string", range(1, 30))).'; z: number }',
+        [
+            '{"x":{"k0":0,'.implode(',', array_map(fn (int $at): string => "\"k{$at}\":\"hi\"", range(1, 30))).',"z":1}}',
+            '{"x":{"k0":0,"z":1}}',
+        ],
+    ],
+    // The type is the closure's return, though Laravel sends `{}`, as in any literal (docs/known-gaps.md).
+    'a closure in each link, which opens a unit' => [
+        ChainedClosureValueLinksResource::class,
+        'x: { k0: number; '.implode('; ', array_map(fn (int $at): string => "k{$at}?: number", range(1, 30))).'; z: number }',
+        [
+            '{"x":{"k0":0,'.implode(',', array_map(fn (int $at): string => "\"k{$at}\":{}", range(1, 30))).',"z":1}}',
+            '{"x":{"k0":0,"z":1}}',
+        ],
+    ],
+    'an own helper merged by each link, which opens a unit' => [
+        ChainedHelperMergeLinksResource::class,
+        'x: { k0: number; e?: string; z: number }',
+        ['{"x":{"k0":0,"e":"hi","z":1}}', '{"x":{"k0":0,"z":1}}'],
+    ],
 ]);
 
 // What a base read remembers keeps head's reading of a chain one link of which refuses the join, read again with joins
@@ -501,42 +523,19 @@ it('reads as head a chain a link of which refuses the join or reads a local unde
     ],
 ]);
 
-// A link that opens a unit (an own helper's value or merge, a closure) leaves no answer to reuse, so its chain doubles
-// with each link: past the budget the join is refused, and 30 links read as develop instead of never ending.
-it('reads as develop a chain of links that each open a unit, past the budget', function (string $resource, array $sent) {
-    expect(joinFloorReading($resource))->toBe(['x: Record<string, unknown>', ['subject' => 1], ['subject' => 1], $sent])
-        ->and(SealLedger::stats()['minted'])->toBeLessThan(10 * BaseReadMemo::BUDGET);
-})->with([
-    'an own helper\'s value in each link' => [
-        ChainedHelperValueLinksResource::class,
-        [
-            '{"x":{"k0":0,'.implode(',', array_map(fn (int $at): string => "\"k{$at}\":\"hi\"", range(1, 30))).',"z":1}}',
-            '{"x":{"k0":0,"z":1}}',
-        ],
-    ],
-    'a closure in each link' => [
-        ChainedClosureValueLinksResource::class,
-        [
-            '{"x":{"k0":0,'.implode(',', array_map(fn (int $at): string => "\"k{$at}\":{}", range(1, 30))).',"z":1}}',
-            '{"x":{"k0":0,"z":1}}',
-        ],
-    ],
-    'an own helper merged by each link' => [
-        ChainedHelperMergeLinksResource::class,
-        ['{"x":{"k0":0,"e":"hi","z":1}}', '{"x":{"k0":0,"z":1}}'],
-    ],
-]);
+// A helper is read afresh wherever it is called, so a chain of helpers that each read the one before twice doubles with
+// each link: past the budget each link's spread refuses its join and reads as develop, and one link less keeps its own.
+it('reads as develop a chain of helpers past the budget, and joins one just under it', function () {
+    $sent = fn (int $links, string $key): string => "\"{$key}\":{\"k0\":0,"
+        .implode(',', array_map(fn (int $at): string => "\"k{$at}\":\"hi\"", range(1, $links))).',"z":1}';
 
-it('keeps the join of such a chain just under the budget', function () {
-    expect(joinFloorReading(ShortHelperValueChainResource::class))->toBe([
-        'x: { k0: number; '.implode('; ', array_map(fn (int $at): string => "k{$at}?: string", range(1, 8))).'; z: number }',
-        [],
-        [],
-        [
-            '{"x":{"k0":0,'.implode(',', array_map(fn (int $at): string => "\"k{$at}\":\"hi\"", range(1, 8))).',"z":1}}',
-            '{"x":{"k0":0,"z":1}}',
-        ],
-    ]);
+    expect(joinFloorReading(ChainedHelperCallsResource::class))->toBe([
+        'x: { z: number }; y: { k0: number; '
+            .implode('; ', array_map(fn (int $at): string => "k{$at}?: string", range(1, 7))).'; z: number }',
+        ['spread' => 7],
+        ['spread' => 7],
+        ['{'.$sent(8, 'x').','.$sent(7, 'y').'}', '{"x":{"k0":0,"z":1},"y":{"k0":0,"z":1}}'],
+    ])->and(SealLedger::stats()['minted'])->toBeLessThan(2 * BaseReadMemo::BUDGET);
 });
 
 // PR #192 F2: a helper's parameter keeps its argument's may-lift mark, so a helper filling a literal argument reads as

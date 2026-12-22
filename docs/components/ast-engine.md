@@ -806,9 +806,10 @@ captures as a closure does, incomplete.
   read; a call into the host's readers (a literal, a host base, a walk) is a barrier. An answer is reused only while
   each local it asked about (`AnalysisScope::readsLocal()`) is under way as it was, and only where its read left
   nothing behind but dependencies and ids; a reused analysis is a copy, its ids re-minted one per group
-  (`KeyMarks::rereadInto()`). A link that opens a unit leaves more behind, so a chain of them doubles with each link:
-  past `BaseReadMemo::BUDGET` computed reads in one outermost session, each refuses its join, and its unit re-reads
-  with joins refused.
+  (`KeyMarks::rereadInto()`). A unit that passes inside a read leaves nothing behind, one that falls back does. A
+  helper's body is read afresh at each call, so a chain of helpers that each read the one before twice doubles with each
+  link: past `BaseReadMemo::BUDGET` computed reads in one outermost session, each refuses its join, and its unit
+  re-reads with joins refused.
 
 `InlineArrayHandler::planArms()` reads each spread to classify it, and that read registers claims of its own.
 `LiteralArms::$values` hands it to `ResourceAstAnalyzer`'s item loop, so a spread written in place carries both reads'

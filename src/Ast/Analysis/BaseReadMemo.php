@@ -23,9 +23,9 @@ use PhpParser\Node;
  * about is under way as it was then, and only where its read left nothing behind but dependencies and the ids it
  * registered, which a reuse records again, the ids as fresh ones.
  *
- * A read whose links open a unit leaves something behind, so a chain of them still reads once for each path: an
- * outermost session computes at most BUDGET reads where a join may be read, past which each refuses its join, and its
- * unit reads again with joins refused, as develop reads it.
+ * A helper's body is read behind a barrier, afresh at each call, so a chain of helpers that each read the one before
+ * twice still doubles: an outermost session computes at most BUDGET reads where a join may be read, past which each
+ * refuses its join, and its unit reads again with joins refused, as develop reads it.
  *
  * @phpstan-import-type SealIds from SealLedger
  * @phpstan-import-type SealStats from SealLedger
@@ -50,8 +50,8 @@ use PhpParser\Node;
 final class BaseReadMemo
 {
     /**
-     * The reads an outermost session may compute where a join may be read: far above what a long chain read once a link
-     * needs, and low enough that a chain whose reads double with each link stops within a fraction of a second.
+     * The reads an outermost session may compute where a join may be read: over twice what a 30-link chain of locals
+     * takes (421 at most), and few enough that helpers whose reads double with each call stop within about 0.3 s.
      */
     public const int BUDGET = 1024;
 
@@ -118,7 +118,11 @@ final class BaseReadMemo
         $level = array_key_last($this->levels);
 
         if ($level !== null && $this->levels[$level]) {
-            $key .= SealLedger::joining() ? '+' : '-';
+            $key .= match (true) {
+                SealLedger::joining() => '+',
+                SealLedger::mergesJoinless() => '*',
+                default => '-',
+            };
 
             foreach ($this->entries[$level][$key] ?? [] as $entry) {
                 $reused = $entry['nodes'] === $nodes && self::holds($entry, $readingLocals) ? self::reused($entry) : null;
@@ -213,7 +217,7 @@ final class BaseReadMemo
 
     /**
      * What a read can leave behind that a reuse would not record again: drops, warnings, gaps, unread spreads,
-     * refusals, and every count a unit keeps but those of the ids minted and registered.
+     * refusals, and every count a unit keeps but those of its ids and of the work it did.
      *
      * @return Effects
      */
@@ -222,6 +226,9 @@ final class BaseReadMemo
         $stats = SealLedger::stats();
         $stats['minted'] = 0;
         $stats['registered'] = 0;
+        // Nothing reads these back, and a link that opens a unit adds to them at each read, so none would be stored.
+        $stats['passes'] = [];
+        $stats['recomputed'] = [];
 
         return [
             DroppedUnionArms::dropped(),
