@@ -880,9 +880,16 @@ trait ReadsReturnedVariables
         $owes = KeyMarks::owes($bound);
 
         // A caller's value whose every key was read gives the walk a start it knows (startingRecord()); a template's
-        // seals and owes ride on the seed for the walk that starts from it to re-mint (walkVariable()).
+        // seals, owes and may-lift bit ride on the seed for the walk that starts from it to re-mint (walkVariable()).
         if ($seed !== null && ($complete || $seals !== [] || $owes !== [])) {
-            KeyMarks::onAnalysis($seed, $complete, $seals, owes: $owes, unsure: KeyMarks::unsure($bound));
+            KeyMarks::onAnalysis(
+                $seed,
+                $complete,
+                $seals,
+                owes: $owes,
+                mayLift: KeyMarks::mayLift($bound),
+                unsure: KeyMarks::unsure($bound),
+            );
         }
 
         return $seed;

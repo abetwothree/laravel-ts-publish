@@ -35,8 +35,12 @@ use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\FallThr
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\FillBesideRefusedJoinResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\FillBesideUntypedJoinResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\FilledHelperBesideRefusedJoinResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\HelperFilledArmResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\HelperFilledIntKeyArmResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\HelperFilledMergeArmResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\HelperJoinThenUnsetResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\HelperJoinThenWhenResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\HelperPassedMaybeEmptyArmResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\IntKeyArmJoinResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\JoinedLocalByReferenceResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\JoinedLocalClosureResetResource;
@@ -65,6 +69,7 @@ use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\MergedM
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\NestedJoinSpreadResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\NullReturningArmResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\ObjectArmJoinResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\ReturnedHelperFilledArmResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\ReturnedJoinedLocalResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\ThrowingJoinHelperResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\VoidReturningArmResource;
@@ -457,5 +462,44 @@ it('reads as head a chain a link of which refuses the join or reads a local unde
         'y: Record<string, unknown>',
         [],
         ['{"y":{"k0":0,"k1":1,"k2":2,"z":1}}', '{"y":{"k0":0,"k1":1,"z":1}}', '{"y":{"k0":0,"z":1}}'],
+    ],
+]);
+
+// PR #192 F2: a helper's parameter keeps its argument's may-lift mark, so a helper filling a literal argument reads as
+// a join's arm; an argument holding a `merge()` or an int key, or one that may be null, still refuses the join.
+it('joins an arm a helper fills from its argument, unless the argument may lift a merge or holds an int key', function (string $resource, string $members, array $fallbacks, array $sent) {
+    expect(joinFloorReading($resource))->toBe([$members, $fallbacks, $fallbacks, $sent]);
+})->with([
+    'P1: a literal argument' => [
+        HelperFilledArmResource::class,
+        'x: { a?: number; k?: number; b?: string; z: number }',
+        [],
+        ['{"x":{"a":1,"k":1,"z":1}}', '{"x":{"b":"x","z":1}}'],
+    ],
+    'P2: an argument holding a merge()' => [
+        HelperFilledMergeArmResource::class,
+        'x: Record<string, unknown>',
+        ['subject' => 1],
+        ['{"x":{"a":1,"m":1,"k":1,"z":1}}', '{"x":{"b":"x","z":1}}'],
+    ],
+    'P5: an int-keyed argument' => [
+        HelperFilledIntKeyArmResource::class,
+        'x: Record<string, unknown>',
+        ['subject' => 1],
+        ['{"x":{"0":"hi","k":1,"z":1}}', '{"x":{"b":"x","z":1}}'],
+    ],
+    'P7: the ternary returned whole' => [
+        ReturnedHelperFilledArmResource::class,
+        'a?: number; k?: number; b?: string',
+        [],
+        ['{"a":1,"k":1}', '{"b":"x"}'],
+    ],
+    // The argument is a helper that can end without a value, so its keys are unsure: a join would type `[]` as
+    // `{ a?: number; b?: number }`, which rejects it.
+    'R6_10: an argument a helper that can end without a value gives' => [
+        HelperPassedMaybeEmptyArmResource::class,
+        '',
+        ['subject' => 1],
+        ['[]', '{"a":1}', '{"b":2}'],
     ],
 ]);

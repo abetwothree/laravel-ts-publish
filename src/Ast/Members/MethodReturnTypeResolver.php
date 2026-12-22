@@ -311,6 +311,8 @@ final class MethodReturnTypeResolver
         }
 
         $complete = $mark !== null && $mark->complete && array_all($otherArms, KeyMarks::closedByText(...));
+        // A body that can end without a value sends `null` in place of its keys, so none of them is sure.
+        $unsure = ($mark->unsure ?? true) || $this->canEndWithoutValue($context->method);
 
         // A mark neither complete nor sealed reads as none, so only one that says something is kept.
         return $complete || ($mark->seals ?? []) !== []
@@ -320,7 +322,7 @@ final class MethodReturnTypeResolver
                 $mark->seals ?? [],
                 plain: $mark->plain ?? [],
                 mayLift: $mark->mayLift ?? true,
-                unsure: $mark->unsure ?? true,
+                unsure: $unsure,
             )
             : $object;
     }
