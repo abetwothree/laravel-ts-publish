@@ -328,8 +328,9 @@ a literal keyed by names, another such ternary, `match` or `array_merge()`, a lo
   as before.
 - A local an `if` without `else`, a loop, a `match` or a `switch` writes with no write before it, a parameter, a local
   a by-reference call reshapes, and a local one of whose writes reads it publish as before.
-- A chain of nine or more such locals, each writing onto the one before a `$this->` helper's value or array or a
-  closure, publishes as before: its read doubles with each local, so the engine stops at a budget (about 0.35 s).
+- A long chain of such locals (nine two-way ones, six three-way ones), each writing onto the one before a `$this->`
+  helper's value or array or a closure, publishes as before, and so do the other such ternaries of that method: its
+  read multiplies with each local, so the engine stops at a budget (about 0.35 s).
 - A `toArray()` with another `return`, or one inside a `try`, `switch` or `declare`, publishes none of the ternary's
   keys, nor does an untyped `toArray()` or helper that can end without a value, which counts one whose last statement is
   an `if`/`else` even where each branch returns, or a ternary, `match` or `array_merge()` one arm of which is such a
