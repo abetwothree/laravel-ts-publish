@@ -742,8 +742,8 @@ it('refuses the join of a merge() a local holds where a statement touches a key'
     ],
 ]);
 
-// PR #192 T7: a class constant holding a name keys an arm as a literal name does. One holding an int refuses the join
-// at the gate, not at read time, so the join beside it in the same method stays.
+// PR #192 T7: a class constant holding a name keys an arm as a literal name does. One holding an int, or the text of an
+// index signature, refuses the join at the gate, not at read time, so the join beside it in the same method stays.
 it('joins arms keyed by a class constant that holds a name', function (string $key, string $type, array $sent) {
     expect(joinFloorKey(JoinArmFormsResource::class, $key))->toBe([$type, $sent]);
 })->with([
@@ -758,6 +758,14 @@ it('joins arms keyed by a class constant that holds a name', function (string $k
         'besideIntConstant',
         '{ five: unknown; row: { a: number | string; k: number } }',
         ['{"five":{"5":1,"k":1},"row":{"a":1,"k":1}}', '{"five":{"id":2,"k":1},"row":{"a":"x","k":1}}'],
+    ],
+    'a join beside a constant spelled as an index signature' => [
+        'besideSignature',
+        '{ signature: unknown; row: { a: number | string; k: number } }',
+        [
+            '{"signature":{"[key: string]":1,"k":1},"row":{"a":1,"k":1}}',
+            '{"signature":{"id":2,"k":1},"row":{"a":"x","k":1}}',
+        ],
     ],
 ]);
 

@@ -263,6 +263,11 @@ describe('the gate', function () {
             BaseForm::Branches,
         ],
         'a literal keyed by one holding an int' => ['$c ? [\\'.JoinArmFormsResource::class.'::FIVE => 1] : []', null],
+        'a literal keyed by one spelled as an index signature' => [
+            '$c ? [\\'.JoinArmFormsResource::class.'::SIGNATURE => 1] : []',
+            null,
+        ],
+        'a literal keyed by an index signature\'s text' => ['$c ? ["[key: string]" => 1] : []', null],
         'a literal keyed by one no class declares' => ['$c ? [self::MISSING => 1] : []', null],
         'a null arm' => ['$c ? ["a" => 1] : null', null],
         'a scalar arm' => ['$c ? ["a" => 1] : "x"', null],

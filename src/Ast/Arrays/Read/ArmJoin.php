@@ -342,7 +342,7 @@ final class ArmJoin
 
     /**
      * An item under a name no int key stands for, spelled or held by a class constant: `array_merge()` renumbers an int
-     * key, and an int-keyed array may be a list.
+     * key, and an int-keyed array may be a list. A name spelled as an index signature publishes as one, so it is none.
      */
     private static function keyedByName(ArrayItem $item, AnalysisScope $scope): bool
     {
@@ -352,7 +352,8 @@ final class ArmJoin
             default => null,
         };
 
-        return is_string($name) && ! is_numeric($name) && ! $item->unpack && ! $item->byRef;
+        return is_string($name) && ! is_numeric($name) && ! IndexSignatureKey::is($name)
+            && ! $item->unpack && ! $item->byRef;
     }
 
     /**

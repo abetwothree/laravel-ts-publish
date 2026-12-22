@@ -21,6 +21,8 @@ class JoinArmFormsResource extends JsonResource
 
     public const int FIVE = 5;
 
+    public const string SIGNATURE = '[key: string]';
+
     /** @return array<string, mixed> */
     public function toArray(Request $request): array
     {
@@ -29,6 +31,7 @@ class JoinArmFormsResource extends JsonResource
             'constantLocal' => [...$this->constantLocal()],
             'intConstant' => [...$this->intConstant()],
             'besideIntConstant' => [...$this->besideIntConstant()],
+            'besideSignature' => [...$this->besideSignature()],
             'tried' => [...$this->tried()],
             'looped' => [...$this->looped()],
             'switched' => [...$this->switched()],
@@ -70,6 +73,17 @@ class JoinArmFormsResource extends JsonResource
         $row['k'] = 1;
 
         return ['five' => $five, 'row' => $row];
+    }
+
+    /** @return array<string, mixed> */
+    private function besideSignature(): array
+    {
+        $signature = $this->resource->flag ? [self::SIGNATURE => 1] : ['id' => 2];
+        $signature['k'] = 1;
+        $row = $this->resource->flag ? ['a' => 1] : ['a' => 'x'];
+        $row['k'] = 1;
+
+        return ['signature' => $signature, 'row' => $row];
     }
 
     /** @return array<string, mixed> */
