@@ -101,6 +101,39 @@ final class KeyMarks
     }
 
     /**
+     * A mark that says what another says but for what is named, so a copy never drops a field by leaving it out.
+     *
+     * @param  SealIds|null  $seals
+     * @param  list<string>|null  $openTo
+     * @param  SealIds|null  $plain
+     * @param  SealIds|null  $owes
+     */
+    public static function copy(
+        KeyMark $mark,
+        ?string $of = null,
+        ?bool $complete = null,
+        ?array $seals = null,
+        ?array $openTo = null,
+        ?array $plain = null,
+        ?array $owes = null,
+        ?bool $paid = null,
+        ?bool $mayLift = null,
+        ?bool $unsure = null,
+    ): KeyMark {
+        return self::mark(
+            $of ?? $mark->of,
+            $complete ?? $mark->complete,
+            $seals ?? $mark->seals,
+            $openTo ?? $mark->openTo,
+            $plain ?? $mark->plain,
+            $owes ?? $mark->owes,
+            $paid ?? $mark->paid,
+            $mayLift ?? $mark->mayLift,
+            $unsure ?? $mark->unsure,
+        );
+    }
+
+    /**
      * A value's mark while its type is still the text it was stamped for; null otherwise.
      *
      * @param  ValueExpressionResult  $value
@@ -153,17 +186,7 @@ final class KeyMarks
     {
         $mark = $from === null
             ? self::mark($value['type'], false)
-            : self::mark(
-                $value['type'],
-                $from->complete,
-                $from->seals,
-                [],
-                $from->plain,
-                $from->owes,
-                $paid && ! $from->unsure,
-                $from->mayLift,
-                $from->unsure,
-            );
+            : self::copy($from, of: $value['type'], openTo: [], paid: $paid && ! $from->unsure);
 
         return [...$value, 'keyMark' => $mark];
     }
@@ -219,6 +242,16 @@ final class KeyMarks
     }
 
     /**
+     * Stamp an analysis with the claims of the read it was made from, its owes paid afresh by the analysis's own rows.
+     */
+    public static function onAnalysisAs(MethodAnalysis $analysis, KeyMark $from): void
+    {
+        $paid = $from->owes !== [] && ! $from->unsure && self::holdsRequiredKey($analysis);
+        self::$analyses ??= new WeakMap;
+        self::$analyses[$analysis] = self::copy($from, of: self::textOf($analysis), paid: $paid);
+    }
+
+    /**
      * Give a copy of an analysis the mark its original holds, which stays valid while the copy's rows are the same: its
      * owes and their paid bit with its seals, and its may-lift bit, as the copy carries them in place of the original.
      */
@@ -254,16 +287,11 @@ final class KeyMarks
 
         if ($mark !== null) {
             self::$analyses ??= new WeakMap;
-            self::$analyses[$to] = self::mark(
-                $mark->of,
-                $mark->complete,
-                [...array_values(array_diff($seals, $registered)), ...$plainIds, ...$sealIds],
-                $mark->openTo,
-                [...array_values(array_diff($plain, $registered)), ...$plainIds],
-                [...array_values(array_diff($owes, $registered)), ...$oweIds],
-                $mark->paid,
-                $mark->mayLift,
-                $mark->unsure,
+            self::$analyses[$to] = self::copy(
+                $mark,
+                seals: [...array_values(array_diff($seals, $registered)), ...$plainIds, ...$sealIds],
+                plain: [...array_values(array_diff($plain, $registered)), ...$plainIds],
+                owes: [...array_values(array_diff($owes, $registered)), ...$oweIds],
             );
         }
 
@@ -290,15 +318,7 @@ final class KeyMarks
 
         return $seals === null || $owes === null
             ? self::withoutMark($value)
-            : [...$value, 'keyMark' => self::mark(
-                $template->of,
-                $template->complete,
-                $seals,
-                $template->openTo,
-                owes: $owes,
-                mayLift: $template->mayLift,
-                unsure: $template->unsure,
-            )];
+            : [...$value, 'keyMark' => self::copy($template, seals: $seals, plain: [], owes: $owes, paid: false)];
     }
 
     /**
@@ -395,16 +415,7 @@ final class KeyMarks
 
         if ($mark !== null && ! $mark->unsure) {
             self::$analyses ??= new WeakMap;
-            self::$analyses[$analysis] = self::mark(
-                $mark->of,
-                $mark->complete,
-                $mark->seals,
-                $mark->openTo,
-                $mark->plain,
-                $mark->owes,
-                false,
-                $mark->mayLift,
-            );
+            self::$analyses[$analysis] = self::copy($mark, paid: false, unsure: true);
         }
     }
 

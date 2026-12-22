@@ -875,23 +875,14 @@ trait ReadsReturnedVariables
         }
 
         $complete = KeyMarks::complete($bound);
+        $mark = KeyMarks::ofValue($bound) ?? KeyMarks::mark($bound['type'], $complete);
         // Past an empty merge(), filter() renumbers a default laid on a missing key, so why it is missing is not said.
-        $recordsWhy = $complete && ! KeyMarks::mayLift($bound);
-        $seed = ObjectMembers::seed($bound, $scope->carriesImports, readWhole: $recordsWhy);
-        $seals = KeyMarks::seals($bound);
-        $owes = KeyMarks::owes($bound);
+        $seed = ObjectMembers::seed($bound, $scope->carriesImports, readWhole: $complete && ! $mark->mayLift);
 
-        // A caller's value whose every key was read gives the walk a start it knows (startingRecord()); a template's
-        // seals, owes and may-lift bit ride on the seed for the walk that starts from it to re-mint (walkVariable()).
-        if ($seed !== null && ($complete || $seals !== [] || $owes !== [])) {
-            KeyMarks::onAnalysis(
-                $seed,
-                $complete,
-                $seals,
-                owes: $owes,
-                mayLift: KeyMarks::mayLift($bound),
-                unsure: KeyMarks::unsure($bound),
-            );
+        // A caller's value whose every key was read gives the walk a start it knows (startingRecord()); what else a
+        // template's mark says rides on the seed for the walk that starts from it to re-mint, no seal of it plain.
+        if ($seed !== null && ($complete || $mark->seals !== [] || $mark->owes !== [])) {
+            KeyMarks::onAnalysisAs($seed, KeyMarks::copy($mark, complete: $complete, openTo: [], plain: []));
         }
 
         return $seed;
@@ -1115,16 +1106,7 @@ trait ReadsReturnedVariables
         self::widenedByStores($widened, [], $before, $appended);
 
         if ($mark !== null) {
-            KeyMarks::onAnalysis(
-                $widened,
-                $mark->complete,
-                $mark->seals,
-                $mark->openTo,
-                $mark->plain,
-                $mark->owes,
-                mayLift: $mark->mayLift,
-                unsure: $mark->unsure,
-            );
+            KeyMarks::onAnalysisAs($widened, $mark);
         }
 
         return $widened;
@@ -1357,13 +1339,10 @@ trait ReadsReturnedVariables
             return null;
         }
 
-        // Read before the rows change, which voids the walk's mark; the stamp after decides from them what pays the
-        // owes.
+        // Read before the rows change, which voids the walk's mark. The call's join is stamped with these alone, so the
+        // read's owes drop here and the call's unit falls back (PerReturnStamp).
         $seals = $claim['complete'] ? KeyMarks::seals($read) : [];
         $plain = $claim['complete'] ? KeyMarks::plainSeals($read) : [];
-        $owes = $claim['complete'] ? KeyMarks::owes($read) : [];
-        $mayLift = KeyMarks::mayLift($read);
-        $unsure = KeyMarks::unsure($read);
         self::takenOptional($read, $claim['optional']);
         $seal = SealLedger::sealing() ? SealLedger::seal() : null;
         $stored = array_map(static fn (array $store): string => (string) $store[0]->stored, $claim['stores']);
@@ -1373,9 +1352,6 @@ trait ReadsReturnedVariables
             [...$seals, ...($seal === null ? [] : [$seal])],
             $stored,
             $plain,
-            $owes,
-            mayLift: $mayLift,
-            unsure: $unsure,
         );
         $this->returnedReads ??= new WeakMap;
         $this->returnedReads[$read] = [

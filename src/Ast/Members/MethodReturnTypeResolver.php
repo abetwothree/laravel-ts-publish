@@ -314,17 +314,14 @@ final class MethodReturnTypeResolver
         // A body that can end without a value sends `null` in place of its keys, so none of them is sure.
         $unsure = ($mark->unsure ?? true) || $this->canEndWithoutValue($context->method);
 
-        // A mark neither complete nor sealed reads as none, so only one that says something is kept.
-        return $complete || ($mark->seals ?? []) !== []
-            ? KeyMarks::onValue(
+        // A mark neither complete nor sealed reads as none, so only one that says something is kept, without its owes.
+        return $mark === null || (! $complete && $mark->seals === [])
+            ? $object
+            : KeyMarks::onValueAs(
                 $object,
-                $complete,
-                $mark->seals ?? [],
-                plain: $mark->plain ?? [],
-                mayLift: $mark->mayLift ?? true,
-                unsure: $unsure,
-            )
-            : $object;
+                KeyMarks::copy($mark, complete: $complete, owes: [], unsure: $unsure),
+                paid: false,
+            );
     }
 
     /**

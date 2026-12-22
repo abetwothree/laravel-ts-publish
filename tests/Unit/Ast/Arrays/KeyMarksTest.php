@@ -61,6 +61,21 @@ describe('a mark', function () {
             ->and(KeyMarks::mark('t', true, [1])->seals)->toBe([1]);
     });
 
+    it('copies every field but the ones named', function () {
+        $mark = KeyMarks::mark('t', true, [1, 2], ['string'], [1], [3], paid: true, mayLift: false, unsure: false);
+
+        // Each field differs from its default, so one added to KeyMark and left out of copy() fails here.
+        foreach (new ReflectionMethod(KeyMark::class, '__construct')->getParameters() as $field) {
+            if ($field->isDefaultValueAvailable()) {
+                expect($mark->{$field->getName()})->not->toBe($field->getDefaultValue(), $field->getName());
+            }
+        }
+
+        expect(KeyMarks::copy($mark))->toBe($mark)
+            ->and(KeyMarks::copy($mark, plain: [], paid: false))
+            ->toBe(KeyMarks::mark('t', true, [1, 2], ['string'], [], [3], mayLift: false, unsure: false));
+    });
+
     it('holds on a value while its type is the text it was stamped for', function () {
         $value = KeyMarks::onValue(['type' => '{ a: number }', 'optional' => false], true, []);
         $copy = [...$value, 'optional' => true];
