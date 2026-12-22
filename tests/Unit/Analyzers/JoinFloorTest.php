@@ -69,6 +69,7 @@ use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\JoinedL
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\JoinedLocalUnderKeyResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\JoinedLocalWhenOverwriteResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\JoinedLocalWholeResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\JoinInExpressionResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\JoinSpreadThenWhenResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\JoinThenUnsetResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\JoinThenUnsetSpreadResource;
@@ -1022,5 +1023,70 @@ it('joins a local written in each statement that branches', function (string $ke
         'matched',
         '{ a: number | string; z: number }',
         ['{"a":"x","z":1}', '{"a":1,"z":1}'],
+    ],
+]);
+
+// PR #192 round 2, T1: the walk lands a whole write only as a statement of its own, or in a chain that is one. A join
+// written elsewhere would publish the keys written past it without its own.
+it('reads as develop a local that takes a join inside another expression', function (string $key, string $type, array $sent) {
+    expect(joinFloorKey(JoinInExpressionResource::class, $key))->toBe([$type, $sent]);
+})->with([
+    'N1: an if condition' => ['inIf', '{ row: unknown }', ['{"row":[]}', '{"row":{"a":"x","z":1}}']],
+    'N2: a negated one' => ['inNegatedIf', '{ row: unknown }', ['{"row":null}', '{"row":{"a":"x","z":1}}']],
+    'N3: one past a write of the local' => [
+        'inIfPastWrite',
+        '{ row: Record<string, unknown> }',
+        ['{"row":{"a":"x","z":1}}', '{"row":{"b":1,"z":1}}'],
+    ],
+    'N4: a match arm' => [
+        'inMatchArm',
+        '{ row: Record<string, unknown> }',
+        ['{"row":{"a":"x","z":1}}', '{"row":{"a":1,"z":1}}', '{"row":{"b":1,"z":1}}'],
+    ],
+    'N6: an array_merge() in a condition' => [
+        'mergedInIf',
+        '{ row: unknown }',
+        ['{"row":{"a":"x","c":1,"z":1}}', '{"row":{"c":1,"z":1}}'],
+    ],
+    'N7: an argument' => ['inArgument', '{ row: unknown }', ['{"row":[]}', '{"row":{"a":"x","z":1}}']],
+    'N21: the right side of an &&' => [
+        'inAnd',
+        '{ row: unknown }',
+        ['{"row":{"a":"x","z":1}}', '{"row":{"a":1}}', '{"row":{"b":1,"z":1}}'],
+    ],
+    'N22: a joined local in a condition' => [
+        'localInIf',
+        '{ row: unknown }',
+        ['{"row":{"a":"x","z":1}}', '{"row":{"b":1,"z":1}}'],
+    ],
+    'N25: the array of a foreach' => [
+        'inForeach',
+        '{ row: Record<string, unknown> }',
+        ['{"row":{"a":"x","z":1}}', '{"row":{"b":1,"z":1}}'],
+    ],
+    'N26: the right side of a ??' => [
+        'inCoalesce',
+        '{ row: Record<string, unknown> }',
+        ['{"row":{"a":"x","z":1}}', '{"row":{"b":1,"z":1}}'],
+    ],
+    'a += in a condition' => [
+        'addedInIf',
+        '{ row: unknown }',
+        ['{"row":{"p":1,"a":"x","z":1}}', '{"row":{"p":1,"b":1,"z":1}}'],
+    ],
+]);
+
+it('joins a local that an assignment chain writes, or whose name a closure writes as its own', function (string $key, string $type, array $sent) {
+    expect(joinFloorKey(JoinInExpressionResource::class, $key))->toBe([$type, $sent]);
+})->with([
+    'N10: a chain' => [
+        'inChain',
+        '{ row: { a?: string; b?: number; z: number } }',
+        ['{"row":{"a":"x","z":1}}', '{"row":{"b":1,"z":1}}'],
+    ],
+    'a closure\'s own local of the name' => [
+        'inOwnClosure',
+        '{ row: { a?: string; b?: number; z: number } }',
+        ['{"row":{"a":"x","z":1}}', '{"row":{"b":1,"z":1}}'],
     ],
 ]);

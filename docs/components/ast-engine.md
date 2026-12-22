@@ -773,9 +773,10 @@ text that names every key it may hold (`KeyMarks::closedByText()`) is complete w
   named one only at a key it may lay (`$mergedKeys`). There `ArrayWalk::touched()` refuses the claims a value brought,
   and a `??=` fill (`fillLacking()`) is unproven (`SealLedger::unproven()`), and not made at all where the walk rests. A
   write or `unset()` of a key a named one may lay makes the walk's fills unproven too, and what it holds any. An
-  unproven seal stands only where the same read with no guard and no join passes it on: not in a join or a walk's result
-  beside a read that rests (`voids()`), not where such an item of a literal may write over it (`LiteralMark::restsOn()`),
-  not from a spread's classifying read, and not past a whole write or a `+=` (`ArrayWalk::inherit()`).
+  unproven seal stands only where the same read with no guard and no join passes it on: not in a join or a walk's
+  result beside a read that rests (`voids()`), not where such an item of a literal may write over it
+  (`LiteralMark::restsOn()`), not from a spread's classifying read, and not past a whole write or a `+=`
+  (`ArrayWalk::inherit()`).
 
 ### Seal units
 
@@ -812,11 +813,12 @@ argument's. A `??=` fill mints; a merge closure's body reads its captures as a c
   gate. Outside a joining frame either gate notes the read would have sealed (`noteSealable()`). An arm that fails at
   read time calls `SealLedger::refuse()`, an id no carrier holds, so its unit falls back to the read with joins refused.
   An arm the gate stops mints no id, so the unit's other joins pass unless beside its spread, or with it in a returned
-  local. A statement on a key a `merge()` may void, in a local that holds a claim a value brought, refuses too
-  (`ArrayWalk::touched()`). A join mints one seal and one owe, always rests, and is never plain. A spread or subject unit whose body can end without
-  a value refuses joins from its first read (`SealLedger::unit()`'s `$refusesJoins`). `ResourceAstAnalyzer` reads a
-  `toArray()` whose returns the sweep cannot read sealed only where its lone own return is the one value the body can
-  end with.
+  local. A whole write the walk lands nowhere, as in a condition, is admitted through no join
+  (`ReadsReturnedVariables::readsWhole()`). A statement on a key a `merge()` may void, in a local that holds a claim a
+  value brought, refuses too (`ArrayWalk::touched()`). A join mints one seal and one owe, always rests, and is never
+  plain. A spread or subject unit whose body can end without a value refuses joins from its first read
+  (`SealLedger::unit()`'s `$refusesJoins`). `ResourceAstAnalyzer` reads a `toArray()` whose returns the sweep cannot
+  read sealed only where its lone own return is the one value the body can end with.
 - **Remembered base reads.** [`BaseReadMemo`], one per scope, keeps the gates and joins of one base read, so a chain of
   locals whose writes read earlier ones reads each link once, not once a path. A session lasts the outermost remembered
   read; a call into the host's readers (a literal, a host base, a walk) is a barrier, and a remembered read behind one
