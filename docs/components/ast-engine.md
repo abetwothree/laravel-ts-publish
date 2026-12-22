@@ -628,9 +628,10 @@ read, it does not. A value read leaves out a nested write the engine cannot type
 binding's or its own `$x = …;`'s, still reaches the read, and an old value it cannot type beside writes that all type. A
 closure parameter nothing binds, as `transform($this->opaque(), …)` leaves its callback's, walks from the value its call
 passed, which has no type, once a nested write needs the join; `AnalysisScope::$passedValues` keeps that argument, which
-no reader binds from, for the join to name. `VariableWrites` classifies each write once, as its scan records it. The
-cycle guard, `AnalysisScope::resolvingBinding()`, keys a binding by its name and the bound expression, so
-`$s = $s . 'x'` reads the value `$s` held before.
+no reader binds from, for the join to name. `VariableWrites` classifies each write once, as its scan records it, and
+`VariableWrites::scanned()` keeps each body's scan for its first statement's life, which is sound only because no pass
+mutates an AST node in place. The cycle guard, `AnalysisScope::resolvingBinding()`, keys a binding by its name and
+the bound expression, so `$s = $s . 'x'` reads the value `$s` held before.
 
 Inside the span the assigned value's reading merges with `T` position by position ([§ Declared arms](#declared-arms)),
 and `T` fills whole where that reading is vague or only the `null` a dropped arm left. It also replaces a `never[]` a
@@ -734,9 +735,13 @@ text that names every key it may hold (`KeyMarks::closedByText()`) is complete w
 - **Who stamps.** The returned-variable walk stamps its analysis, and the value an inline read of it gives, complete
   only where `ArrayWalk::readsEveryKey()` holds and no left-out value warned while it ran. `AstEngine::analyzeMethod()`
   copies the mark onto its clone.
-- **Who may trust it.** Only the walk, for a parameter's start, a whole write, a key's write
-  (`ArrayWalk::writeName()`), a `+=` operand and a `??=` default (`ArrayWalk::coalesce()`). Nothing published reads a
-  mark yet, so a mark changes no type.
+- **Who may trust it.** The walk, for a parameter's start, a whole write, a key's write (`ArrayWalk::writeName()`), a
+  `+=` operand and a `??=` fill (`ArrayWalk::coalesce()`), which a complete mark lets write its default. A merge call,
+  whose reads per return stand only beside complete branches (`settlePerReturnReads()`) and whose complete branch
+  opens no key (`mergeOpenTo()`). A literal's items (`LiteralMark`), where a complete item or merge keeps the seals
+  before it.
+  A local's binding or spelled write is what was assigned, so a read a write no scan records may reach takes no claim
+  (`VariableWrites::unreadWriteReaches()`).
 - **Where it may not go.** `AnalysisScope::bindValue()` is the one writer of `varValueBindings` and strips the mark. A
   passed argument's mark stays as a template in `$sealTemplates`. A value read (`boundValue()`) takes it back only
   while it holds and the body writes the name in no form (`$writtenTemplates`, noted once as the body is seeded); where
@@ -752,11 +757,13 @@ publish root (`SealLedger::publishing()`, opened by the resource and route trans
 a method, value or closure read, a resource subject, spread or merge, an Inertia page from its props reads through the
 render join and the rewrites after it) passes only where its result carries every id its reads registered. Otherwise it
 settles its drops as `DroppedUnionArms::unitRead()` does, retires its ids, rolls `AnalysisWarnings` back to its mark (a
-`durable()` entry, which a cache outside the memo will not replay, stays), evicts the memo answers it stored
-(`AnalysisMemo::evictSince()`), and returns its read with sealing off. A unit holds only a gap's warnings and raises the
-rest where the unsealed read does, so a unit that passes prints its warnings in the same order. While sealing, the memo
-keeps a sealed answer in a second slot, so a sealed read never replays an unsealed one. A walk's start re-mints a passed
-template's seals, and `ParameterBinder` retires the argument's. Nothing mints outside tests yet.
+`durable()` entry, which a cache outside the memo will not replay, stays, moved by `AnalysisWarnings::reorder()` to
+follow the warning the re-read raises again), evicts the memo answers it stored (`AnalysisMemo::evictSince()`), and
+returns its read with sealing off. A unit holds only a gap's warnings and raises the rest where the unsealed read does,
+so a unit that passes prints its warnings in the same order. While sealing, the memo keeps a sealed answer in a second
+slot, so a sealed read never replays an unsealed one. A walk's start re-mints a passed template's seals, and
+`ParameterBinder` retires the argument's. A `??=` fill mints; a merge closure's body reads its captures as a closure
+does, incomplete.
 
 ## Subject mode
 

@@ -24,6 +24,9 @@ final class WalkFrame
     /** Where the first `return` of the variable ends; null until asked. */
     public ?int $flatFrom = null;
 
+    /** Where the first own `return` whose value reads the variable ends; null until asked. */
+    public ?int $sealsFrom = null;
+
     /** @var array<int, list<Node>>|null the plain writes no arm may read, by the statement of each; null until asked */
     public ?array $unreadSites = null;
 

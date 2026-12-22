@@ -2,18 +2,26 @@
 
 declare(strict_types=1);
 
+use AbeTwoThree\LaravelTsPublish\Analyzers\Inertia\InertiaPageAnalyzer;
+use AbeTwoThree\LaravelTsPublish\Analyzers\ResourceAnalysis;
 use AbeTwoThree\LaravelTsPublish\Analyzers\ResourceAstAnalyzer;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisMemo;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\DroppedUnionArms;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\MethodAnalysis;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\VariableWrites;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
 use AbeTwoThree\LaravelTsPublish\Ast\Calls\ParameterBinder;
 use AbeTwoThree\LaravelTsPublish\Ast\Composition\ReturnShape\ReturnMembers;
+use AbeTwoThree\LaravelTsPublish\Ast\Parsing\AstParser;
+use AbeTwoThree\LaravelTsPublish\Ast\Parsing\InertiaRenderLocator;
+use AbeTwoThree\LaravelTsPublish\Ast\Parsing\MethodContext;
+use AbeTwoThree\LaravelTsPublish\Cache\DependencyRecorder;
 use AbeTwoThree\LaravelTsPublish\ModelAttributeResolver;
 use AbeTwoThree\LaravelTsPublish\Support\AnalysisWarnings;
 use AbeTwoThree\LaravelTsPublish\Support\ClassTypeOverride;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Controllers\PropsLocalController;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\HelperParameterKindsResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\SealLedgerDirectFirstResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\SealLedgerDropFirstResource;
@@ -24,6 +32,7 @@ use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\TsPublish\Analyzers\Inertia\Seal
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\TsPublish\Analyzers\Inertia\SixParameterPageDataAnalyzer;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\TsPublish\Analyzers\SealExportHost;
 use PhpParser\Node\Expr\Variable;
+use PhpParser\Node\Scalar\String_;
 use Workbench\App\Http\Controllers\InertiaPropsWalkController;
 use Workbench\App\Models\Post;
 use Workbench\App\Packages\Ui\Spark;
@@ -566,6 +575,55 @@ describe('a cache outside the memo (G2)', function () {
         'its missing table' => [static fn (): mixed => resolve(ModelAttributeResolver::class)->resolveAttribute(MissingTableModel::class, 'anything'), MissingTableModel::class],
     ]);
 
+    // M-A (P5): the re-read raises the plain warnings again but not the cached one, which goes back where it was raised.
+    it('prints a durable warning a fallen-back unit raised between two plain ones in develop\'s order', function () {
+        $raised = false;
+        $read = function () use (&$raised): string {
+            AnalysisWarnings::addOnce('S', 'plain one');
+
+            if (! $raised) {
+                AnalysisWarnings::durable(static fn () => AnalysisWarnings::addOnce('S', 'durable'));
+                $raised = true;
+            }
+
+            AnalysisWarnings::addOnce('S', 'plain two');
+
+            return 'develop';
+        };
+
+        SealLedger::publishing(fn () => sealUnit(function () use ($read): array {
+            $read();
+            registeredSeal();
+
+            return [];
+        }, unsealedRead: $read));
+
+        expect(array_column(AnalysisWarnings::all(), 'message'))->toBe(['plain one', 'durable', 'plain two']);
+    });
+
+    it('keeps a durable warning first where the re-read raises nothing it followed', function () {
+        $raised = false;
+        $read = function () use (&$raised): string {
+            if (! $raised) {
+                AnalysisWarnings::durable(static fn () => AnalysisWarnings::addOnce('S', 'durable'));
+                $raised = true;
+            }
+
+            AnalysisWarnings::addOnce('S', 'plain');
+
+            return 'develop';
+        };
+
+        SealLedger::publishing(fn () => sealUnit(function () use ($read): array {
+            $read();
+            registeredSeal();
+
+            return [];
+        }, unsealedRead: $read));
+
+        expect(array_column(AnalysisWarnings::all(), 'message'))->toBe(['durable', 'plain']);
+    });
+
     it('marks a walk that reads a cached override alike on the miss and on the hit', function () {
         $host = new SealExportHost(new ReflectionClass(SealLedgerResource::class));
         $body = '$m = ["a" => 1]; $m["s"] = new \\'.Spark::class.'(); return $m;';
@@ -577,6 +635,36 @@ describe('a cache outside the memo (G2)', function () {
             ->and(KeyMarks::complete($miss))->toBeTrue()
             ->and(array_column(AnalysisWarnings::all(), 'subject'))->toBe([Spark::class]);
     });
+
+    // A generation that only hits the cache must still name the helper's file, or editing it leaves the types stale.
+    it('records a called helper\'s file on each recorded scan of a body, cached or not', function (bool $scannedUnrecorded) {
+        require_once dirname(__DIR__, 2).'/Fixtures/Stubs/ByReferenceHelperFunction.php.stub';
+        $helper = 'AbeTwoThree\\LaravelTsPublish\\Tests\\Fixtures\\Stubs\\byReferenceHelper';
+        $body = new AstParser()->parseSource('<?php $v = 1; \\'.$helper.'($v);');
+        $recordedScan = static function () use ($body): array {
+            DependencyRecorder::start();
+
+            try {
+                VariableWrites::of($body);
+
+                return DependencyRecorder::paths();
+            } finally {
+                DependencyRecorder::stop();
+            }
+        };
+
+        if ($scannedUnrecorded) {
+            VariableWrites::of($body);
+        }
+
+        $file = (string) new ReflectionFunction($helper)->getFileName();
+
+        expect($recordedScan())->toBe([$file])
+            ->and($recordedScan())->toBe([$file]);
+    })->with([
+        'first scanned while recording' => [false],
+        'first scanned unrecorded' => [true],
+    ]);
 });
 
 describe('a written templated parameter (C-A)', function () {
@@ -596,10 +684,10 @@ describe('a written templated parameter (C-A)', function () {
             ->and(SealLedger::stats()['passes'])->not->toHaveKey('spread');
     })->with(['vKey', 'vLiteral', 'vBefore', 'vOffset']);
 
-    it('passes where a helper returns the parameter it never writes', function () {
+    it('passes where a helper returns the parameter it never writes', function (string $helper) {
         $host = new SealExportHost(new ReflectionClass(SealLedgerResource::class));
         $host->mintsFor = 'row';
-        $body = "\$row = []; \$row['id'] = 1; \$row['b'] = 2; \$m = \$this->rNoWrite(\$row); return \$m;";
+        $body = "\$row = []; \$row['id'] = 1; \$row['b'] = 2; \$m = \$this->{$helper}(\$row); return \$m;";
 
         SealLedger::publishing(fn () => sealUnit(
             fn (): MethodAnalysis => $host->walkReturned($body),
@@ -609,16 +697,25 @@ describe('a written templated parameter (C-A)', function () {
 
         expect(SealLedger::stats()['passes'])->toHaveKey('spread')
             ->and(SealLedger::stats()['fallbacks'])->not->toHaveKey('spread');
-    });
+    })->with(['rNoWrite', 'vLiteralNoWrite']);
 });
 
 describe('the page unit (C-B)', function () {
     // The render join and the rewrites after it may drop a claim the branches carried, so the unit checks past them.
     it('falls back where the render join drops the props\' seal', function () {
         $pages = new SealedPagesAnalyzer;
-        $data = SealLedger::publishing(fn (): ?array => $pages->action(InertiaPropsWalkController::class, 'blockBuilt'));
+        $data = SealLedger::publishing(fn (): ?array => $pages->action(PropsLocalController::class, 'late'));
 
         expect(SealLedger::stats())->toMatchArray(['fallbacks' => ['page' => 1], 'passes' => []])
+            ->and($data['pageType'] ?? null)->toBe('Inertia.SharedData & { heading: string }');
+    });
+
+    // J3: each render is an own `return`'s value and each branch complete, so the join carries both seals.
+    it('passes where two renders of one component are returned', function () {
+        $pages = new SealedPagesAnalyzer;
+        $data = SealLedger::publishing(fn (): ?array => $pages->action(InertiaPropsWalkController::class, 'blockBuilt'));
+
+        expect(SealLedger::stats())->toMatchArray(['fallbacks' => [], 'passes' => ['page' => 1], 'delivered' => 1])
             ->and($data['pageType'] ?? null)->toBe('Inertia.SharedData & { heading: string, total?: number }');
     });
 
@@ -643,6 +740,53 @@ describe('the page unit (C-B)', function () {
         'through the parent' => [false, ['fallbacks' => [], 'passes' => ['page' => 1], 'delivered' => 1], 1],
         'without the parent' => [true, ['fallbacks' => ['page' => 1], 'passes' => []], 2],
     ]);
+
+    // An override that collects without the parent proves nothing, whatever an earlier read of the analyzer proved.
+    it('vouches only for branches the collector built in the read under way', function () {
+        $pages = new class extends InertiaPageAnalyzer
+        {
+            public bool $skipsParent = false;
+
+            /**
+             * The action's props analyses, read without the parent's proof and sealed where asked.
+             *
+             * @return array<string, list<ResourceAnalysis>>
+             */
+            protected function collectComponentBranches(
+                MethodContext $context,
+                ResourceAstAnalyzer $analyzer,
+                AnalysisScope $scope,
+            ): array {
+                if (! $this->skipsParent) {
+                    return parent::collectComponentBranches($context, $analyzer, $scope);
+                }
+
+                $branches = [];
+                $seal = SealLedger::sealing() ? SealLedger::seal() : null;
+
+                foreach (resolve(InertiaRenderLocator::class)->findRenderCalls($context->method) as $call) {
+                    if ($call->nameArg instanceof String_) {
+                        foreach ($this->analyzeProps($call->propsArg, $context, $analyzer, $scope) as $analysis) {
+                            $seal === null || KeyMarks::onAnalysis($analysis, true, [$seal]);
+                            $branches[$call->nameArg->value][] = $analysis;
+                        }
+                    }
+                }
+
+                $seal === null || SealLedger::register([$seal]);
+
+                return $branches;
+            }
+        };
+        $uses = ['uses' => InertiaPropsWalkController::class.'@plusOperator'];
+
+        SealLedger::publishing(fn (): ?array => $pages->analyze($uses));
+        $pages->skipsParent = true;
+        SealLedger::publishing(fn (): ?array => $pages->analyze($uses));
+
+        expect(SealLedger::stats())->toMatchArray(['fallbacks' => ['page' => 1], 'passes' => ['page' => 1]])
+            ->and(AnalysisWarnings::all())->toBe([]);
+    });
 });
 
 describe('warning order (I-A)', function () {

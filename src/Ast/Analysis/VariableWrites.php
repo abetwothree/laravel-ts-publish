@@ -10,6 +10,8 @@ use AbeTwoThree\LaravelTsPublish\Ast\Calls\CallArguments;
 use AbeTwoThree\LaravelTsPublish\Ast\Calls\NamedFunction;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\StatementBlocks;
 use AbeTwoThree\LaravelTsPublish\Ast\Values\ObjectMembers;
+use AbeTwoThree\LaravelTsPublish\Cache\DependencyRecorder;
+use Closure;
 use PhpParser\Node;
 use PhpParser\Node\Arg;
 use PhpParser\Node\ArrayItem;
@@ -59,6 +61,7 @@ use PhpParser\Node\Stmt\Unset_;
 use PhpParser\Node\Stmt\While_;
 use PhpParser\NodeFinder;
 use ReflectionClass;
+use WeakMap;
 
 /**
  * The one scan of the writes a body makes to its variables, each told apart once as the scan records it, and what a
@@ -69,6 +72,9 @@ use ReflectionClass;
  * @phpstan-type NamedWrites = list<NamedWrite>
  * @phpstan-type FormedWrites = list<array{NamedWrite, ByReferenceForm}>
  * @phpstan-type UnreadWrites = array{plain: list<array{Node, Expr}>, references: list<Node>, unseen: list<Node>}
+ * @phpstan-type UnseenCandidates = list<array{Node, list<string>|null}>
+ * @phpstan-type BodyScan = NamedWrites|UnreadWrites|UnseenCandidates
+ * @phpstan-type BodyScanEntry = array{last: int, scan: BodyScan, paths: list<string>, recording: bool}
  *
  * @phpstan-import-type ByReferenceForm from AnalysisScope
  *
@@ -76,6 +82,9 @@ use ReflectionClass;
  */
 final class VariableWrites
 {
+    /** @var WeakMap<Node, array<string, BodyScanEntry>>|null each body's scans, by its first statement */
+    private static ?WeakMap $bodyScans = null;
+
     /**
      * Every local variable write in a statement tree, as the name written, the node writing it and the expression it
      * writes to: an assignment or increment, a `foreach` target or by-reference array, a `catch` variable, `unset()`,
@@ -94,12 +103,15 @@ final class VariableWrites
      */
     public static function of(array $stmts, ?AnalysisScope $scope = null): array
     {
-        /** @var NamedWrites $writes */
-        $writes = [];
+        /** @var NamedWrites */
+        return self::scanned($stmts, $scope, 'of', static function () use ($stmts, $scope): array {
+            /** @var NamedWrites $writes */
+            $writes = [];
 
-        self::collectInto($stmts, [], $writes, $scope?->declaringClass, $scope?->runtime->class);
+            self::collectInto($stmts, [], $writes, $scope?->declaringClass, $scope?->runtime->class);
 
-        return $writes;
+            return $writes;
+        });
     }
 
     /**
@@ -289,6 +301,18 @@ final class VariableWrites
     }
 
     /**
+     * Whether a write no scan records may run before a read of a local in any body seeded around the read, as
+     * unreadWriteRunsBefore() asks of one body.
+     */
+    public static function unreadWriteReaches(Variable $read, string $var, AnalysisScope $scope): bool
+    {
+        return array_any(
+            $scope->bodiesHolding($read),
+            static fn (array $body): bool => self::unreadWriteRunsBefore($body, $read, $var, $scope),
+        );
+    }
+
+    /**
      * Each place a body may write a local that the walk does not read, sorted into plain, reference and unseen writes.
      * The walk reads only the statement forms walkReadsEvery() allows.
      *
@@ -296,6 +320,36 @@ final class VariableWrites
      * @return UnreadWrites
      */
     public static function unreadWrites(array $body, string $var, AnalysisScope $scope): array
+    {
+        /** @var UnreadWrites */
+        return self::scanned($body, $scope, 'unread:'.$var, static fn (): array => self::scanUnreadWrites($body, $var, $scope));
+    }
+
+    /**
+     * The plain unread writes of a local, by the start offset of the statement the walk reads that holds each: the
+     * innermost one, so a condition, a `foreach` target or a `catch` variable sits with the statement around its block.
+     *
+     * @param  array<Node>  $body
+     * @return array<int, list<Node>>
+     */
+    public static function unreadSites(array $body, string $var, AnalysisScope $scope): array
+    {
+        $sites = [];
+
+        foreach (self::unreadWrites($body, $var, $scope)['plain'] as [$node]) {
+            $sites[(self::statementHolding($body, $node) ?? $node)->getStartFilePos()][] = $node;
+        }
+
+        return $sites;
+    }
+
+    /**
+     * Each place a body may write a local that the walk does not read, as unreadWrites() gives it, scanned afresh.
+     *
+     * @param  array<Node>  $body
+     * @return UnreadWrites
+     */
+    private static function scanUnreadWrites(array $body, string $var, AnalysisScope $scope): array
     {
         $own = [];
         $links = [];
@@ -326,24 +380,6 @@ final class VariableWrites
         }
 
         return ['plain' => array_values($plain), 'references' => array_values($references), 'unseen' => array_values($unseen)];
-    }
-
-    /**
-     * The plain unread writes of a local, by the start offset of the statement the walk reads that holds each: the
-     * innermost one, so a condition, a `foreach` target or a `catch` variable sits with the statement around its block.
-     *
-     * @param  array<Node>  $body
-     * @return array<int, list<Node>>
-     */
-    public static function unreadSites(array $body, string $var, AnalysisScope $scope): array
-    {
-        $sites = [];
-
-        foreach (self::unreadWrites($body, $var, $scope)['plain'] as [$node]) {
-            $sites[(self::statementHolding($body, $node) ?? $node)->getStartFilePos()][] = $node;
-        }
-
-        return $sites;
     }
 
     /**
@@ -489,16 +525,42 @@ final class VariableWrites
      * it, a destructuring of it that takes references, a call passing it to a callee the engine cannot name,
      * extract(), eval, include, a variable variable and a `goto`. A nested function or class has a scope of its own.
      *
-     * @param  array<mixed>|Node  $nodes
+     * @param  array<Node>  $body
      * @return list<Node>
      */
-    private static function unseenWrites(array|Node $nodes, string $var, AnalysisScope $scope): array
+    private static function unseenWrites(array $body, string $var, AnalysisScope $scope): array
     {
+        /** @var UnseenCandidates $candidates */
+        $candidates = self::scanned($body, $scope, 'unseen', static function () use ($body): array {
+            $found = [];
+            self::unseenCandidates($body, $found);
+
+            return $found;
+        });
         $found = [];
 
+        foreach ($candidates as [$node, $vars]) {
+            if ($vars === null || (in_array($var, $vars, true)
+                && (! $node instanceof CallLike || self::passesToUnnamedCallee($node, $var, $scope)))) {
+                $found[] = $node;
+            }
+        }
+
+        return $found;
+    }
+
+    /**
+     * Each node unseenWrites() may find in a tree, in source order, with the locals it may write: null for any of
+     * them, else the ones it holds by reference or, for a call, passes.
+     *
+     * @param  array<mixed>|Node  $nodes
+     * @param  UnseenCandidates  $found
+     */
+    private static function unseenCandidates(array|Node $nodes, array &$found): void
+    {
         foreach (is_array($nodes) ? $nodes : [$nodes] as $node) {
             if (is_array($node)) {
-                array_push($found, ...self::unseenWrites($node, $var, $scope));
+                self::unseenCandidates($node, $found);
 
                 continue;
             }
@@ -507,32 +569,79 @@ final class VariableWrites
                 continue;
             }
 
-            $unseen = match (true) {
-                $node instanceof ArrayItem => $node->byRef && self::rootVariable($node->value) === $var,
+            $vars = match (true) {
+                $node instanceof ArrayItem => $node->byRef ? [self::rootVariable($node->value)] : [],
                 $node instanceof Assign => ($node->var instanceof Array_ || $node->var instanceof List_)
-                    && self::holdsReferenceItem($node->var) && self::rootVariable($node->expr) === $var,
+                    && self::holdsReferenceItem($node->var) ? [self::rootVariable($node->expr)] : [],
                 $node instanceof Foreach_ => ($node->valueVar instanceof Array_ || $node->valueVar instanceof List_)
-                    && self::holdsReferenceItem($node->valueVar) && self::rootVariable($node->expr) === $var,
-                $node instanceof FuncCall && $node->name instanceof Name && $node->name->toLowerString() === 'extract' => true,
-                $node instanceof CallLike => self::passesToUnnamedCallee($node, $var, $scope),
-                $node instanceof Variable => ! is_string($node->name),
-                default => $node instanceof Eval_ || $node instanceof Include_ || $node instanceof Goto_,
+                    && self::holdsReferenceItem($node->valueVar) ? [self::rootVariable($node->expr)] : [],
+                $node instanceof FuncCall && $node->name instanceof Name && $node->name->toLowerString() === 'extract' => null,
+                $node instanceof CallLike => $node->isFirstClassCallable()
+                    ? [] : array_map(static fn (Arg $arg): ?string => self::rootVariable($arg->value), $node->getArgs()),
+                $node instanceof Variable => is_string($node->name) ? [] : null,
+                default => $node instanceof Eval_ || $node instanceof Include_ || $node instanceof Goto_ ? null : [],
             };
+            $vars = $vars === null ? null : array_values(array_filter($vars, is_string(...)));
 
-            if ($unseen) {
-                $found[] = $node;
+            if ($vars !== []) {
+                $found[] = [$node, $vars];
             }
 
             foreach ($node->getSubNodeNames() as $subNode) {
                 $child = $node->{$subNode};
 
                 if ($child instanceof Node || is_array($child)) {
-                    array_push($found, ...self::unseenWrites($child, $var, $scope));
+                    self::unseenCandidates($child, $found);
                 }
             }
         }
+    }
 
-        return $found;
+    /**
+     * A scan of a body, kept for its first statement's life: a scan reads the body's nodes and, of the scope, only the
+     * declaring and runtime classes a callee is named by, so the many readers of one body scan it once.
+     *
+     * @param  array<Node>  $body
+     * @param  Closure(): BodyScan  $scan
+     * @return BodyScan
+     */
+    private static function scanned(array $body, ?AnalysisScope $scope, string $what, Closure $scan): array
+    {
+        if ($body === []) {
+            return $scan();
+        }
+
+        $first = $body[array_key_first($body)];
+        $last = spl_object_id($body[array_key_last($body)]);
+        $key = $what.'|'.count($body).'|'
+            .($scope === null ? '' : $scope->declaringClass->getName().'|'.$scope->runtime->class->getName());
+        $cache = self::$bodyScans ??= new WeakMap;
+        $entry = $cache[$first][$key] ?? null;
+        $recording = DependencyRecorder::isRecording();
+
+        // The count and the last statement's id catch another body that starts at the same statement, and a scan made
+        // while dependencies went unrecorded has none to replay into a recording run.
+        if ($entry === null || $entry['last'] !== $last || (! $entry['recording'] && $recording)) {
+            $mark = DependencyRecorder::mark();
+            $result = $scan();
+            $scans = $cache[$first] ?? [];
+            $scans[$key] = [
+                'last' => $last,
+                'scan' => $result,
+                'paths' => $recording ? array_values(array_unique(DependencyRecorder::since($mark))) : [],
+                'recording' => $recording,
+            ];
+            $cache[$first] = $scans;
+
+            return $result;
+        }
+
+        // A hit replays the files the scan's readers recorded, so a generation reading only the cache still names them.
+        foreach ($entry['paths'] as $path) {
+            DependencyRecorder::record($path);
+        }
+
+        return $entry['scan'];
     }
 
     /**

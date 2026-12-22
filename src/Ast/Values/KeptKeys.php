@@ -10,14 +10,11 @@ use Illuminate\Support\Arr;
 use PhpParser\Node\ArrayItem;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\Array_;
-use PhpParser\Node\Expr\ArrowFunction;
-use PhpParser\Node\Expr\Closure;
 use PhpParser\Node\Expr\ConstFetch;
 use PhpParser\Node\Expr\FuncCall;
 use PhpParser\Node\Expr\StaticCall;
 use PhpParser\Node\Identifier;
 use PhpParser\Node\Name;
-use PhpParser\Node\Param;
 use PhpParser\Node\Scalar\Int_;
 use PhpParser\Node\Scalar\String_;
 use ReflectionFunction;
@@ -66,8 +63,8 @@ final class KeptKeys
     }
 
     /**
-     * The array whose keys bound what a function call hands back: what `array_filter()` with no by-reference callback,
-     * `array_diff_key()` or `array_intersect_key()` is passed first; null for any other call.
+     * The array whose keys bound what a function call hands back: what `array_filter()`, `array_diff_key()` or
+     * `array_intersect_key()` is passed first; null for any other call. PHP hands a by-reference callback a copy.
      */
     public static function ofFunction(FuncCall $call): ?Expr
     {
@@ -77,9 +74,7 @@ final class KeptKeys
 
         $arguments = CallArguments::for($call, new ReflectionFunction($call->name->getLast()));
 
-        return $arguments->hasUnpack() || self::writesThrough($arguments->named('callback')?->value)
-            ? null
-            : $arguments->named('array')?->value;
+        return $arguments->hasUnpack() ? null : $arguments->named('array')?->value;
     }
 
     /**
@@ -114,16 +109,6 @@ final class KeptKeys
         }
 
         return self::topLevelKey($keys) || ($keys instanceof ConstFetch && $keys->name->toLowerString() === 'null');
-    }
-
-    /**
-     * Whether a callback takes a value by reference, which a filter may then write; PHP passes each by value instead,
-     * but with a warning, so no such callback is read as keeping each value.
-     */
-    public static function writesThrough(?Expr $callback): bool
-    {
-        return ($callback instanceof Closure || $callback instanceof ArrowFunction)
-            && array_any($callback->params, static fn (Param $param): bool => $param->byRef);
     }
 
     /**

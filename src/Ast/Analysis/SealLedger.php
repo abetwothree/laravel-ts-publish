@@ -384,11 +384,14 @@ final class SealLedger
         }
 
         self::retireSince($mark);
+        $anchors = AnalysisWarnings::durableAnchors($warnings);
         AnalysisWarnings::rollBackTo($warnings);
         $memo->evictSince($generation);
         self::$stats['fallbacks'][$kind] = (self::$stats['fallbacks'][$kind] ?? 0) + 1;
+        $reread = self::unsealed($unsealedRead);
+        AnalysisWarnings::reorder($warnings, $anchors);
 
-        return self::unsealed($unsealedRead);
+        return $reread;
     }
 
     /**
@@ -428,6 +431,40 @@ final class SealLedger
         } finally {
             self::$suspended--;
         }
+    }
+
+    /**
+     * Read what a new claim would publish, keeping the read only where $kept takes it: a declined read leaves no drop,
+     * warning, seal or memo entry behind, as the unsealed read never reads it. Null where declined.
+     *
+     * @template T
+     *
+     * @param  Closure(): T  $read
+     * @param  Closure(T): bool  $kept
+     * @return T|null
+     */
+    public static function attempt(Closure $read, Closure $kept): mixed
+    {
+        $warnings = AnalysisWarnings::mark();
+        $memo = self::$memo ?? resolve(AnalysisMemo::class);
+        $generation = $memo->generation();
+        $dropped = DroppedUnionArms::dropped();
+        $answer = null;
+        $value = DroppedUnionArms::provisional(
+            $read,
+            static function (mixed $value) use ($kept, $dropped, &$answer): bool {
+                return $answer ??= DroppedUnionArms::dropped() === $dropped && $kept($value);
+            },
+        );
+
+        if ($answer === false) {
+            AnalysisWarnings::rollBackTo($warnings);
+            $memo->evictSince($generation);
+
+            return null;
+        }
+
+        return $value;
     }
 
     /**

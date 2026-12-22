@@ -22552,17 +22552,17 @@
                 },
                 {
                     "name": "literal_base_unheld_coalesce",
-                    "type": "{ id: number; by: { name: string | null; email: string | null }; n: number }",
+                    "type": "{ id: number; by: string; n: number }",
                     "optional": false
                 },
                 {
                     "name": "helper_base_unheld_coalesce",
-                    "type": "{ id: number; by: { name: string | null; email: string | null }; n: number }",
+                    "type": "{ id: number; by: string; n: number }",
                     "optional": false
                 },
                 {
                     "name": "unheld_coalesce",
-                    "type": "{ a: number }",
+                    "type": "{ a: number; b: string }",
                     "optional": false
                 },
                 {
@@ -22806,13 +22806,48 @@
                     "optional": false
                 },
                 {
+                    "name": "merged_variable_beside_literal",
+                    "type": "number",
+                    "optional": true
+                },
+                {
+                    "name": "merged_variable_beside_empty_guard",
+                    "type": "boolean | number",
+                    "optional": true
+                },
+                {
+                    "name": "merged_variable_returned_twice",
+                    "type": "number",
+                    "optional": false
+                },
+                {
                     "name": "merged_literal_beside_appended",
                     "type": "number",
                     "optional": false
                 },
                 {
+                    "name": "merged_appended_beside_literal",
+                    "type": "number",
+                    "optional": true
+                },
+                {
                     "name": "merged_when_literal_beside_variable",
                     "type": "number",
+                    "optional": true
+                },
+                {
+                    "name": "merged_when_variable_beside_literal",
+                    "type": "number",
+                    "optional": true
+                },
+                {
+                    "name": "merged_if_variable",
+                    "type": "number",
+                    "optional": true
+                },
+                {
+                    "name": "merged_else_variable",
+                    "type": "string | number",
                     "optional": true
                 }
             ]

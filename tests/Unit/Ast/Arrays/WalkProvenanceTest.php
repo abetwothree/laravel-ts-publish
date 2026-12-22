@@ -229,7 +229,8 @@ it('records each write form\'s doubt', function (string $write, array $top, arra
     'a whole write of named keys' => ['$m = [\'b\' => 2];', [], []],
     'a whole write of a constant key' => ['$m = [self::K => 2];', [], []],
     'a whole write of a helper\'s array' => ['$m = $this->cfg;', ['Whole'], ['Whole']],
-    'a whole write of a value that may name no key' => ['$m = [$this->mergeWhen(true, [\'b\' => 1])];', ['Whole'], ['Whole']],
+    'a whole write of a merge whose sides are each read (J2)' => ['$m = [$this->mergeWhen(true, [\'b\' => 1])];', [], []],
+    'a whole write of a value that may name no key' => ['$m = [$this->mergeWhen(true, $this->cfg)];', ['Whole'], ['Whole']],
     'a whole write of a key it cannot name' => ['$m = [$this->resource->pick => 2];', ['Whole'], ['Whole']],
     'a whole write of a reference' => ['$m = [\'b\' => &$x];', ['Whole sticky'], ['Whole sticky']],
     'a whole write it cannot read' => ['$m = $this->resource->toArray();', ['Whole'], ['Whole']],
@@ -570,8 +571,9 @@ it('leaves a fill no proof where the walk read past a write of its key', functio
     'the destructured variable' => ['[$m] = [[\'a\' => 2, \'k\' => 5]]; $m[\'k\'] ??= \'z\'; return $m;', ['Whole']],
 ]);
 
-// A seal stays to be delivered where the statement that drops it may have read what it claims.
-it('carries a seal past a write that reads the variable, and drops it at one that does not', function (
+// A seal stays to be delivered where the statement that drops it may have read what it claims, or where the walk
+// keeps the keys held before a whole value it cannot read.
+it('carries a seal past a write that reads the variable or is not read, and drops it at one that does not', function (
     string $write, array $seals, array $registers,
 ) {
     $record = walkedRecord('$m = [\'a\' => 1]; $m[\'k\'] ??= \'z\'; '.$write.' return $m;', mints: true);
@@ -587,8 +589,8 @@ it('carries a seal past a write that reads the variable, and drops it at one tha
     'a value it cannot read, on the variable' => ['$m = $this->handBack($m);', [], [1]],
     'a call on the key it claims' => ['$m[\'k\'] = $this->handBack($m[\'k\']);', [], [1]],
     'a closure reading the variable' => ['$m[\'k\'] = (fn () => $m[\'k\'])();', [], [1]],
-    'a property' => ['$m = $this->cfg;', [], []],
-    'a value it cannot read' => ['$m = $this->resource->toArray();', [], []],
+    'a property' => ['$m = $this->cfg;', [], [1]],
+    'a value it cannot read' => ['$m = $this->resource->toArray();', [], [1]],
     'a literal at the key it claims' => ['$m[\'k\'] = \'y\';', [], []],
     'a literal at another key' => ['$m[\'j\'] = \'y\';', [1 => 'k'], [1]],
     'a compound write of the key it claims' => ['$m[\'k\'] .= \'y\';', [1 => 'k'], [1]],
@@ -1247,7 +1249,14 @@ it('records a call that only takes keys from the variable as Removes, and any ot
     'array_filter() by value, mode 0' => ['$m = array_filter($m, fn ($v) => $v > 0, 0);', ['Removes']],
     'array_filter() by key with a callback' => ['$m = array_filter($m, fn ($k) => $k !== \'a\', ARRAY_FILTER_USE_KEY);', ['Removes']],
     'array_filter() by both' => ['$m = array_filter($m, fn ($v, $k) => $v > 0, ARRAY_FILTER_USE_BOTH);', ['Removes']],
-    'array_filter() with a by-reference callback' => ['$m = array_filter($m, function (&$v) { return true; });', ['Whole']],
+    'array_filter() with a by-reference callback' => ['$m = array_filter($m, function (&$v) { $v = \'x\'; return true; });', ['Removes']],
+    'array_filter() with a by-reference callback by name' => ['$m = array_filter(array: $m, callback: function (&$v) { return true; });', ['Removes']],
+    'array_filter() with a callback held in a variable' => ['$keep = function (&$v) { $v = \'x\'; return true; }; $m = array_filter($m, $keep);', ['Removes']],
+    'array_filter() with a method callback' => ['$m = array_filter($m, [$this, \'keeps\']);', ['Removes']],
+    'array_filter() of an unpacked array of names' => ['$m = array_filter(...[\'array\' => $m, \'callback\' => fn (&$v) => true]);', ['Removes']],
+    'collect()->filter()->all()' => ['$m = collect($m)->filter()->all();', ['Whole']],
+    'collect()->filter()->all() with a by-reference callback' => ['$m = collect($m)->filter(fn (&$v) => true)->all();', ['Whole']],
+    'collect()->reject()->all() with a by-reference callback' => ['$m = collect($m)->reject(function (&$v) { $v = 1; return false; })->all();', ['Whole']],
     'array_diff_key()' => ['$m = array_diff_key($m, [\'a\' => true]);', ['Removes']],
     'array_intersect_key()' => ['$m = array_intersect_key($m, [\'a\' => true]);', ['Removes']],
     'Arr::except()' => ['$m = \Illuminate\Support\Arr::except($m, [\'a\']);', ['Removes']],
@@ -1279,33 +1288,55 @@ it('reads a removal through the copy a readable walk binds, and through the vari
     'a walk it cannot read' => ['$m = $this->resource->toArray();', ['Removes', 'Whole'], '\\array_filter($m)'],
 ]);
 
-// Nothing reads a removal's doubt yet, so a merge closure publishes what it did, with one return or with two.
-it('records Removes for a removal in a merge closure, and reads the closure as before', function (string $body, array $doubts, string $type) {
+// A merge closure takes a removal's keys optional: alone in any read, and past two returns where a publish reads each.
+it('records Removes for a removal in a merge closure, whose keys the closure merges optional', function (string $body, array $doubts, string $read, string $published) {
+    $literal = '[\'id\' => 1, $this->merge(function () { '.$body.' })]';
+
     expect(doubtLabels(walkedRecord($body)))->toBe($doubts)
-        ->and(gappedValue('[\'id\' => 1, $this->merge(function () { '.$body.' })]', WalkProvenanceResource::class)['type'])->toBe($type);
+        ->and(gappedValue($literal, WalkProvenanceResource::class)['type'])->toBe($read)
+        ->and(publishedValueType($literal, WalkProvenanceResource::class))->toBe([$published, []]);
 })->with([
     'one return' => [
         '$m = [\'v\' => 0, \'w\' => 2]; $m = array_filter($m); return $m;',
         ['Removes'],
-        '{ id: number; v: number; w: number }',
+        '{ id: number; v?: number; w?: number }',
+        '{ id: number; v?: number; w?: number }',
     ],
     'two returns' => [
         '$m = [\'v\' => 0, \'w\' => 2]; $m = array_filter($m); if ($this->resource->on) { return $m; } $m[\'t\'] = \'x\'; return $m;',
         ['Removes', 'Removes t'],
         '{ id: number }',
+        '{ id: number; v?: number; w?: number; t?: string }',
     ],
     'one return past Arr::except()' => [
         '$m = [\'v\' => 1, \'w\' => 2]; $m = \Illuminate\Support\Arr::except($m, [\'v\']); return $m;',
         ['Removes'],
-        '{ id: number; v: number; w: number }',
+        '{ id: number; v?: number; w?: number }',
+        '{ id: number; v?: number; w?: number }',
     ],
     'two returns past collect()->except()->all()' => [
         '$m = [\'v\' => 1, \'w\' => 2]; $m = collect($m)->except(\'v\')->all(); if ($this->resource->on) { return $m; } $m[\'t\'] = \'x\'; return $m;',
         ['Removes', 'Removes t'],
         '{ id: number }',
+        '{ id: number; v?: number; w?: number; t?: string }',
     ],
 ]);
 
+// Two removals only remove (M5): a removal-only write over a record whose doubts are all removals keeps them, each
+// beside the part it holds, while one past any other doubt is in doubt whole.
+it('keeps each removal past removals only, and doubts a removal past any other write whole', function (string $body, array $doubts, int $removals) {
+    $record = walkedRecord('$m = [\'v\' => 0, \'w\' => 2]; '.$body.' return $m;');
+
+    expect(doubtLabels($record))->toBe($doubts)
+        ->and(array_filter($record->doubts, static fn (WalkDoubt $doubt): bool => $doubt->effect === DoubtEffect::Removes))
+        ->toHaveCount($removals);
+})->with([
+    'array_filter() twice' => ['$m = array_filter($m); $m = array_filter($m);', ['Removes'], 2],
+    'array_filter(), then Arr::except()' => ['$m = array_filter($m); $m = \Illuminate\Support\Arr::except($m, [\'v\']);', ['Removes'], 2],
+    'array_filter() in a loop' => ['foreach ($this->cfg as $c) { $m = array_filter($m); }', ['Removes'], 1],
+    'array_filter() past a store under a key no literal names' => ['$m[$this->resource->k] = 1; $m = array_filter($m);', ['Removes', 'Whole'], 1],
+    'array_filter() past a whole write it cannot read' => ['$m = $this->resource->toArray(); $m = array_filter($m);', ['Removes', 'Whole'], 1],
+]);
 // A whole write the walk cannot read is read again only where its call can say which keys it keeps: a helper passed
 // the array is not, so a chain of them costs what each body costs once.
 it('reads a chain of static helpers that reassign the array once each', function (string $method, int $computed, array $keys) {

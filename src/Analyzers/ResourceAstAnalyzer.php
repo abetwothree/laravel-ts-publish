@@ -21,6 +21,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Analysis\UnreadSpreads;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Ops\ShapeSpread;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\ArrayShapes;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\LiteralMark;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\OpaqueKind;
 use AbeTwoThree\LaravelTsPublish\Ast\AstEngine;
 use AbeTwoThree\LaravelTsPublish\Ast\Calls\CallableForms;
@@ -76,6 +77,7 @@ use AbeTwoThree\LaravelTsPublish\Facades\TsNaming;
 use AbeTwoThree\LaravelTsPublish\Facades\TsTypeString;
 use AbeTwoThree\LaravelTsPublish\Metadata\Contracts\ModelMetadataProvider;
 use AbeTwoThree\LaravelTsPublish\ModelAttributeResolver;
+use AbeTwoThree\LaravelTsPublish\Support\PhpArrayKey;
 use AbeTwoThree\LaravelTsPublish\Support\ResourceReindexing;
 use AbeTwoThree\LaravelTsPublish\Support\ResourceWrapping;
 use Closure;
@@ -106,6 +108,7 @@ use PhpParser\Node\Stmt\If_;
 use PhpParser\NodeFinder;
 use ReflectionClass;
 use ReflectionMethod;
+use WeakMap;
 
 /**
  * Analyzes a JsonResource's toArray() body to extract property names, types, and optional markers via AST.
@@ -119,8 +122,11 @@ use ReflectionMethod;
  * @phpstan-import-type TsCastMap from TsCasts
  * @phpstan-import-type InlineSpreadArm from InlineObjectResult
  * @phpstan-import-type ObjectSpreadArm from InlineObjectResult
+ * @phpstan-import-type SealIds from KeyMarks
+ * @phpstan-import-type MergeOpenness from ReadsReturnedVariables
  *
  * @phpstan-type ClassifiedSpreadArm = array{analysis: MethodAnalysis|null, placeholder: bool}
+ * @phpstan-type MergedBranches = array{list<ResourceAnalysis>, bool, bool, list<ResourceAnalysis>, bool}
  *
  * @internal
  */
@@ -174,6 +180,9 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
 
     /** The run's memo, held for the value site each expression marks. */
     private ?AnalysisMemo $memo = null;
+
+    /** @var WeakMap<ResourceAnalysis, MergeOpenness>|null what a merge open only to typed stores or appends may hold */
+    private ?WeakMap $mergedOpenTo = null;
 
     /**
      * Create an analyzer for a class, its optional backing model, and the method to analyze.
@@ -527,13 +536,16 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
         $readsAttributeNames = $this->readsKeylessAttributeNames;
         $this->readsKeylessAttributeNames = false;
 
+        $mark = new LiteralMark($this->reading->filtersBodyOf($this->scope));
+
         try {
-            $analysis = $this->analyzeReturnArrayItems($array, $topLevel, $readsAttributeNames, $printsArms);
+            $analysis = $this->analyzeReturnArrayItems($array, $topLevel, $readsAttributeNames, $printsArms, $mark);
         } finally {
             $this->readsKeylessAttributeNames = $readsAttributeNames;
         }
 
         resolve(IndexSignatureReconciler::class)->reconcile($analysis);
+        $mark->stamp($analysis);
 
         return $analysis;
     }
@@ -595,8 +607,13 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
      * arms do, leaving out a side the engine cannot type.
      *
      * In a response's `with()` or `additional()`, the call merges no key.
+     *
+     * @param  list<string>|null  $before  the types a merge laid before this one may send under any key it names, as
+     *                                     Laravel lets that merge win; null where it may send any value
+     * @param  list<string>|null  $appended  the types a merge laid before this one appends, which it may send under
+     *                                       any int key this one names; null where one is unknown
      */
-    protected function analyzeMergeExpression(MethodCall $call): ResourceAnalysis
+    protected function analyzeMergeExpression(MethodCall $call, ?array $before = [], ?array $appended = []): ResourceAnalysis
     {
         // Nothing filters a response's `with()` and `additional()` keys, so each MergeValue is sent whole, as a value.
         if ($this->reading === Reading::EncodedUnfiltered) {
@@ -625,27 +642,49 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
 
         // mergeWhen() merges its value only where the condition holds, and mergeUnless() only where it fails.
         $condition = $args->named('condition')?->value;
-        [$branches, $complete] = $this->resolveProvenNonNull(
+        [$branches, $complete, $readsEvery, $skipped, $reached] = $this->resolveProvenNonNull(
             $condition === null ? [] : $this->nonNullReads($condition, $isMergeWhen),
             $this->scope,
-            fn (): array => $this->resolveMergedBranches(CallableForms::heldCallable($value->value, $this->scope)),
+            fn (): array => $this->resolveMergedBranches(CallableForms::heldCallable($value->value, $this->scope), $before !== null),
         );
+        $defaultBranches = [];
 
         if (! $isMerge) {
             $default = $args->named('default')?->value;
 
             // Laravel calls a default closure with no argument, so one requiring an argument never merges an array.
-            [$defaultBranches, $defaultComplete] = $default === null || $this->closureRequiresArguments($default)
-                ? [[], true]
-                : $this->resolveMergedBranches(CallableForms::heldCallable($default, $this->scope));
+            [$defaultBranches, $defaultComplete, $defaultReadsEvery, $defaultSkipped, $defaultReached] = $default === null || $this->closureRequiresArguments($default)
+                ? [[], true, true, [], true]
+                : $this->resolveMergedBranches(CallableForms::heldCallable($default, $this->scope), $before !== null);
             $complete = $complete && $defaultComplete;
+            $readsEvery = $readsEvery && $defaultReadsEvery;
+            $skipped = [...$skipped, ...$defaultSkipped];
+            $reached = $reached && $defaultReached;
+        }
 
+        // The call's per-return reads, on either side, stand together or not at all, never past a merge
+        // that may send any value under a key they name, as Laravel lets it win.
+        $stamp = $this->settlePerReturnReads([...$branches, ...$defaultBranches], $skipped, $reached, $readsEvery, $appended);
+
+        if ($stamp === false) {
+            $read = count($branches) + count($defaultBranches);
+            $branches = $this->withoutPerReturnReads($branches);
+            $defaultBranches = $this->withoutPerReturnReads($defaultBranches);
+            $complete = $complete && $read === count($branches) + count($defaultBranches);
+            $skipped = [];
+        }
+
+        // Read before the join below changes a branch's rows. A withdrawn read leaves its variable's keys unread, so a
+        // merge laid after may lose any key to this one.
+        $openTo = $stamp === false ? null : $this->mergeOpenTo([...$branches, ...$defaultBranches, ...$skipped], $reached && $readsEvery);
+
+        if (! $isMerge) {
             // A side read as no array stands as an empty branch, like the MissingValue an omitted default leaves. Past
             // three arguments, Laravel 12.0's mergeWhen() sends a MissingValue for the default.
             $branches = [
-                ...($branches === [] ? [new ResourceAnalysis] : $branches),
-                ...($defaultBranches === [] ? [new ResourceAnalysis] : $defaultBranches),
-                ...($isMergeWhen && $defaultBranches !== [] && $args->mayPassPast('default') ? [new ResourceAnalysis] : []),
+                ...($branches === [] ? [$this->emptyMergeSide()] : $branches),
+                ...($defaultBranches === [] ? [$this->emptyMergeSide()] : $defaultBranches),
+                ...($isMergeWhen && $defaultBranches !== [] && $args->mayPassPast('default') ? [$this->emptyMergeSide()] : []),
             ];
         }
 
@@ -657,7 +696,33 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
                 $branches,
             ),
         };
+
+        // A partly read variable a closure returns still merges on its path, as a method's sweep reads one. Its reads
+        // join first, so a key two of them type keeps both types.
+        if ($skipped !== []) {
+            BranchJoin::addKeysOnlySkipped($merged, count($skipped) === 1 ? $skipped[0] : $this->recordedMergeJoin(
+                $this->mergeReturnBranches($skipped, dropsUntypedBranches: true, keepsLoneNull: true),
+                $skipped,
+            ));
+        }
+
         $merged->readsCompletely = $merged->readsCompletely && $complete;
+
+        // Stamped once its flags are final, which the mark is bound to.
+        match (true) {
+            is_array($stamp) => KeyMarks::onAnalysis($merged, $stamp['complete'], $stamp['seals'], $stamp['openTo'], $stamp['plain']),
+            count($branches) === 1 => KeyMarks::keptAlone($merged, $complete && $readsEvery),
+            default => KeyMarks::joined($branches, $merged, $complete && $readsEvery),
+        };
+
+        if ($before !== null && ($before !== [] || ($appended ?? []) !== [])) {
+            $merged = self::widenedPastMerges($merged, $before, $appended ?? []);
+        }
+
+        if ($openTo !== null) {
+            $this->mergedOpenTo ??= new WeakMap;
+            $this->mergedOpenTo[$merged] = $openTo;
+        }
 
         return $merged;
     }
@@ -665,28 +730,33 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
     /**
      * The arrays a merge argument can merge, one analysis each: a literal, a value, or each array a closure returns.
      *
-     * mergedValueAnalysis() reads a value; an argument the analysis cannot read is not read completely.
+     * mergedValueAnalysis() reads a value; an argument the analysis cannot read is not read completely. Beside the
+     * branches, empty where the argument merges no array the analysis reads, come whether every one was read
+     * completely, whether they are every array it can return, the per-return reads of a closure's skipped variables,
+     * and whether every return was read.
      *
-     * @return array{list<ResourceAnalysis>, bool} the branches, empty when the argument merges no array the analysis
-     *                                             reads, and whether every one was read completely
+     * @param  bool  $perReturn  whether a closure's partly read variable may be read per return
+     * @return MergedBranches
      */
-    protected function resolveMergedBranches(Expr $expr): array
+    protected function resolveMergedBranches(Expr $expr, bool $perReturn = true): array
     {
         if ($expr instanceof Array_) {
             $branch = $this->literalBranch($expr, $this->mergedArrayAnalysis($expr));
 
-            return [[$branch], $branch->readsCompletely];
+            return [[$branch], $branch->readsCompletely, true, [], true];
         }
 
         // Laravel merges value($value), so a value passed as it is merges as a closure returning it would.
         if (! $expr instanceof ClosureExpr && ! $expr instanceof ArrowFunction) {
             $branch = $this->mergedValueBranch($expr);
 
-            return $branch === null ? [[], false] : [[$branch], true];
+            return $branch === null ? [[], false, true, [], false] : [[$branch], true, true, [], true];
         }
 
         // merge()/mergeWhen() call their closure with no argument: each parameter owns its name and holds its default.
-        return $this->scope->readClaimedClosure($expr, 0, $this, function () use ($expr): array {
+        return $this->scope->readClaimedClosure($expr, 0, $this, function () use ($expr, $perReturn): array {
+            // The body reads its captures as written since the method's entry, so no template proves their keys.
+            $this->scope->releaseUnclaimedParameters($expr);
             ModelFills::markDefaults($expr, $this->scope);
 
             // Seeded as ClosureHandler seeds a closure, so a local the body assigns shadows the method's of its name.
@@ -695,7 +765,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
                 $this->bindForeachLoopVariables($expr->stmts, $this->scope);
             }
 
-            return $this->closureReturnBranches($expr);
+            return $this->closureReturnBranches($expr, $perReturn);
         });
     }
 
@@ -886,43 +956,27 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
     protected function analyzeAllReturnBranches(array $stmts): ?ResourceAnalysis
     {
         $candidates = OwnReturns::branches($stmts);
-
-        // A variable the walk does not read completely is skipped like any other non-literal return, so its unread keys
-        // never turn a sibling's optional.
-        /** @var array<string, ResourceAnalysis|null> $variables */
-        $variables = [];
-        /** @var array<string, ResourceAnalysis> $partlyRead */
-        $partlyRead = [];
-
-        foreach ($candidates as $returned) {
-            if ($returned instanceof Variable && is_string($returned->name) && ! array_key_exists($returned->name, $variables)) {
-                $read = $this->readVariable($stmts, $returned->name);
-                $variables[$returned->name] = $read !== null && $read->readsCompletely ? $read : null;
-
-                if ($read !== null && ! $read->readsCompletely) {
-                    $partlyRead[$returned->name] = $read;
-                }
-            }
-        }
-
+        $sealMark = SealLedger::mark();
         $returns = count($this->collectReturnExpressions($stmts));
-        $literalHasItems = array_any(
-            $candidates,
-            static fn (Array_|Variable $returned): bool => $returned instanceof Array_ && $returned->items !== [],
-        );
-        $variableHasItems = array_any(
-            $variables,
-            fn (?ResourceAnalysis $branch): bool => $branch !== null && $branch->properties !== [],
-        );
 
-        // With no key read completely and every return a literal or a variable, a skipped variable is read leniently
-        // instead, so a lone one still gets analyze()'s refiner and casts. A return of any other kind is read by the
-        // first-return fallback, as before.
-        $lenient = ! $literalHasItems && ! $variableHasItems && count($candidates) === $returns;
+        // A partly read variable is skipped, so its unread keys never make a sibling's key optional. With no key read
+        // completely and only literal or variable returns, it is read leniently, so a lone one keeps analyze()'s
+        // refiner and casts.
+        [
+            'variables' => $variables,
+            'partlyRead' => $partlyRead,
+            'seals' => $readSeals,
+            'readsKey' => $readsKey,
+            'lenient' => $lenient,
+        ] = $this->sweptReturnVariables($stmts, $candidates, $returns);
 
         if ($lenient) {
             foreach ($variables as $name => $branch) {
-                $variables[$name] = $branch ?? $this->resolveVariableReturnAnalysis($stmts, $name);
+                if ($branch === null) {
+                    // The partly read walk is read again leniently, so nothing it claimed is published.
+                    SealLedger::retire($readSeals[$name] ?? []);
+                    $variables[$name] = $this->resolveVariableReturnAnalysis($stmts, $name);
+                }
             }
         }
 
@@ -953,9 +1007,11 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
 
         // A `return []` guard is a branch like any other: the keys its siblings set are absent on that path, so they
         // publish optional. Without a key read completely, only a lenient read of a variable keeps the sweep going.
-        $proceeds = $literalHasItems || $variableHasItems || ($lenient && $variables !== []);
+        $proceeds = $readsKey || ($lenient && $variables !== []);
 
         if (! $proceeds) {
+            SealLedger::retireSince($sealMark);
+
             return null;
         }
 
@@ -976,9 +1032,11 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
         // A variable skipped only for a lenient read still returns on its path: a key no read branch sets may be there.
         foreach ($partlyRead as $name => $branch) {
             if ($variables[$name] === null) {
-                $this->addKeysOnlySkippedBranchSets($merged, $branch);
+                BranchJoin::addKeysOnlySkipped($merged, $branch);
             }
         }
+
+        $this->sweptJoin($stmts, $analyses, $merged, $taken);
 
         return $merged;
     }
@@ -1038,6 +1096,41 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
     private static function genericReflection(string $className): ReflectionClass
     {
         return new ReflectionClass($className);
+    }
+
+    /**
+     * The keys a merge may send under a key no name spells, each optional and of the types its typed stores hold, or
+     * under an int key its appends hold: analyzeReturnArrayItems() records them beside it over the keys the merges
+     * before it name.
+     *
+     * @param  list<int|string>  $names  the keys the merges before it name
+     * @param  MergeOpenness  $open  the types its typed stores and its appends hold
+     */
+    private static function sentUnderAnyKey(array $names, array $open): ResourceAnalysis
+    {
+        $sent = new ResourceAnalysis;
+
+        foreach ($names as $name) {
+            $types = [...$open['openTo'], ...(PhpArrayKey::storedInt((string) $name) === null ? [] : $open['appends'] ?? [])];
+
+            if ($types !== [] && ! JsEmitter::isIndexSignatureKey((string) $name)) {
+                $sent->addProperty((string) $name, [
+                    'type' => BranchJoin::branchUnion($types, false, true), 'optional' => true, 'absent' => true,
+                ]);
+            }
+        }
+
+        return $sent;
+    }
+
+    /**
+     * Whether any of the keys is one PHP stores as an int, where an append may land.
+     *
+     * @param  list<int|string>  $names
+     */
+    private static function namesIntKey(array $names): bool
+    {
+        return array_any($names, static fn (int|string $name): bool => PhpArrayKey::storedInt((string) $name) !== null);
     }
 
     /**
@@ -1125,7 +1218,9 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
         return $this->inGapExtent(function () use ($members, $stmts, $passesKeys): ResourceAnalysis {
             // share() and provide() lay their own `@return` over every key, so no key of theirs reads in the gap mode.
             $typesKeys = $members !== null && ! $this->docblockOutranksBody();
-            $read = fn (): ?ResourceAnalysis => $this->analyzeAllReturnBranches($stmts) ?? $this->ownFirstReturnAnalysis($stmts);
+            // The fallback reads one return of several, so it claims nothing new.
+            $read = fn (): ?ResourceAnalysis => $this->analyzeAllReturnBranches($stmts)
+                ?? SealLedger::suspended(fn (): ?ResourceAnalysis => $this->ownFirstReturnAnalysis($stmts));
             $analysis = $this->scope->typingKeys(
                 $typesKeys ? $members->typedKeys() : [],
                 static fn (): ?ResourceAnalysis => SealLedger::unit('subject', $read, KeyMarks::sealsIn(...), $read),
@@ -1340,10 +1435,37 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
     private function untypedKeysStripped(ResourceAnalysis $analysis): ResourceAnalysis
     {
         if ($this->scope->typedKeys !== [] && ! ($this->memo ??= resolve(AnalysisMemo::class))->showsGaps()) {
+            $mark = KeyMarks::ofAnalysis($analysis);
             $analysis->stripGaps(fn (string $name): bool => ! $this->scope->typesKey($name));
+
+            // The strip names no key a seal stands on, so one that changed a row keeps whether the keys were read,
+            // never a claim.
+            if ($mark !== null && KeyMarks::ofAnalysis($analysis) === null) {
+                KeyMarks::onAnalysis($analysis, $mark->complete, []);
+            }
         }
 
         return $analysis;
+    }
+
+    /**
+     * Mark a sweep's join of a method's own returns: a lone branch keeps its own mark, and a join of several takes
+     * one only where each is complete, in either case only where every own return was swept and read.
+     *
+     * @param  array<Node\Stmt>  $stmts
+     * @param  list<ResourceAnalysis>  $branches
+     */
+    private function sweptJoin(array $stmts, array $branches, ResourceAnalysis $join, int $taken): void
+    {
+        $readsEveryReturn = OwnReturns::readEvery($stmts, $taken);
+
+        if (count($branches) === 1 && $branches[0] === $join) {
+            KeyMarks::keptAlone($join, $readsEveryReturn);
+
+            return;
+        }
+
+        KeyMarks::joined($branches, $join, $readsEveryReturn);
     }
 
     /**
@@ -1510,15 +1632,24 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
 
             // Every branch classified: each is a shape the method can return, so a key missing from
             // one publishes optional. Anything unclassifiable falls back to the first-return path.
-            return $branches !== [] && ! in_array(null, $branches, true)
-                ? (count($branches) === 1
-                    ? $branches[0]
-                    : $this->recordedMergeJoin(
-                        $this->mergeReturnBranches($branches, dropsUntypedBranches: true, returns: $returns, scope: $this->scope),
-                        $branches,
-                        $returns,
-                    ))
-                : $this->untypedKeysStripped($this->analyzeFirstReturn($stmts, $topLevel));
+            if ($branches === [] || in_array(null, $branches, true)) {
+                $first = $this->untypedKeysStripped($this->analyzeFirstReturn($stmts, $topLevel));
+                $this->sweptJoin($stmts, [$first], $first, 1);
+
+                return $first;
+            }
+
+            /** @var list<ResourceAnalysis> $branches */
+            $join = count($branches) === 1
+                ? $branches[0]
+                : $this->recordedMergeJoin(
+                    $this->mergeReturnBranches($branches, dropsUntypedBranches: true, returns: $returns, scope: $this->scope),
+                    $branches,
+                    $returns,
+                );
+            $this->sweptJoin($stmts, $branches, $join, count($branches));
+
+            return $join;
         } finally {
             $this->readsKeylessAttributeNames = $readsAttributeNames;
         }
@@ -1532,10 +1663,16 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
      * builds the literal and Laravel's `filter()` lifts its merge calls over the keys after them. With $printsArms,
      * the fold also keeps the spreads InlineArrayHandler::planArms() leaves to the print as arms, before these keys.
      */
-    private function analyzeReturnArrayItems(Array_ $array, bool $topLevel, bool $readsAttributeNames, bool $printsArms): ResourceAnalysis
-    {
+    private function analyzeReturnArrayItems(
+        Array_ $array,
+        bool $topLevel,
+        bool $readsAttributeNames,
+        bool $printsArms,
+        LiteralMark $mark,
+    ): ResourceAnalysis {
         $writes = new LiteralWrites($array, $this->scope);
         $keyNames = [];
+        $mergedNames = [];
         $arms = $printsArms && array_any($array->items, static fn (ArrayItem $item): bool => $item->unpack)
             ? new InlineArrayHandler()->planArms($array->items, $this->scope, $this)
             : null;
@@ -1552,17 +1689,21 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
 
             if ($readsAttributeNames && $item->key === null && ! $item->unpack && $item->value instanceof String_) {
                 $name = $item->value->value;
-                $writes->recordKey($name, $this->scope->readingKey(
+                $attribute = $this->scope->readingKey(
                     $name,
                     fn (): array => $this->analyzeValueExpression($this->modelAttributeRead($name)),
-                ), $index);
+                );
+                $writes->recordKey($name, $attribute, $index);
+                $mark->keyed($name, $attribute);
 
                 continue;
             }
 
             // Each keyless row below lands its keys at this level, beside any key the method's `@return` types.
             if ($readsAttributeNames && $this->spreadsFrameworkToAttributes($item)) {
-                $writes->record($this->scope->readingLevel($this->jsonApiFrameworkAttributesAnalysis(...)), $index, site: $item->value);
+                $attributes = $this->scope->readingLevel($this->jsonApiFrameworkAttributesAnalysis(...));
+                $writes->record($attributes, $index, site: $item->value);
+                $mark->attributesSpread($attributes);
 
                 continue;
             }
@@ -1579,6 +1720,8 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
                     UnreadSpreads::record();
                     $writes->holdUnnamedKeys($item->value, OpaqueKind::UnreadSpread);
                 }
+
+                $mark->spread($parentAnalysis);
 
                 continue;
             }
@@ -1597,6 +1740,8 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
                     $writes->holdUnnamedKeys($item->value, OpaqueKind::UnreadSpread);
                 }
 
+                $mark->attributesSpread($filterAnalysis);
+
                 continue;
             }
 
@@ -1607,6 +1752,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
 
                 if ($filterAnalysis !== null) {
                     $writes->record($filterAnalysis, $index, site: $item->value);
+                    $mark->attributesSpread($filterAnalysis);
 
                     continue;
                 }
@@ -1620,11 +1766,9 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
                 && $item->value->name instanceof Identifier) {
                 $call = $item->value;
                 $helper = $item->value->name->toString();
-                $writes->record(
-                    $this->scope->readingLevel(fn (): ResourceAnalysis => $this->ownMethodSpread($helper, $topLevel, $call)),
-                    $index,
-                    site: $item->value,
-                );
+                $spread = $this->scope->readingLevel(fn (): ResourceAnalysis => $this->ownMethodSpread($helper, $topLevel, $call));
+                $writes->record($spread, $index, site: $item->value);
+                $mark->spread($spread);
 
                 continue;
             }
@@ -1641,6 +1785,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
 
                 if ($spread !== null) {
                     $writes->record($spread, $index, site: $item->value);
+                    $mark->spread($spread);
 
                     continue;
                 }
@@ -1655,14 +1800,18 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
                 $call = $item->value;
 
                 if ($funcName !== null && $this->scope->declaringClass->hasMethod($funcName)) {
-                    $writes->record($this->scope->readingLevel(
+                    $own = $this->scope->readingLevel(
                         fn (): ResourceAnalysis => $this->ownMethodSpread($funcName, $topLevel, $call, $this->scope->declaringClass),
-                    ), $index, site: $item->value);
+                    );
+                    $writes->record($own, $index, site: $item->value);
+                    $mark->spread($own);
                 } else {
                     // A PHP function's array, as array_merge()'s, writes its keys where it stands as any value does.
                     $value = $this->scope->readingLevel(fn (): array => $this->analyzeValueExpression($call));
+                    $recorded = InlineArrayHandler::recordSpread($writes, $item->value, $value, $this->scope, $index);
+                    $mark->spread($recorded ? $value : null);
 
-                    if (! InlineArrayHandler::recordSpread($writes, $item->value, $value, $this->scope, $index)) {
+                    if (! $recorded) {
                         UnreadSpreads::record();
 
                         if (! ObjectMembers::isClosed($value)->yes()) {
@@ -1685,6 +1834,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
 
                 if ($armAnalysis !== null) {
                     $writes->record($armAnalysis, $index, site: $item->value);
+                    $mark->spread($armAnalysis);
 
                     continue;
                 }
@@ -1710,6 +1860,8 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
                     }
 
                     if ($keyed) {
+                        $mark->spread($spread);
+
                         continue;
                     }
 
@@ -1726,9 +1878,34 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
                 }
 
                 $merged = $item->value;
-                $merge = fn (): ResourceAnalysis => $this->analyzeMergeExpression($merged);
+                $before = $mark->mayBeatLaterMerge() ? null : $mark->mergedOpenTo();
+                $appended = $mark->mergedAppends();
+                $merge = fn (): ResourceAnalysis => $this->analyzeMergeExpression($merged, $before, $appended);
                 $mergeResult = $this->scope->readingLevel(static fn (): ResourceAnalysis => SealLedger::unit('merge', $merge, KeyMarks::sealsIn(...), $merge));
+                $open = $this->mergedOpenTo[$mergeResult] ?? null;
+                $sent = $item->unpack || $open === null ? null : self::sentUnderAnyKey(array_keys($mergedNames), $open);
+
+                // An earlier merge's key wins over this one's, so a typed store or an append here fills only a key
+                // those leave out, however they were read.
+                if ($sent !== null && $sent->properties !== []) {
+                    $writes->record($sent, $index, fromMerge: true, site: $item->value);
+                }
+
                 $writes->record($mergeResult, $index, fromMerge: true, site: $item->value);
+
+                // Unpacked, the call is a spread whose keys go unread, not a merge() laid where it stands. An append of
+                // no known type may fill an int key an earlier merge names, so no claim before it stands.
+                if ($item->unpack) {
+                    $mark->spread(null);
+                } elseif ($open === null || ($open['appends'] === null && self::namesIntKey(array_keys($mergedNames)))) {
+                    $mark->merged($mergeResult);
+                } else {
+                    $mark->merged($mergeResult, $open['openTo'], $open['appends']);
+                }
+
+                if (! $item->unpack) {
+                    $mergedNames += array_fill_keys(array_column($mergeResult->writtenProperties(), 'name'), true);
+                }
 
                 // A spread's keys stand where it does; only a merge call's are lifted over the keys after it.
                 if ($spread !== null && ! ObjectMembers::isClosed($spread)->yes()) {
@@ -1747,6 +1924,8 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
                     }
                 }
 
+                $spread === null ? $mark->unread() : $mark->spread(null);
+
                 continue;
             }
 
@@ -1754,6 +1933,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
 
             if ($keyName === null) {
                 $writes->holdUnnamedKeys($item->key, OpaqueKind::UnnamedItemKey);
+                $mark->writesAnyKey();
 
                 continue;
             }
@@ -1762,12 +1942,14 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
 
             if (JsEmitter::isIndexSignatureKey($keyName)) {
                 $writes->recordSignature($keyName, $result);
+                $mark->writesAnyKey();
 
                 continue;
             }
 
             $writes->recordKey($keyName, $result, $index);
             $keyNames[$index] = $keyName;
+            $mark->keyed($keyName, $result);
         }
 
         $analysis = new ResourceAnalysis;
@@ -2057,6 +2239,17 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
         ]);
 
         return $analysis;
+    }
+
+    /**
+     * The side of a mergeWhen() or mergeUnless() that merges nothing: the empty literal, every key of which is read.
+     */
+    private function emptyMergeSide(): ResourceAnalysis
+    {
+        $empty = new ResourceAnalysis;
+        KeyMarks::onAnalysis($empty, true, []);
+
+        return $empty;
     }
 
     /**
@@ -2439,23 +2632,5 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
         return $element === null && ! ResourceCollections::keepsRawItems($runtime)
             ? null
             : ResourceCollections::listValue($element, ResourceCollections::preservesKeys($runtime));
-    }
-
-    /**
-     * Add each key and signature entry only a skipped branch sets, optional; a key the read branches set keeps
-     * their type and presence.
-     */
-    private function addKeysOnlySkippedBranchSets(ResourceAnalysis $merged, ResourceAnalysis $skipped): void
-    {
-        $skipped->dropKeysHeldBy($merged);
-
-        foreach ($skipped->properties as $index => $property) {
-            $named = ! JsEmitter::isIndexSignatureKey($property['name']);
-            $skipped->properties[$index] = MethodAnalysis::withPresence(
-                $property, optional: $named, absent: $named, removed: $named && ($property['removed'] ?? false),
-            );
-        }
-
-        $merged->merge($skipped);
     }
 }

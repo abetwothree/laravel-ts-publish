@@ -12,6 +12,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Ops\ArrayUnion;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Ops\JoinOptions;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\BaseForm;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\BaseForms;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
 use AbeTwoThree\LaravelTsPublish\Ast\Concerns\InspectsAstNodes;
 use Closure;
 use PhpParser\Node;
@@ -106,10 +107,7 @@ trait ReadsArrayBases
 
         return $walked ?? match ($this->baseForm($expr, $local)) {
             BaseForm::Literal => $expr instanceof Array_ ? $this->arrayLiteralAnalysis($expr, $topLevel) : null,
-            BaseForm::Local => $local === null ? null : $this->analysisScope()->readingLocal(
-                $local[0],
-                fn (): ?MethodAnalysis => $this->analyzeArrayExpression($local[1], $topLevel),
-            ),
+            BaseForm::Local => $local === null ? null : $this->localBase($expr, $local, $topLevel),
             BaseForm::Plus => $expr instanceof Plus ? $this->plusBase($expr, $topLevel) : null,
             BaseForm::Merge, BaseForm::Host => $this->hostArrayBase($expr, $topLevel),
             null => null,
@@ -286,6 +284,28 @@ trait ReadsArrayBases
         $bound = $this->soleSpelledWrite($expr, $this->analysisScope());
 
         return $bound === null ? null : [$expr->name, $bound];
+    }
+
+    /**
+     * A local read through the one write its read sees, with no claim where a write no scan records may run before the
+     * read: the write is what was assigned, not what the read sees.
+     *
+     * @param  WrittenLocal  $local
+     * @return TAnalysis|null
+     */
+    private function localBase(Expr $read, array $local, bool $topLevel): ?MethodAnalysis
+    {
+        $base = $this->analysisScope()->readingLocal(
+            $local[0],
+            fn (): ?MethodAnalysis => $this->analyzeArrayExpression($local[1], $topLevel),
+        );
+
+        if ($base !== null && $read instanceof Variable && KeyMarks::ofAnalysis($base) !== null
+            && VariableWrites::unreadWriteReaches($read, $local[0], $this->analysisScope())) {
+            KeyMarks::cleared($base);
+        }
+
+        return $base;
     }
 
     /**

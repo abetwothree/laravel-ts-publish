@@ -19,11 +19,13 @@ final readonly class KeyMark
      *
      * @param  list<int>  $seals
      * @param  list<string>  $openTo  types any unnamed key may hold, where typed stores are its only openness
+     * @param  list<int>  $plain  the seals under a key the value spells itself, never under a merge() item it holds
      */
     public function __construct(
         public string $of,
         public bool $complete,
         public array $seals = [],
         public array $openTo = [],
+        public array $plain = [],
     ) {}
 }

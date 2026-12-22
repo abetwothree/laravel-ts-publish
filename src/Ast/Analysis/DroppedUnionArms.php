@@ -715,6 +715,47 @@ final class DroppedUnionArms
     }
 
     /**
+     * Run a read whose drops and seals stand only once its caller publishes the value, as a merge may still decline a
+     * read it made: nothing the read records outlives it, and the closure returned records it all again.
+     *
+     * @template TRead
+     *
+     * @param  Closure(): TRead  $read
+     * @return array{TRead, Closure(): void, bool} the value, its replay, and whether the read left a value out
+     */
+    public static function deferred(Closure $read): array
+    {
+        $counts = [self::$dropped, self::$droppedAlone, self::$droppedAtJoins, self::$droppedCovered];
+        $marks = [self::warningMark(), self::auditMark(), self::gapMark(), SealLedger::mark()];
+        $recorded = [0, 0, ['atJoins' => 0, 'covered' => 0], [], [], [], [], []];
+
+        // The warnings are logged before provisional() withdraws them, so the log since the mark still holds them.
+        $value = self::provisional(static function () use ($read, $counts, $marks, &$recorded): mixed {
+            $value = $read();
+            $recorded = [
+                self::$dropped - $counts[0],
+                self::$droppedAlone - $counts[1],
+                ['atJoins' => self::$droppedAtJoins - $counts[2], 'covered' => self::$droppedCovered - $counts[3]],
+                self::warningsSince($marks[0]),
+                self::auditSince($marks[1]),
+                self::gapsSince($marks[2]),
+                self::filledSince($marks[2]),
+                SealLedger::since($marks[3]),
+            ];
+
+            return $value;
+        }, static fn (): bool => false);
+
+        [$dropped, $alone, $joined, $warnings, $audit, $gaps, $fills, $seals] = $recorded;
+        $replay = static function () use ($dropped, $alone, $joined, $warnings, $audit, $gaps, $fills, $seals): void {
+            self::replay($dropped, $gaps, $fills, $warnings, $alone, $joined, $audit);
+            SealLedger::register($seals);
+        };
+
+        return [$value, $replay, $dropped > 0];
+    }
+
+    /**
      * Run a read its caller may throw away, as a fixpoint check is: where $kept says the value does not stand, neither
      * its warnings, the gap warnings it held, its count, its audit entries nor the seals it registered outlive it.
      *

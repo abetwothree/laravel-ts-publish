@@ -26,6 +26,18 @@ use PhpParser\Node\Stmt\TryCatch;
 final class OwnReturns
 {
     /**
+     * Whether a join of $taken returns reads every own return of a body: each swept, and as many as it holds.
+     *
+     * @param  array<Stmt>  $stmts
+     */
+    public static function readEvery(array $stmts, int $taken): bool
+    {
+        $own = self::of($stmts);
+
+        return $taken === count($own) && array_all($own, static fn (array $return): bool => $return[1]);
+    }
+
+    /**
      * Each of a body's own returns, flagged true when no `switch`, `try`, bare or `declare` block encloses it.
      *
      * A return is a statement, and only a nested function or class holds one inside an expression, so the statement
@@ -57,6 +69,26 @@ final class OwnReturns
         }
 
         return $branches;
+    }
+
+    /**
+     * The object id of each value a body's own returns hold where only `if` and loop blocks enclose them, so a reader
+     * can tell an expression the body returns as it is built.
+     *
+     * @param  array<Stmt>  $stmts
+     * @return array<int, true>
+     */
+    public static function sweptValueIds(array $stmts): array
+    {
+        $ids = [];
+
+        foreach (self::of($stmts) as [$return, $swept]) {
+            if ($swept && $return->expr !== null) {
+                $ids[spl_object_id($return->expr)] = true;
+            }
+        }
+
+        return $ids;
     }
 
     /**

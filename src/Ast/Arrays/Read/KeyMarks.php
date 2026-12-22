@@ -41,16 +41,25 @@ final class KeyMarks
      *
      * @param  SealIds  $seals
      * @param  list<string>  $openTo
+     * @param  SealIds  $plain  the seals under a key the value spells itself; any not among $seals are dropped
      */
-    public static function mark(string $of, bool $complete, array $seals = [], array $openTo = []): KeyMark
-    {
+    public static function mark(
+        string $of,
+        bool $complete,
+        array $seals = [],
+        array $openTo = [],
+        array $plain = [],
+    ): KeyMark {
         $seals = array_values(array_unique($seals));
         $openTo = array_values(array_unique($openTo));
+        $plain = array_values(array_intersect($seals, $plain));
         sort($seals);
         sort($openTo);
+        sort($plain);
         $key = $of."\0".($complete ? '1' : '0')."\0".implode(',', $seals)."\0".implode("\0", $openTo);
+        $key .= "\1".implode(',', $plain);
 
-        return self::$interned[$key] ??= new KeyMark($of, $complete, $seals, $openTo);
+        return self::$interned[$key] ??= new KeyMark($of, $complete, $seals, $openTo, $plain);
     }
 
     /**
@@ -71,11 +80,17 @@ final class KeyMarks
      * @param  ValueExpressionResult  $value
      * @param  SealIds  $seals
      * @param  list<string>  $openTo
+     * @param  SealIds  $plain
      * @return ValueExpressionResult
      */
-    public static function onValue(array $value, bool $complete, array $seals, array $openTo = []): array
-    {
-        return [...$value, 'keyMark' => self::mark($value['type'], $complete, $seals, $openTo)];
+    public static function onValue(
+        array $value,
+        bool $complete,
+        array $seals,
+        array $openTo = [],
+        array $plain = [],
+    ): array {
+        return [...$value, 'keyMark' => self::mark($value['type'], $complete, $seals, $openTo, $plain)];
     }
 
     /**
@@ -97,11 +112,17 @@ final class KeyMarks
      *
      * @param  SealIds  $seals
      * @param  list<string>  $openTo
+     * @param  SealIds  $plain
      */
-    public static function onAnalysis(MethodAnalysis $analysis, bool $complete, array $seals, array $openTo = []): void
-    {
+    public static function onAnalysis(
+        MethodAnalysis $analysis,
+        bool $complete,
+        array $seals,
+        array $openTo = [],
+        array $plain = [],
+    ): void {
         self::$analyses ??= new WeakMap;
-        self::$analyses[$analysis] = self::mark(self::textOf($analysis), $complete, $seals, $openTo);
+        self::$analyses[$analysis] = self::mark(self::textOf($analysis), $complete, $seals, $openTo, $plain);
     }
 
     /**
@@ -161,6 +182,31 @@ final class KeyMarks
         $mark = $read instanceof MethodAnalysis ? self::ofAnalysis($read) : self::ofValue($read);
 
         return $mark->seals ?? [];
+    }
+
+    /**
+     * The seals a read's valid mark holds under a key the read spells itself, never under a merge() item it holds.
+     *
+     * @param  ValueExpressionResult|MethodAnalysis  $read
+     * @return SealIds
+     */
+    public static function plainSeals(array|MethodAnalysis $read): array
+    {
+        $mark = $read instanceof MethodAnalysis ? self::ofAnalysis($read) : self::ofValue($read);
+
+        return $mark->plain ?? [];
+    }
+
+    /**
+     * Whether a value's valid mark says anything: that it is complete, holds a seal, or names an unnamed key's value.
+     *
+     * @param  ValueExpressionResult  $value
+     */
+    public static function claims(array $value): bool
+    {
+        $mark = self::ofValue($value);
+
+        return $mark !== null && ($mark->complete || $mark->seals !== [] || $mark->openTo !== []);
     }
 
     /**
@@ -249,17 +295,43 @@ final class KeyMarks
             && array_all($branches, static fn (MethodAnalysis $branch): bool => self::complete($branch));
 
         if (! $complete) {
-            unset(self::$analyses[$join]);
+            self::cleared($join);
 
             return;
         }
 
-        self::onAnalysis($join, true, array_merge(...array_map(self::seals(...), $branches)));
+        self::onAnalysis(
+            $join,
+            true,
+            array_merge(...array_map(self::seals(...), $branches)),
+            plain: array_merge(...array_map(self::plainSeals(...), $branches)),
+        );
+    }
+
+    /**
+     * Keep a lone branch's mark on the join it is, where every own return was read; clear it otherwise. One branch has
+     * no sibling whose keys a claim could miss, so it need not be complete.
+     */
+    public static function keptAlone(MethodAnalysis $join, bool $readsEveryReturn): void
+    {
+        if (! $readsEveryReturn) {
+            self::cleared($join);
+        }
+    }
+
+    /**
+     * Forget an analysis's mark.
+     */
+    public static function cleared(MethodAnalysis $analysis): void
+    {
+        if (self::$analyses !== null) {
+            unset(self::$analyses[$analysis]);
+        }
     }
 
     /**
      * A union of values marked as joined() marks a join: complete, with each arm's seals, only where every own return
-     * was read and every arm is complete; unmarked otherwise.
+     * was read and every arm is complete; unmarked otherwise. A lone return keeps its mark where every one was read.
      *
      * @param  list<ValueExpressionResult>  $arms
      * @param  ValueExpressionResult  $union
@@ -267,12 +339,24 @@ final class KeyMarks
      */
     public static function joinedValues(array $arms, array $union, bool $readsEveryReturn): array
     {
+        // A lone return keeps its own mark, as keptAlone() keeps a lone branch's.
+        if (count($arms) === 1) {
+            return $readsEveryReturn ? $union : self::withoutMark($union);
+        }
+
         $complete = $readsEveryReturn && $arms !== []
             && array_all($arms, static fn (array $arm): bool => self::complete($arm));
 
-        return $complete
-            ? self::onValue($union, true, array_merge(...array_map(self::seals(...), $arms)))
-            : self::withoutMark($union);
+        if (! $complete) {
+            return self::withoutMark($union);
+        }
+
+        return self::onValue(
+            $union,
+            true,
+            array_merge(...array_map(self::seals(...), $arms)),
+            plain: array_merge(...array_map(self::plainSeals(...), $arms)),
+        );
     }
 
     /**

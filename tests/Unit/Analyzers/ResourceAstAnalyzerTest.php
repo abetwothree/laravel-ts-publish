@@ -3957,14 +3957,18 @@ test('a merge closure that returns a variable it builds merges the variable\'s k
         ->and($props['merged_b'])->toMatchArray(['type' => 'string', 'optional' => false]);
 });
 
-// The returned variable is a branch like a literal, and one the walk cannot read completely proves no key absent.
-test('a merge closure\'s variable branch sits beside a return [] guard, and an unreadable one is skipped', function () {
+// The returned variable is a branch like a literal, and one the walk cannot read completely proves no key absent. A
+// publish reads it where it is returned instead, so a key only it sets is optional; a read outside one skips it.
+test('a merge closure\'s variable branch sits beside a return [] guard, and a partly read one adds its keys optional', function () {
     $analyzer = new ResourceAstAnalyzer(new ReflectionClass(MergeVariableClosureResource::class), Order::class);
     $props = collect($analyzer->analyze()->properties)->keyBy('name');
+    $published = new ResourceTransformer(MergeVariableClosureResource::class)->properties;
 
     expect($props['guarded'])->toMatchArray(['type' => 'boolean', 'optional' => true])
         ->and($props['literal'])->toMatchArray(['type' => 'number', 'optional' => false])
-        ->and($props)->not->toHaveKey('appended');
+        ->and($props)->not->toHaveKey('appended')
+        ->and($published['appended'])->toMatchArray(['type' => 'number', 'optional' => true])
+        ->and($published['literal'])->toMatchArray(['type' => 'number', 'optional' => false]);
 });
 
 describe('ResourceAstAnalyzer with ControlFlowReturnResource (union multiple return branches)', function () {

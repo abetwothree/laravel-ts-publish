@@ -6974,9 +6974,9 @@ declare global {
             joined_local_base: { c: number };
             returned_whole_ternary: Record<string, unknown>;
             ternary_base_unheld_coalesce: { id: number; by: { name: string | null; email: string | null } };
-            literal_base_unheld_coalesce: { id: number; by: { name: string | null; email: string | null }; n: number };
-            helper_base_unheld_coalesce: { id: number; by: { name: string | null; email: string | null }; n: number };
-            unheld_coalesce: { a: number };
+            literal_base_unheld_coalesce: { id: number; by: string; n: number };
+            helper_base_unheld_coalesce: { id: number; by: string; n: number };
+            unheld_coalesce: { a: number; b: string };
             credited_title: string;
             credited_flag: boolean;
             name: string | null;
@@ -7034,8 +7034,15 @@ declare global {
             collected_split_or_empty: { pinned: true; place: string } | { pinned: false; place: number } | never[];
             merged_when_lone_variable?: number;
             merged_literal_beside_variable: number;
+            merged_variable_beside_literal?: number;
+            merged_variable_beside_empty_guard?: boolean | number;
+            merged_variable_returned_twice: number;
             merged_literal_beside_appended: number;
+            merged_appended_beside_literal?: number;
             merged_when_literal_beside_variable?: number;
+            merged_when_variable_beside_literal?: number;
+            merged_if_variable?: number;
+            merged_else_variable?: string | number;
         }
         /**
          * A helper whose local may leave `by` unset, defaulted by `??=`, spread over an earlier `by` (GH-161). The helper

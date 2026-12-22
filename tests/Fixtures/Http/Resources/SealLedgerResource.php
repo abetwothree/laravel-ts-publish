@@ -82,4 +82,15 @@ class SealLedgerResource extends JsonResource
     {
         return $row;
     }
+
+    /**
+     * Returns its parameter under a key of a literal, never writing it.
+     *
+     * @param  array<string, mixed>  $row
+     * @return array<string, mixed>
+     */
+    protected function vLiteralNoWrite(array $row): array
+    {
+        return ['data' => $row];
+    }
 }

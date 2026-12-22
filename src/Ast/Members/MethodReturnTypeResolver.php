@@ -259,6 +259,7 @@ final class MethodReturnTypeResolver
         }
 
         $runs = $runtime?->class->getName() ?? $class;
+        $sealMark = SealLedger::mark();
 
         try {
             $analysis = resolve(AstEngine::class)->analyzeMethod(
@@ -275,7 +276,10 @@ final class MethodReturnTypeResolver
             $memo->leave($key);
         }
 
+        // A body with no key is read again for its value, so no claim this read made stands.
         if ($analysis->properties === []) {
+            SealLedger::retireSince($sealMark);
+
             return null;
         }
 
@@ -294,6 +298,8 @@ final class MethodReturnTypeResolver
             }
         }
 
+        // Read once the rows are final; the declaration's other arms are each closed by their text.
+        $mark = KeyMarks::ofAnalysis($analysis);
         $object = new InlineObjectResult()->of($analysis);
         $object['type'] = TsTypeString::hoistNull([$object['type'], ...$otherArms]);
 
@@ -304,7 +310,12 @@ final class MethodReturnTypeResolver
             unset($object['customImports']);
         }
 
-        return $object;
+        $complete = $mark !== null && $mark->complete && array_all($otherArms, KeyMarks::closedByText(...));
+
+        // A mark neither complete nor sealed reads as none, so only one that says something is kept.
+        return $complete || ($mark->seals ?? []) !== []
+            ? KeyMarks::onValue($object, $complete, $mark->seals ?? [], plain: $mark->plain ?? [])
+            : $object;
     }
 
     /**

@@ -65,7 +65,7 @@ answers; see [AST engine § Handler ordering](ast-engine.md#handler-ordering).
   the subject's, which takes only the runtime class's
   [collection facts](#a-stacked-body-less-collection-collects-what-its-own-class-names).
 - **Every array-literal `return` is a branch, and so is a returned variable the walk reads completely**
-  (`ReadsReturnedVariables::variableBranch()`): `analyzeAllReturnBranches()` merges them through
+  (`ReadsReturnedVariables::sweptReturnVariables()`): `analyzeAllReturnBranches()` merges them through
   `mergeReturnBranches()`, so a key one branch lacks publishes optional, and a guard's `return []` is an empty branch.
   A key the branches type with different classes queues each branch's class in branch order, and lists the enums they
   wrap it in per token, so each keeps its import (`KeyValue::joined()`). The walk joins the bodies of an `if` chain or
@@ -77,12 +77,12 @@ answers; see [AST engine § Handler ordering](ast-engine.md#handler-ordering).
   A variable the walk does not read completely is skipped, unless no branch read completely has a key and every
   `return` is a literal or a variable, none inside a `try`, a `switch` or a bare block: then it is read leniently as a
   branch, as a lone variable is. A variable skipped only for a lenient read still adds, optional, each key and signature
-  entry no read branch sets. Otherwise, with no branch read completely holding a key, the sweep declines and the first
-  `return` is read; any other return is skipped. "Read completely" is `MethodAnalysis::$readsCompletely`, which
-  `merge()` ANDs, so a base, spread helper, merge or ancestor body read only partly leaves the variable built on it
-  read only partly. A value read types only its own key, and a spread resource's published keys stand as given, so
-  neither clears it; the exception is a JSON:API resource object, whose inlined `attributes`, `links` and `meta` carry
-  their flag onto it and onto the document `resolve()` wraps it in.
+  entry no read branch sets (`BranchJoin::addKeysOnlySkipped()`). Otherwise, with no branch read completely holding a
+  key, the sweep declines and the first `return` is read; any other return is skipped. "Read completely" is
+  `MethodAnalysis::$readsCompletely`, which `merge()` ANDs, so a base, spread helper, merge or ancestor body read only
+  partly leaves the variable built on it read only partly. A value read types only its own key, and a spread
+  resource's published keys stand as given, so neither clears it; the exception is a JSON:API resource object, whose
+  inlined `attributes`, `links` and `meta` carry their flag onto it and onto the document `resolve()` wraps it in.
 - **Any other body falls back to its own first `return`** (`analyzeFirstReturn()`), never a closure's, shaped by the
   method's own `@return` and `#[TsCasts]` as a branch is. `analyzeArrayExpression()` lists the forms it reads, which
   are also the base of a variable `ReadsReturnedVariables` walks;
@@ -95,7 +95,10 @@ answers; see [AST engine § Handler ordering](ast-engine.md#handler-ordering).
   (`literalLocal()`); an `unset()` removes each key it names, and only one it cannot name leaves the variable not read
   completely. A `??=` of a key the walk holds joins the value it keeps with the default, the key optional only where a
   value it held may be left out itself, as a `when*()` or `Inertia::optional()` value is. A default the join leaves out
-  beside a typed value warns, as an untyped key write does. A placeholder, a closure and
+  beside a typed value warns, as an untyped key write does. A `??=` of a key a complete walk proves the variable lacks
+  writes its default (`ArrayWalk::fillLacking()`) and mints a seal; the joins (`KeyMarks::keptAlone()`/`joined()`) and
+  literals (`LiteralMark`) on its way carry it, and a unit it does not reach reads unsealed, without the fill
+  ([Seal units](ast-engine.md#seal-units)). A placeholder, a closure and
   an Inertia prop object (a result's `heldObject`, which `MethodAnalysis::$heldObjectKeys` keeps for a literal's key)
   are set and not null where `??=` runs, so it leaves them, and the `null` a closure or prop resolves to; a ternary,
   `??` or `match` with only some such arms (`mayHoldObject`) keeps the null its objects resolve to, and joins the
@@ -526,16 +529,30 @@ Its rules follow Laravel's `ConditionallyLoadsAttributes` and the global `transf
 - **`unless()` and `mergeUnless()` reuse `when()` and `mergeWhen()`**: negating the condition changes which arm runs,
   never either arm's type.
 - **`mergeWhen()` and `mergeUnless()` merge their default**: `ResourceAstAnalyzer::analyzeMergeExpression()` reads the
-  value and a passed default as branches through `mergeReturnBranches()`, so a key both set is required with both
-  types and a key one sets is optional. An untypable side drops out of the union, as
+  value and a passed default as branches through `mergeReturnBranches()`, so a key both set is required with both types
+  and a key one sets is optional. An untypable side drops out of the union, as
   [a spread helper's branch does](#a-spread-helper-drops-an-untypable-branch). A closure's returned arrays, `[]`
   included, a returned variable the walk reads completely, or returns alone with no `unset()` it cannot name, and any
   other value `mergedValueAnalysis()` reads are branches: the resource's own model, as `Model::toArray()` writes it, or
-  a whole array `analyzeArrayExpression()` reads, such as `$this->method()`. The same values passed without a closure
-  merge alike, since Laravel merges `value($value)`. A side read as no array is an empty branch; one the analysis cannot
-  read leaves the merge, and a variable holding it, not read completely. A key set before a merge keeps its value and
-  presence, as `mergeData()` unions the merged keys after it; `MethodAnalysis::dropKeysHeldBy()` applies that rule,
-  keeping each signature entry.
+  a whole array `analyzeArrayExpression()` reads, such as `$this->method()`. While sealing, a variable the walk reads
+  partly is read again where each `return` sends it (`returnedThere()`), as a lenient branch or a skipped read whose
+  keys join optional. `returnedClaim()` judges each read by the walk's record there: a removal's keys turn optional, a
+  typed store under an unnamed key widens every key the call's reads name, and any other doubt declines the read. The
+  merge call settles its reads together (`settlePerReturnReads()`): they stand, with their drops
+  (`DroppedUnionArms::deferred()`) and seals, only where every `return` on either side was read and every other branch
+  is complete; else `withoutPerReturnReads()` drops them all. The items before the call rule the rest, as Laravel sends
+  an earlier item's key over a later merge's. An item that may send any value under a key the call names drops its reads
+  (`LiteralMark::mayBeatLaterMerge()`): a merge open to more than typed stores and appends, a key the analysis cannot
+  name or a spread not read whole. Past merges open only to typed stores or appends (`LiteralMark::mergedOpenTo()` and
+  `mergedAppends()`), `widenedPastMerges()` widens each key the call sends by the stored types and each int-named key by
+  the appended types; an append of no known type drops the call's int-named keys from its reads instead. A call open
+  only so keeps the earlier merges' reads: `sentUnderAnyKey()` records beside it each key they name, optional, with its
+  stored types, and an int-named key with its appended types too. Where it appends a value of no known type and an
+  earlier merge names an int key, no claim before it stands. The same values passed without a closure merge alike, since
+  Laravel merges `value($value)`. A side read as no array is an empty branch; one the analysis cannot read leaves the
+  merge, and a variable holding it, not read completely. A key set before a merge keeps its value and presence, as
+  `mergeData()` unions the merged keys after it; `MethodAnalysis::dropKeysHeldBy()` applies that rule, keeping each
+  signature entry.
 - **A `whenLoaded()` value arm takes `| null`** unless `ModelAttributeResolver::relationLoadsNull()` rules it out:
   Laravel returns `null` for a relation loaded as `null` before it reads the value. A to-many never loads `null`; a
   relation the model does not declare can, under `nullable_relations`, unless the value hands it to a resource's

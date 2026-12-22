@@ -202,6 +202,10 @@ A method that builds an array in a variable and returns it publishes the keys it
 - A `??=` of a key a helper's array, a parent `toArray()` or a parameter's argument holds optionally keeps the key's
   type, as over a `when()` value, though the key may be unset there and the default sent: after
   `$d = $this->base(); $d['k'] ??= 'x';`, `k?: number` publishes where `base()` sets `k` only in a branch.
+- A `??=` of a key the walk proves the variable lacks publishes its default only where every later write, spread,
+  `merge()`, join, helper call and closure on its way keeps the variable's keys. Elsewhere it reads as before: past a
+  key written through a private class constant, a render's or stored response's `with()`, a closure capturing the
+  variable after a write, or a write no scan records, as through `$o = $this; $o->fill($d);` (#161).
 - A value that reads a key of the variable, as `$d['k'] = $d['k'] ?? $this->fallback();` does, reads it as the walk
   holds it only where nothing else in the value leaves out an arm, a helper's dropped return or a closure's covered one
   aside. Where a ternary in `fallback()` leaves one out, `$d['k']` is left out and warned of too, so `k: string`
@@ -210,11 +214,29 @@ A method that builds an array in a variable and returns it publishes the keys it
   `$this->resource->toArray()`, a helper or a parent `toArray()` that returns something the walk cannot read, or a
   literal with a `$this->`, `self::` or `static::` helper spread the analyzer declines, and one with a write the walk
   does not read, such as `$data[] = …`, a key no literal or literal local names, a nested key, `sort($data)` or any
-  other by-reference call, or a `??=` to a key it does not hold. When no branch read completely has a key and every
-  `return` is a literal or a variable, none inside a `try`, a `switch` or a bare block, it publishes the writes the walk
-  reads instead, beside `[key: string]: unknown` for a helper read as a value whose base or key write the walk could
-  not read; with a `return` of another kind, the first `return` is read. A merge closure that returns only a
-  variable merges what the walk reads too, but nothing where an `unset()` the walk cannot name may remove a key.
+  other by-reference call, or a `??=` to a key it does not hold but cannot prove absent. When no branch read completely
+  has a key and every `return` is a literal or a variable, none inside a `try`, a `switch` or a bare block, it publishes
+  the writes the walk reads instead, beside `[key: string]: unknown` for a helper read as a value whose base or key
+  write the walk could not read; with a `return` of another kind, the first `return` is read. A skipped variable adds,
+  optional, each key no read branch sets, but a key a read branch sets keeps its type and presence though the skipped
+  `return` may not send it. A merge closure that returns only a variable merges what the walk reads too, each key a
+  removal such as `array_filter()` may take optional, but nothing where an `unset()` the walk cannot name may remove a
+  key. One with several returns reads a variable the walk reads only partly where each `return` sends it, so a key
+  written past an earlier one, or one a removal may take, publishes optional, and a typed store under a key no literal
+  names widens each key the call reads so. It merges none of those keys past a write that may replace, add or retype a
+  key it names, as `sort()`, a by-reference call or an untyped store may; where a `return` of the call, on either side,
+  is read not at all or sits inside a `try` or `switch`; or past an earlier item that may send a key it does not name
+  with a value no typed store types, as such a merge, a key the analysis cannot name or a spread it cannot read may,
+  since Laravel sends those keys over them; a class constant it reads names its key as a literal does. Past a merge only
+  typed stores or appends leave open, each key a later merge sends, however it is read, is widened by the stored types,
+  and each int-named one by the appended types too. A later merge open so keeps the earlier ones' reads, each key an
+  earlier merge may leave out widened by what it may send there, an int-named key by what it appends, however that
+  merge is read. Where an append's type is unknown, as `array_push()` of a value no read types, a later merge's read per
+  return leaves out its int-named keys and an earlier one's read per return naming one does not stand; a lone variable
+  or a literal naming one keeps the type it reads, though PHP may send the appended value there. Either widening may
+  widen a key a merged literal spells, such as `b: string` to `b: string | number`, as PHP can send that value there. A
+  later merge not read completely and open to more than that makes the resource read every merge closure with no reads
+  per return, so a variable one reads only in part beside other returns merges none of its keys.
 - A write the walk does not read leaves the keys as the walk read them: a key write inside an expression, as `$d['m'] =
   $d['k'] = 5;` or `$c && ($d['k'] = 5);`, a reference to the variable, as `$r = &$d`, `[&$d]` or a callee that keeps
   one, a by-reference call such as `sort()` or `array_walk()`, an operator with no rule for the key's type, as `+=` of
@@ -305,7 +327,9 @@ writes stay outside that reading:
   where the array is spread. `['k' => 1, ...$this->withMerge()]` publishes the helper's merged `k` beside `1`, though
   only `1` is sent; `[...$this->withMerge(), 'k' => 1]` publishes `k: number`, though Laravel sends the merged value
   wherever the merge runs.
-- An empty or list `merge()` renames the string keys after it to numbers, which publish under their names.
+- An empty or list `merge()` renames the string keys after it to numbers, which publish under their names, and lets a
+  later merge's keys replace the keys before it: `['v' => 'k', $this->merge([]), $this->merge(['v' => 1])]` sends
+  `v: 1` but publishes `v: string`.
 - A value spread the walk cannot read leaves the key before it as it was, as a local written and spread inside one
   block, or a map local given a named key: `['k' => 1, ...$map]` after `$map['k'] = 'x'` publishes `k: number`.
 - The keys an open value holds besides its named ones never replace an earlier key of their name.

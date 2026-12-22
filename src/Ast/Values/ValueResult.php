@@ -7,6 +7,8 @@ namespace AbeTwoThree\LaravelTsPublish\Ast\Values;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\DroppedUnionArms;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\MethodAnalysis;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyMark;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionEngine;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionHandler;
 use AbeTwoThree\LaravelTsPublish\Ast\Enums\EnumNames;
@@ -640,7 +642,8 @@ final class ValueResult
      * duplicate types are removed and import metadata is collected from all branches.
      *
      * With $firstIsChecked, the first expression is a short `?:`'s checked operand; $resolve resolves each in the
-     * engine's place. With $dropsCovered, a return holding `unknown` that a typed return covers is left out too.
+     * engine's place. With $dropsCovered, a return holding `unknown` that a typed return covers is left out too. With
+     * $readsEveryReturn, the expressions are a body's returns, whose join is marked as KeyMarks::joinedValues() says.
      *
      * @param  list<Expr>  $returns
      * @param  (Closure(Expr): ValueExpressionResult)|null  $resolve
@@ -653,6 +656,7 @@ final class ValueResult
         bool $firstIsChecked = false,
         ?Closure $resolve = null,
         bool $dropsCovered = false,
+        ?bool $readsEveryReturn = null,
     ): array {
         $results = array_map($resolve ?? $engine->resolve(...), $returns);
 
@@ -677,7 +681,9 @@ final class ValueResult
             }
         }
 
-        return DroppedUnionArms::leftOut(self::unionResults($results), $left, $scope);
+        $union = DroppedUnionArms::leftOut(self::unionResults($results), $left, $scope);
+
+        return $readsEveryReturn === null ? $union : KeyMarks::joinedValues($results, $union, $readsEveryReturn);
     }
 
     /**
@@ -694,6 +700,17 @@ final class ValueResult
      * @return ValueExpressionResult
      */
     public static function unionResults(array $results): array
+    {
+        return self::unionMarked(self::unionOf($results), $results);
+    }
+
+    /**
+     * The union of resolved arms, unmarked: unionResults()'s text and channels.
+     *
+     * @param  list<ValueExpressionResult>  $results
+     * @return ValueExpressionResult
+     */
+    private static function unionOf(array $results): array
     {
         // Text alone keeps two same-named classes apart only while no strip collapses one of them onto the other.
         if (array_any($results, static fn (array $inner): bool => VisibleGaps::stripped($inner['type'])[0] !== $inner['type'])
@@ -742,6 +759,33 @@ final class ValueResult
         }
 
         return $union;
+    }
+
+    /**
+     * A union's mark from its arms': arms of one text keep their seals, complete only where every arm is marked
+     * complete; arms of different texts, or an arm left out, give none.
+     *
+     * @param  ValueExpressionResult  $union
+     * @param  list<ValueExpressionResult>  $arms
+     * @return ValueExpressionResult
+     */
+    private static function unionMarked(array $union, array $arms): array
+    {
+        $union = KeyMarks::withoutMark($union);
+        $marks = array_map(KeyMarks::ofValue(...), $arms);
+
+        if (array_all($marks, static fn (?KeyMark $mark): bool => $mark === null)
+            || array_any($arms, static fn (array $arm): bool => $arm['type'] !== $union['type'])) {
+            return $union;
+        }
+
+        $marked = array_filter($marks, static fn (?KeyMark $mark): bool => $mark !== null);
+
+        return KeyMarks::onValue(
+            $union,
+            count($marked) === count($marks) && array_all($marked, static fn (KeyMark $mark): bool => $mark->complete),
+            array_merge(...array_map(static fn (KeyMark $mark): array => $mark->seals, array_values($marked))),
+        );
     }
 
     /**

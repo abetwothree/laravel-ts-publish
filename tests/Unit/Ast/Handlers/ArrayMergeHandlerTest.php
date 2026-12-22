@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use AbeTwoThree\LaravelTsPublish\Analyzers\ResourceAstAnalyzer;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
 use AbeTwoThree\LaravelTsPublish\Ast\Handlers\Calls\ArrayMergeHandler;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\AstParser;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\ConstantKeyResource;
@@ -45,8 +46,11 @@ function arrayMergeLiteral(string $key, int|string $value): Arg
 it('merges array literal arguments into one inline object', function () {
     $expr = arrayMergeCall([arrayMergeLiteral('id', 1), arrayMergeLiteral('name', 'Ada')]);
 
-    expect((new ArrayMergeHandler)->resolve($expr, new AnalysisScope(new ReflectionClass(stdClass::class)), arrayMergeTestEngine()))
-        ->toBe(['type' => '{ id: number; name: string }', 'optional' => false, 'keepsKeys' => true]);
+    $result = (new ArrayMergeHandler)->resolve($expr, new AnalysisScope(new ReflectionClass(stdClass::class)), arrayMergeTestEngine());
+
+    // The merged literal is read as one, so it carries the mark a literal whose items are all read does.
+    expect(KeyMarks::withoutMark($result ?? []))->toBe(['type' => '{ id: number; name: string }', 'optional' => false, 'keepsKeys' => true])
+        ->and(KeyMarks::complete($result ?? []))->toBeTrue();
 });
 
 it('lets a later argument overwrite an earlier key, keeping its position', function () {
