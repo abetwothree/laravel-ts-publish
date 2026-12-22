@@ -399,7 +399,6 @@ final class ArrayWalk
         ?Closure $leftOut = null,
         ?KeyMark $mark = null,
     ): void {
-        $this->refuseJoinedMerge($mark);
         $complete = $mark !== null && $mark->complete;
 
         if ($complete) {
@@ -417,6 +416,8 @@ final class ArrayWalk
         $write = ShapeWrites::withoutKeys($added, array_map(static fn (ShapeKey|ShapeSignature $entry): string => $entry->writtenName(), $this->held->entries));
         $this->noteUntypedItems($value, $write);
         $this->merge($write, $conditional, $value, $mark);
+        // Asked last, so a merge() the value itself brings counts too.
+        $this->refuseJoinedMerge();
     }
 
     /**
@@ -935,18 +936,14 @@ final class ArrayWalk
     }
 
     /**
-     * Refuse the join a merge() the walk holds was read through, before a statement touches a key: filter() sends the
+     * Refuse the join a merge() the walk holds was read through, as a statement touches a key: filter() sends the
      * merged value over a key written past it, and renumbers that key where the merge is empty. A statement the walk
      * cannot read needs no refusal, as its doubt leaves the join's owe undelivered.
-     *
-     * @param  KeyMark|null  $added  the mark of a value the statement adds, which may bring the merge() itself
      */
-    private function refuseJoinedMerge(?KeyMark $added = null): void
+    private function refuseJoinedMerge(): void
     {
-        $mayLift = $this->provenance->valueMayLift || ($added !== null && $added->mayLift);
-
         // Only a join mints an owe, so a merge() read through none keeps the reading it has with joins refused.
-        if ($mayLift && ($this->provenance->heldOwes() !== [] || ($added !== null && $added->owes !== []))) {
+        if ($this->provenance->valueMayLift && $this->provenance->heldOwes() !== []) {
             SealLedger::refuse();
         }
     }

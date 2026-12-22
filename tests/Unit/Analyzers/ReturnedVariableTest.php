@@ -2977,7 +2977,7 @@ function owedWalk(string $body, bool $row = false): array
             $analysis->addProperty('a', ['type' => 'number', 'optional' => ! $unsure]);
             $owes = SealLedger::sealing() ? [SealLedger::seal()] : [];
             SealLedger::register($owes);
-            KeyMarks::onAnalysis($analysis, true, [], owes: $owes, armsPaid: $methodName === 'paidBasics', mayLift: ! $unsure, unsure: $unsure);
+            KeyMarks::onAnalysis($analysis, true, [], owes: $owes, armsPaid: $methodName === 'paidBasics', mayLift: false, unsure: $unsure);
 
             return $analysis;
         }
@@ -3022,6 +3022,7 @@ function templatedWalk(string $body, array &$template, bool $sealed = true, bool
             $complete,
             array_slice($ids, 0, (int) $sealed),
             owes: array_slice($ids, (int) $sealed),
+            mayLift: false,
             unsure: false,
         );
 
@@ -3250,7 +3251,8 @@ test('a sealed walk from a templated seed owes a fresh id of each owe the templa
 ]);
 
 // A template of an owe alone is re-minted as any other, so the walk owes afresh and mints no seal; one whose keys were
-// not all read starts the walk unknown, which exports nothing, so the subject falls back.
+// not all read starts the walk unknown, which exports nothing, so the subject falls back. Such a start may hold a
+// merge(), so the write past it also refuses, which takes the id before the second template's.
 test('a sealed walk from a templated seed of an owe alone owes afresh, and from one not read completely falls back', function (bool $sealed, bool $complete, array $ids, string $members, array $marks, array $fallbacks) {
     $template = [];
 
@@ -3258,7 +3260,7 @@ test('a sealed walk from a templated seed of an owe alone owes afresh, and from 
         ->and($template)->toBe($ids);
 })->with([
     'an owe alone' => [false, true, [1], 'a?: number; n: number', [[[], [2], true]], []],
-    'keys not all read' => [true, false, [5, 6], 'a?: number; n: number', [[[], [], false], [[], [], false], [[], [], false]], ['subject' => 1]],
+    'keys not all read' => [true, false, [6, 7], 'a?: number; n: number', [[[], [], false], [[], [], false], [[], [], false]], ['subject' => 1]],
 ]);
 
 /**

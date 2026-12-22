@@ -703,7 +703,7 @@ it('ties a += value\'s seals and owes to the keys it may lay, a key every path h
         $walk->doubt($doubt);
     }
 
-    $walk->plus(ArrayShapes::ofAnalysis(walkAnalysis($added)), false, new Array_, mark: KeyMarks::mark('{}', true, [7], owes: [8]));
+    $walk->plus(ArrayShapes::ofAnalysis(walkAnalysis($added)), false, new Array_, mark: KeyMarks::mark('{}', true, [7], owes: [8], mayLift: false));
     $record = $walk->provenance();
 
     expect($record->claims)->toBe($seals)
