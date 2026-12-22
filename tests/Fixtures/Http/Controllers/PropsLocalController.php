@@ -775,6 +775,21 @@ class PropsLocalController
         return Inertia::render('PropsLocal/RefusedJoinBesideFill', ['m' => $m, 'x' => $x]);
     }
 
+    /** Renders a copy of a local each branch of an `if` writes, then a key (GH-161 B2r §15 jp3). */
+    public function joinedThenKey(Request $request): Response
+    {
+        if ($request->boolean('x')) {
+            $d = ['a' => 1];
+        } else {
+            $d = ['a' => 's'];
+        }
+
+        $e = $d;
+        $e['c'] = 1;
+
+        return Inertia::render('PropsLocal/JoinedThenKey', $e);
+    }
+
     /** Renders a local a loop writes twice, the first write kept by a `continue`. */
     public function continued(Request $request): Response
     {

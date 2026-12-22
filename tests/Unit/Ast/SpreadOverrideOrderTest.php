@@ -756,7 +756,7 @@ it('publishes each key a branched or closed-merge base writes as the join of its
         'returned_ternary_helper' => $either,
         'old_coalesce_idiom_helper' => '{ id: number; by: string }',
         'plus_default_over_ternary' => '{ by: string }',
-        'joined_local_base' => '{ c: number }',
+        'joined_local_base' => '{ a: number | string; c: number }',
         'returned_whole_ternary' => "{ by?: {$recipient}; id?: number }",
         'ternary_base_unheld_coalesce' => '{ id: number; by: string; n?: number }',
         'literal_base_unheld_coalesce' => '{ id: number; by: string; n: number }',

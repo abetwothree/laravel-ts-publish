@@ -115,11 +115,12 @@ trait ReadsArrayBases
             return $walked;
         }
 
-        $form = $walked === null ? $this->baseForm($expr, $local) : null;
+        $form = $walked === null ? $this->baseForm($expr, $local, $writes) : null;
 
         return $walked ?? match ($form) {
             BaseForm::Literal => $expr instanceof Array_ ? $this->arrayLiteralAnalysis($expr, $topLevel) : null,
             BaseForm::Local => $local === null ? null : $this->localBase($expr, $local, $topLevel),
+            BaseForm::JoinedLocal => $writes === null ? null : $this->joinedLocal($expr, $writes, $topLevel),
             BaseForm::Plus => $expr instanceof Plus ? $this->plusBase($expr, $topLevel) : null,
             BaseForm::Merge, BaseForm::Host => $this->hostArrayBase($expr, $topLevel),
             BaseForm::Branches, BaseForm::ClosedMerge => ArmJoin::read(
@@ -140,7 +141,7 @@ trait ReadsArrayBases
     protected function joinsArms(Expr $expr): bool
     {
         return ($expr instanceof Ternary || $expr instanceof Match_ || $expr instanceof FuncCall)
-            && in_array($this->baseForm($expr, $local), [BaseForm::Branches, BaseForm::ClosedMerge], true);
+            && in_array($this->baseForm($expr, $local, $writes), [BaseForm::Branches, BaseForm::ClosedMerge], true);
     }
 
     /**
@@ -149,11 +150,12 @@ trait ReadsArrayBases
      */
     protected function readsAsArray(Expr $expr): bool
     {
-        return match ($this->baseForm($expr, $local)) {
+        return match ($this->baseForm($expr, $local, $writes)) {
             BaseForm::Plus => $expr instanceof Plus && $this->readsAsArray($expr->left) && $this->readsAsArray($expr->right),
             BaseForm::Local => $local !== null
                 && $this->analysisScope()->readingLocal($local[0], fn (): bool => $this->readsAsArray($local[1])),
-            BaseForm::Literal, BaseForm::Merge, BaseForm::Host, BaseForm::Branches, BaseForm::ClosedMerge => true,
+            BaseForm::Literal, BaseForm::Merge, BaseForm::Host, BaseForm::Branches, BaseForm::ClosedMerge,
+            BaseForm::JoinedLocal => true,
             null => false,
         };
     }
@@ -338,6 +340,37 @@ trait ReadsArrayBases
     }
 
     /**
+     * A local read as the exclusive join of the writes its read sees, with no claim where a write no scan records may
+     * run before the read, as localBase() reads one write.
+     *
+     * @param  list<Expr>  $writes
+     * @return TAnalysis|null
+     */
+    private function joinedLocal(Expr $read, array $writes, bool $topLevel): ?MethodAnalysis
+    {
+        if (! $read instanceof Variable || ! is_string($read->name)) {
+            return null;
+        }
+
+        $scope = $this->analysisScope();
+        $base = $scope->readingLocal($read->name, fn (): ?MethodAnalysis => ArmJoin::read(
+            $read,
+            BaseForm::JoinedLocal,
+            $scope,
+            fn (Expr $write): ?MethodAnalysis => $this->analyzeArrayExpression($write, $topLevel),
+            $this->newVariableAnalysis(),
+            $writes,
+        ));
+
+        if ($base !== null && KeyMarks::ofAnalysis($base) !== null
+            && VariableWrites::unreadWriteReaches($read, $read->name, $scope)) {
+            KeyMarks::cleared($base);
+        }
+
+        return $base;
+    }
+
+    /**
      * The keys one merged array literal sets, each required within its own branch.
      *
      * @return TAnalysis
@@ -349,13 +382,15 @@ trait ReadsArrayBases
 
     /**
      * The one classification the gate and the reader read: a literal or a `+` by syntax, a local through its one
-     * write, and a merge or a host base as the host's gate admits it.
+     * write or the writes its read sees, and a merge or a host base as the host's gate admits it.
      *
      * @param  WrittenLocal|null  $local  set to the local a `Local` base names
+     * @param  list<Expr>|null  $writes  set to the writes a `JoinedLocal` base joins
      */
-    private function baseForm(Expr $expr, ?array &$local): ?BaseForm
+    private function baseForm(Expr $expr, ?array &$local, ?array &$writes): ?BaseForm
     {
         $local = null;
+        $writes = null;
 
         return BaseForms::classify(
             $expr,
@@ -370,6 +405,11 @@ trait ReadsArrayBases
                 };
             },
             fn (Expr $arm): bool => $arm instanceof Variable ? $this->readsAsArray($arm) : $this->hostReadsArrayBase($arm),
+            function (Variable $read) use (&$writes): ?array {
+                $writes = $this->spelledWrites($read, $this->analysisScope());
+
+                return $writes;
+            },
         );
     }
 

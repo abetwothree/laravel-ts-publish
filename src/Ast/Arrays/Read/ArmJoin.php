@@ -30,8 +30,9 @@ use PhpParser\Node\Scalar\String_;
 use PhpParser\NodeFinder;
 
 /**
- * Reads a branched base (a ternary, `?:` or `match`) as the exclusive join of its arms, and a closed `array_merge()` as
- * the fold of its arguments in order, only while SealLedger::joining() and only from arms an allowlist admits.
+ * Reads a branched base (a ternary, `?:` or `match`) or a local through the writes its read sees as the exclusive join
+ * of its arms, and a closed `array_merge()` as the fold of its arguments in order, only while SealLedger::joining() and
+ * only from arms an allowlist admits.
  *
  * The gate admits a form by its arms' syntax (A1) where no arm reads a variable under way (A5). The read then reads
  * every arm and refuses the join (SealLedger::refuse()) where one is not read whole, typed and keyed by names that lift
@@ -74,14 +75,39 @@ final class ArmJoin
     }
 
     /**
-     * The join of a base form() admitted, read into $target: every arm read by $readArm in turn, then joined
-     * exclusively (Branches) or folded in order (ClosedMerge), an unsure arm's keys optional, and sealed. Null, after
-     * refusing, where an arm fails A2 to A5 or no arm gives a value.
+     * The form a local reads as through the writes its read sees, two or more, while a join may be read: JoinedLocal
+     * where each passes A1 and none reads a variable under way; outside one, null and a note. Null for fewer writes.
+     *
+     * @param  list<Expr>|null  $writes  the writes the read sees, where their syntax alone spells its value
+     * @param  Closure(Expr): bool  $readsBase  whether the host reads a local or an own helper call as a base
+     */
+    public static function localForm(?array $writes, AnalysisScope $scope, Closure $readsBase): ?BaseForm
+    {
+        if ($writes === null || count($writes) < 2
+            || array_any($writes, static fn (Expr $write): bool => self::readsUnderWay($write, $scope))
+            || ! array_all($writes, static fn (Expr $write): bool => self::admitsArm($write, $scope, $readsBase))) {
+            return null;
+        }
+
+        if (! SealLedger::joining()) {
+            SealLedger::noteSealable();
+
+            return null;
+        }
+
+        return BaseForm::JoinedLocal;
+    }
+
+    /**
+     * The join of a base form() or localForm() admitted, read into $target: every arm read by $readArm in turn, then
+     * joined exclusively (Branches, JoinedLocal) or folded in order (ClosedMerge), an unsure arm's keys optional, and
+     * sealed. Null, after refusing, where an arm fails A2 to A5 or no arm gives a value.
      *
      * @template TAnalysis of MethodAnalysis
      *
      * @param  Closure(Expr): ?TAnalysis  $readArm
      * @param  TAnalysis  $target  an empty analysis the join fills
+     * @param  list<Expr>|null  $writes  a JoinedLocal's writes, its arms
      * @return TAnalysis|null
      */
     public static function read(
@@ -90,8 +116,9 @@ final class ArmJoin
         AnalysisScope $scope,
         Closure $readArm,
         MethodAnalysis $target,
+        ?array $writes = null,
     ): ?MethodAnalysis {
-        $arms = self::armsOf($expr) ?? [];
+        $arms = $writes ?? self::armsOf($expr) ?? [];
         $reads = [];
 
         // A guard for a direct caller: form() admits no `match` whose every arm throws, which gives no value to join.
@@ -168,7 +195,7 @@ final class ArmJoin
 
     /**
      * Mark a join with a fresh seal beside its arms' claims, and an owe of its own, paid at its stamp where every arm
-     * of a branched base is never empty, or a closed merge's fold holds a key it always sends. Each arm's owe passes
+     * of an exclusive join is never empty, or a closed merge's fold holds a key it always sends. Each arm's owe passes
      * unpaid.
      *
      * @param  list<MethodAnalysis>  $reads
@@ -181,7 +208,7 @@ final class ArmJoin
         $own = [SealLedger::seal()];
         SealLedger::register($own);
         $owes = [...$own, ...array_merge(...array_map(KeyMarks::owes(...), $reads))];
-        $armsPaid = $form === BaseForm::Branches && array_all($reads, KeyMarks::neverEmpty(...));
+        $armsPaid = $form !== BaseForm::ClosedMerge && array_all($reads, KeyMarks::neverEmpty(...));
 
         KeyMarks::onAnalysis(
             $join,

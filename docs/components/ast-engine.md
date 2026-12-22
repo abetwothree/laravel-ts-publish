@@ -780,21 +780,22 @@ template's seals, and `ParameterBinder` retires the argument's. A `??=` fill min
 captures as a closure does, incomplete.
 
 - **Owes and `paid`.** A mark's owes say its read may be empty, and every join owes. Each stamp decides afresh whether
-  they are paid: a row the read always sends pays them, a join is paid where every arm is never empty
-  (`KeyMarks::neverEmpty()`), and a walk's whole paid value or a literal's never-empty spread carries a proof that any
-  write which may leave one of its keys unsent ends. `sealsIn()` and `passedIn()` read every owe, so a spread or merge
-  unit passes one along; `deliveredIn()` and `LiteralMark::keyed()` read only paid ones, so a subject, method, value,
-  closure or page unit whose read may still be empty falls back. A mark is unsure (`KeyMark::$unsure`) until a
-  literal's stamp or a join's seal says otherwise, and `KeyMarks::unsured()` re-marks the read of a method that can end
-  without a value unsure. An unsure mark pays no owe and is never "never empty", and a join takes an unsure arm's rows
-  as optional.
+  they are paid: a row the read always sends pays them, an exclusive join (a branched base or a joined local) is paid
+  where every arm is never empty (`KeyMarks::neverEmpty()`), and a walk's whole paid value or a literal's never-empty
+  spread carries a proof that any write which may leave one of its keys unsent ends. `sealsIn()` and `passedIn()` read
+  every owe, so a spread or merge unit passes one along; `deliveredIn()` and `LiteralMark::keyed()` read only paid ones,
+  so a subject, method, value, closure or page unit whose read may still be empty falls back. A mark is unsure
+  (`KeyMark::$unsure`) until a literal's stamp or a join's seal says otherwise, and `KeyMarks::unsured()` re-marks the
+  read of a method that can end without a value unsure. An unsure mark pays no owe and is never "never empty", and a
+  join takes an unsure arm's rows as optional.
 - **Refused frames.** A value, method-value or closure unit, and every unit below one, refuses joins
   (`SealLedger::joinsRefused()`): no branched or merged base reads as a join there, so a value keeps its union of arms,
   and `AnalysisMemo` keys an answer read in one apart. `SealLedger::joining()` holds in the other sealing frames.
 - **Refusals.** `ArmJoin` reads a ternary, `?:`, `match` or closed `array_merge()` base as one join only while
   `joining()`, and only from arms its allowlist admits: by syntax at the gate (`ArmJoin::form()`), where no arm reads a
   variable under way, then read whole, typed and keyed by names with no `merge()` it may lift, nothing dropped or
-  warned. Outside a joining frame the gate notes the read would have sealed (`noteSealable()`). An arm that fails at
+  warned. `ArmJoin::localForm()` admits a local's spelled writes (`spelledWrites()`) as a join's arms under the same
+  gate. Outside a joining frame either gate notes the read would have sealed (`noteSealable()`). An arm that fails at
   read time calls `SealLedger::refuse()`, an id no carrier holds, so its unit falls back to the read with joins
   refused. A join mints one seal and one owe, ORs its arms' may-lift bits, and is never plain. A spread or subject
   unit whose body can end without a value refuses joins from its first read (`SealLedger::unit()`'s `$refusesJoins`).

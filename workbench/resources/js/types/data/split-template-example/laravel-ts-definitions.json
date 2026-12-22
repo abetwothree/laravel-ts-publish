@@ -22537,7 +22537,7 @@
                 },
                 {
                     "name": "joined_local_base",
-                    "type": "{ c: number }",
+                    "type": "{ a: number | string; c: number }",
                     "optional": false
                 },
                 {

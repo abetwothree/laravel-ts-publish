@@ -6971,7 +6971,7 @@ declare global {
             returned_ternary_helper: { id: number; by: { name: string | null; email: string | null } | string };
             old_coalesce_idiom_helper: { id: number; by: string };
             plus_default_over_ternary: { by: string };
-            joined_local_base: { c: number };
+            joined_local_base: { a: number | string; c: number };
             returned_whole_ternary: { by?: { name: string | null; email: string | null }; id?: number };
             ternary_base_unheld_coalesce: { id: number; by: string; n?: number };
             literal_base_unheld_coalesce: { id: number; by: string; n: number };

@@ -314,6 +314,13 @@ it('reads a props local through its writes', function (string $action, string $t
         [['x' => 1], []],
         [['m' => (object) ['a' => 1, 'k' => 'z'], 'x' => (object) ['b' => 1, 'n' => 1]], ['m' => (object) ['a' => 1, 'k' => 'z'], 'x' => (object) ['o' => 'v', 'n' => 1]]],
     ],
+    // §15 jp3: the copy reads the local's two writes as their join, where develop read no props at all.
+    'a copy of a local each branch writes, then a key' => [
+        'joinedThenKey',
+        '{ a: number | string, c: number }',
+        [['x' => 1], []],
+        [['a' => 1, 'c' => 1], ['a' => 's', 'c' => 1]],
+    ],
     'plus inside a prop' => [
         'plusProp',
         '{ merged: { a: number; k: number } }',

@@ -33,6 +33,21 @@ use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\FilledH
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\HelperJoinThenUnsetResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\HelperJoinThenWhenResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\IntKeyArmJoinResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\JoinedLocalByReferenceResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\JoinedLocalExtractedResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\JoinedLocalIfNoPriorWriteResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\JoinedLocalIntKeyHelperResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\JoinedLocalKeyUnsetResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\JoinedLocalMayNullArmResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\JoinedLocalMayNullWholeResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\JoinedLocalMergeHelperResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\JoinedLocalOpaqueArmResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\JoinedLocalPastIfResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\JoinedLocalSpreadOverKeysResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\JoinedLocalThenKeyResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\JoinedLocalUnderKeyResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\JoinedLocalWhenOverwriteResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\JoinedLocalWholeResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\JoinSpreadThenWhenResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\JoinThenUnsetResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\JoinThenUnsetSpreadResource;
@@ -272,4 +287,105 @@ it('keeps a key written past such a join, and the rows of such a helper read alo
         ['throws: Only arrays and Traversables can be unpacked, null given', '{"a":1,"n":1}'],
     ],
     'the helper held by a local' => [FallThroughLocalResource::class, 'a: number', ['[]', '{"a":1}']],
+]);
+
+// §15: a local whose read sees two or more writes reads as their exclusive join, each write an arm the branched base's
+// gate admits, so a key past it, a spread over it and a copy under a key send what PHP sends.
+it('reads a local written in branches as the join of its writes', function (string $resource, string $members, array $sent) {
+    expect(joinFloorReading($resource))->toBe([$members, [], [], $sent]);
+})->with([
+    'K182: a key written past it' => [
+        JoinedLocalThenKeyResource::class,
+        'a: number | string; c: number',
+        ['{"a":"x","c":1}', '{"a":1,"c":1}'],
+    ],
+    // Develop reads `a: boolean; c: boolean`, which rejects what PHP sends.
+    'V11E: spread over the keys it writes' => [
+        JoinedLocalSpreadOverKeysResource::class,
+        'a: number | string; c: number',
+        ['{"a":"x","c":1}', '{"a":1,"c":1}'],
+    ],
+    'V11C: under a key' => [
+        JoinedLocalUnderKeyResource::class,
+        'row: { a: number | string; c: number }',
+        ['{"row":{"a":"x","c":1}}', '{"row":{"a":1,"c":1}}'],
+    ],
+    // §15.2: an exclusive join of writes that are never empty is paid, though no key is in both.
+    '§15.2: read whole, no key in both writes' => [
+        JoinedLocalWholeResource::class,
+        'a?: number; b?: number',
+        ['{"a":1}', '{"b":2}'],
+    ],
+    '§15.3: an if without else rewriting an earlier write' => [
+        JoinedLocalPastIfResource::class,
+        'a: number | string; c: number',
+        ['{"a":"x","c":1}', '{"a":1,"c":1}'],
+    ],
+    'R4b: a write a helper that may give nothing, then a key' => [
+        JoinedLocalMayNullArmResource::class,
+        'a?: number; b?: number; n: number',
+        ['{"a":1,"n":1}', '{"b":2,"n":1}', '{"n":1}'],
+    ],
+]);
+
+// §15.1: each rule a branched base's arms keep holds for a local's writes, so one a rule refuses re-reads with joins
+// refused, as develop; one whose writes no join may read (G8, G9) keeps develop's reading with no re-read.
+it('reads as develop a joined local a rule refuses, or one no join may read', function (string $resource, string $members, array $fallbacks, array $sent) {
+    expect(joinFloorReading($resource))->toBe([$members, $fallbacks, $fallbacks, $sent]);
+})->with([
+    'G1: R1, a helper holding an int key' => [
+        JoinedLocalIntKeyHelperResource::class,
+        'c: number',
+        ['subject' => 1],
+        ['{"5":1,"a":2,"c":1}', '{"a":2,"c":1}'],
+    ],
+    'G2: R2, a key unset past it' => [
+        JoinedLocalKeyUnsetResource::class,
+        '',
+        ['subject' => 1],
+        ['[]', '{"b":2}'],
+    ],
+    'G3: R2, a when() value over its key' => [
+        JoinedLocalWhenOverwriteResource::class,
+        'a?: number',
+        ['subject' => 1],
+        ['[]', '{"a":5}'],
+    ],
+    'G4: R4, a write that may be null read whole' => [
+        JoinedLocalMayNullWholeResource::class,
+        '',
+        ['subject' => 1],
+        ['{"a":1,"n":1}', '{"b":2}', '{"n":1}'],
+    ],
+    // Develop's reading: Laravel lifts the merge() over the write, which the engine does not read, as X2 pins.
+    'G5: may-lift, a helper\'s local holding a merge()' => [
+        JoinedLocalMergeHelperResource::class,
+        'by: string',
+        ['subject' => 1],
+        ['{"n":0,"by":"x"}', '{"n":1,"by":5}'],
+    ],
+    'G6: the ladder, a helper no join reads whole' => [
+        JoinedLocalOpaqueArmResource::class,
+        'c: number',
+        ['subject' => 1],
+        ['{"b":"x","c":1}', '{"tone":"warm","c":1}'],
+    ],
+    'G7: an extract() that may overwrite it' => [
+        JoinedLocalExtractedResource::class,
+        'c: number',
+        ['subject' => 1],
+        ['{"z":9,"c":1}'],
+    ],
+    'G8: a by-reference reshaping' => [
+        JoinedLocalByReferenceResource::class,
+        'n: number',
+        [],
+        ['{"n":0}'],
+    ],
+    'G9: an if without else and no write before it' => [
+        JoinedLocalIfNoPriorWriteResource::class,
+        'c: number',
+        [],
+        ['throws: Undefined variable $b', '{"a":1,"c":1}'],
+    ],
 ]);

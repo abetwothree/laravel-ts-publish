@@ -25,18 +25,26 @@ final class BaseForms
     /**
      * The form of a base: a literal or a `+` by syntax, none for a local whose read is under way, which would read
      * itself without end, a branched base or an `array_merge()` no host reads as ArmJoin::form() admits it, and any
-     * other form as the host reads it.
+     * other form as the host reads it; a local the host does not read, through the writes its read sees, as
+     * ArmJoin::localForm() admits them.
      *
      * @param  Closure(Expr): ?BaseForm  $host  the forms only the host classifies: a local, a merge, a host base
      * @param  Closure(Expr): bool  $readsBase  whether the host reads a local or own helper arm as a base
+     * @param  Closure(Variable): ?list<Expr>  $writesOf  the writes a local's read sees, where their syntax spells it
      */
-    public static function classify(Expr $expr, AnalysisScope $scope, Closure $host, Closure $readsBase): ?BaseForm
-    {
+    public static function classify(
+        Expr $expr,
+        AnalysisScope $scope,
+        Closure $host,
+        Closure $readsBase,
+        Closure $writesOf,
+    ): ?BaseForm {
         return match (true) {
             $expr instanceof Array_ => BaseForm::Literal,
             $expr instanceof Plus => BaseForm::Plus,
             $expr instanceof Variable && (! is_string($expr->name) || isset($scope->readingLocals[$expr->name])) => null,
             $expr instanceof Ternary, $expr instanceof Match_ => ArmJoin::form($expr, $scope, $readsBase),
+            $expr instanceof Variable => $host($expr) ?? ArmJoin::localForm($writesOf($expr), $scope, $readsBase),
             default => $host($expr) ?? ($expr instanceof FuncCall ? ArmJoin::form($expr, $scope, $readsBase) : null),
         };
     }

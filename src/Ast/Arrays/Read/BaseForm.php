@@ -31,4 +31,7 @@ enum BaseForm
 
     /** An `array_merge()` no host reads whose every argument ArmJoin admits, read as their fold in order. */
     case ClosedMerge;
+
+    /** A local whose read sees two or more writes, each of which ArmJoin admits, read as their exclusive join. */
+    case JoinedLocal;
 }
