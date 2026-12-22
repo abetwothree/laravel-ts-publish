@@ -799,8 +799,8 @@ argument's. A `??=` fill mints; a merge closure's body reads its captures as a c
   warned. `ArmJoin::localForm()` admits a local's spelled writes (`spelledWrites()`) as a join's arms under the same
   gate. Outside a joining frame either gate notes the read would have sealed (`noteSealable()`). An arm that fails at
   read time calls `SealLedger::refuse()`, an id no carrier holds, so its unit falls back to the read with joins refused.
-  An arm the gate stops mints no id, so the unit's other joins still pass unless their literal spreads the array it left
-  unread. A statement that writes or removes a key past a `merge()`, in a local that holds a claim a value brought,
+  An arm the gate stops mints no id, so the unit's other joins pass unless beside its spread, or with it in a returned
+  local. A statement that writes or removes a key past a `merge()`, in a local that holds a claim a value brought,
   refuses too (`ArrayWalk::refuseClaimsPastMerge()`), as `filter()` sends the merged value over it. A join mints one
   seal and one owe, ORs its arms' may-lift bits, and is never plain. A spread or subject unit whose body can end without
   a value refuses joins from its first read (`SealLedger::unit()`'s `$refusesJoins`). `ResourceAstAnalyzer` reads a

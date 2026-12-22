@@ -315,24 +315,27 @@ a helper read for a nested value, which the package leaves unread: the keys writ
 
 ### A ternary, `match` or `array_merge()` of arrays is joined only where every arm is read in full
 
-`return $c ? ['by' => $this->author] : ['id' => 1];` as the only `return` of `toArray()` publishes
-`{ by?: …; id?: number }`, where every arm is a literal of named, typed keys, one of them always sent. So does a `match`
-or an `array_merge()` of such literals, and the spread of a helper whose body is that one `return`. A local holding one
-of scalar values joins it, returned or held by the literal returned, once a statement gives it another scalar key
-(`$d['q'] = 1;`). Returned or spread, a local also joins the literals of scalar values that every branch of an
-`if`/`elseif`/`else` writes to it, or that an `if` or a loop writes to it again. Those a `try`, `switch` or `match`
-writes to it again join only where a literal spreads the local and no statement writes a key of it.
+`return $c ? ['by' => $this->author] : ['id' => 1];` ending `toArray()`, its only `return`, publishes
+`{ by?: …; id?: number }`, where every arm is a literal of named, typed keys, one always sent. So does a `match` or
+`array_merge()` of such literals. A literal returned so joins what it spreads, at its top or as a key's whole value
+(`'n' => [...$x]`): a helper whose body is one `return` of such a ternary or `match`, or a local holding one of scalars,
+built outside any block and given another scalar key (`$d['q'] = 1;`). A local that the branches of an `if` or a loop
+write often joins too, so check the type it publishes.
 
-An array not joined publishes none of its arms' keys where it is returned. A local holding it, once given a key, reads
+A ternary or `match` not joined publishes none of its arms' keys returned. A local holding it, once given a key, reads
 `unknown` as a value and adds no key as a spread. It can also keep the method's other arrays from joining. The common
-cases follow, not the full list; `$d` is a local that would join:
+cases follow, not all; `$d` holds a ternary that would join:
 
 - An `EnumResource`, a `Record`, a value object or a list of objects in the local:
   `$d['k'] = EnumResource::make($this->status); return $d;` publishes `k` alone.
 - One of those beside `$d` in a returned local:
   `$r = ['status' => EnumResource::make($this->status), 'n' => [...$d]]; return $r;` publishes
   `n: Record<string, unknown>`. Return the literal itself and `$d` joins.
-- A property's array, a ternary in place or a local holding a ternary, spread beside `$d`:
+- A statement that writes it under another local's key: `$r['n'] = $d;` publishes `n: unknown`, and
+  `$r['n'] = [...$d];` the same `n` as above. Write it in the literal, `$r = ['n' => $d];`, and `$d` joins.
+- An early `return [];` in `toArray()`: `if ($x) { return []; } return ['id' => 1, ...$d];` publishes `id` alone. Spread
+  `$d` under a key, `'n' => [...$d]`, and it joins.
+- A property's array, a ternary, or one in a local given no key, spread beside `$d`:
   `return [...$this->resource->labels, 'n' => [...$d]];` publishes the same `n`.
 - An arm that is a `self::` or `static::` helper, or has an int key or a `merge()`.
 - A ternary from a helper with no return type that can end without a value, which counts one ending in an `if`/`else`.
