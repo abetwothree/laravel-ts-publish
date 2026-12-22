@@ -185,6 +185,9 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
     /** @var WeakMap<ResourceAnalysis, MergeOpenness>|null what a merge open only to typed stores or appends may hold */
     private ?WeakMap $mergedOpenTo = null;
 
+    /** @var WeakMap<ResourceAnalysis, true>|null each merge a join of branches read an array for that may be empty */
+    private ?WeakMap $emptyMerges = null;
+
     /**
      * Create an analyzer for a class, its optional backing model, and the method to analyze.
      *
@@ -678,6 +681,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
         // Read before the join below changes a branch's rows. A withdrawn read leaves its variable's keys unread, so a
         // merge laid after may lose any key to this one.
         $openTo = $stamp === false ? null : $this->mergeOpenTo([...$branches, ...$defaultBranches, ...$skipped], $reached && $readsEvery);
+        $mayBeEmpty = array_any([...$branches, ...$defaultBranches], KeyMarks::joinMayBeEmpty(...));
 
         if (! $isMerge) {
             // A side read as no array stands as an empty branch, like the MissingValue an omitted default leaves. Past
@@ -723,6 +727,11 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
         if ($openTo !== null) {
             $this->mergedOpenTo ??= new WeakMap;
             $this->mergedOpenTo[$merged] = $openTo;
+        }
+
+        if ($mayBeEmpty) {
+            $this->emptyMerges ??= new WeakMap;
+            $this->emptyMerges[$merged] = true;
         }
 
         return $merged;
@@ -1949,9 +1958,9 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
                 if ($item->unpack) {
                     $mark->spread(null);
                 } elseif ($open === null || ($open['appends'] === null && self::namesIntKey(array_keys($mergedNames)))) {
-                    $mark->merged($mergeResult);
+                    $mark->merged($mergeResult, mayBeEmpty: isset($this->emptyMerges[$mergeResult]));
                 } else {
-                    $mark->merged($mergeResult, $open['openTo'], $open['appends']);
+                    $mark->merged($mergeResult, $open['openTo'], $open['appends'], isset($this->emptyMerges[$mergeResult]));
                 }
 
                 if (! $item->unpack) {

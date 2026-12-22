@@ -6,6 +6,7 @@ namespace AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read;
 
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\MethodAnalysis;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\HeldMerges;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyMark;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyPresence;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionHandler;
@@ -56,6 +57,7 @@ final class KeyMarks
      * @param  bool  $paid  whether the read is never empty; false where it holds no owe
      * @param  bool  $mayLift  whether the read may hold a merge() item a resource's filter() lifts
      * @param  bool  $unsure  whether a key its rows call sure may still be missing, as where the read may be `null`
+     * @param  HeldMerges  $merges  what the merge() items it is known to hold do to a key written after them
      */
     public static function mark(
         string $of,
@@ -67,6 +69,7 @@ final class KeyMarks
         bool $paid = false,
         bool $mayLift = true,
         bool $unsure = true,
+        HeldMerges $merges = new HeldMerges,
     ): KeyMark {
         $seals = array_values(array_unique($seals));
         $openTo = array_values(array_unique($openTo));
@@ -85,7 +88,7 @@ final class KeyMarks
             $key .= "\2".implode(',', $owes).($paid ? "\2" : '');
         }
 
-        $key .= ($mayLift ? '' : "\3").($unsure ? '' : "\4");
+        $key .= ($mayLift ? '' : "\3").($unsure ? '' : "\4").$merges->fingerprint();
 
         return self::$interned[$key] ??= new KeyMark(
             $of,
@@ -97,6 +100,7 @@ final class KeyMarks
             $paid,
             $mayLift,
             $unsure,
+            $merges,
         );
     }
 
@@ -134,9 +138,10 @@ final class KeyMarks
         bool $armsPaid = false,
         bool $mayLift = true,
         bool $unsure = true,
+        HeldMerges $merges = new HeldMerges,
     ): array {
         $paid = $owes !== [] && ! $unsure && ($armsPaid || self::holdsRequiredKey($value));
-        $mark = self::mark($value['type'], $complete, $seals, $openTo, $plain, $owes, $paid, $mayLift, $unsure);
+        $mark = self::mark($value['type'], $complete, $seals, $openTo, $plain, $owes, $paid, $mayLift, $unsure, $merges);
 
         return [...$value, 'keyMark' => $mark];
     }
@@ -163,6 +168,7 @@ final class KeyMarks
                 $paid && ! $from->unsure,
                 $from->mayLift,
                 $from->unsure,
+                $from->merges,
             );
 
         return [...$value, 'keyMark' => $mark];
@@ -202,6 +208,7 @@ final class KeyMarks
         bool $armsPaid = false,
         bool $mayLift = true,
         bool $unsure = true,
+        HeldMerges $merges = new HeldMerges,
     ): void {
         $paid = $owes !== [] && ! $unsure && ($armsPaid || self::holdsRequiredKey($analysis));
         self::$analyses ??= new WeakMap;
@@ -215,6 +222,7 @@ final class KeyMarks
             $paid,
             $mayLift,
             $unsure,
+            $merges,
         );
     }
 
@@ -264,6 +272,7 @@ final class KeyMarks
                 $mark->paid,
                 $mark->mayLift,
                 $mark->unsure,
+                $mark->merges,
             );
         }
 
@@ -298,6 +307,7 @@ final class KeyMarks
                 owes: $owes,
                 mayLift: $template->mayLift,
                 unsure: $template->unsure,
+                merges: $template->merges,
             )];
     }
 
@@ -373,6 +383,18 @@ final class KeyMarks
     }
 
     /**
+     * What the merge() items a read is known to hold do to a key written after them; none where it has no valid mark.
+     *
+     * @param  ValueExpressionResult|MethodAnalysis  $read
+     */
+    public static function merges(array|MethodAnalysis $read): HeldMerges
+    {
+        $mark = $read instanceof MethodAnalysis ? self::ofAnalysis($read) : self::ofValue($read);
+
+        return $mark->merges ?? new HeldMerges;
+    }
+
+    /**
      * Whether a key a read's rows call sure may still be missing: true where it has no valid mark, as only a stamp
      * that knows the read is an array sending each such key can say otherwise.
      *
@@ -404,6 +426,7 @@ final class KeyMarks
                 $mark->owes,
                 false,
                 $mark->mayLift,
+                merges: $mark->merges,
             );
         }
     }
@@ -477,7 +500,7 @@ final class KeyMarks
     /**
      * What a value's mark adds to its text for a memo key: whether it is complete where its text alone is not,
      * whether it holds a seal, whether it holds an owe and that owe is paid, whether it cannot lift a merge, whether
-     * it is sure, and what an unnamed key may hold; never the ids. Empty where it adds nothing.
+     * it is sure, what an unnamed key may hold, and the merges it holds; never the ids. Empty where it adds nothing.
      *
      * @param  ValueExpressionResult  $value
      */
@@ -493,7 +516,8 @@ final class KeyMarks
         $owes = $mark->owes === [] ? '' : ($mark->paid ? 'p' : 'o');
 
         return ($complete ? 'c' : '').($mark->seals === [] ? '' : 's').$owes.($mark->mayLift ? '' : 'n')
-            .($mark->unsure ? '' : 'r').($mark->openTo === [] ? '' : '>'.implode('|', $mark->openTo));
+            .($mark->unsure ? '' : 'r').($mark->openTo === [] ? '' : '>'.implode('|', $mark->openTo))
+            .$mark->merges->fingerprint();
     }
 
     /**
@@ -539,6 +563,7 @@ final class KeyMarks
             armsPaid: $owes !== [] && array_all($branches, self::neverEmpty(...)),
             mayLift: array_any($branches, self::mayLift(...)),
             unsure: array_any($branches, self::unsure(...)),
+            merges: HeldMerges::joined(...array_map(self::merges(...), $branches)),
         );
     }
 
@@ -597,6 +622,7 @@ final class KeyMarks
             armsPaid: $owes !== [] && array_all($arms, self::neverEmpty(...)),
             mayLift: array_any($arms, self::mayLift(...)),
             unsure: array_any($arms, self::unsure(...)),
+            merges: HeldMerges::joined(...array_map(self::merges(...), $arms)),
         );
     }
 
@@ -621,6 +647,18 @@ final class KeyMarks
         $mark = $arm instanceof MethodAnalysis ? self::ofAnalysis($arm) : self::ofValue($arm);
 
         return $mark !== null && ! $mark->unsure && ($mark->paid || self::holdsRequiredKey($arm));
+    }
+
+    /**
+     * Whether a join of branches read an array that may be empty: not each branch holds a key, and no key is in every
+     * one. A key whose value may be removed is still in the array.
+     */
+    public static function joinMayBeEmpty(MethodAnalysis $read): bool
+    {
+        return self::seals($read) !== [] && ! self::neverEmpty($read) && array_all(
+            $read->writtenProperties(),
+            static fn (array $row): bool => KeyPresence::ofRow($row)->mayBeUnset(),
+        );
     }
 
     /**
