@@ -6,10 +6,12 @@ namespace AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor;
 
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
+use RuntimeException;
 use Workbench\App\ValueObjects\CreditLine;
 
 /**
- * A test-only resource whose helpers join arms keyed by a class constant, one form to a key (GH-161 PR #192 T7).
+ * A test-only resource whose helpers join arms keyed by a class constant, or a local's writes in each statement that
+ * branches, one form to a key (GH-161 PR #192 T7, T11).
  *
  * @property-read CreditLine $resource
  */
@@ -27,6 +29,11 @@ class JoinArmFormsResource extends JsonResource
             'constantLocal' => [...$this->constantLocal()],
             'intConstant' => [...$this->intConstant()],
             'besideIntConstant' => [...$this->besideIntConstant()],
+            'tried' => [...$this->tried()],
+            'looped' => [...$this->looped()],
+            'switched' => [...$this->switched()],
+            'elseIf' => [...$this->elseIf()],
+            'matched' => [...$this->matched()],
         ];
     }
 
@@ -63,5 +70,86 @@ class JoinArmFormsResource extends JsonResource
         $row['k'] = 1;
 
         return ['five' => $five, 'row' => $row];
+    }
+
+    /** @return array<string, mixed> */
+    private function tried(): array
+    {
+        try {
+            $this->resource->audit();
+            $row = ['a' => 1];
+        } catch (RuntimeException) {
+            $row = ['a' => 'x'];
+        }
+
+        $copy = $row;
+        $copy['z'] = 1;
+
+        return $copy;
+    }
+
+    /** @return array<string, mixed> */
+    private function looped(): array
+    {
+        $row = ['a' => 1];
+
+        foreach ($this->resource->flag ? [1, 2] : [] as $ignored) {
+            $row = ['a' => 'x'];
+        }
+
+        $copy = $row;
+        $copy['z'] = 1;
+
+        return $copy;
+    }
+
+    /** @return array<string, mixed> */
+    private function switched(): array
+    {
+        $row = ['a' => 1];
+
+        switch ($this->resource->pick) {
+            case 'x':
+                $row = ['a' => 'x'];
+                break;
+        }
+
+        $copy = $row;
+        $copy['z'] = 1;
+
+        return $copy;
+    }
+
+    /** @return array<string, mixed> */
+    private function elseIf(): array
+    {
+        if ($this->resource->flag) {
+            $row = ['a' => 1];
+        } elseif ($this->resource->pick === 'x') {
+            $row = ['a' => 'x'];
+        } else {
+            $row = ['a' => true];
+        }
+
+        $copy = $row;
+        $copy['z'] = 1;
+
+        return $copy;
+    }
+
+    /** @return array<string, mixed> */
+    private function matched(): array
+    {
+        $row = ['a' => 1];
+
+        match (true) {
+            $this->resource->flag => $row = ['a' => 'x'],
+            default => null,
+        };
+
+        $copy = $row;
+        $copy['z'] = 1;
+
+        return $copy;
     }
 }

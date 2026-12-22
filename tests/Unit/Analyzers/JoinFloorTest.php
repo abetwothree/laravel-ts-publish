@@ -756,8 +756,8 @@ it('keeps a merged value under a key written past a local\'s merge()', function 
     ],
 ]);
 
-// PR #192 T7: a class constant holding a name keys an arm as a literal name does. One holding an int refuses the join at
-// the gate, not at read time, so the join beside it in the same method stays.
+// PR #192 T7: a class constant holding a name keys an arm as a literal name does. One holding an int refuses the join
+// at the gate, not at read time, so the join beside it in the same method stays.
 it('joins arms keyed by a class constant that holds a name', function (string $key, string $type, array $sent) {
     expect(joinFloorKey(JoinArmFormsResource::class, $key))->toBe([$type, $sent]);
 })->with([
@@ -772,5 +772,25 @@ it('joins arms keyed by a class constant that holds a name', function (string $k
         'besideIntConstant',
         '{ five: unknown; row: { a: number | string; k: number } }',
         ['{"five":{"5":1,"k":1},"row":{"a":1,"k":1}}', '{"five":{"id":2,"k":1},"row":{"a":"x","k":1}}'],
+    ],
+]);
+
+// PR #192 T11: every statement that writes a local in branches. Each copies the local first, so the row reads the join of
+// its writes (BaseForm::JoinedLocal) and no walk of the branches themselves.
+it('joins a local written in each statement that branches', function (string $key, string $type, array $sent) {
+    expect(joinFloorKey(JoinArmFormsResource::class, $key))->toBe([$type, $sent]);
+})->with([
+    'J1: a try and its catch' => ['tried', '{ a: number | string; z: number }', ['{"a":"x","z":1}', '{"a":1,"z":1}']],
+    'J2: a loop' => ['looped', '{ a: number | string; z: number }', ['{"a":"x","z":1}', '{"a":1,"z":1}']],
+    'J3: a switch' => ['switched', '{ a: number | string; z: number }', ['{"a":"x","z":1}', '{"a":1,"z":1}']],
+    'J4: an elseif' => [
+        'elseIf',
+        '{ a: number | string | boolean; z: number }',
+        ['{"a":"x","z":1}', '{"a":1,"z":1}', '{"a":true,"z":1}'],
+    ],
+    'Q2: a match whose arm writes it' => [
+        'matched',
+        '{ a: number | string; z: number }',
+        ['{"a":"x","z":1}', '{"a":1,"z":1}'],
     ],
 ]);
