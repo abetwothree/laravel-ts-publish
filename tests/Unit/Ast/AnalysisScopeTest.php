@@ -37,6 +37,7 @@ use PhpParser\Node\Stmt\Return_;
 use PhpParser\NodeFinder;
 use PhpParser\PrettyPrinter\Standard;
 use Workbench\App\Enums\Priority;
+use Workbench\App\Http\Resources\AbstractVersionedResource;
 use Workbench\App\Http\Resources\BareFuncCallResource;
 use Workbench\App\Http\Resources\Concerns\IncludesMorphValue;
 use Workbench\App\Http\Resources\PostResource;
@@ -1195,7 +1196,7 @@ it('re-mints a written name\'s template as it strips the mark, so the unit aroun
         ->and(SealLedger::stats())->toMatchArray(['registered' => 2, 'fallbacks' => ['test' => 1], 'joinless' => []]);
 });
 
-// PR #192 round 2, T6: visibility hides no constant, and one that names no key, or throws, reads as none.
+// PR #192 round 2, T6: visibility hides only an int, and a constant that names no key, or throws, reads as none.
 it('reads the int or string a class constant keys an array by', function (string $class, string $constant, int|string|null $key) {
     $scope = new AnalysisScope(new ReflectionClass(JoinArmFormsResource::class));
 
@@ -1204,6 +1205,9 @@ it('reads the int or string a class constant keys an array by', function (string
     'a private one' => ['self', 'OWN', 'by'],
     'a protected one' => ['static', 'HELD', 'by'],
     'a public int' => ['self', 'FIVE', 5],
+    'a private int' => ['self', 'OWN_INT', null],
+    'a protected int' => [AbstractVersionedResource::class, 'BASE_VERSION', null],
+    'a private string PHP stores as an int' => ['self', 'OWN_NUMERIC', null],
     'another class\'s' => [ChannelDefaults::class, 'MAX_RETRIES', 3],
     'one whose initializer throws' => [ChannelDefaults::class, 'BROKEN', null],
     'a bool' => [MergeClosureReturnedThereResource::class, 'SWITCH', null],

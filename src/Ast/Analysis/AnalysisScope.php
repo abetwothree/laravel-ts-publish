@@ -21,6 +21,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Values\ValueResolver;
 use AbeTwoThree\LaravelTsPublish\Cache\DependencyRecorder;
 use AbeTwoThree\LaravelTsPublish\Facades\JsEmitter;
 use AbeTwoThree\LaravelTsPublish\Facades\LaravelTsPublish;
+use AbeTwoThree\LaravelTsPublish\Support\PhpArrayKey;
 use AbeTwoThree\LaravelTsPublish\Support\TsTypeString;
 use Closure;
 use Illuminate\Database\Eloquent\Model;
@@ -950,7 +951,7 @@ final class AnalysisScope
 
     /**
      * The int or string a class constant used as an array key holds, or null when it holds neither or cannot be read.
-     * Read by reflection, since constant() hides a private or protected one from this class.
+     * Read by reflection, since constant() hides a private or protected one, which is read only for a name it holds.
      */
     public function constantKeyValue(ClassConstFetch $key): int|string|null
     {
@@ -967,14 +968,23 @@ final class AnalysisScope
         DependencyRecorder::recordClass($class);
         $constant = new ReflectionClass($class)->getReflectionConstant($key->name->toString());
 
+        if ($constant === false) {
+            return null;
+        }
+
         try {
-            $value = $constant === false ? null : $constant->getValue();
+            $value = $constant->getValue();
         } catch (Throwable) {
             // PHP evaluates an initializer only here, so one naming a missing constant or class throws.
             return null;
         }
 
-        return is_int($value) || is_string($value) ? $value : null;
+        if (! is_int($value) && ! is_string($value)) {
+            return null;
+        }
+
+        // A spread or merge() renumbers an int key beside named ones, so a private constant's stays out, as before.
+        return $constant->isPublic() || PhpArrayKey::storedInt((string) $value) === null ? $value : null;
     }
 
     /**

@@ -28,6 +28,10 @@ class JoinArmFormsResource extends JsonResource
 
     private const string OWN = 'by';
 
+    private const int OWN_INT = 5;
+
+    private const string OWN_NUMERIC = '5';
+
     /** @return array<string, mixed> */
     public function toArray(Request $request): array
     {
@@ -37,6 +41,9 @@ class JoinArmFormsResource extends JsonResource
             'protectedConstant' => ['by' => $this->resource->author, ...$this->protectedConstant()],
             'privateLiteral' => [...$this->privateLiteral()],
             'otherConstant' => [...$this->otherConstant()],
+            'publicInt' => $this->publicInt(),
+            'privateInt' => ['by' => 's', ...$this->privateInt()],
+            'privateNumeric' => [...array_merge(['by' => 's'], [self::OWN_NUMERIC => 1])],
             'constantLocal' => [...$this->constantLocal()],
             'intConstant' => [...$this->intConstant()],
             'besideIntConstant' => [...$this->besideIntConstant()],
@@ -84,6 +91,18 @@ class JoinArmFormsResource extends JsonResource
     private function otherConstant(): array
     {
         return [ConstantResolverApiResource::AUTHOR => 1, 'k' => 2];
+    }
+
+    /** @return array<int|string, mixed> */
+    private function publicInt(): array
+    {
+        return ['by' => 's', self::FIVE => 1];
+    }
+
+    /** @return array<int|string, mixed> */
+    private function privateInt(): array
+    {
+        return [self::OWN_INT => 1];
     }
 
     /** @return array<string, mixed> */

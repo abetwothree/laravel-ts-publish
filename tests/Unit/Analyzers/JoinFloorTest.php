@@ -1004,6 +1004,15 @@ it('joins arms keyed by a class constant that holds a name', function (string $k
     ],
 ]);
 
+// PR #192 round 2, T6: a spread renumbers an int key, so a private constant's stays unread, as on develop.
+it('reads the int key a class constant holds only where the constant is public', function (string $key, string $type, array $sent) {
+    expect(joinFloorKey(JoinArmFormsResource::class, $key))->toBe([$type, $sent]);
+})->with([
+    'a public int' => ['publicInt', '{ by: string; "5": number }', ['{"by":"s","5":1}']],
+    'a private int' => ['privateInt', '{ by: string }', ['{"by":"s","0":1}']],
+    'a private string PHP stores as an int' => ['privateNumeric', '{ by: string }', ['{"by":"s","0":1}']],
+]);
+
 // PR #192 T1: docs/known-gaps.md says a `self::` arm publishes as before the joins, though a `$this->` one joins.
 it('reads no join of an arm a self:: helper gives', function () {
     expect(joinFloorKey(JoinArmFormsResource::class, 'selfArm'))

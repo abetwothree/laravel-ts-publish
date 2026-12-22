@@ -16,7 +16,7 @@ use Workbench\App\ValueObjects\CreditLine;
  */
 class JoinedLocalIntKeyHelperResource extends JsonResource
 {
-    private const string K5 = '5';
+    public const string K5 = '5';
 
     /** @return array<int|string, mixed> */
     public function toArray(Request $request): array
