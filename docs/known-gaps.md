@@ -206,6 +206,10 @@ A method that builds an array in a variable and returns it publishes the keys it
   `when()` value, though the key may be unset there and the default sent: with `@param array{k?: int} $d`,
   `$d['k'] ??= 'x';` publishes `k?: number`, and so does `$d['in']['k'] ??= 'x';` where `$d['in']` took a local whose
   `k` a branch set. Where the branch writes `$d['in']['k'] = 5;` in place, no `k` publishes.
+- A `+=` in a helper publishes its default's type alone over an argument that is a ternary, holds one, or was built by
+  an `if`/`else`, and was given no key: with `$d = $c ? ['a' => 1] : ['b' => 's'];`, a helper that runs
+  `$x += ['a' => 'def', 'b' => 2];` on `$d` publishes `a: string; b: number`. Give `$d` a key first, or write the `+=`
+  where `$d` is built.
 - A `??=` of a key the walk proves the variable lacks publishes its default only where every later write, spread,
   `merge()`, join, helper call and closure on its way keeps the variable's keys. Elsewhere it reads as before: past a
   render's or stored response's `with()`, a closure capturing the variable after a write, or a write no scan records, as
@@ -348,6 +352,10 @@ purpose: that says more than one object of optional keys.
 
 Instead, return each literal from its own branch of an `if`, in a helper of its own, spread under the key:
 `'n' => [...$this->row()]`. That joins beside every case above.
+
+Only an API resource and an Inertia page's props join. An event's `broadcastWith()` and the middleware's `share()` read
+each such array as one not joined. So does a render call or `with()` given the ternary, a helper that returns it, or an
+`array_merge()`: spread the helper in the props literal, `[...$this->props(), 'id' => 1]`, and it joins.
 
 ### A key an array writes twice follows PHP and `filter()`, except where the write is out of the literal's sight
 
