@@ -314,7 +314,13 @@ final class MethodReturnTypeResolver
 
         // A mark neither complete nor sealed reads as none, so only one that says something is kept.
         return $complete || ($mark->seals ?? []) !== []
-            ? KeyMarks::onValue($object, $complete, $mark->seals ?? [], plain: $mark->plain ?? [])
+            ? KeyMarks::onValue(
+                $object,
+                $complete,
+                $mark->seals ?? [],
+                plain: $mark->plain ?? [],
+                mayLift: $mark->mayLift ?? true,
+            )
             : $object;
     }
 

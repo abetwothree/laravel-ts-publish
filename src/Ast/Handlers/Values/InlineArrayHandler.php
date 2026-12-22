@@ -53,6 +53,7 @@ use PhpParser\Node\Scalar\String_;
  *
  * @phpstan-type ReadArm = array{
  *     arm: InlineSpreadArm|ObjectSpreadArm|null, inPlace: bool, map: ValueExpressionResult|null, mayBeEmpty: bool,
+ *     value: ValueExpressionResult|null,
  * }
  * @phpstan-type ClassifiedSpread = array{arm: InlineSpreadArm|ObjectSpreadArm|null, value: ValueExpressionResult|null}
  *
@@ -251,7 +252,8 @@ final class InlineArrayHandler implements ExpressionHandler
     /**
      * Plan which spreads of a nested literal its print keeps as arms, each spread classified once: one whose keys the
      * item loop writes in place, or a literal one, stays an arm only where a later arm follows, as the print places
-     * every arm before the keys and a later arm wins.
+     * every arm before the keys and a later arm wins. The value each classifying read resolved goes with the plan, so
+     * the item loop carries the claims that read made.
      *
      * @param  array<ArrayItem>  $items  the literal's items
      */
@@ -272,6 +274,7 @@ final class InlineArrayHandler implements ExpressionHandler
         $inlined = self::withNamedLiteralSpreadsInlined($items, static fn (int $index): bool => $followsOriginal[$index]);
         $follows = self::armsFollow($inlined, $staysArm);
         $arms = [];
+        $values = [];
         $printed = [];
 
         foreach ($inlined as $index => $item) {
@@ -281,6 +284,7 @@ final class InlineArrayHandler implements ExpressionHandler
 
             $spread = $read[spl_object_id($item)] ?? self::readArm($item, $scope, $engine);
             $arms[$index] = $spread['arm'];
+            $values[$index] = $spread['value'];
 
             if ($spread['arm'] === null || ($spread['inPlace'] && ! $follows[$index])) {
                 continue;
@@ -297,7 +301,7 @@ final class InlineArrayHandler implements ExpressionHandler
             ];
         }
 
-        return new LiteralArms($inlined, $follows, $arms, $printed);
+        return new LiteralArms($inlined, $follows, $arms, $printed, $values);
     }
 
     /**
@@ -483,7 +487,7 @@ final class InlineArrayHandler implements ExpressionHandler
 
     /**
      * How the item loop reads a spread a print may keep as an arm, read once: the arm it classifies as, whether its
-     * keys are written in place, and else the value a map it holds may write under any key.
+     * keys are written in place, else the value a map it holds may write under any key, and the value it resolved.
      *
      * @return ReadArm
      */
@@ -494,7 +498,13 @@ final class InlineArrayHandler implements ExpressionHandler
         $inPlace = isset($arm['result']) && self::spreadKeys($item->value, $arm['result'], $scope) !== null;
         $map = isset($arm['result']) && ! $inPlace ? self::spreadSignature($item->value, $arm['result'], $scope) : null;
 
-        return ['arm' => $arm, 'inPlace' => $inPlace, 'map' => $map, 'mayBeEmpty' => $classified['arm'] === null && $arm !== null];
+        return [
+            'arm' => $arm,
+            'inPlace' => $inPlace,
+            'map' => $map,
+            'mayBeEmpty' => $classified['arm'] === null && $arm !== null,
+            'value' => $classified['value'],
+        ];
     }
 
     /**
@@ -566,9 +576,9 @@ final class InlineArrayHandler implements ExpressionHandler
         $result = new InlineObjectResult()->of($analysis, $analysis->spreadArms());
         $mark = KeyMarks::ofAnalysis($analysis);
 
-        // The literal's mark, bound to the type it prints as.
+        // The literal's mark, bound to the type it prints as, paid as the literal's own rows decided.
         if ($mark !== null) {
-            $result = KeyMarks::onValue($result, $mark->complete, $mark->seals, plain: $mark->plain);
+            $result = KeyMarks::onValueAs($result, $mark, $mark->paid);
         }
 
         // The object names only the keys written as a string or an int, so array_keys() may find others in it.

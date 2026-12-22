@@ -1089,8 +1089,8 @@ trait ReadsReturnedVariables
 
     /**
      * A merge call's join with each key widened by what a merge laid before the call may send under any key it names,
-     * as Laravel sends that merge's key over the call's, whatever reads the call. A copy keeping the join's mark,
-     * as a lone branch is the join itself and may be read elsewhere.
+     * as Laravel sends that merge's key over the call's, whatever reads the call. A copy keeping the join's mark, its
+     * owes paid as the widened rows decide, as a lone branch is the join itself and may be read elsewhere.
      *
      * @template T of MethodAnalysis
      *
@@ -1106,7 +1106,15 @@ trait ReadsReturnedVariables
         self::widenedByStores($widened, [], $before, $appended);
 
         if ($mark !== null) {
-            KeyMarks::onAnalysis($widened, $mark->complete, $mark->seals, $mark->openTo, $mark->plain);
+            KeyMarks::onAnalysis(
+                $widened,
+                $mark->complete,
+                $mark->seals,
+                $mark->openTo,
+                $mark->plain,
+                $mark->owes,
+                mayLift: $mark->mayLift,
+            );
         }
 
         return $widened;
@@ -1361,13 +1369,24 @@ trait ReadsReturnedVariables
             return null;
         }
 
-        // Read before the rows change, which voids the walk's mark.
+        // Read before the rows change, which voids the walk's mark; the stamp after decides from them what pays the
+        // owes.
         $seals = $claim['complete'] ? KeyMarks::seals($read) : [];
         $plain = $claim['complete'] ? KeyMarks::plainSeals($read) : [];
+        $owes = $claim['complete'] ? KeyMarks::owes($read) : [];
+        $mayLift = KeyMarks::mayLift($read);
         self::takenOptional($read, $claim['optional']);
         $seal = SealLedger::sealing() ? SealLedger::seal() : null;
         $stored = array_map(static fn (array $store): string => (string) $store[0]->stored, $claim['stores']);
-        KeyMarks::onAnalysis($read, $claim['complete'], [...$seals, ...($seal === null ? [] : [$seal])], $stored, $plain);
+        KeyMarks::onAnalysis(
+            $read,
+            $claim['complete'],
+            [...$seals, ...($seal === null ? [] : [$seal])],
+            $stored,
+            $plain,
+            $owes,
+            mayLift: $mayLift,
+        );
         $this->returnedReads ??= new WeakMap;
         $this->returnedReads[$read] = [
             'replay' => $replay,
@@ -1510,7 +1529,8 @@ trait ReadsReturnedVariables
     /**
      * The inline object a variable's walk reads; null where the walk reads it only partly, or reads no key. Where it
      * may be read empty, `never[]` stands beside it unless the walk holds a key on every path, and each key the walk
-     * sends wherever it is not `[]` is required beside it.
+     * sends wherever it is not `[]` is required beside it. It carries the walk's claims, its owes paid only where the
+     * walk's own rows pay them and no `never[]` stands beside it.
      *
      * @return ValueExpressionResult|null
      */
@@ -1534,7 +1554,7 @@ trait ReadsReturnedVariables
         $value = new InlineObjectResult()->of($branch);
         $value = $empty ? ValueResult::unionResults([$value, ['type' => 'never[]', 'optional' => false]]) : $value;
 
-        return KeyMarks::onValue($value, $mark->complete ?? false, $mark->seals ?? [], plain: $mark->plain ?? []);
+        return KeyMarks::onValueAs($value, $mark, ($mark->paid ?? false) && ! $empty);
     }
 
     /**
@@ -1870,6 +1890,7 @@ trait ReadsReturnedVariables
             $complete ? $record->heldSeals() : [],
             plain: $record->plain(),
             owes: $complete ? $record->heldOwes() : [],
+            mayLift: $record->mayLift,
         );
 
         return $analysis;
@@ -1882,7 +1903,8 @@ trait ReadsReturnedVariables
      *
      * A seed whose every key was read gives a known start, and one read from a template holding seals or owes brings
      * fresh ids of them tied to the whole value, the owes unpaid, as each read of the template does
-     * (KeyMarks::reminted()); with no unit open to register them in, the start is unknown.
+     * (KeyMarks::reminted()), none of them plain, and the template's may-lift bit; with no unit open to register them
+     * in, the start is unknown.
      *
      * @param  array<Node\Stmt>  $stmts
      * @param  UnreadWrites  $unread
@@ -1897,7 +1919,7 @@ trait ReadsReturnedVariables
         $owes = $seals === null ? null : self::freshIds(count($mark->owes ?? []));
         $record = $seals === null || $owes === null
             ? WalkProvenance::unknownStart($start)
-            : $record->inheriting($seals, $owes, ['*']);
+            : $record->inheriting($seals, $owes, ['*'])->lifting($mark->mayLift ?? true);
 
         $writes = [
             ...$unread['references'],

@@ -327,6 +327,9 @@ writes stay outside that reading:
   where the array is spread. `['k' => 1, ...$this->withMerge()]` publishes the helper's merged `k` beside `1`, though
   only `1` is sent; `[...$this->withMerge(), 'k' => 1]` publishes `k: number`, though Laravel sends the merged value
   wherever the merge runs.
+- A spread of a helper's or a local's array that holds a `merge()`, appended or at a numeric key, keeps the types of
+  the keys written before it, though it may send other values for them. The merge's numeric key can publish, though
+  it is never sent.
 - An empty or list `merge()` renames the string keys after it to numbers, which publish under their names, and lets a
   later merge's keys replace the keys before it: `['v' => 'k', $this->merge([]), $this->merge(['v' => 1])]` sends
   `v: 1` but publishes `v: string`.

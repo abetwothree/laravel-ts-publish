@@ -749,6 +749,17 @@ text that names every key it may hold (`KeyMarks::closedByText()`) is complete w
   (`seedValue()`) takes it whatever the body writes, since the walk reads those writes. A closure capture
   copies it as incomplete. A memo key reads `KeyMarks::fingerprint()`, never the object
   (`CallSite::signature()`), and a fixpoint seed is stored without its mark.
+- **May lift.** `KeyMark::$mayLift` says whether a read may hold a `merge()` item at an int key, which a resource's
+  `filter()` lifts over the keys before a spread of it. A read with no mark, or a mark that does not say, may lift
+  (`KeyMarks::mayLift()`). `LiteralMark::unpacked()` treats a spread over an earlier name as beaten, passing only plain
+  seals, only where that spread may lift; `mergeBeats` still follows whether the literal lifts merges at all.
+  - A literal sets it at a merge item, an unread item, an item that writes any key, a key under a numeric name, and a
+    spread whose read or classifying read may lift. A value under a string name keeps its merge inside it.
+  - A join (`KeyMarks::joined()`, `joinedValues()`) ORs its branches' bits; a copy or re-mint keeps the bit.
+  - The walk's bit (`WalkProvenance::$mayLift`) starts clear, since the walk sees each write it keeps. An unknown
+    start, a whole value, `+=` operand or seed template that may lift, `ArrayWalk::holdOpaque()`, `write()` of a
+    signature key, `writeName()` at a numeric key and `coalesce()` landing at one set it; a whole write that never
+    reads the variable clears it (`WalkProvenance::replaced()`).
 
 ### Seal units
 
@@ -764,6 +775,10 @@ so a unit that passes prints its warnings in the same order. While sealing, the 
 slot, so a sealed read never replays an unsealed one. A walk's start re-mints a passed template's seals, and
 `ParameterBinder` retires the argument's. A `??=` fill mints; a merge closure's body reads its captures as a closure
 does, incomplete.
+
+`InlineArrayHandler::planArms()` reads each spread to classify it, and that read registers claims of its own.
+`LiteralArms::$values` hands it to `ResourceAstAnalyzer`'s item loop, so a spread written in place carries both reads'
+claims (`LiteralMark::spread()`); a spread the print keeps as an arm delivers neither, and its unit falls back.
 
 ## Subject mode
 

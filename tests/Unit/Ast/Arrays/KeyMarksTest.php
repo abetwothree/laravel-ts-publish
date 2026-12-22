@@ -402,6 +402,96 @@ describe('a join\'s owes', function () {
     ]);
 });
 
+// A resource's filter() lifts a merge() only at an int key of the array a spread brings, so a read that says it holds
+// none passes its claims past a key before it. A read that says nothing may hold one.
+describe('the may-lift bit', function () {
+    it('is true unless a mark says otherwise, and a mark that cannot lift is one of its own', function () {
+        $object = ['type' => '{ a: number }', 'optional' => false];
+
+        expect(KeyMarks::mark('t', true)->mayLift)->toBeTrue()
+            ->and(KeyMarks::mark('t', true, [1], mayLift: false)->mayLift)->toBeFalse()
+            ->and(KeyMarks::mark('t', true, [1], mayLift: false))->toBe(KeyMarks::mark('t', true, [1], mayLift: false))
+            ->and(KeyMarks::mark('t', true, [1], mayLift: false))->not->toBe(KeyMarks::mark('t', true, [1]))
+            ->and(KeyMarks::fingerprint(KeyMarks::onValue($object, true, [4], mayLift: false)))->toBe('csn')
+            ->and(KeyMarks::fingerprint(KeyMarks::onValue($object, true, [4])))->toBe('cs');
+    });
+
+    it('says a read may lift where it has no valid mark', function () {
+        $object = ['type' => '{ a: number }', 'optional' => false];
+        $held = KeyMarks::onValue($object, true, [], mayLift: false);
+        $analysis = keyMarksAnalysis(['a' => 'number']);
+        $unmarked = keyMarksAnalysis(['a' => 'number']);
+        KeyMarks::onAnalysis($analysis, true, [], mayLift: false);
+
+        expect(KeyMarks::mayLift(null))->toBeTrue()
+            ->and(KeyMarks::mayLift($object))->toBeTrue()
+            ->and(KeyMarks::mayLift($held))->toBeFalse()
+            ->and(KeyMarks::mayLift([...$held, 'type' => '{ a: string }']))->toBeTrue()
+            ->and(KeyMarks::mayLift($analysis))->toBeFalse()
+            ->and(KeyMarks::mayLift($unmarked))->toBeTrue()
+            ->and(KeyMarks::mayLift(KeyMarks::onValue($object, true, [])))->toBeTrue();
+    });
+
+    it('lifts in a join where any branch or returned value may lift', function (bool $left, bool $right, bool $lifts) {
+        $first = keyMarksAnalysis(['a' => 'number']);
+        $second = keyMarksAnalysis(['a' => 'string']);
+        $join = keyMarksAnalysis(['a' => 'number | string']);
+        KeyMarks::onAnalysis($first, true, [1], mayLift: $left);
+        KeyMarks::onAnalysis($second, true, [2], mayLift: $right);
+        KeyMarks::joined([$first, $second], $join, true);
+        $union = ['type' => '{ a: number } | { a: string }', 'optional' => false];
+        $values = [
+            KeyMarks::onValue(['type' => '{ a: number }', 'optional' => false], true, [1], mayLift: $left),
+            KeyMarks::onValue(['type' => '{ a: string }', 'optional' => false], true, [2], mayLift: $right),
+        ];
+
+        expect(KeyMarks::ofAnalysis($join)?->mayLift)->toBe($lifts)
+            ->and(KeyMarks::ofValue(KeyMarks::joinedValues($values, $union, true))?->mayLift)->toBe($lifts);
+    })->with([
+        'neither' => [false, false, false],
+        'the first' => [true, false, true],
+        'the second' => [false, true, true],
+    ]);
+
+    it('stays on a copy and on each re-mint of a template', function (array $seals) {
+        $analysis = keyMarksAnalysis(['a' => 'number']);
+        KeyMarks::onAnalysis($analysis, true, [3], mayLift: false);
+        $copy = clone $analysis;
+        KeyMarks::copied($analysis, $copy);
+        $template = KeyMarks::mark('{ a: number }', true, $seals, mayLift: false);
+        $read = SealLedger::publishing(fn () => SealLedger::unit(
+            'test',
+            static fn (): array => KeyMarks::reminted(['type' => '{ a: number }', 'optional' => false], $template),
+            static fn (): array => range(1, 10),
+            static fn (): array => [],
+        ));
+
+        expect(KeyMarks::ofAnalysis($copy)?->mayLift)->toBeFalse()
+            ->and(KeyMarks::ofValue($read)?->mayLift)->toBeFalse()
+            ->and(KeyMarks::ofValue($read)?->seals)->toBe($seals === [] ? [] : [1]);
+    })->with(['beside a seal' => [[6]], 'with no seal' => [[]]]);
+});
+
+// G2 and G4: a value stamped from one analysis's mark takes its claims, and the paid bit that analysis's rows decided.
+describe('a value stamped as another read', function () {
+    it('takes the read\'s completeness, seals, plain seals, owes and bit, and the paid bit as given', function (string $type, bool $paid) {
+        $from = KeyMarks::mark('rows', true, [1, 2], ['string'], [1], [3], true, false);
+        $mark = KeyMarks::ofValue(KeyMarks::onValueAs(['type' => $type, 'optional' => false], $from, $paid));
+
+        expect($mark)->toBe(KeyMarks::mark($type, true, [1, 2], [], [1], [3], $paid, false));
+    })->with([
+        'paid, though its type prints no required key' => ['{ a?: number }', true],
+        'unpaid, though its type prints one' => ['{ a: number }', false],
+    ]);
+
+    it('is stamped incomplete, with no ids, where there is no read to take', function () {
+        $value = KeyMarks::onValueAs(['type' => '{ a: number }', 'optional' => false], null, true);
+
+        expect(KeyMarks::ofValue($value))->toBe(KeyMarks::mark('{ a: number }', false))
+            ->and(KeyMarks::mayLift($value))->toBeTrue();
+    });
+});
+
 // C1: the walk's record, its held values, its shape and the caller's fold of what it reads completely.
 it('stamps a walk complete only where it read every write and every value it holds', function (string $body, bool $complete) {
     expect(keyMarksLoweredComplete($body))->toBe($complete);

@@ -10,8 +10,11 @@ use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeSignature;
 use PhpParser\Node;
 
 /**
- * What the walk could not read, the claims it made because nothing unread could touch a key, and the keys whose held
- * value may itself hold a key no read named.
+ * What the walk could not read, the claims it made because nothing unread could touch a key, the keys whose held
+ * value may itself hold a key no read named, and whether a write it kept may lay a merge() at an int key.
+ *
+ * Unlike a KeyMark's, the may-lift bit starts clear: the walk sees each write it keeps, so each that may lay an int key
+ * sets it, as does a start no read names.
  *
  * @phpstan-type DoubtList = list<WalkDoubt>
  * @phpstan-type ClaimKeys = array<int, list<string>>
@@ -22,7 +25,8 @@ use PhpParser\Node;
 final readonly class WalkProvenance
 {
     /**
-     * Hold a walk's doubts, the seals and owes it minted or took from a value it consumed, and its open keys.
+     * Hold a walk's doubts, the seals and owes it minted or took from a value it consumed, its open keys, the seals
+     * plain in a value it consumed, and whether it may lift a merge.
      *
      * @param  DoubtList  $doubts
      * @param  ClaimKeys  $claims  each held id, a seal or an owe => the keys it stands on, `['*']` for the whole value
@@ -31,6 +35,8 @@ final readonly class WalkProvenance
      * @param  list<int>  $carried  dropped ids a dropping statement may have read on, as it names the variable
      * @param  OpenKeys  $open  each key some path wrote a value to whose keys were not all read (KeyMarks::complete())
      * @param  list<int>  $owes  the inherited ids that say a value may be empty, held or dropped
+     * @param  list<int>  $inheritedPlain  the inherited seals the value that brought them spells under a key of its own
+     * @param  bool  $mayLift  whether a start or a write it kept may hold a merge() item at an int key
      */
     public function __construct(
         public array $doubts = [],
@@ -40,14 +46,16 @@ final readonly class WalkProvenance
         public array $carried = [],
         public array $open = [],
         public array $owes = [],
+        public array $inheritedPlain = [],
+        public bool $mayLift = false,
     ) {}
 
     /**
-     * A start no read can name: a Whole doubt sparing nothing.
+     * A start no read can name: a Whole doubt sparing nothing, which may hold a merge() item at an int key.
      */
     public static function unknownStart(Node $site): self
     {
-        return new self([new WalkDoubt($site, DoubtEffect::Whole)]);
+        return new self([new WalkDoubt($site, DoubtEffect::Whole)], mayLift: true);
     }
 
     /**
@@ -97,13 +105,28 @@ final readonly class WalkProvenance
 
     /**
      * An unconditional replacement: only sticky doubts outlive it, and no key stays open; every claim is dropped,
-     * carried where $readsVar.
+     * carried where $readsVar, and it may lift a merge only where $readsVar says the new value may keep one held.
      */
     public function replaced(bool $readsVar): self
     {
         $sticky = array_filter($this->doubts, static fn (WalkDoubt $doubt): bool => $doubt->sticky);
 
-        return $this->dropping(array_values($sticky), [], $readsVar, []);
+        return $this->dropping(array_values($sticky), [], $readsVar, [], $readsVar && $this->mayLift);
+    }
+
+    /**
+     * The record that may lift a merge where it already may or $mayLift says a write or a value it took in may.
+     */
+    public function lifting(bool $mayLift): self
+    {
+        if (! $mayLift || $this->mayLift) {
+            return $this;
+        }
+
+        return new self(
+            $this->doubts, $this->claims, $this->minted, $this->inherited, $this->carried, $this->open, $this->owes,
+            $this->inheritedPlain, true,
+        );
     }
 
     /**
@@ -120,6 +143,7 @@ final readonly class WalkProvenance
 
         return new self(
             $this->doubts, $this->claims, $this->minted, $this->inherited, $this->carried, $open, $this->owes,
+            $this->inheritedPlain, $this->mayLift,
         );
     }
 
@@ -133,13 +157,15 @@ final readonly class WalkProvenance
 
     /**
      * The seals and owes of a value the walk consumed, inherited and tied to the keys it lays, `['*']` for the whole
-     * value; laying none, they are dropped as they enter, so the walk's export retires them.
+     * value; laying none, they are dropped as they enter, so the walk's export retires them. Its seals among $plain
+     * stay plain.
      *
      * @param  list<int>  $seals
      * @param  list<int>  $owes
      * @param  list<string>  $keys
+     * @param  list<int>  $plain  the value's seals under a key it spells itself
      */
-    public function inheriting(array $seals, array $owes, array $keys): self
+    public function inheriting(array $seals, array $owes, array $keys, array $plain = []): self
     {
         $ids = [...$seals, ...$owes];
 
@@ -147,7 +173,14 @@ final readonly class WalkProvenance
             return $this;
         }
 
-        return $this->with(new self([], $keys === [] ? [] : array_fill_keys($ids, $keys), [], $ids, owes: $owes));
+        return $this->with(new self(
+            [],
+            $keys === [] ? [] : array_fill_keys($ids, $keys),
+            [],
+            $ids,
+            owes: $owes,
+            inheritedPlain: array_values(array_intersect($plain, $seals)),
+        ));
     }
 
     /**
@@ -167,6 +200,7 @@ final readonly class WalkProvenance
 
         return new self(
             $doubts, $this->claims, $this->minted, $this->inherited, $this->carried, $this->open, $this->owes,
+            $this->inheritedPlain, $this->mayLift,
         );
     }
 
@@ -191,15 +225,17 @@ final readonly class WalkProvenance
     }
 
     /**
-     * The held seals the walk minted on a key of its own, never on the whole value or taken from one it consumed.
+     * The held seals under a key the walk's value spells itself: those it minted on a key of its own, and those plain
+     * in a value it consumed.
      *
      * @return list<int>
      */
     public function plain(): array
     {
         $onKeys = array_keys(array_filter($this->claims, static fn (array $keys): bool => ! in_array('*', $keys, true)));
+        $taken = array_intersect(array_keys($this->claims), $this->inheritedPlain);
 
-        return array_values(array_intersect($onKeys, $this->minted));
+        return array_values(array_unique([...array_intersect($onKeys, $this->minted), ...$taken]));
     }
 
     /**
@@ -287,18 +323,22 @@ final readonly class WalkProvenance
     }
 
     /**
-     * The record with other doubts, fewer claims and other open keys, the dropped claims carried where $readsVar.
+     * The record with other doubts, fewer claims and other open keys, the dropped claims carried where $readsVar, and
+     * the may-lift bit $mayLift gives, its own where none is given.
      *
      * @param  DoubtList  $doubts
      * @param  ClaimKeys  $claims
      * @param  OpenKeys  $open
      */
-    private function dropping(array $doubts, array $claims, bool $readsVar, array $open): self
+    private function dropping(array $doubts, array $claims, bool $readsVar, array $open, ?bool $mayLift = null): self
     {
         $dropped = $readsVar ? array_keys(array_diff_key($this->claims, $claims)) : [];
         $carried = [...$this->carried, ...$dropped];
 
-        return new self($doubts, $claims, $this->minted, $this->inherited, $carried, $open, $this->owes);
+        return new self(
+            $doubts, $claims, $this->minted, $this->inherited, $carried, $open, $this->owes, $this->inheritedPlain,
+            $mayLift ?? $this->mayLift,
+        );
     }
 
     /**
@@ -338,6 +378,8 @@ final readonly class WalkProvenance
             array_values(array_unique([...$this->carried, ...$other->carried])),
             $this->open + $other->open,
             array_values(array_unique([...$this->owes, ...$other->owes])),
+            array_values(array_unique([...$this->inheritedPlain, ...$other->inheritedPlain])),
+            $this->mayLift || $other->mayLift,
         );
     }
 }

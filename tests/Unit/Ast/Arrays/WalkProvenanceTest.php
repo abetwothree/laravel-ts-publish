@@ -278,7 +278,77 @@ describe('the record', function () {
             ->and($record->heldSeals())->toBe([1, 2, 3, 4])
             ->and($record->heldOwes())->toBe([5]);
     });
+
+    // §13 G1b: a seal plain in the value the walk consumed sits under a key that value spells, which the walk now
+    // holds.
+    it('names plain a held seal plain in the value it consumed, and no other it took in', function () {
+        $record = new WalkProvenance()->sealed(1, 'k', false)->inheriting([4, 6], [5], ['*'], [4, 5, 9]);
+
+        expect($record->inheritedPlain)->toBe([4])
+            ->and($record->plain())->toBe([1, 4])
+            ->and($record->replaced(false)->plain())->toBe([]);
+    });
+
+    it('keeps the seals it took in plain past a doubt, a write, an opened key, a body that repeats and a join', function () {
+        $record = new WalkProvenance()->inheriting([4], [], ['*'], [4]);
+        $other = new WalkProvenance()->inheriting([7], [], ['*'], [7]);
+
+        expect($record->doubted(new WalkDoubt(new Variable('m'), DoubtEffect::Whole))->inheritedPlain)->toBe([4])
+            ->and($record->sparing('k', false)->inheritedPlain)->toBe([4])
+            ->and($record->opened('k')->inheritedPlain)->toBe([4])
+            ->and($record->repeating(new WalkProvenance, [])->inheritedPlain)->toBe([4])
+            ->and(WalkProvenance::joined($record, $other)->inheritedPlain)->toBe([4, 7])
+            ->and(WalkProvenance::joined($record, $other)->plain())->toBe([4, 7]);
+    });
+
+    // §2.7 and §13 C-1: the walk sees each write it keeps, so its bit starts clear and each write that may lay an int
+    // key, which a resource's filter() may lift a merge() from, sets it; a start the walk cannot read may hold one.
+    it('may lift a merge only once a start it cannot read or a write that may lay an int key says so', function () {
+        $record = new WalkProvenance;
+        $lifted = $record->lifting(true);
+        $start = WalkProvenance::unknownStart(new Variable('m'));
+
+        expect($record->mayLift)->toBeFalse()
+            ->and($record->lifting(false)->mayLift)->toBeFalse()
+            ->and($lifted->mayLift)->toBeTrue()
+            ->and($lifted->lifting(false)->mayLift)->toBeTrue()
+            ->and($start->mayLift)->toBeTrue()
+            ->and($start->replaced(false)->mayLift)->toBeFalse()
+            ->and($start->replaced(true)->mayLift)->toBeTrue()
+            ->and(WalkProvenance::joined($record, $lifted)->mayLift)->toBeTrue()
+            ->and(WalkProvenance::joined($record, $record->sealed(1, 'k', false))->mayLift)->toBeFalse();
+    });
+
+    it('keeps its may-lift bit past a doubt, a write, an opened key and a body that repeats', function () {
+        $record = new WalkProvenance()->lifting(true);
+
+        expect($record->doubted(new WalkDoubt(new Variable('m'), DoubtEffect::Whole))->mayLift)->toBeTrue()
+            ->and($record->sparing('k', false)->mayLift)->toBeTrue()
+            ->and($record->opened('k')->mayLift)->toBeTrue()
+            ->and($record->repeating(new WalkProvenance, [])->mayLift)->toBeTrue()
+            ->and($record->inheriting([1], [], ['*'])->mayLift)->toBeTrue();
+    });
 });
+
+// §13 C-1: Laravel lifts a merge() a spread of the walked array holds only at an int key of it, so only a write that
+// may lay one lets the walk's result lift; one under a string name holds any merge inside its own value.
+it('may lift past a write that may lay an int key, and never past one under a string name', function (string $write, bool $lifts) {
+    expect(walkedRecord('$m = [\'a\' => 1]; '.$write.' return $m;')->mayLift)->toBe($lifts);
+})->with([
+    'no write' => ['', false],
+    'a string key' => ['$m[\'k\'] = $this->merge([\'b\' => 5]);', false],
+    'a constant key' => ['$m[self::K] = 1;', false],
+    '??= of a key it lacks, held unread unsealed' => ['$m[\'q\'] ??= 1;', true],
+    'an append' => ['$m[] = $this->merge([\'b\' => 5]);', true],
+    'an int key' => ['$m[0] = 1;', true],
+    'a numeric string key' => ['$m[\'0\'] = 1;', true],
+    'a key it cannot name' => ['$m[$this->resource->pick] = 1;', true],
+    'a key spelled around a value' => ['$m["p_{$this->resource->pick}"] = 1;', true],
+    'array_push()' => ['array_push($m, 1);', true],
+    'a += it cannot read' => ['$m += $this->resource->toArray();', true],
+    'a whole write of a literal holding a merge' => ['$m = [\'n\' => 1, $this->merge([\'b\' => 5])];', true],
+    'a whole write of a literal of string keys' => ['$m = [\'n\' => 1];', false],
+]);
 
 // One row per write form: what the walk records where the statement stands at the top level, then inside an `if` with
 // no `else`, whose other path keeps the record from before it.

@@ -52,6 +52,8 @@ use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\MergeClosureRetur
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\MergeClosureShadowedValueResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\MergeClosureUnimportedLocalResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\MergedLocalResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\MergeLift\AppendedMergeBeforeFillResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\MergeLift\FilledThenAppendedMergeResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\PlusThenCoalesceResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ReadLocalHelperLocalsResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ReturnedBodylessParentChildResource;
@@ -162,6 +164,7 @@ use AbeTwoThree\LaravelTsPublish\Transformers\ResourceTransformer;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
 use PhpParser\Node;
+use PhpParser\NodeFinder;
 use Workbench\App\Enums\Status;
 use Workbench\App\Events\ManifestAssembled;
 use Workbench\App\Http\Resources\CategoryBranchesResource;
@@ -2909,22 +2912,43 @@ function sealedWalk(string $body, Closure $analyzer): array
 
 /**
  * The sealed walk of `$d` with `$this->basics()` standing for a join that may be empty: it reads `{ a?: number }` whole
- * and, while the read seals, owes an id, as a join with an arm that has no required key does.
+ * and, while the read seals, owes an id, as a join with an arm that has no required key does. With $row, the read is
+ * instead of the body's first returned literal, which reads `$d` as a value.
  *
  * @return array{string, list<array{list<int>, list<int>, bool}>, array<string, int>}
  */
-function owedWalk(string $body): array
+function owedWalk(string $body, bool $row = false): array
 {
-    return sealedWalk($body, static fn (): ResourceAstAnalyzer => new class(new ReflectionClass(ReturnedHelperVariableResource::class), Post::class) extends ResourceAstAnalyzer
+    return sealedWalk($body, static fn (): ResourceAstAnalyzer => new class($row, new ReflectionClass(ReturnedHelperVariableResource::class), Post::class) extends ResourceAstAnalyzer
     {
         /**
-         * The walk of `$d` over a body.
+         * Read a body's returned literal where $row says so, and walk `$d` otherwise.
+         *
+         * @param  ReflectionClass<object>  $class
+         * @param  class-string  $model
+         */
+        public function __construct(private bool $row, ReflectionClass $class, string $model)
+        {
+            parent::__construct($class, $model);
+        }
+
+        /**
+         * The walk of `$d` over a body, or the read of its first returned literal.
          *
          * @param  array<Node\Stmt>  $stmts
          */
         public function walkD(array $stmts): ResourceAnalysis
         {
-            return $this->resolveVariableReturnAnalysis($stmts, 'd');
+            if (! $this->row) {
+                return $this->resolveVariableReturnAnalysis($stmts, 'd');
+            }
+
+            $this->seedVarBindings(null, $stmts);
+            $return = new NodeFinder()->findFirst($stmts, static fn (Node $node): bool => $node instanceof Node\Stmt\Return_
+                && $node->expr instanceof Node\Expr\Array_);
+            assert($return instanceof Node\Stmt\Return_ && $return->expr instanceof Node\Expr\Array_);
+
+            return $this->analyzeReturnArray($return->expr);
         }
 
         /**
@@ -3071,6 +3095,53 @@ test('a sealed walk pays an owe it carries only where its result holds a require
         ['subject' => 1],
     ],
 ]);
+
+// §13 G4: a walked local read as a value carries its owe, paid only where the walk's own rows pay it and no `never[]`
+// stands beside it; the keyed item delivers it then, and drops it otherwise, so the subject falls back.
+test('a walked local read as a keyed value carries its owe, delivered only where the walk pays it', function (string $body, string $members, array $marks, array $fallbacks) {
+    expect(owedWalk($body, row: true))->toBe([$members, $marks, $fallbacks]);
+})->with([
+    'paid by a later required key' => [
+        '$d = $this->basics(); $d["n"] = 2; return ["row" => $d];',
+        'row: { a?: number; n: number }',
+        [[[1], [], false]],
+        [],
+    ],
+    'paid in a block read' => [
+        'if ($x) { $d = $this->basics(); $d["n"] = 2; return ["row" => $d]; } return ["n" => 1];',
+        'row: { a?: number; n: number }',
+        [[[1], [], false]],
+        [],
+    ],
+    'unpaid, its key written on one path' => [
+        '$d = $this->basics(); if ($x) { $d["n"] = 2; } return ["row" => $d];',
+        'row: { a?: number; n?: number }',
+        [[[], [], false], [[], [], false]],
+        ['subject' => 1],
+    ],
+    'unpaid, beside never[]' => [
+        'if ($x) { $d = $this->basics(); if ($y) { $d["n"] = 2; } return ["row" => $d]; } return ["n" => 1];',
+        'row: { a?: number; n?: number } | never[]',
+        [[[], [], false], [[], [], false]],
+        ['subject' => 1],
+    ],
+]);
+
+// §6.7 TA1: the appended merge() may lift a `b`, so its spread passes no claim on `b`, and the later fill's claim is
+// never delivered; without that, `b: string` published while every run sends `b: 5`.
+it('passes no claim past a spread a merge() is appended to, so a later fill of its key falls back', function () {
+    expect(returnedVariableMembers(AppendedMergeBeforeFillResource::class))->toBe('id: number; a: number')
+        ->and(SealLedger::stats()['fallbacks'])->toBe(['subject' => 1]);
+});
+
+// develop's reading, a known gap (§13 M-3): PHP sends `by: "q"`, the merge's `by` losing to the fill before it. See
+// docs/known-gaps.md, "A key an array writes twice follows PHP and `filter()`, except where the write is out of the
+// literal's sight".
+it('publishes develop\'s reading of a spread a key fill and then an appended merge() write', function () {
+    expect(returnedVariableMembers(FilledThenAppendedMergeResource::class))
+        ->toBe('filled_then_appended_merge: { id: number; by: { name: string | null; email: string | null }; n: number }')
+        ->and(SealLedger::stats()['fallbacks'])->toBe(['spread' => 1]);
+});
 
 // The binding took the template's ids over, so each walk from it owes and seals afresh, and the template's are never
 // delivered (SealLedger::delivers() would throw on one).

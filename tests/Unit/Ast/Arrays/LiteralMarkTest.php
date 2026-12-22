@@ -232,3 +232,68 @@ test('a literal delivers a keyed value\'s owes only while that value is paid, so
     'a paid value' => ['{ a: number }', true],
     'an unpaid value' => ['{ a?: number }', false],
 ]);
+
+/**
+ * A value of a type holding the given seals, plain seals and owes, complete and able to lift a merge as told.
+ *
+ * @param  list<int>  $seals
+ * @param  list<int>  $plain
+ * @param  list<int>  $owes
+ * @return array{type: string, optional: bool}
+ */
+function literalLifting(bool $mayLift, array $seals = [], array $plain = [], array $owes = [], bool $complete = true): array
+{
+    return KeyMarks::onValue(['type' => '{ a: number }', 'optional' => false], $complete, $seals, [], $plain, $owes, mayLift: $mayLift);
+}
+
+// §13 G1a: a literal may hold a merge() item at an int key only through an item that may lay one; a name keeps any
+// merge its value holds inside that value.
+test('a literal may lift a merge only past an item that may lay one at an int key', function (Closure $item, bool $lifts) {
+    $mark = new LiteralMark(true);
+    $item($mark);
+
+    expect(KeyMarks::ofAnalysis(literalStamped($mark, false))?->mayLift)->toBe($lifts);
+})->with([
+    'no item' => [static fn (LiteralMark $mark) => null, false],
+    'a keyed value under a name' => [static fn (LiteralMark $mark) => $mark->keyed('k', literalLifting(true)), false],
+    'a keyed value under an int name' => [static fn (LiteralMark $mark) => $mark->keyed('0', literalLifting(false)), true],
+    'a merge' => [static fn (LiteralMark $mark) => $mark->merged(literalLifting(false)), true],
+    'a keyless item' => [static fn (LiteralMark $mark) => $mark->unread(), true],
+    'a key no name spells' => [static fn (LiteralMark $mark) => $mark->writesAnyKey(), true],
+    'a spread that may lift' => [static fn (LiteralMark $mark) => $mark->spread(literalLifting(true)), true],
+    'a spread that cannot lift' => [static fn (LiteralMark $mark) => $mark->spread(literalLifting(false)), false],
+    'a spread no read reached' => [static fn (LiteralMark $mark) => $mark->spread(null), true],
+    'a spread whose classifying read may lift' => [static fn (LiteralMark $mark) => $mark->spread(literalLifting(false), literalLifting(true)), true],
+    'a spread neither of whose reads may lift' => [static fn (LiteralMark $mark) => $mark->spread(literalLifting(false), literalLifting(false)), false],
+    'an attributes spread' => [static fn (LiteralMark $mark) => $mark->attributesSpread(literalLifting(true)), false],
+]);
+
+// Laravel lifts a spread's merge() over the keys before the spread, so only a spread that may hold one is beaten there,
+// and only it may win over the keys after it.
+test('where merges are lifted, a spread that cannot lift passes every seal and leaves later items their claims', function (bool $mayLift, array $seals) {
+    $mark = new LiteralMark(true);
+    $mark->keyed('k', literalLifting(false, [1]));
+    $mark->spread(literalLifting($mayLift, [2, 4], [4]));
+    $mark->keyed('j', literalLifting(false, [3]));
+
+    expect(KeyMarks::seals(literalStamped($mark, false)))->toBe($seals);
+})->with([
+    'a read that cannot lift' => [false, [1, 2, 3, 4]],
+    'a read that may lift: its plain seals alone, and no later item\'s' => [true, [1, 4]],
+]);
+
+// §13 G5: the plan's classifying read and the item's own read are of one spread, so the item carries both reads'
+// claims.
+test('a spread carries its classifying read\'s claims beside its own, complete as its own read is', function (bool $complete, bool $classifiedComplete) {
+    $mark = new LiteralMark(true);
+    $mark->spread(literalLifting(false, [1], [], [2], $complete), literalLifting(false, [3], [], [4], $classifiedComplete));
+    $analysis = literalStamped($mark, true);
+
+    expect(KeyMarks::complete($analysis))->toBe($complete)
+        ->and(KeyMarks::seals($analysis))->toBe([1, 3])
+        ->and(KeyMarks::owes($analysis))->toBe([2, 4]);
+})->with([
+    'both complete' => [true, true],
+    'the classifying read alone complete' => [false, true],
+    'the item read alone complete' => [true, false],
+]);

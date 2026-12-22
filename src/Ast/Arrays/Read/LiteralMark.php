@@ -18,6 +18,9 @@ use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionHandler;
  * A spread's or a merge's owes pass on unpaid, as only the literal's own keys say whether it may be empty; a keyed
  * value's owes are delivered as seals while that value is paid, and dropped where it is not, so its unit falls back.
  *
+ * Only an item at an int key can be a merge() a filter() around a spread of the literal lifts, so the literal's
+ * may-lift bit is set by an item that may lay one, never by a value under a name, which lifts a merge inside it only.
+ *
  * @phpstan-import-type ValueExpressionResult from ExpressionHandler
  * @phpstan-import-type SealIds from KeyMarks
  *
@@ -60,6 +63,9 @@ final class LiteralMark
 
     /** Whether an item so far may write a key no name spells. */
     private bool $unnamed = false;
+
+    /** Whether an item so far may be a merge() item at an int key, which a filter() around a spread of it lifts. */
+    private bool $mayLift = false;
 
     /**
      * Start a literal's mark, where $liftsMerges says a resource's filter() lifts the merge() items its array holds.
@@ -106,6 +112,7 @@ final class LiteralMark
     {
         $this->names[$name] = true;
         $this->complete = $this->complete && KeyMarks::complete($value);
+        $this->mayLift = $this->mayLift || is_numeric($name);
 
         if (! $this->mergedUnread) {
             $delivered = KeyMarks::delivered($value);
@@ -116,14 +123,16 @@ final class LiteralMark
 
     /**
      * A spread: its seals stand while every later item is keyed or complete; one not complete may write any key before
-     * it. Where merges are lifted, a merge() item it holds loses to the keys before it and wins over those after it, so
-     * only its plain seals stand past a key its read shows, and no later item's do. Null for one no read reached.
+     * it. Where merges are lifted, a merge() item a read that may lift holds loses to the keys before it and wins over
+     * those after it, so only its plain seals stand past a key its read shows, and no later item's do. Null for one no
+     * read reached. $classified, where given, is the plan's read of the same spread, whose claims it carries too.
      *
      * @param  ValueExpressionResult|MethodAnalysis|null  $read
+     * @param  ValueExpressionResult|null  $classified
      */
-    public function spread(array|MethodAnalysis|null $read): void
+    public function spread(array|MethodAnalysis|null $read, ?array $classified = null): void
     {
-        $this->unpacked($read, $this->liftsMerges);
+        $this->unpacked($read, $this->liftsMerges, true, $classified);
     }
 
     /**
@@ -133,7 +142,7 @@ final class LiteralMark
      */
     public function attributesSpread(array|MethodAnalysis|null $read): void
     {
-        $this->unpacked($read, false);
+        $this->unpacked($read, false, false);
     }
 
     /**
@@ -150,6 +159,7 @@ final class LiteralMark
     public function merged(array|MethodAnalysis|null $read, ?array $openTo = null, ?array $appends = []): void
     {
         $complete = $read !== null && KeyMarks::complete($read);
+        $this->mayLift = true;
 
         if ($read !== null && $openTo !== null && ! $complete) {
             $this->complete = false;
@@ -187,6 +197,7 @@ final class LiteralMark
     public function unread(): void
     {
         $this->dropsSpreads();
+        $this->mayLift = true;
         $this->mergedUnread = $this->mergedUnread || $this->liftsMerges;
         $this->mergeBeats = $this->mergeBeats || $this->liftsMerges;
     }
@@ -201,6 +212,7 @@ final class LiteralMark
         $this->keyed = [];
         $this->unnamed = true;
         $this->mergeBeats = true;
+        $this->mayLift = true;
     }
 
     /**
@@ -214,20 +226,30 @@ final class LiteralMark
             [...$this->keyed, ...$this->spread],
             plain: $this->plain,
             owes: $this->owes,
+            mayLift: $this->mayLift,
         );
     }
 
     /**
-     * A spread, which may hold merge() items where $mayMerge says so.
+     * A spread, whose merge() items this literal lifts where $mayMerge says so and its reads say it may hold one, and
+     * which may bring one to a literal around this one where $holdsMerges says so.
      *
      * @param  ValueExpressionResult|MethodAnalysis|null  $read
+     * @param  ValueExpressionResult|null  $classified
      */
-    private function unpacked(array|MethodAnalysis|null $read, bool $mayMerge): void
-    {
+    private function unpacked(
+        array|MethodAnalysis|null $read,
+        bool $mayMerge,
+        bool $holdsMerges,
+        ?array $classified = null,
+    ): void {
+        $readLifts = KeyMarks::mayLift($read) || ($classified !== null && KeyMarks::mayLift($classified));
+        $lifts = $mayMerge && $readLifts;
+        $this->mayLift = $this->mayLift || ($holdsMerges && $readLifts);
         // A value's read names no keys here, so any key before it may be one a merge() it holds loses to.
         $shown = $read instanceof MethodAnalysis ? array_column($read->properties, 'name') : null;
         $named = $shown === null ? $this->names !== [] : array_intersect_key(array_flip($shown), $this->names) !== [];
-        $beaten = $mayMerge && ($this->unnamed || $named);
+        $beaten = $lifts && ($this->unnamed || $named);
 
         if ($read === null || ! KeyMarks::complete($read)) {
             $this->writesAnyKey();
@@ -237,18 +259,19 @@ final class LiteralMark
             $this->names += array_fill_keys($shown, true);
         }
 
-        if ($read !== null && ! $this->mergedUnread) {
-            $seals = KeyMarks::seals($read);
-            $plain = $mayMerge ? KeyMarks::plainSeals($read) : $seals;
+        $reads = $read === null ? [] : ($classified === null ? [$read] : [$read, $classified]);
+
+        if ($reads !== [] && ! $this->mergedUnread) {
+            $seals = array_merge(...array_map(KeyMarks::seals(...), $reads));
+            $plain = $lifts ? array_merge(...array_map(KeyMarks::plainSeals(...), $reads)) : $seals;
             array_push($this->spread, ...($beaten ? $plain : $seals));
             array_push($this->plain, ...$plain);
         }
 
-        if ($read !== null) {
-            array_push($this->owes, ...KeyMarks::owes($read));
-        }
+        array_push($this->owes, ...array_merge([], ...array_map(KeyMarks::owes(...), $reads)));
 
-        $this->mergedUnread = $this->mergedUnread || $mayMerge;
+        $this->mergedUnread = $this->mergedUnread || $lifts;
+        // Not narrowed by the bit: that could change how a later merge() publishes.
         $this->mergeBeats = $this->mergeBeats || $mayMerge;
     }
 

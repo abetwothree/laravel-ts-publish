@@ -1859,8 +1859,9 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
                         ShapeSpread::onto($writes, $shape, $index, $item->value);
                     }
 
+                    // The plan read this spread too, so its claims ride this one's.
                     if ($keyed) {
-                        $mark->spread($spread);
+                        $mark->spread($spread, $arms?->values[$index] ?? null);
 
                         continue;
                     }

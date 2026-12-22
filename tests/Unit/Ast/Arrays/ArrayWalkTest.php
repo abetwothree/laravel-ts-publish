@@ -726,3 +726,67 @@ it('joins its bodies\' records, the one before them beside them where none may r
     'a body that always runs' => [false, ['k']],
     'a body that may not' => [true, []],
 ]);
+
+// §2.7 and §13 G1b: a value the walk takes in whole brings its may-lift bit, true where it has no mark to say, and
+// keeps its plain seals plain. A whole write that always runs and never reads the variable clears the bit first.
+it('takes in the may-lift bit and the plain seals of a whole write or a += value', function (string $write, ?bool $mayLift, bool $lifts) {
+    $mark = $mayLift === null ? null : KeyMarks::mark('{ a: number }', true, [7, 9], plain: [7], mayLift: $mayLift);
+    $walk = arrayWalk(walkAnalysis(['k' => 'string']));
+    $added = ArrayShapes::ofAnalysis(walkAnalysis(['a' => 'number']));
+
+    match ($write) {
+        'assign' => $walk->assign($added, false, new Array_, false, $mark),
+        default => $walk->plus($added, false, new Array_, mark: $mark),
+    };
+
+    expect($walk->provenance()->mayLift)->toBe($lifts)
+        ->and($walk->provenance()->plain())->toBe($mark === null ? [] : [7]);
+})->with([
+    'a whole write that cannot lift' => ['assign', false, false],
+    'a whole write that may lift' => ['assign', true, true],
+    'a whole write with no mark' => ['assign', null, true],
+    'a += value that cannot lift' => ['plus', false, false],
+    'a += value that may lift' => ['plus', true, true],
+    'a += value with no mark' => ['plus', null, true],
+]);
+
+it('clears the may-lift bit at a whole write that always runs and never reads the variable, and keeps it otherwise', function (bool $conditional, bool $readsVar, bool $lifts) {
+    $walk = arrayWalk(walkAnalysis(['k' => 'string']));
+    $walk->holdOpaque(walkPart());
+    $walk->assign(
+        ArrayShapes::ofAnalysis(walkAnalysis(['a' => 'number'])),
+        $conditional,
+        new Array_,
+        $readsVar,
+        KeyMarks::mark('{ a: number }', true, mayLift: false),
+    );
+
+    expect($walk->provenance()->mayLift)->toBe($lifts);
+})->with([
+    'always, not reading the variable' => [false, false, false],
+    'always, reading the variable' => [false, true, true],
+    'on one path' => [true, false, true],
+]);
+
+// §13 C-1: each walk write that may lay an int key, where a resource's filter() may lift a merge() of the walked
+// array.
+it('may lift past a write that may lay an int key, and never past a write under a string name', function (Closure $write, bool $lifts) {
+    $seed = walkAnalysis(['k' => 'string | null']);
+    $seed->addProperty('0', ['type' => 'string | null', 'optional' => false]);
+    $walk = arrayWalk($seed);
+    $write($walk, ['type' => 'number', 'optional' => false]);
+
+    expect($walk->provenance()->mayLift)->toBe($lifts);
+})->with([
+    '$d[\'k\'] = …' => [static fn (ArrayWalk $walk, array $value) => $walk->write('k', $value, false), false],
+    '$d[\'k\'] = …, as an append names it' => [static fn (ArrayWalk $walk, array $value) => $walk->writeName('k', $value, false), false],
+    '$d[] = …, as an append names it' => [static fn (ArrayWalk $walk, array $value) => $walk->writeName('1', $value, false), true],
+    '$d[0] = …' => [static fn (ArrayWalk $walk, array $value) => $walk->write('0', $value, false), true],
+    '$d[\'0\'] = …' => [static fn (ArrayWalk $walk, array $value) => $walk->write('0', $value, false, readsVar: false), true],
+    '$d[$k] = …, a signature key' => [static fn (ArrayWalk $walk, array $value) => $walk->write('[key: string]', $value, false), true],
+    '$d[$k] = …, held unread' => [static fn (ArrayWalk $walk) => $walk->holdOpaque(walkPart(OpaqueKind::UnnamedKeyWrite)), true],
+    'array_push($d, …)' => [static fn (ArrayWalk $walk) => $walk->holdOpaque(walkPart(OpaqueKind::ByReferenceAppend)), true],
+    'a whole write it cannot read' => [static fn (ArrayWalk $walk) => $walk->loosen(walkPart()), true],
+    '$d[0] ??= …' => [static fn (ArrayWalk $walk, array $value) => $walk->coalesce('0', static fn (): array => $value, false), true],
+    '$d[\'k\'] ??= …' => [static fn (ArrayWalk $walk, array $value) => $walk->coalesce('k', static fn (): array => $value, false), false],
+]);

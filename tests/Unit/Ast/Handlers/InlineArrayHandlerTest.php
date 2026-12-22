@@ -9,19 +9,27 @@ use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\Fold\LiteralWrites;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\MethodAnalysis;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\Reading;
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\UnreadSpreads;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionEngine;
 use AbeTwoThree\LaravelTsPublish\Ast\Handlers\Values\InlineArrayHandler;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\AstParser;
 use AbeTwoThree\LaravelTsPublish\Ast\Receivers\ReceiverClassResolver;
 use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\VisibleGaps;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\NestedFilledSpreadResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\SpreadLocalModelResource;
+use AbeTwoThree\LaravelTsPublish\Transformers\ResourceTransformer;
+use Illuminate\Http\Resources\Json\JsonResource;
+use PhpParser\Node;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\Array_;
 use PhpParser\Node\Expr\ArrayItem;
 use PhpParser\Node\Expr\MethodCall;
 use PhpParser\Node\Expr\Variable;
 use PhpParser\Node\Scalar\String_;
+use PhpParser\Node\Stmt\Return_;
+use PhpParser\NodeFinder;
 use Workbench\App\Enums\Status;
 use Workbench\App\Events\ManifestAssembled;
 use Workbench\App\Http\Resources\AddressResource;
@@ -639,3 +647,91 @@ it('keeps a gap in the gap mode where a union of objects spread leaves out a val
     expect(VisibleGaps::stripped($type)[0])->toBe('string')
         ->and(VisibleGaps::ids($type))->toHaveCount($shows ? 1 : 0);
 })->with([false, true]);
+
+// §13 G5: the item loop takes over the claims of the plan's read of each spread, which it reads again itself.
+it('keeps the value the plan\'s read of each spread resolved, by item', function (string $php, array $values) {
+    $array = new AstParser()->parseSource('<?php '.$php.';')[0]->expr;
+    assert($array instanceof Array_);
+    $plan = (new InlineArrayHandler)->planArms($array->items, new AnalysisScope(new ReflectionClass(NestedResourceSpreadResource::class)), inlineArrayHandlerArmEngine());
+
+    expect(array_map(static fn (?array $value): ?string => $value['type'] ?? null, $plan->values))->toBe($values);
+})->with([
+    'a value written in place' => ['["id" => 0, ...$obj]', [1 => '{ a: number }']],
+    'a value an arm follows, then the arm' => ['[...$obj, ...$arm]', [0 => '{ a: number }', 1 => 'UserResource']],
+    'a helper the item loop flattens' => ['[...$this->helper(), ...$map]', [1 => 'Record<string, string>']],
+]);
+
+/**
+ * A literal a body returns as a sealed subject unit reads it on a resource over Post: what it publishes, one
+ * `name: type` per key, and the units that fell back.
+ *
+ * @return array{string, array<string, int>}
+ */
+function sealedReturnedLiteral(string $body): array
+{
+    $stmts = resolve(AstParser::class)->parseSource('<?php '.$body);
+    $read = static fn (): ResourceAnalysis => new class(new ReflectionClass(JsonResource::class), Post::class) extends ResourceAstAnalyzer
+    {
+        /**
+         * The analysis of the first literal a body returns.
+         *
+         * @param  array<Node\Stmt>  $stmts
+         */
+        public function returned(array $stmts): ResourceAnalysis
+        {
+            $this->seedVarBindings(null, $stmts);
+            $return = new NodeFinder()->findFirst($stmts, static fn (Node $node): bool => $node instanceof Return_ && $node->expr instanceof Array_);
+            assert($return instanceof Return_ && $return->expr instanceof Array_);
+
+            return $this->analyzeReturnArray($return->expr);
+        }
+    }->returned($stmts);
+    $analysis = SealLedger::publishing(static fn (): ResourceAnalysis => SealLedger::unit('subject', $read, KeyMarks::deliveredIn(...), $read));
+
+    return [
+        implode('; ', array_map(static fn (array $p): string => $p['name'].($p['optional'] ? '?' : '').': '.$p['type'], $analysis->properties)),
+        SealLedger::stats()['fallbacks'],
+    ];
+}
+
+// The plan reads a spread to classify it and the item loop reads it again, each read minting its own claims. Where
+// the loop writes the spread's keys in place it delivers both; one the print keeps as an arm delivers neither.
+it('delivers the plan\'s claims on a spread the item loop writes in place, and none on one printed as an arm', function (string $body, string $members, array $fallbacks) {
+    expect(sealedReturnedLiteral($body))->toBe([$members, $fallbacks]);
+})->with([
+    'written in place' => [
+        '$d = ["a" => 1]; $d["by"] ??= "z"; return ["k" => ["id" => 0, ...$d]];',
+        'k: { id: number; a: number; by: string }',
+        [],
+    ],
+    'printed as an arm, a resource\'s arm after it' => [
+        '$d = ["a" => 1]; $d["by"] ??= "z"; return ["k" => ["id" => 0, ...$d, ...\\Workbench\\App\\Http\\Resources\\UserResource::make($this->resource->author)->resolve()]];',
+        'k: UserResource',
+        ['subject' => 1],
+    ],
+]);
+
+// N1: head fell back at `subject` and published `k: { id: number }`, as the plan's claim on `$d` was never delivered.
+it('publishes a local a ??= fills, spread into a nested literal, with no fallback', function () {
+    expect(new ResourceTransformer(NestedFilledSpreadResource::class)->properties)->toBe([
+        'k' => ['type' => '{ id: number; a: number; by: string }', 'optional' => false, 'description' => ''],
+    ])->and(SealLedger::stats()['fallbacks'])->toBe([]);
+});
+
+// §13 G2: a nested literal's value is that literal's own read, so it carries its claims and the paid bit its rows
+// decided, whatever its printed `?` says.
+it('stamps a nested literal\'s value with the literal\'s claims, paid as the literal\'s own rows decide', function (array $presence, bool $paid) {
+    $array = new Array_([new ArrayItem(new Variable('x'), new String_('a'))]);
+    $analysis = new ResourceAnalysis(properties: [['name' => 'a', 'type' => 'number', 'description' => '', ...$presence]]);
+    KeyMarks::onAnalysis($analysis, true, [1, 2], plain: [1], owes: [3], mayLift: false);
+    $scope = new AnalysisScope(new ReflectionClass(NestedResourceSpreadResource::class));
+
+    $result = (new InlineArrayHandler)->resolve($array, $scope, new InlineArrayHandlerReturnArrayStubEngine($array, $analysis));
+
+    expect($result['type'] ?? null)->toBe('{ a: number }')
+        ->and(KeyMarks::ofValue($result ?? ['type' => '', 'optional' => false]))
+        ->toBe(KeyMarks::mark('{ a: number }', true, [1, 2], [], [1], [3], $paid, false));
+})->with([
+    'a required key' => [['optional' => false], true],
+    'a removed key printed without its ?' => [['optional' => false, 'removed' => true], false],
+]);
