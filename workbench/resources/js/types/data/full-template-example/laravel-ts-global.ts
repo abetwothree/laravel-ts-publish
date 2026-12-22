@@ -6977,6 +6977,8 @@ declare global {
             literal_base_unheld_coalesce: { id: number; by: { name: string | null; email: string | null }; n: number };
             helper_base_unheld_coalesce: { id: number; by: { name: string | null; email: string | null }; n: number };
             unheld_coalesce: { a: number };
+            match_throw_arm_helper: { id: number; by: { name: string | null; email: string | null } };
+            elvis_when_only_under_id: { id: number };
             credited_title: string;
             credited_flag: boolean;
             name: string | null;
@@ -7012,6 +7014,15 @@ declare global {
             exiting_maybe_key_write: { by?: { name: string | null; email: string | null } | string; n?: number };
             whole_write_nested_in_exiting_block: { early?: { a?: number; z?: number }; late?: { a: number } };
             nested_whole_write_then_spread: { by?: { name: string | null; email: string | null } | string; n?: number };
+        }
+        /** Branched and merged bases that fall back, each in its own spread unit, at develop's reading (GH-161 B2a, B2b). */
+        export interface BranchedBaseFallbackResource {
+            elvis_when_only_alone: Record<string, unknown>;
+            unset_payer_row: unknown;
+            unset_secret_row: unknown;
+            when_overwrite_payer_row: unknown;
+            maybe_unset_payer_row: unknown;
+            template_row: Record<string, unknown>;
         }
         /**
          * Two returns; the first spreads a local an inner `if` may write over an earlier `by` (GH-161). Where the local holds

@@ -22566,6 +22566,16 @@
                     "optional": false
                 },
                 {
+                    "name": "match_throw_arm_helper",
+                    "type": "{ id: number; by: { name: string | null; email: string | null } }",
+                    "optional": false
+                },
+                {
+                    "name": "elvis_when_only_under_id",
+                    "type": "{ id: number }",
+                    "optional": false
+                },
+                {
                     "name": "credited_title",
                     "type": "string",
                     "optional": false
@@ -22728,6 +22738,41 @@
                 {
                     "name": "nested_whole_write_then_spread",
                     "type": "{ by?: { name: string | null; email: string | null } | string; n?: number }",
+                    "optional": false
+                }
+            ]
+        },
+        "Workbench\\App\\Http\\Resources\\Spreads\\BranchedBaseFallbackResource": {
+            "name": "BranchedBaseFallbackResource",
+            "properties": [
+                {
+                    "name": "elvis_when_only_alone",
+                    "type": "Record<string, unknown>",
+                    "optional": false
+                },
+                {
+                    "name": "unset_payer_row",
+                    "type": "unknown",
+                    "optional": false
+                },
+                {
+                    "name": "unset_secret_row",
+                    "type": "unknown",
+                    "optional": false
+                },
+                {
+                    "name": "when_overwrite_payer_row",
+                    "type": "unknown",
+                    "optional": false
+                },
+                {
+                    "name": "maybe_unset_payer_row",
+                    "type": "unknown",
+                    "optional": false
+                },
+                {
+                    "name": "template_row",
+                    "type": "Record<string, unknown>",
                     "optional": false
                 }
             ]
