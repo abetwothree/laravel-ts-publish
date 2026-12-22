@@ -32,6 +32,7 @@ use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\Array_;
 use PhpParser\Node\Expr\ArrowFunction;
 use PhpParser\Node\Expr\CallLike;
+use PhpParser\Node\Expr\ClassConstFetch;
 use PhpParser\Node\Expr\Closure as ClosureExpr;
 use PhpParser\Node\Expr\FuncCall;
 use PhpParser\Node\Expr\MethodCall;
@@ -932,6 +933,32 @@ final class AnalysisScope
     public function relativeClass(Name $name): ?ReflectionClass
     {
         return self::relativeClassOf($name, $this->declaringClass, $this->runtime->class);
+    }
+
+    /**
+     * The class whose constant a fetch reads: relativeClass() for `self`, `static` and `parent`, else the name as
+     * written. Null for a `parent` the declaring class lacks: defined() and constant() would read a name left as
+     * written against the calling class.
+     */
+    public function constantClassName(Name $class): ?string
+    {
+        return $class->isSpecialClassName() ? $this->relativeClass($class)?->getName() : $class->toString();
+    }
+
+    /**
+     * The int or string a class constant used as an array key holds, or null when it holds neither or cannot be read.
+     */
+    public function constantKeyValue(ClassConstFetch $key): int|string|null
+    {
+        if (! $key->class instanceof Name || ! $key->name instanceof Identifier) {
+            return null;
+        }
+
+        $class = $this->constantClassName($key->class);
+        $constant = $class !== null ? $class.'::'.$key->name->toString() : null;
+        $value = $constant !== null && defined($constant) ? constant($constant) : null;
+
+        return is_int($value) || is_string($value) ? $value : null;
     }
 
     /**

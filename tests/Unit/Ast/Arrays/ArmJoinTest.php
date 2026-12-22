@@ -14,6 +14,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyMark;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\AstParser;
 use AbeTwoThree\LaravelTsPublish\Support\AnalysisWarnings;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinedWhenLooseDefaultResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\JoinArmFormsResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\ReturnedMergeTernaryArmResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\ReturnedMergeWhenHelperResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\ReturnedMergeWhenLocalResource;
@@ -257,6 +258,12 @@ describe('the gate', function () {
         'a literal holding an int key' => ['$c ? [5 => 1] : []', null],
         'a literal holding a numeric-string key' => ['$c ? ["5" => 1] : []', null],
         'a literal holding a computed key' => ['$c ? [$k => 1] : []', null],
+        'a literal keyed by a class constant holding a name' => [
+            '$c ? [\\'.JoinArmFormsResource::class.'::BY => 1] : []',
+            BaseForm::Branches,
+        ],
+        'a literal keyed by one holding an int' => ['$c ? [\\'.JoinArmFormsResource::class.'::FIVE => 1] : []', null],
+        'a literal keyed by one no class declares' => ['$c ? [self::MISSING => 1] : []', null],
         'a null arm' => ['$c ? ["a" => 1] : null', null],
         'a scalar arm' => ['$c ? ["a" => 1] : "x"', null],
         'an object arm' => ['$c ? ["a" => 1] : new ArrayObject()', null],

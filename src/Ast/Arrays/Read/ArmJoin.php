@@ -19,6 +19,7 @@ use Closure;
 use PhpParser\Node\ArrayItem;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\Array_;
+use PhpParser\Node\Expr\ClassConstFetch;
 use PhpParser\Node\Expr\FuncCall;
 use PhpParser\Node\Expr\Match_;
 use PhpParser\Node\Expr\MethodCall;
@@ -294,7 +295,10 @@ final class ArmJoin
     private static function admitsArm(Expr $arm, AnalysisScope $scope, Closure $readsBase): bool
     {
         return match (true) {
-            $arm instanceof Array_ => array_all($arm->items, self::keyedByName(...)),
+            $arm instanceof Array_ => array_all(
+                $arm->items,
+                static fn (ArrayItem $item): bool => self::keyedByName($item, $scope),
+            ),
             $arm instanceof Ternary, $arm instanceof Match_, $arm instanceof FuncCall => self::admits($arm, $scope, $readsBase),
             $arm instanceof Variable => $readsBase($arm),
             default => self::ownCall($arm) && $readsBase($arm),
@@ -337,12 +341,18 @@ final class ArmJoin
     }
 
     /**
-     * An item under a name no int key stands for: `array_merge()` renumbers an int key, and an int-keyed array may be a
-     * list.
+     * An item under a name no int key stands for, spelled or held by a class constant: `array_merge()` renumbers an int
+     * key, and an int-keyed array may be a list.
      */
-    private static function keyedByName(ArrayItem $item): bool
+    private static function keyedByName(ArrayItem $item, AnalysisScope $scope): bool
     {
-        return $item->key instanceof String_ && ! is_numeric($item->key->value) && ! $item->unpack && ! $item->byRef;
+        $name = match (true) {
+            $item->key instanceof String_ => $item->key->value,
+            $item->key instanceof ClassConstFetch => $scope->constantKeyValue($item->key),
+            default => null,
+        };
+
+        return is_string($name) && ! is_numeric($name) && ! $item->unpack && ! $item->byRef;
     }
 
     /**

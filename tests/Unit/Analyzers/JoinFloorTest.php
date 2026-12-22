@@ -49,6 +49,7 @@ use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\HelperJ
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\HelperJoinThenWhenResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\HelperPassedMaybeEmptyArmResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\IntKeyArmJoinResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\JoinArmFormsResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\JoinedLocalByReferenceResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\JoinedLocalClosureResetResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\JoinedLocalExtractedResource;
@@ -752,5 +753,24 @@ it('keeps a merged value under a key written past a local\'s merge()', function 
         'mayBeEmpty',
         '{ row: unknown }',
         ['{"row":{"b":"s","0":1}}', '{"row":{"b":"s","a":1,"z":1}}'],
+    ],
+]);
+
+// PR #192 T7: a class constant holding a name keys an arm as a literal name does. One holding an int refuses the join at
+// the gate, not at read time, so the join beside it in the same method stays.
+it('joins arms keyed by a class constant that holds a name', function (string $key, string $type, array $sent) {
+    expect(joinFloorKey(JoinArmFormsResource::class, $key))->toBe([$type, $sent]);
+})->with([
+    'I1: spread over the key it names' => ['constantSpread', '{ by: number | string }', ['{"by":"z"}', '{"by":1}']],
+    'N1: a key written past it' => [
+        'constantLocal',
+        '{ by?: number; id?: number; k: number }',
+        ['{"by":1,"k":1}', '{"id":2,"k":1}'],
+    ],
+    'N2: an int constant' => ['intConstant', '{ k: number }', ['{"0":1,"k":1}', '{"id":2,"k":1}']],
+    'a join beside an int constant' => [
+        'besideIntConstant',
+        '{ five: unknown; row: { a: number | string; k: number } }',
+        ['{"five":{"5":1,"k":1},"row":{"a":1,"k":1}}', '{"five":{"id":2,"k":1},"row":{"a":"x","k":1}}'],
     ],
 ]);

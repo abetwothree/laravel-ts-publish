@@ -154,12 +154,11 @@ trait InspectsAstNodes
     }
 
     /**
-     * The class whose constant a fetch reads, as scopeClassName() names it, or null for a `parent` the declaring class
-     * lacks: defined() and constant() would read a name left as written against the calling class.
+     * The class whose constant a fetch reads, as AnalysisScope::constantClassName() names it.
      */
     protected function constantClassName(Name $class, AnalysisScope $scope): ?string
     {
-        return $class->isSpecialClassName() ? $scope->relativeClass($class)?->getName() : $class->toString();
+        return $scope->constantClassName($class);
     }
 
     /**
@@ -200,31 +199,13 @@ trait InspectsAstNodes
         }
 
         if ($key instanceof ClassConstFetch) {
-            $value = $this->constantKeyValue($key, $scope);
+            $value = $scope->constantKeyValue($key);
             $value = is_string($value) ? $this->literalKeyName($value, $scope->subjectReflection) : $value;
 
             return $value === null ? null : (string) $value;
         }
 
         return $this->interpolatedKeyName($key);
-    }
-
-    /**
-     * The int or string a class-constant key holds, or null when it holds neither or cannot be read.
-     *
-     * @param  AnalysisScope  $scope  resolves `self`, `static` and `parent`
-     */
-    protected function constantKeyValue(ClassConstFetch $key, AnalysisScope $scope): int|string|null
-    {
-        if (! $key->class instanceof Name || ! $key->name instanceof Identifier) {
-            return null;
-        }
-
-        $class = $this->constantClassName($key->class, $scope);
-        $constant = $class !== null ? $class.'::'.$key->name->toString() : null;
-        $value = $constant !== null && defined($constant) ? constant($constant) : null;
-
-        return is_int($value) || is_string($value) ? $value : null;
     }
 
     /**
@@ -377,7 +358,7 @@ trait InspectsAstNodes
             if ($value instanceof Array_) {
                 foreach ($value->items as $item) {
                     $constant = $item->key instanceof ClassConstFetch
-                        ? $this->constantKeyValue($item->key, $scope)
+                        ? $scope->constantKeyValue($item->key)
                         : null;
                     $intKey = match (true) {
                         $item->key === null => null,
