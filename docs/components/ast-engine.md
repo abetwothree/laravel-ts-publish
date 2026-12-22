@@ -785,9 +785,9 @@ captures as a closure does, incomplete.
   spread carries a proof that any write which may leave one of its keys unsent ends. `sealsIn()` and `passedIn()` read
   every owe, so a spread or merge unit passes one along; `deliveredIn()` and `LiteralMark::keyed()` read only paid ones,
   so a subject, method, value, closure or page unit whose read may still be empty falls back. A mark is unsure
-  (`KeyMark::$unsure`) until a literal's stamp or a join's seal says otherwise, and `KeyMarks::unsured()` re-marks the
-  read of a method that can end without a value unsure. An unsure mark pays no owe and is never "never empty", and a
-  join takes an unsure arm's rows as optional.
+  (`KeyMark::$unsure`) until a literal's stamp, a join's seal or a walk that took in no unsure value says otherwise,
+  and `KeyMarks::unsured()` re-marks the read of a method that can end without a value unsure. An unsure mark pays no
+  owe and is never "never empty", and a join takes an unsure arm's rows as optional.
 - **Refused frames.** A value, method-value or closure unit, and every unit below one, refuses joins
   (`SealLedger::joinsRefused()`): no branched or merged base reads as a join there, so a value keeps its union of arms,
   and `AnalysisMemo` keys an answer read in one apart. `SealLedger::joining()` holds in the other sealing frames.

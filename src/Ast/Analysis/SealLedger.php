@@ -197,6 +197,28 @@ final class SealLedger
     }
 
     /**
+     * As many fresh ids as asked, as remint() gives each; null where no unit is open.
+     *
+     * @return SealIds|null
+     */
+    public static function remintMany(int $count): ?array
+    {
+        $ids = [];
+
+        for ($at = 0; $at < $count; $at++) {
+            $id = self::remint();
+
+            if ($id === null) {
+                return null;
+            }
+
+            $ids[] = $id;
+        }
+
+        return $ids;
+    }
+
+    /**
      * Register an id no carrier holds in the innermost unit, so it falls back: a join whose arm was not read whole.
      * No discard site retires it (retire()); only that unit's fallback, or a reset, clears it.
      */

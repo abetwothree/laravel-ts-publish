@@ -40,13 +40,13 @@ classes, the read flags, the flat type alias, variants and each channel map's or
   the observer and the host's drop recorder, which may retype a key, then read back. Every cause of unread keys the
   walk meets itself records an `OpaquePart` with its site; an unnamed `unset()` records none. A compound write or an
   increment of a key it holds lands the operator's result, an array's `+=` through `ArrayUnion::plus()`. A join of
-  bodies that each hold a key proves the walk holds one until an `unset()`, a whole write or a loosening; the lowering
-  drops that proof, so `ReadsReturnedVariables` keeps it beside the walk's analysis for an in-block read's `| never[]`.
-  A join beside `[]` names each key every other path sends, its row still optional; every write lands a shape that names
-  none, and each join, the walk's own `??=` and `+=` joins too, names them again. A join of bodies a `break` or
-  `continue` may leave names none, and past a loop only a key its body sends on every path is named, since the walk
-  reads the body once while a later pass may enter it holding keys. An in-block read prints them required beside the
-  `| never[]`, as PHPStan reads `array{}|array{k: 1}`.
+  bodies that each hold a key, or a whole value whose mark is paid written unconditionally, proves the walk holds one
+  until an `unset()`, a whole write or a loosening; the lowering drops that proof, so `ReadsReturnedVariables` keeps it
+  beside the walk's analysis for an in-block read's `| never[]`. A join beside `[]` names each key every other path
+  sends, its row still optional; every write lands a shape that names none, and each join, the walk's own `??=` and `+=`
+  joins too, names them again. A join of bodies a `break` or `continue` may leave names none, and past a loop only a key
+  its body sends on every path is named, since the walk reads the body once while a later pass may enter it holding
+  keys. An in-block read prints them required beside the `| never[]`, as PHPStan reads `array{}|array{k: 1}`.
 - **The walk's provenance.** [`WalkProvenance`](../../src/Ast/Arrays/Build/WalkProvenance.php), from
   `ArrayWalk::provenance()`, records what the walk could not read: a `WalkDoubt` per cause, with its site, its
   `DoubtEffect`, the key it may touch and the keys it spares, and each key whose value was not read whole (`$open`).

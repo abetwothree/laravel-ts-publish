@@ -38,8 +38,9 @@ final readonly class WalkProvenance
      * @param  OpenKeys  $open  each key some path wrote a value to whose keys were not all read (KeyMarks::complete())
      * @param  list<int>  $owes  the inherited ids that say a value may be empty, held or dropped
      * @param  list<int>  $inheritedPlain  the inherited seals the value that brought them spells under a key of its own
-     * @param  bool  $valueMayLift  whether its start or a value it took in whole may hold a merge() item at an int key;
-     *                              false for a record of doubts or claims alone, which the bit reads apart
+     * @param  bool  $valueMayLift  whether its start, a value it took in whole, or what any path it took holds may hold
+     *                              a merge() item at an int key, as lifting() folds each in; false for a record of
+     *                              doubts or claims alone, which the bit reads apart
      * @param  bool  $valueUnsure  whether its start or a value it took in whole may miss a key its rows call sure, as a
      *                             read that may be `null` does (KeyMarks::unsure())
      */

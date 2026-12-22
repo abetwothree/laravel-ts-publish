@@ -319,7 +319,7 @@ trait ReadsArrayBases
 
     /**
      * A local read through the one write its read sees, with no claim where a write no scan records may run before the
-     * read: the write is what was assigned, not what the read sees.
+     * read (clearedPastUnreadWrite()).
      *
      * @param  WrittenLocal  $local
      * @return TAnalysis|null
@@ -331,17 +331,12 @@ trait ReadsArrayBases
             fn (): ?MethodAnalysis => $this->analyzeArrayExpression($local[1], $topLevel),
         );
 
-        if ($base !== null && $read instanceof Variable && KeyMarks::ofAnalysis($base) !== null
-            && VariableWrites::unreadWriteReaches($read, $local[0], $this->analysisScope())) {
-            KeyMarks::cleared($base);
-        }
-
-        return $base;
+        return $this->clearedPastUnreadWrite($base, $read, $local[0]);
     }
 
     /**
      * A local read as the exclusive join of the writes its read sees, with no claim where a write no scan records may
-     * run before the read, as localBase() reads one write.
+     * run before the read (clearedPastUnreadWrite()).
      *
      * @param  list<Expr>  $writes
      * @return TAnalysis|null
@@ -362,8 +357,20 @@ trait ReadsArrayBases
             $writes,
         ));
 
-        if ($base !== null && KeyMarks::ofAnalysis($base) !== null
-            && VariableWrites::unreadWriteReaches($read, $read->name, $scope)) {
+        return $this->clearedPastUnreadWrite($base, $read, $read->name);
+    }
+
+    /**
+     * A local's base with no claim where a write no scan records may run before the read, which localBase() and
+     * joinedLocal() share: the writes they read are what was assigned, not what the read sees.
+     *
+     * @param  TAnalysis|null  $base
+     * @return TAnalysis|null
+     */
+    private function clearedPastUnreadWrite(?MethodAnalysis $base, Expr $read, string $name): ?MethodAnalysis
+    {
+        if ($base !== null && $read instanceof Variable && KeyMarks::ofAnalysis($base) !== null
+            && VariableWrites::unreadWriteReaches($read, $name, $this->analysisScope())) {
             KeyMarks::cleared($base);
         }
 

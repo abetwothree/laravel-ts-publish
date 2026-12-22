@@ -244,8 +244,8 @@ final class KeyMarks
             return [...$value, 'keyMark' => $template];
         }
 
-        $seals = self::reminting($template->seals === [] ? 0 : 1);
-        $owes = $seals === null ? null : self::reminting(count($template->owes));
+        $seals = SealLedger::remintMany($template->seals === [] ? 0 : 1);
+        $owes = $seals === null ? null : SealLedger::remintMany(count($template->owes));
 
         return $seals === null || $owes === null
             ? self::withoutMark($value)
@@ -580,28 +580,6 @@ final class KeyMarks
         $mark = $arm instanceof MethodAnalysis ? self::ofAnalysis($arm) : self::ofValue($arm);
 
         return $mark !== null && ! $mark->unsure && ($mark->paid || self::holdsRequiredKey($arm));
-    }
-
-    /**
-     * As many fresh ids as asked, each registered in the innermost open unit; null where none is open.
-     *
-     * @return SealIds|null
-     */
-    private static function reminting(int $count): ?array
-    {
-        $ids = [];
-
-        for ($at = 0; $at < $count; $at++) {
-            $id = SealLedger::remint();
-
-            if ($id === null) {
-                return null;
-            }
-
-            $ids[] = $id;
-        }
-
-        return $ids;
     }
 
     /**

@@ -1122,28 +1122,6 @@ trait ReadsReturnedVariables
     }
 
     /**
-     * Fresh ids of a template's claims, each registered in the innermost open unit; null where none is open.
-     *
-     * @return list<int>|null
-     */
-    private static function freshIds(int $count): ?array
-    {
-        $ids = [];
-
-        for ($at = 0; $at < $count; $at++) {
-            $id = SealLedger::remint();
-
-            if ($id === null) {
-                return null;
-            }
-
-            $ids[] = $id;
-        }
-
-        return $ids;
-    }
-
-    /**
      * A merged value's branch, or null when the host does not read it completely, as variableBranch() decides.
      *
      * @return TAnalysis|null
@@ -1920,8 +1898,8 @@ trait ReadsReturnedVariables
         $start = new Variable($varName);
         $mark = $seed === null ? null : KeyMarks::ofAnalysis($seed);
         $record = ($mark->complete ?? false) ? new WalkProvenance : WalkProvenance::unknownStart($start);
-        $seals = self::freshIds(($mark->seals ?? []) === [] ? 0 : 1);
-        $owes = $seals === null ? null : self::freshIds(count($mark->owes ?? []));
+        $seals = SealLedger::remintMany(($mark->seals ?? []) === [] ? 0 : 1);
+        $owes = $seals === null ? null : SealLedger::remintMany(count($mark->owes ?? []));
         $record = $seals === null || $owes === null
             ? WalkProvenance::unknownStart($start)
             : $record->inheriting($seals, $owes, ['*'])

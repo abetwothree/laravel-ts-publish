@@ -313,11 +313,12 @@ a helper read for a nested value, which the package leaves unread: the keys writ
 
 `return $c ? ['by' => $this->author] : ['id' => 1];` in `toArray()` publishes each literal's keys optional,
 `{ by?: …; id?: number }`, as does a helper returning it that a literal spreads, or a local built on it; an
-`array_merge()` of such arrays publishes their keys as the later ones replace the earlier. A local that each branch of
-an `if` writes, or that an `if` rewrites after an earlier write, joins those writes the same way, each write an arm.
-That holds only where every arm is a literal keyed by names, another such ternary, `match` or `array_merge()`, a
-local, or a `$this->`, `self::`, `static::` or `parent::` helper, each read in full with every key a name, every key
-typed, no `merge()` or `mergeWhen()` item, and nothing left out or warned of. Elsewhere it reads as before:
+`array_merge()` of such arrays publishes their keys as the later ones replace the earlier. A local joins its writes the
+same way, each write an arm, where each branch of an `if`/`elseif`/`else`, or a `try` and its `catch`, writes it, or
+where an `if`, `match`, `switch`, `try` or loop rewrites it after an earlier write. That holds only where every arm is
+a literal keyed by names, another such ternary, `match` or `array_merge()`, a local, or a `$this->`, `self::`,
+`static::` or `parent::` helper, each read in full with every key a name, every key typed, no `merge()` or
+`mergeWhen()` item, and nothing left out or warned of. Elsewhere it reads as before:
 
 - An arm with an int key, a spread or a `merge()` item, or one read only in part or with a key it cannot type, such as
   a helper returning `array<string, string>`, leaves the whole ternary unread: its helper is one the engine
@@ -325,11 +326,12 @@ typed, no `merge()` or `mergeWhen()` item, and nothing left out or warned of. El
   returning it publishes none of its keys. The rest of that method publishes as it would without the ternary.
 - A joined array that a later `unset()`, or a `when()` value written over one of its keys, may leave empty publishes
   as before.
-- A local whose old value may still hold where it is read, as after an `if` without `else` and no write before it, or
-  a parameter; a local a by-reference call reshapes; and a local one of whose writes reads it publish as before.
+- A local an `if` without `else`, a loop, a `match` or a `switch` writes with no write before it, a parameter, a local
+  a by-reference call reshapes, and a local one of whose writes reads it publish as before.
 - A `toArray()` with another `return`, or one inside a `try`, `switch` or `declare`, publishes none of the ternary's
-  keys, nor does an untyped `toArray()` or helper that can end without a value, or a ternary, `match` or
-  `array_merge()` one arm of which is such a helper.
+  keys, nor does an untyped `toArray()` or helper that can end without a value, which counts one whose last statement is
+  an `if`/`else` even where each branch returns, or a ternary, `match` or `array_merge()` one arm of which is such a
+  helper.
 - A ternary read as a value, as `'row' => $this->h()`, keeps the union of its arms, `{ a: number } | { b: string }`,
   on purpose: that says more than one object of optional keys.
 
