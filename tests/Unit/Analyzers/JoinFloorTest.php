@@ -746,6 +746,7 @@ it('refuses the join of a merge() a local holds where a statement touches a key'
         ['{"b":"s","0":"z"}', '{"b":"s","a":1,"q":"z"}'],
     ],
     'a copy' => ['copied', '{ row: unknown }', ['{"row":{"b":"s","0":"z"}}', '{"row":{"b":"s","a":1,"q":"z"}}']],
+    'a ??= of the merged key' => ['coalesced', '{ row: unknown }', ['{"row":{"b":"s","0":true}}', '{"row":{"b":"s","a":1}}']],
     'a spread, which keeps the join' => [
         'spread',
         '{ row: { b: string; a: number | string; c: number } }',

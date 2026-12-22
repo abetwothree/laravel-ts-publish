@@ -942,13 +942,14 @@ final class ArrayWalk
     }
 
     /**
-     * Refuse the join a merge() the walk holds was read through, as a statement touches a key: filter() sends the
-     * merged value over a key written past it, and renumbers that key where the merge is empty. A statement the walk
-     * cannot read needs no refusal, as its doubt leaves the join's owe undelivered.
+     * Refuse the joins a walk holds beside or inside a merge(), as a statement touches a key: filter() sends the merged
+     * value over a key written past it, and renumbers that key where the merge is empty. A statement the walk cannot
+     * read needs no refusal, as its doubt leaves the join's owe undelivered.
      */
     private function refuseJoinedMerge(): void
     {
-        // Only a join mints an owe, so a merge() read through none keeps the reading it has with joins refused.
+        // The bits say the local may hold a merge() and holds a join, not that the merge() was read through the join: a
+        // join beside a merge() read whole is refused too. A local that holds no join refuses nothing here.
         if ($this->provenance->valueMayLift && $this->provenance->heldOwes() !== []) {
             SealLedger::refuse();
         }

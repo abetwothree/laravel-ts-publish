@@ -33,6 +33,7 @@ class WritePastMergeResource extends JsonResource
             'parameter' => [...$this->parameter($this->merged())],
             'copied' => [...$this->copied()],
             'spread' => [...$this->spread()],
+            'coalesced' => [...$this->coalesced()],
             'guardFilled' => [...$this->guardFilled()],
             'guardReadTwice' => [...$this->guardReadTwice()],
             'wholeFilled' => [...$this->wholeFilled()],
@@ -173,6 +174,15 @@ class WritePastMergeResource extends JsonResource
         $row = ['b' => 's', $this->merge($this->resource->flag ? ['a' => 1] : ['a' => 'x'])];
 
         return ['row' => [...$row, 'c' => 1]];
+    }
+
+    /** @return array<string, mixed> */
+    private function coalesced(): array
+    {
+        $row = ['b' => 's', $this->merge($this->resource->flag ? ['a' => 1] : [])];
+        $row['a'] ??= true;
+
+        return ['row' => $row];
     }
 
     /** @return array<string, mixed> */
