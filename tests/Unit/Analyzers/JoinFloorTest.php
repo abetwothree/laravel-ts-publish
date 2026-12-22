@@ -770,6 +770,27 @@ it('fills no key past a merge() of a method whose guard returns an empty array',
     ],
 ]);
 
+// PR #192: a `return [];` guard empties the merge() though the method's other return holds a claim of its own, so a
+// statement past it refuses here too, and the row reads as develop. Nothing written past it, the keys stay.
+it('refuses the claims of a merge() a local holds where a statement touches a key', function (string $key, string $type, array $sent) {
+    expect(joinFloorKey(WritePastMergeResource::class, $key))->toBe([$type, $sent]);
+})->with([
+    'a write' => ['claimWritten', '{ row: unknown }', ['{"row":{"b":"s","0":2}}', '{"row":{"b":"s","a":1,"c":2,"q":2}}']],
+    'a +=' => ['claimAdded', '{ row: unknown }', ['{"row":{"b":"s","0":2}}', '{"row":{"b":"s","a":1,"c":2,"q":2}}']],
+    'a ??= of the merged key' => ['claimCoalesced', '{ row: unknown }', ['{"row":{"b":"s","0":2}}', '{"row":{"b":"s","a":1,"c":2}}']],
+    'a copy' => ['claimCopied', '{ row: unknown }', ['{"row":{"b":"s","0":2}}', '{"row":{"b":"s","a":1,"c":2,"q":2}}']],
+    'a ??= past a spread of a local that holds the array' => [
+        'claimReadFirst',
+        '{ row: unknown }',
+        ['{"row":{"b":"s","0":2}}', '{"row":{"b":"s","a":1,"c":2}}'],
+    ],
+    'nothing past it, which keeps the keys' => [
+        'claimKept',
+        '{ row: { b: string; a?: number; c?: number } }',
+        ['{"row":{"b":"s","a":1,"c":2}}', '{"row":{"b":"s"}}'],
+    ],
+]);
+
 // PR #192 T7: a class constant holding a name keys an arm as a literal name does. One holding an int, or the text of an
 // index signature, refuses the join at the gate, not at read time, so the join beside it in the same method stays.
 it('joins arms keyed by a class constant that holds a name', function (string $key, string $type, array $sent) {

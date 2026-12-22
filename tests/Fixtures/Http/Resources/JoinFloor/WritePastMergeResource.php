@@ -37,6 +37,12 @@ class WritePastMergeResource extends JsonResource
             'guardFilled' => [...$this->guardFilled()],
             'guardReadTwice' => [...$this->guardReadTwice()],
             'wholeFilled' => [...$this->wholeFilled()],
+            'claimWritten' => [...$this->claimWritten()],
+            'claimAdded' => [...$this->claimAdded()],
+            'claimCoalesced' => [...$this->claimCoalesced()],
+            'claimCopied' => [...$this->claimCopied()],
+            'claimReadFirst' => [...$this->claimReadFirst()],
+            'claimKept' => [...$this->claimKept()],
         ];
     }
 
@@ -214,6 +220,61 @@ class WritePastMergeResource extends JsonResource
     }
 
     /** @return array<string, mixed> */
+    private function claimWritten(): array
+    {
+        $row = ['b' => 's', $this->merge($this->guardedFill())];
+        $row['q'] = 2;
+
+        return ['row' => $row];
+    }
+
+    /** @return array<string, mixed> */
+    private function claimAdded(): array
+    {
+        $row = ['b' => 's', $this->merge($this->guardedFill())];
+        $row += ['q' => 2];
+
+        return ['row' => $row];
+    }
+
+    /** @return array<string, mixed> */
+    private function claimCoalesced(): array
+    {
+        $row = ['b' => 's', $this->merge($this->guardedFill())];
+        $row['a'] ??= 2;
+
+        return ['row' => $row];
+    }
+
+    /** @return array<string, mixed> */
+    private function claimCopied(): array
+    {
+        $first = ['b' => 's', $this->merge($this->guardedFill())];
+        $row = $first;
+        $row['q'] = 2;
+
+        return ['row' => $row];
+    }
+
+    /** @return array<string, mixed> */
+    private function claimReadFirst(): array
+    {
+        $extras = $this->guardedFill();
+        $row = ['b' => 's', $this->merge([...$extras])];
+        $row['a'] ??= 2;
+
+        return ['row' => $row];
+    }
+
+    /** @return array<string, mixed> */
+    private function claimKept(): array
+    {
+        $row = ['b' => 's', $this->merge($this->guardedFill())];
+
+        return ['row' => $row];
+    }
+
+    /** @return array<string, mixed> */
     private function extras(): array
     {
         if ($this->resource->flag) {
@@ -221,6 +282,19 @@ class WritePastMergeResource extends JsonResource
         }
 
         return [];
+    }
+
+    /** @return array<string, mixed> */
+    private function guardedFill(): array
+    {
+        if ($this->resource->pick === 'x') {
+            return [];
+        }
+
+        $extras = ['a' => 1];
+        $extras['c'] ??= 2;
+
+        return $extras;
     }
 
     /** @return array<array-key, mixed> */

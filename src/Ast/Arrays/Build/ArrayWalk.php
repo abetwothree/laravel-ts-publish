@@ -416,7 +416,7 @@ final class ArrayWalk
         $this->noteUntypedItems($value, $write);
         $this->merge($write, $conditional, $value, $mark);
         // Asked last, so a merge() the value itself brings counts too.
-        $this->refuseJoinedMerge();
+        $this->refuseClaimsPastMerge();
     }
 
     /**
@@ -465,7 +465,7 @@ final class ArrayWalk
      */
     public function writeName(string $key, array $result, bool $conditional, ?Expr $written = null): void
     {
-        $this->refuseJoinedMerge();
+        $this->refuseClaimsPastMerge();
         $this->noteUntyped($key, $result, $written);
         $this->held = $this->written($this->held, $key, $result, $conditional);
 
@@ -492,7 +492,7 @@ final class ArrayWalk
         ?Expr $written = null,
         bool $pastReturn = true,
     ): bool {
-        $this->refuseJoinedMerge();
+        $this->refuseClaimsPastMerge();
         $at = ShapeWrites::firstOf($this->held->entries, $key);
 
         if ($at === null) {
@@ -671,7 +671,7 @@ final class ArrayWalk
      */
     public function unset(?string $key, bool $conditional, ?Node $site = null): void
     {
-        $this->refuseJoinedMerge();
+        $this->refuseClaimsPastMerge();
         $this->nonEmptyProof = false;
 
         if ($key === null) {
@@ -941,15 +941,14 @@ final class ArrayWalk
     }
 
     /**
-     * Refuse the joins a walk holds beside or inside a merge(), as a statement touches a key: filter() sends the merged
-     * value over a key written past it, and renumbers that key where the merge is empty. A statement the walk cannot
-     * read needs no refusal, as its doubt leaves the join's owe undelivered.
+     * Refuse the claims a value brought to a walk that may hold a merge(), as a statement touches a key: filter() sends
+     * the merged value over a key written past it, and renumbers that key where the merge is empty.
      */
-    private function refuseJoinedMerge(): void
+    private function refuseClaimsPastMerge(): void
     {
-        // The bits say the local may hold a merge() and holds a join, not that the merge() was read through the join: a
-        // join beside a merge() read whole is refused too. A local that holds no join refuses nothing here.
-        if ($this->provenance->valueMayLift && $this->provenance->heldOwes() !== []) {
+        // Not only while joining(): a `return [];` guard read as a value brings its claims with joins refused as well.
+        // The bit does not say which value held the merge(), so a claim that came beside it refuses too.
+        if ($this->provenance->valueMayLift && $this->provenance->inherits()) {
             SealLedger::refuse();
         }
     }

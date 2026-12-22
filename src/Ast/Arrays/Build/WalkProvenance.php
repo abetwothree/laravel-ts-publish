@@ -276,6 +276,14 @@ final readonly class WalkProvenance
     }
 
     /**
+     * Whether it holds a claim, a seal or an owe, that a value it consumed brought.
+     */
+    public function inherits(): bool
+    {
+        return array_diff(array_keys($this->claims), $this->minted) !== [];
+    }
+
+    /**
      * The held seals under a key the walk's value spells itself: those it minted on a key of its own, and those plain
      * in a value it consumed.
      *

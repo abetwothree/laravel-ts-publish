@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\MethodAnalysis;
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Build\ArrayWalk;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Build\DoubtEffect;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Build\WalkDoubt;
@@ -783,18 +784,23 @@ it('joins its bodies\' records, the one before them beside them where none may r
 
 // §2.7 and §13 G1b: a value the walk takes in whole brings its may-lift bit, true where it has no mark to say, and
 // keeps its plain seals plain. A whole write that always runs and never reads the variable clears the bit first.
+// A walk holds a claim only while a unit is open, and a += of one beside a merge() fails that unit.
 it('takes in the may-lift bit and the plain seals of a whole write or a += value', function (string $write, ?bool $mayLift, bool $lifts) {
     $mark = $mayLift === null ? null : KeyMarks::mark('{ a: number }', true, [7, 9], plain: [7], mayLift: $mayLift);
-    $walk = arrayWalk(walkAnalysis(['k' => 'string']));
     $added = ArrayShapes::ofAnalysis(walkAnalysis(['a' => 'number']));
+    $land = static function () use (&$walk, $write, $added, $mark): void {
+        $walk = arrayWalk(walkAnalysis(['k' => 'string']));
 
-    match ($write) {
-        'assign' => $walk->assign($added, false, new Array_, false, $mark),
-        default => $walk->plus($added, false, new Array_, mark: $mark),
+        match ($write) {
+            'assign' => $walk->assign($added, false, new Array_, false, $mark),
+            default => $walk->plus($added, false, new Array_, mark: $mark),
+        };
     };
+    SealLedger::publishing(static fn () => SealLedger::unit('test', $land, static fn (): array => [], static function (): void {}));
 
     expect($walk->mayLift())->toBe($lifts)
-        ->and($walk->provenance()->plain())->toBe($mark === null ? [] : [7]);
+        ->and($walk->provenance()->plain())->toBe($mark === null ? [] : [7])
+        ->and(SealLedger::stats()['fallbacks'])->toBe($write === 'plus' && $mayLift === true ? ['test' => 1] : []);
 })->with([
     'a whole write that cannot lift' => ['assign', false, false],
     'a whole write that may lift' => ['assign', true, true],

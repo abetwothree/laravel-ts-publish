@@ -799,11 +799,12 @@ argument's. A `??=` fill mints; a merge closure's body reads its captures as a c
   warned. `ArmJoin::localForm()` admits a local's spelled writes (`spelledWrites()`) as a join's arms under the same
   gate. Outside a joining frame either gate notes the read would have sealed (`noteSealable()`). An arm that fails at
   read time calls `SealLedger::refuse()`, an id no carrier holds, so its unit falls back to the read with joins
-  refused. A statement that writes or removes a key past a `merge()`, in a local that holds a join, refuses too
-  (`ArrayWalk::refuseJoinedMerge()`), as `filter()` sends the merged value over it. A join mints one seal and one owe,
-  ORs its arms' may-lift bits, and is never plain. A spread or subject unit whose body can end without a value refuses
-  joins from its first read (`SealLedger::unit()`'s `$refusesJoins`). `ResourceAstAnalyzer` reads a `toArray()` whose
-  returns the sweep cannot read sealed only where its lone own return is the one value the body can end with.
+  refused. A statement that writes or removes a key past a `merge()`, in a local that holds a claim a value brought,
+  refuses too (`ArrayWalk::refuseClaimsPastMerge()`), as `filter()` sends the merged value over it. A join mints one seal
+  and one owe, ORs its arms' may-lift bits, and is never plain. A spread or subject unit whose body can end without a
+  value refuses joins from its first read (`SealLedger::unit()`'s `$refusesJoins`). `ResourceAstAnalyzer` reads a
+  `toArray()` whose returns the sweep cannot read sealed only where its lone own return is the one value the body can
+  end with.
 - **Remembered base reads.** [`BaseReadMemo`], one per scope, keeps the gates and joins of one base read, so a chain of
   locals whose writes read earlier ones reads each link once, not once a path. A session lasts the outermost remembered
   read; a call into the host's readers (a literal, a host base, a walk) is a barrier, and a remembered read behind one
