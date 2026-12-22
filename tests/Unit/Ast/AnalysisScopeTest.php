@@ -6,6 +6,8 @@ use AbeTwoThree\LaravelTsPublish\Analyzers\ResourceAstAnalyzer;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisMemo;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\RuntimeClass;
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
 use AbeTwoThree\LaravelTsPublish\Ast\Calls\ByReferenceEffect;
 use AbeTwoThree\LaravelTsPublish\Ast\Concerns\Bodies\CollectsLocalVarBindings;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\AstParser;
@@ -155,6 +157,8 @@ function analysisScopeWithEveryTableBound(): AnalysisScope
         $scope->leftOutParameters[$name] = [['name' => 'outer', 'value' => $expr]];
         $scope->declaredParameters[$name] = ['type' => 'string', 'optional' => false];
         $scope->argumentSends[$name] = true;
+        $scope->sealTemplates[$name] = KeyMarks::mark('string', true);
+        $scope->writtenTemplates[$name] = true;
     }
 
     return $scope;
@@ -205,15 +209,17 @@ it('releases an unclaimed closure parameter and leaves a claimed closure paramet
 
 // A proof spells the read it proves, `$item` here, so it never holds for a read of another name; a binding's end is an
 // offset in the caller's body, which the parameter's body never reaches, as a walk-first span is, a key-built local
-// walks the caller's body, and a by-reference mark is the parameter's own declaration's.
-it('copies every entry a variable held in a capture onto a parameter, in every name-keyed table but the proofs, ends, gaps, key-built locals, walk-first spans and reference marks', function () {
+// walks the caller's body, a by-reference mark is the parameter's own declaration's, and a write note is the caller
+// body's, which the closure's body notes again as it is seeded.
+it('copies every entry a variable held in a capture onto a parameter, in every name-keyed table but the proofs, ends, gaps, key-built locals, walk-first spans, reference marks and write notes', function () {
     $captured = analysisScopeWithEveryTableBound()->nameBindings();
     $scope = new AnalysisScope(new ReflectionClass(stdClass::class));
 
     $scope->copyBindings(new Variable('item'), 'param', $captured);
 
-    expect(array_map(array_keys(...), array_diff_key($scope->nameBindings(), ['claimedClosures' => true, 'nonNullReads' => true, 'bindingEnds' => true, 'bindingGaps' => true, 'keyBuiltLocals' => true, 'walkFirstSpans' => true, 'referenceParameters' => true])))->each->toBe(['param'])
+    expect(array_map(array_keys(...), array_diff_key($scope->nameBindings(), ['claimedClosures' => true, 'nonNullReads' => true, 'bindingEnds' => true, 'bindingGaps' => true, 'keyBuiltLocals' => true, 'walkFirstSpans' => true, 'referenceParameters' => true, 'writtenTemplates' => true])))->each->toBe(['param'])
         ->and($scope->nonNullReads)->toBe([])
+        ->and($scope->writtenTemplates)->toBe([])
         ->and($scope->referenceParameters)->toBe([])
         ->and($scope->bindingEnds)->toBe([])
         ->and($scope->bindingGaps)->toBe([])
@@ -231,7 +237,93 @@ it('copies every entry a variable held in a capture onto a parameter, in every n
         ->and($scope->localVarBindings['param'])->toBe($captured['localVarBindings']['item'])
         ->and($scope->byReferenceForms['param'])->toBe($captured['byReferenceForms']['item'])
         ->and($scope->requestVarNames['param'])->toBe(Request::class)
-        ->and($scope->argumentSends['param'])->toBeTrue();
+        ->and($scope->argumentSends['param'])->toBeTrue()
+        ->and($scope->sealTemplates['param'])->toBe(KeyMarks::mark('string', false));
+});
+
+// C7a and C8: a binding holds a value without its mark; only a template keeps the mark beside it, for a read to take.
+it('binds a value without its mark, and keeps a template\'s mark beside it for a read while the text holds', function () {
+    $scope = new AnalysisScope(new ReflectionClass(stdClass::class));
+    $value = ['type' => '{ a: number }', 'optional' => false];
+    $marked = KeyMarks::onValue($value, true, []);
+
+    $scope->bindValue('plain', $marked);
+    $scope->bindValue('kept', $marked, template: true);
+    $scope->bindValue('rebound', $marked, template: true);
+    $scope->bindValue('rebound', $value);
+    $scope->bindValue('unmarked', $value, template: true);
+
+    expect($scope->varValueBindings)->toBe(['plain' => $value, 'kept' => $value, 'rebound' => $value, 'unmarked' => $value])
+        ->and($scope->sealTemplates)->toBe(['kept' => KeyMarks::ofValue($marked)])
+        ->and($scope->boundValue('plain'))->toBe($value)
+        ->and($scope->boundValue('kept'))->toBe($marked)
+        ->and($scope->boundValue('missing'))->toBeNull();
+
+    $scope->varValueBindings['kept'] = ['type' => '{ a: string }', 'optional' => false];
+
+    expect($scope->boundValue('kept'))->toBe(['type' => '{ a: string }', 'optional' => false]);
+});
+
+// C7b: a value read takes a template back only where the body writes the name in no form; a walk's start always does.
+it('gives a written parameter\'s template to a walk\'s start but not to a value read, until the name is bound again', function () {
+    $scope = new AnalysisScope(new ReflectionClass(stdClass::class));
+    $value = ['type' => '{ a: number }', 'optional' => false];
+    $marked = KeyMarks::onValue($value, true, []);
+    $scope->bindValue('row', $marked, template: true);
+    $scope->writtenTemplates['row'] = true;
+
+    expect($scope->boundValue('row'))->toBe($value)
+        ->and($scope->seedValue('row'))->toBe($marked);
+
+    $scope->bindValue('row', $marked, template: true);
+
+    expect($scope->writtenTemplates)->toBe([])
+        ->and($scope->boundValue('row'))->toBe($marked);
+});
+
+// SentAsRead::binding() tells a declaration's own value by `===` of the two tables, so both hold it alike.
+it('binds a declared parameter\'s value alike in both tables, without its mark', function () {
+    $scope = new AnalysisScope(new ReflectionClass(stdClass::class));
+    $scope->sealTemplates['declared'] = KeyMarks::mark('string', true);
+    $value = ['type' => 'Record<string, string> | null', 'optional' => false];
+
+    $scope->bindDeclared('declared', KeyMarks::onValue($value, true, []));
+
+    expect($scope->varValueBindings['declared'])->toBe($value)
+        ->and($scope->declaredParameters['declared'])->toBe($scope->varValueBindings['declared'])
+        ->and($scope->sealTemplates)->toBe([]);
+});
+
+// C8: a capture carries what a template claims, never that the claim was read whole.
+it('passes a closure the templates it captures without their completeness, an arrow function its enclosing ones', function () {
+    $scope = new AnalysisScope(new ReflectionClass(stdClass::class));
+    $scope->bindValue('m', KeyMarks::onValue(['type' => '{ a: number }', 'optional' => false], true, [], ['string']), template: true);
+    $captured = KeyMarks::mark('{ a: number }', false, [], ['string']);
+
+    $closure = $scope->within(
+        fn (AnalysisScope $entered) => $entered->enterClosureBody(new Closure(['uses' => [new Node\ClosureUse(new Variable('m'))]])),
+        fn (): array => $scope->sealTemplates,
+    );
+    $arrow = $scope->within(
+        fn (AnalysisScope $entered) => $entered->enterClosureBody(new ArrowFunction(['expr' => new Variable('m')])),
+        fn (): array => $scope->sealTemplates,
+    );
+
+    expect($closure)->toBe(['m' => $captured])
+        ->and($arrow)->toBe(['m' => $captured])
+        ->and($scope->sealTemplates['m']->complete)->toBeTrue();
+});
+
+// Every writer of a value binding goes through bindValue(), so a name it rebinds keeps no template of an earlier value.
+it('drops a name\'s template where an unpassed closure parameter binds it to its default', function () {
+    $scope = new AnalysisScope(new ReflectionClass(PostResource::class), Post::class);
+    $scope->sealTemplates['limit'] = KeyMarks::mark('number', true);
+    $closure = new ArrowFunction(['params' => [new Param(new Variable('limit'), new Int_(5))], 'expr' => new Variable('limit')]);
+
+    $scope->bindUnpassedParameters($closure, 0, new ResourceAstAnalyzer(new ReflectionClass(PostResource::class), Post::class, 'toArray', null, $scope));
+
+    expect($scope->varValueBindings)->toBe(['limit' => ['type' => 'number', 'optional' => false]])
+        ->and($scope->sealTemplates)->toBe([]);
 });
 
 it('holds a binding for a read up to its end, and always for a name with no end or a variable with no name', function () {
@@ -1028,3 +1120,35 @@ it('puts the typed keys back after a read within() runs, a throw included, and e
     expect($inside)->toBe([])
         ->and($scope->typedKeys)->toBe(['title']);
 })->group('gap-mode');
+
+// C7b (NH2): each value read of a template holding a seal carries its own fresh id, in any sealing mode.
+it('re-mints a template\'s seal on each value read, and leaves a walk\'s start the template', function () {
+    $seen = SealLedger::publishing(fn () => SealLedger::unit('test', function (): array {
+        $scope = new AnalysisScope(new ReflectionClass(stdClass::class));
+        $template = SealLedger::seal();
+        SealLedger::register([$template]);
+        $marked = KeyMarks::onValue(['type' => '{ a: number }', 'optional' => false], true, [$template]);
+        $scope->bindValue('row', $marked, template: true);
+        $reads = [$scope->boundValue('row'), SealLedger::suspended(fn (): ?array => $scope->boundValue('row'))];
+
+        return [...$reads, $scope->seedValue('row')];
+    }, KeyMarks::sealsIn(...), static fn (): array => []));
+
+    expect(array_map(KeyMarks::sealsIn(...), $seen))->toBe([[2], [3], [1]])
+        ->and(array_map(KeyMarks::complete(...), $seen))->toBe([true, true, true]);
+});
+
+// Re-mint, then strip (C-A): the fresh id stands with no carrier, so the unit cannot pass with the argument's claim.
+it('re-mints a written name\'s template as it strips the mark, so the unit around the read falls back', function () {
+    $result = SealLedger::publishing(fn () => SealLedger::unit('test', function (): array {
+        $scope = new AnalysisScope(new ReflectionClass(stdClass::class));
+        $marked = KeyMarks::onValue(['type' => '{ a: number }', 'optional' => false], true, [SealLedger::seal()]);
+        $scope->bindValue('row', $marked, template: true);
+        $scope->writtenTemplates['row'] = true;
+
+        return [$scope->boundValue('row')];
+    }, KeyMarks::sealsIn(...), static fn (): string => 'develop'));
+
+    expect($result)->toBe('develop')
+        ->and(SealLedger::stats())->toMatchArray(['registered' => 1, 'fallbacks' => ['test' => 1]]);
+});

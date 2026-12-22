@@ -7,6 +7,8 @@ namespace AbeTwoThree\LaravelTsPublish\Ast\Calls;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\HeldCallables;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\Reading;
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
 use AbeTwoThree\LaravelTsPublish\Ast\Concerns\InspectsAstNodes;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionEngine;
 use AbeTwoThree\LaravelTsPublish\Ast\Docblocks\PropertyDocblockTypeReader;
@@ -69,8 +71,8 @@ final readonly class CallSite
 
     /**
      * The memo key suffix for what a call binds, each value read without its carried shape
-     * (ValueResult::withoutChannel()), so two calls that bind alike share one answer; empty when the call binds
-     * nothing, so it keeps the method's own key.
+     * (ValueResult::withoutChannel()) or its mark, so two calls that bind alike share one answer; empty when the call
+     * binds nothing, so it keeps the method's own key. What a value's mark adds to its text follows, never its seals.
      *
      * @param  array<string, PassedBinding>  $passed
      */
@@ -80,11 +82,41 @@ final readonly class CallSite
             return '';
         }
 
-        $keyed = array_map(static fn (array $binding): array => $binding['value'] === null
-            ? $binding
-            : [...$binding, 'value' => ValueResult::withoutChannel($binding['value'])], $passed);
+        $keyed = [];
+        $marks = [];
 
-        return '@args:'.hash('xxh128', serialize($keyed));
+        foreach ($passed as $name => $binding) {
+            $value = $binding['value'];
+            $keyed[$name] = $value === null
+                ? $binding
+                : [...$binding, 'value' => KeyMarks::withoutMark(ValueResult::withoutChannel($value))];
+            $mark = $value === null ? '' : KeyMarks::fingerprint($value);
+
+            if ($mark !== '') {
+                $marks[] = $name.'='.$mark;
+            }
+        }
+
+        return '@args:'.hash('xxh128', serialize($keyed)).($marks === [] ? '' : '@marks:'.implode(',', $marks));
+    }
+
+    /**
+     * Retire the ids the passed values carry as bound, as ParameterBinder::bindPassed() does where it binds them, for a
+     * memo hit that binds none: the reused reading holds no re-mint of these arguments.
+     *
+     * @param  array<string, PassedBinding>  $passed
+     */
+    public static function retirePassed(array $passed): void
+    {
+        if ($passed === [] || ! SealLedger::anyMinted()) {
+            return;
+        }
+
+        foreach ($passed as $binding) {
+            if ($binding['value'] !== null) {
+                SealLedger::retire(KeyMarks::seals($binding['value']), bound: true);
+            }
+        }
     }
 
     /**

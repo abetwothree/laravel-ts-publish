@@ -25,6 +25,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Resources\ResolvedResourceBody;
 use AbeTwoThree\LaravelTsPublish\Ast\Resources\ResourceCollectionBody;
 use AbeTwoThree\LaravelTsPublish\Ast\Resources\ResourceCollections;
 use AbeTwoThree\LaravelTsPublish\Ast\Values\InlineObjectResult;
+use AbeTwoThree\LaravelTsPublish\Ast\Values\KeptKeys;
 use AbeTwoThree\LaravelTsPublish\Ast\Values\ObjectMembers;
 use AbeTwoThree\LaravelTsPublish\Ast\Values\ValueResolver;
 use AbeTwoThree\LaravelTsPublish\Ast\Values\ValueResult;
@@ -279,8 +280,10 @@ final class StaticCallHandler implements ExpressionHandler
                 default => RuntimeClass::held($className),
             };
 
-            return resolve(MethodReturnTypeResolver::class)->resolve($className, $methodName, $site, runtime: $runtime)
+            $returned = resolve(MethodReturnTypeResolver::class)->resolve($className, $methodName, $site, runtime: $runtime)
                 ?? $result;
+
+            return KeptKeys::of($returned, $call, KeptKeys::ofArr($call, $className));
         }
 
         return $result;

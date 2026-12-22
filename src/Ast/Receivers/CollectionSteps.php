@@ -5,11 +5,14 @@ declare(strict_types=1);
 namespace AbeTwoThree\LaravelTsPublish\Ast\Receivers;
 
 use AbeTwoThree\LaravelTsPublish\Ast\Calls\CallArguments;
+use AbeTwoThree\LaravelTsPublish\Ast\Values\KeptKeys;
 use Closure;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Support\Collection;
+use PhpParser\Node\Arg;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\ConstFetch;
+use PhpParser\Node\Expr\FuncCall;
 use PhpParser\Node\Expr\MethodCall;
 use PhpParser\Node\Expr\NullsafeMethodCall;
 use PhpParser\Node\Expr\StaticCall;
@@ -61,6 +64,9 @@ final class CollectionSteps
     /** The collection steps that hand back the same items re-indexed 0..n-1. */
     private const array RELISTS = ['values', 'shuffle'];
 
+    /** The collection steps that keep some of the items, each under the key it had and as it was. */
+    private const array KEEPS_SOME_KEYS = ['except', 'only', 'filter', 'reject'];
+
     /** The collection steps that add the items they are given to the same items. */
     private const array ADDS_ITEMS = ['merge', 'concat'];
 
@@ -101,6 +107,24 @@ final class CollectionSteps
         }
 
         return [array_reverse($steps), $node];
+    }
+
+    /**
+     * The expression whose keys bound the array a `collect($items)` chain's `all()` hands back: `$items`, where each
+     * step between them keeps some of the items under the keys they had, each as it was; null for any other chain.
+     */
+    public static function keptKeysOf(MethodCall $call): ?Expr
+    {
+        [$steps, $root] = self::chain($call);
+        $last = array_pop($steps);
+        $items = $root instanceof FuncCall ? CallArguments::collectArgument($root) : null;
+
+        if ($items === null || $last === null || $last['name'] !== 'all'
+            || $last['node']->isFirstClassCallable() || $last['node']->getArgs() !== []) {
+            return null;
+        }
+
+        return array_all($steps, self::keepsSomeKeys(...)) ? $items : null;
     }
 
     /**
@@ -315,5 +339,28 @@ final class CollectionSteps
         $arguments = CallArguments::for($call, new ReflectionMethod(Collection::class, 'take'));
 
         return $arguments->passedCount() === 1 && ! $arguments->hasUnpack() && $arguments->named('limit')?->value instanceof Int_;
+    }
+
+    /**
+     * Whether a step keeps some of the items under the keys they had, each as it was: `except()` of keys a dot reaches
+     * into none of, as Arr::except() reads one, `only()`, and `filter()` or `reject()` with no by-reference callback.
+     *
+     * @param  ChainStep  $step
+     */
+    private static function keepsSomeKeys(array $step): bool
+    {
+        $call = $step['node'];
+
+        if (! in_array($step['name'], self::KEEPS_SOME_KEYS, true) || $call->isFirstClassCallable()) {
+            return false;
+        }
+
+        $arguments = CallArguments::for($call, new ReflectionMethod(Collection::class, $step['name']));
+
+        return ! $arguments->hasUnpack() && match ($step['name']) {
+            'except' => array_all($call->getArgs(), static fn (Arg $arg): bool => KeptKeys::topLevel($arg->value)),
+            'only' => true,
+            default => ! KeptKeys::writesThrough($arguments->named('callback')?->value),
+        };
     }
 }

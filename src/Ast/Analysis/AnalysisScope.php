@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace AbeTwoThree\LaravelTsPublish\Ast\Analysis;
 
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyMark;
 use AbeTwoThree\LaravelTsPublish\Ast\Calls\ByReferenceEffect;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionEngine;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionHandler;
@@ -127,7 +129,9 @@ use ReflectionMethod;
  *      guardedParameters: array<string, ParameterGuard>,
  *      leftOutParameters: LeftOutParametersMap,
  *      declaredParameters: VarValueBindingsMap,
- *      argumentSends: array<string, bool>
+ *      argumentSends: array<string, bool>,
+ *      sealTemplates: array<string, KeyMark>,
+ *      writtenTemplates: array<string, true>
  * }
  * @phpstan-type ScopeState array{
  *      bindings: NameBindingsSnapshot,
@@ -183,6 +187,8 @@ final class AnalysisScope
         'leftOutParameters' => [],
         'declaredParameters' => [],
         'argumentSends' => [],
+        'sealTemplates' => [],
+        'writtenTemplates' => [],
     ];
 
     /**
@@ -429,6 +435,22 @@ final class AnalysisScope
      * @var array<string, bool>
      */
     public array $argumentSends = [];
+
+    /**
+     * The mark each value a call passed a parameter carried, kept beside its binding, which holds none: each read of
+     * the parameter takes it back while the binding's text is still the one it was stamped for (bindValue()).
+     *
+     * @var array<string, KeyMark>
+     */
+    public array $sealTemplates = [];
+
+    /**
+     * Each templated name the body being read writes in some form: a value read of it takes no mark back, since the
+     * body may have changed the keys it holds, while a walk that starts from it reads those writes (seedValue()).
+     *
+     * @var array<string, true>
+     */
+    public array $writtenTemplates = [];
 
     /**
      * Top-level `$var = expr;` bindings for the method last analyzed, so a bare `Variable` value
@@ -1473,6 +1495,79 @@ final class AnalysisScope
     }
 
     /**
+     * Bind a name to a value, which the binding holds without its mark or the call its keys are bound by. A template's
+     * mark, a call's argument's, stays beside it for each read to take back (boundValue()) until the body seeded next
+     * notes it writes the name; any other binding drops the name's template.
+     *
+     * @param  ValueExpressionResult  $value
+     */
+    public function bindValue(string $name, array $value, bool $template = false): void
+    {
+        $mark = $template ? KeyMarks::ofValue($value) : null;
+        unset($value['keysWithin']);
+        $this->varValueBindings[$name] = KeyMarks::withoutMark($value);
+        unset($this->writtenTemplates[$name]);
+
+        if ($mark !== null) {
+            $this->sealTemplates[$name] = $mark;
+        } else {
+            unset($this->sealTemplates[$name]);
+        }
+    }
+
+    /**
+     * Bind a parameter to the value its declaration gives it, in both tables alike, as SentAsRead tells a
+     * declaration's own value by comparing them.
+     *
+     * @param  ValueExpressionResult  $value
+     */
+    public function bindDeclared(string $name, array $value): void
+    {
+        $this->bindValue($name, $value);
+        $this->declaredParameters[$name] = $this->varValueBindings[$name];
+    }
+
+    /**
+     * The value a name is bound to, as a read of it sees it: with its template's mark where the body writes the name in
+     * no form (writtenTemplates) and the binding's text is the one the mark was stamped for, each read carrying a fresh
+     * id of each seal the template holds (KeyMarks::reminted()); a written name's read re-mints and drops the mark;
+     * null where none is bound.
+     *
+     * @return ValueExpressionResult|null
+     */
+    public function boundValue(string $name): ?array
+    {
+        $value = $this->varValueBindings[$name] ?? null;
+        $template = $this->sealTemplates[$name] ?? null;
+
+        if ($value === null || $template === null || $template->of !== $value['type']) {
+            return $value;
+        }
+
+        // Re-mint, then strip: the fresh id stands with no carrier, so the unit cannot pass the argument's claim.
+        return isset($this->writtenTemplates[$name])
+            ? KeyMarks::withoutMark(KeyMarks::reminted($value, $template))
+            : KeyMarks::reminted($value, $template);
+    }
+
+    /**
+     * The value a name is bound to, as a walk of it starts from it: with its template's mark while the binding's
+     * text is the one it was stamped for, whatever the body writes, since the walk reads those writes itself. Its
+     * seals are the template's own: the walk that starts from it re-mints them as one fresh id of its own.
+     *
+     * @return ValueExpressionResult|null
+     */
+    public function seedValue(string $name): ?array
+    {
+        $value = $this->varValueBindings[$name] ?? null;
+        $template = $this->sealTemplates[$name] ?? null;
+
+        return $value !== null && $template !== null && $template->of === $value['type']
+            ? [...$value, 'keyMark' => $template]
+            : $value;
+    }
+
+    /**
      * Whether a name holds a parameter's or a seeded binding, which a body write can end, rather than only the body's.
      */
     public function bindsName(string $name): bool
@@ -1529,6 +1624,8 @@ final class AnalysisScope
             'leftOutParameters' => $this->leftOutParameters,
             'declaredParameters' => $this->declaredParameters,
             'argumentSends' => $this->argumentSends,
+            'sealTemplates' => $this->sealTemplates,
+            'writtenTemplates' => $this->writtenTemplates,
         ];
     }
 
@@ -1563,6 +1660,8 @@ final class AnalysisScope
         $this->leftOutParameters = $snapshot['leftOutParameters'];
         $this->declaredParameters = $snapshot['declaredParameters'];
         $this->argumentSends = $snapshot['argumentSends'];
+        $this->sealTemplates = $snapshot['sealTemplates'];
+        $this->writtenTemplates = $snapshot['writtenTemplates'];
     }
 
     /**
@@ -1658,7 +1757,8 @@ final class AnalysisScope
     }
 
     /**
-     * Release the parameter names of a closure no writer claimed, as ClosureHandler does before analyzing its body.
+     * Release the parameter names of a closure no writer claimed, as ClosureHandler does before analyzing its body,
+     * and hold each template as the body captures it (captured()).
      */
     public function releaseUnclaimedParameters(Expr $closure): void
     {
@@ -1669,6 +1769,8 @@ final class AnalysisScope
         if (! isset($this->claimedClosures[spl_object_id($closure)])) {
             $this->releaseParameterNames($closure);
         }
+
+        $this->sealTemplates = array_map(self::captured(...), $this->sealTemplates);
     }
 
     /**
@@ -1719,7 +1821,7 @@ final class AnalysisScope
             };
 
             if ($held !== null && $held['type'] !== 'unknown') {
-                $this->varValueBindings[$param->var->name] = $held;
+                $this->bindValue($param->var->name, $held);
             }
 
             // A readable `new` default holds that object, which the receiver resolver reads as one no row backs yet;
@@ -1799,7 +1901,11 @@ final class AnalysisScope
             }
 
             if (isset($snapshot['varValueBindings'][$from])) {
-                $this->varValueBindings[$to] = $snapshot['varValueBindings'][$from];
+                // The capture carries what the template claims, but not that its keys were read whole.
+                $template = $snapshot['sealTemplates'][$from] ?? null;
+                $value = $snapshot['varValueBindings'][$from];
+                $captured = $template === null ? $value : [...$value, 'keyMark' => self::captured($template)];
+                $this->bindValue($to, $captured, true);
             }
 
             if (isset($snapshot['declaredParameters'][$from])) {
@@ -1915,6 +2021,14 @@ final class AnalysisScope
     private static function resolvingKey(string $name, Expr $bound): string
     {
         return $name.'#'.spl_object_id($bound);
+    }
+
+    /**
+     * A template as a closure captures it: what it claims crosses, the proof that its keys were read whole does not.
+     */
+    private static function captured(KeyMark $template): KeyMark
+    {
+        return KeyMarks::mark($template->of, false, $template->seals, $template->openTo);
     }
 
     /**
@@ -2102,6 +2216,8 @@ final class AnalysisScope
                 $this->leftOutParameters[$name],
                 $this->declaredParameters[$name],
                 $this->argumentSends[$name],
+                $this->sealTemplates[$name],
+                $this->writtenTemplates[$name],
             );
         }
     }

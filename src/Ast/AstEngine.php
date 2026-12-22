@@ -12,6 +12,8 @@ use AbeTwoThree\LaravelTsPublish\Ast\Analysis\HeldCallables;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\MethodAnalysis;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\Reading;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\RuntimeClass;
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
 use AbeTwoThree\LaravelTsPublish\Ast\Calls\CallSite;
 use AbeTwoThree\LaravelTsPublish\Ast\Calls\ParameterBinder;
 use AbeTwoThree\LaravelTsPublish\Ast\Composition\AnalysisComposer;
@@ -94,22 +96,30 @@ final class AstEngine
             .($readsCall ? '@call' : '').CallSite::signature($passed).($runtime?->memoKey($class) ?? '')
             .$reading->memoKey();
 
-        $analysis = resolve(AnalysisMemo::class)->remember(
-            $key,
-            fn (): MethodAnalysis => $this->analyzeOnce(
-                $reflection,
-                $method,
-                $modelClass,
-                $casesAsLiterals,
+        $read = function () use ($reflection, $method, $modelClass, $casesAsLiterals, $key, $passed, $readsCall, $runtime, $reading): MethodAnalysis {
+            $computed = false;
+            $analysis = resolve(AnalysisMemo::class)->remember(
                 $key,
-                $passed,
-                $readsCall,
-                $runtime,
-                $reading,
-            ),
-        );
+                function () use (&$computed, $reflection, $method, $modelClass, $casesAsLiterals, $key, $passed, $readsCall, $runtime, $reading): MethodAnalysis {
+                    $computed = true;
 
-        return clone $analysis;
+                    return $this->analyzeOnce($reflection, $method, $modelClass, $casesAsLiterals, $key, $passed, $readsCall, $runtime, $reading);
+                },
+            );
+
+            // A reused answer binds no argument, so the arguments' ids go as bindPassed() would retire them.
+            if (! $computed) {
+                CallSite::retirePassed($passed);
+            }
+
+            $copy = clone $analysis;
+            KeyMarks::copied($analysis, $copy);
+
+            return $copy;
+        };
+
+        // A caller that passes arguments resolved them in a unit of its own, which this read belongs to.
+        return $passed === [] ? SealLedger::unit('method', $read, KeyMarks::sealsIn(...), $read) : $read();
     }
 
     /**
@@ -141,10 +151,14 @@ final class AstEngine
             return null;
         }
 
-        [$analyzer, $scope] = $this->valueReader($context, $method, $passed, $backing, $runtime, $reading);
-        $scope->casesAsLiterals = $casesAsLiterals;
+        $read = function () use ($context, $method, $passed, $backing, $runtime, $reading, $casesAsLiterals): ?array {
+            [$analyzer, $scope] = $this->valueReader($context, $method, $passed, $backing, $runtime, $reading);
+            $scope->casesAsLiterals = $casesAsLiterals;
 
-        return $this->returnsValue($context->method, $analyzer, $scope);
+            return $this->returnsValue($context->method, $analyzer, $scope);
+        };
+
+        return SealLedger::unit('value', $read, KeyMarks::sealsIn(...), $read);
     }
 
     /**

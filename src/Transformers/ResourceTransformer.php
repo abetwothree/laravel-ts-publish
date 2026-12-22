@@ -6,6 +6,7 @@ namespace AbeTwoThree\LaravelTsPublish\Transformers;
 
 use AbeTwoThree\LaravelTsPublish\Analyzers\ResourceAstAnalyzer;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\MethodAnalysis;
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
 use AbeTwoThree\LaravelTsPublish\Ast\Composition\CastChannels;
 use AbeTwoThree\LaravelTsPublish\Ast\Composition\IndexSignatureReconciler;
 use AbeTwoThree\LaravelTsPublish\Ast\Composition\TokenSlots;
@@ -475,7 +476,7 @@ class ResourceTransformer extends CoreTransformer
     protected function runAstAnalysis(): self
     {
         $analyzer = new ResourceAstAnalyzer($this->reflectionResource, $this->modelClass);
-        $analysis = $analyzer->analyze();
+        $analysis = SealLedger::publishing($analyzer->analyze(...));
         ResourceAstAnalyzer::reindexNumericKeyedArrays($analysis, $this->reflectionResource);
 
         $this->castsOverAnalysisKeys(array_column($analysis->properties, 'name'));

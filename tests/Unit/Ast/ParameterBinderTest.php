@@ -6,6 +6,8 @@ use AbeTwoThree\LaravelTsPublish\Analyzers\Inertia\InertiaPageAnalyzer;
 use AbeTwoThree\LaravelTsPublish\Analyzers\Metadata\ModelMetadataAnalyzer;
 use AbeTwoThree\LaravelTsPublish\Analyzers\ResourceAstAnalyzer;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
 use AbeTwoThree\LaravelTsPublish\Ast\AstEngine;
 use AbeTwoThree\LaravelTsPublish\Ast\Calls\ParameterBinder;
 use AbeTwoThree\LaravelTsPublish\Ast\Concerns\Callbacks\BindsMapCallbacks;
@@ -771,6 +773,41 @@ test('binds each array\'s element class to the callback parameter at its positio
         ->and($scope->varValueBindings)->toBe(['first' => $element, 'second' => $element]);
 });
 
+// C7a: the argument's mark stays beside the binding as its template, which each read of the parameter takes back.
+test('binds a passed value without its mark, and keeps the mark as the parameter\'s template', function () {
+    $scope = new AnalysisScope(new ReflectionClass(HelperParameterKindsResource::class), Post::class);
+    $value = ['type' => '{ a: number }', 'optional' => false];
+    $marked = KeyMarks::onValue($value, true, []);
+
+    resolve(ParameterBinder::class)->bindPassed(['m' => [
+        'model' => null, 'classes' => null, 'elementModel' => null, 'value' => $marked, 'unsaved' => false,
+        'refines' => false, 'declaredOnly' => false, 'guard' => null,
+    ]], $scope);
+
+    expect($scope->varValueBindings)->toBe(['m' => $value])
+        ->and($scope->sealTemplates)->toBe(['m' => KeyMarks::ofValue($marked)])
+        ->and($scope->boundValue('m'))->toBe($marked);
+});
+
+// C8: a callback argument and a declaration bind plainly, so no template of an earlier value outlives them.
+test('binds a callback argument and a declared closure parameter without a mark or an earlier template', function () {
+    $scope = new AnalysisScope(new ReflectionClass(HelperParameterKindsResource::class), Post::class);
+    $scope->sealTemplates = ['value' => KeyMarks::mark('x', true), 'rest' => KeyMarks::mark('y', true), 'typed' => KeyMarks::mark('z', true)];
+    $marked = KeyMarks::onValue(['type' => '{ a: number }', 'optional' => false], true, []);
+    $engine = parameterBinderEngine($scope);
+
+    ParameterBinder::bindCallbackArgument(parameterBinderClosure('fn ($value, ...$rest) => $value'), 0, $marked, $scope, $engine);
+    ParameterBinder::bindCallbackArgument(parameterBinderClosure('fn ($value, ...$rest) => $value'), 1, $marked, $scope, $engine);
+    resolve(ParameterBinder::class)->bindClosure(parameterBinderClosure('fn (string $typed) => $typed'), $scope);
+
+    expect($scope->varValueBindings)->toBe([
+        'value' => ['type' => '{ a: number }', 'optional' => false],
+        'rest' => ['type' => '{ a: number }[]', 'optional' => false],
+        'typed' => ['type' => 'string', 'optional' => false],
+    ])->and($scope->declaredParameters)->toBe(['typed' => ['type' => 'string', 'optional' => false]])
+        ->and($scope->sealTemplates)->toBe([]);
+});
+
 test('binds a callback parameter at each position to the value its caller passes there', function () {
     $scope = new AnalysisScope(new ReflectionClass(HelperParameterKindsResource::class), Post::class);
     $closure = parameterBinderClosure('function ($value, $key) {}');
@@ -907,3 +944,24 @@ test('reads a value as a scalar parameter receives it in coercive mode', functio
     'a gap arm kept beside a converted arm' => ['int $v', ['type' => 'string | $gap1', 'optional' => false], ['type' => 'number | $gap1', 'optional' => false]],
     'an unknown value left as it is' => ['int $v', ['type' => 'unknown', 'optional' => false], ['type' => 'unknown', 'optional' => false]],
 ]);
+
+// C7a: the binding takes the argument's claim over, so the argument's own id no longer needs a carrier.
+test('retires a passed value\'s ids as bound, and keeps them on the template each read re-mints', function () {
+    [$scope, $stats] = SealLedger::publishing(fn () => SealLedger::unit('test', function (): array {
+        $scope = new AnalysisScope(new ReflectionClass(HelperParameterKindsResource::class), Post::class);
+        $seal = SealLedger::seal();
+        SealLedger::register([$seal]);
+
+        resolve(ParameterBinder::class)->bindPassed(['m' => [
+            'model' => null, 'classes' => null, 'elementModel' => null, 'unsaved' => false, 'refines' => false,
+            'value' => KeyMarks::onValue(['type' => '{ a: number }', 'optional' => false], true, [$seal]),
+            'declaredOnly' => false, 'guard' => null,
+        ]], $scope);
+
+        return [$scope, SealLedger::stats()];
+    }, static fn (): array => [], static fn (): array => []));
+
+    expect($stats['retired'])->toBe(1)
+        ->and($scope->sealTemplates['m']->seals)->toBe([1])
+        ->and(SealLedger::stats()['passes'])->toBe(['test' => 1]);
+});

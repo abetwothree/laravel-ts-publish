@@ -120,6 +120,26 @@ describe('ClassIdentity::queues()', function () {
     });
 });
 
+describe('ClassIdentity::namesAnother()', function () {
+    test('tells whether a result names another class of a name the result holding it spells', function (array $holder, array $result, bool $another) {
+        expect(ClassIdentity::namesAnother(
+            ['type' => 'T', 'optional' => false, ...$holder],
+            ['type' => 'T', 'optional' => false, ...$result],
+        ))->toBe($another);
+    })->with([
+        'another model' => [['modelFqcn' => User::class], ['embeddedModelFqcns' => [CrmUser::class]], true],
+        'its own model' => [['modelFqcn' => User::class], ['embeddedModelFqcns' => [User::class]], false],
+        'a model of another name' => [['modelFqcn' => User::class], ['modelFqcn' => Comment::class], false],
+        'one of two models the holder names alike' => [['embeddedModelFqcns' => [User::class, CrmUser::class]], ['modelFqcn' => User::class], true],
+        'no class, where the holder names two alike' => [['embeddedModelFqcns' => [User::class, CrmUser::class]], [], false],
+        'another resource' => [['resourceFqcn' => UserResource::class], ['resourceFqcn' => CrmUserResource::class], true],
+        'a resource of a model\'s name' => [['modelFqcn' => Address::class], ['resourceFqcn' => AddressResource::class], true],
+        'another enum' => [['directEnumFqcn' => Status::class], ['directEnumFqcn' => CrmStatus::class], true],
+        'another wrapped enum' => [['embeddedEnumResourceFqcns' => [Status::class]], ['embeddedEnumResourceFqcns' => [CrmStatus::class]], true],
+        'a wrap of an enum read directly' => [['directEnumFqcn' => Status::class], ['embeddedEnumResourceFqcns' => [CrmStatus::class]], false],
+    ]);
+});
+
 describe('ClassIdentity::spellsTwoClassesAlike()', function () {
     test('tells whether one name spells two classes of a kind it reads', function (array $results, bool $alike) {
         expect(ClassIdentity::spellsTwoClassesAlike($results))->toBe($alike);

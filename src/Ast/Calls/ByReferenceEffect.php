@@ -15,7 +15,8 @@ use Closure;
  * the form the call keeps, or a value the scan does not follow.
  *
  * @phpstan-type Written Closure(string, string): list<string>
- * @phpstan-type KeyedElement array{string, string}
+ * @phpstan-type KeyedElement array{string, string, string|null}
+ * @phpstan-type ElementMap Closure(string, string, string|null): ?string
  *
  * @internal
  */
@@ -49,11 +50,23 @@ enum ByReferenceEffect
     case Replaces;
 
     /**
+     * Whether every arm of a type is spelled as an arm of another, or the other is `unknown`, which holds anything.
+     */
+    public static function within(string $type, string $of): bool
+    {
+        $held = TsTypeShape::splitTopLevel($of, ['|']);
+
+        return in_array('unknown', $held, true)
+            || array_all(TsTypeShape::splitTopLevel($type, ['|']), static fn (string $arm): bool => in_array($arm, $held, true));
+    }
+
+    /**
      * The type a value of a type holds once the call returns, or null when the scan cannot tell: the type itself while
      * the call keeps its form, and a list a key-keeping sort reorders as `Record<number, T>`, json_encode()'s object,
      * unless the response re-indexes it into the list it was. A key path names the member the call takes.
      *
-     * A `null` arm stays as it is: the call takes only an array, so a null never gets past it.
+     * A `null` arm stays as it is: the call takes only an array, so a null never gets past it. The gaps of a value the
+     * call writes stand in the element it writes, where a declared type can fill them.
      *
      * @param  Written  $written  the types the call adds, or writes into an element of the first type under a key of
      *                            the second
@@ -74,9 +87,7 @@ enum ByReferenceEffect
 
         $key = array_shift($path);
 
-        // An int key reads a nullable list's element too, which ArrayArms::listElement() declines.
-        $member = TsTypeShape::memberType($type, $key)
-            ?? (is_numeric($key) ? TsTypeShape::elementType($type) : null);
+        $member = self::memberAt($type, $key);
 
         // Whatever the call leaves in a member typed `unknown`, the type published for it still holds.
         if ($member === null || $member === 'unknown') {
@@ -88,8 +99,99 @@ enum ByReferenceEffect
         return match (true) {
             $left === null => null,
             $left === $member => $type,
+            VisibleGaps::stripped($left)[0] === VisibleGaps::stripped($member)[0] => self::holdsAnother($type, $key, $member)
+                ? null
+                : self::withMemberGaps($type, $key, $member, $left),
             default => self::withMember($type, $key, $left),
         };
+    }
+
+    /**
+     * Whether left() reads a key path in one arm of a type alone where the call leaves another arm otherwise: that arm
+     * holds another member there, and the call does not leave both members as they are. Where it leaves both, each arm
+     * keeps its own; where it changes the one read, left() writes that one into every arm.
+     *
+     * @param  list<string>  $path
+     * @param  list<string>  $written  the types the call writes
+     */
+    public function missesAnArm(string $type, array $path, array $written): bool
+    {
+        if ($path === []) {
+            return false;
+        }
+
+        $key = array_shift($path);
+        $member = self::memberAt($type, $key);
+
+        if ($member === null) {
+            return false;
+        }
+
+        $others = self::othersAt($type, $key, $member);
+
+        return ($others !== [] && ! array_all(
+            [$member, ...$others],
+            fn (?string $held): bool => $held !== null && $this->keeps($held, $path, $written),
+        )) || $this->missesAnArm($member, $path, $written);
+    }
+
+    /**
+     * Whether an arm of a type holds, under a key, a member other than the one read there, gaps aside, or may hold one
+     * no reader lists, as an intersection may.
+     */
+    private static function holdsAnother(string $type, string $key, string $member): bool
+    {
+        return self::othersAt($type, $key, $member) !== [];
+    }
+
+    /**
+     * Each member the arms of a type hold under a key other than the one read there, gaps aside; null for an arm that
+     * may hold one no reader lists.
+     *
+     * @return list<string|null>
+     */
+    private static function othersAt(string $type, string $key, string $member): array
+    {
+        $read = VisibleGaps::stripped($member)[0];
+        $others = [];
+
+        foreach (TsTypeShape::splitTopLevel($type, ['|']) as $arm) {
+            $own = self::armMember($arm, $key);
+
+            if ($own === null ? self::holdsUnlisted($arm) : VisibleGaps::stripped($own)[0] !== $read) {
+                $others[] = $own;
+            }
+        }
+
+        return $others;
+    }
+
+    /**
+     * Whether an arm that holds no member under a key may still hold one no reader lists, as an intersection or a class
+     * may.
+     */
+    private static function holdsUnlisted(string $arm): bool
+    {
+        return self::elements($arm) === null && $arm !== 'null' && ! TsTypeShape::isScalar($arm) && ! VisibleGaps::isGap($arm);
+    }
+
+    /**
+     * The member of a type under a key, an int key of a nullable list's element included, which
+     * ArrayArms::listElement() declines.
+     */
+    private static function memberAt(string $type, string $key): ?string
+    {
+        return TsTypeShape::memberType($type, $key) ?? (is_numeric($key) ? TsTypeShape::elementType($type) : null);
+    }
+
+    /**
+     * The member one arm holds under a key; null for the `never` of an empty list, as a call into it throws.
+     */
+    private static function armMember(string $arm, string $key): ?string
+    {
+        $member = self::memberAt($arm, $key);
+
+        return $member === 'never' ? null : $member;
     }
 
     /**
@@ -101,7 +203,7 @@ enum ByReferenceEffect
     {
         $element = ArrayArms::listElement($arm);
 
-        return $element === null ? null : [[$element, 'number']];
+        return $element === null ? null : [[$element, 'number', null]];
     }
 
     /**
@@ -122,8 +224,9 @@ enum ByReferenceEffect
     }
 
     /**
-     * Each element a list, a tuple, an object or a Record holds, with the type of the key it sits under: an int for a
-     * list, a tuple or a numeric key, else a string. Null when the arm holds none the scan can name.
+     * Each element a list, a tuple, an object or a Record holds, with the type of the key it sits under, an int for a
+     * list, a tuple or a numeric key, else a string, and that key as printed, null where one element stands for every
+     * key. Null when the arm holds none the scan can name.
      *
      * @return list<KeyedElement>|null
      */
@@ -136,7 +239,13 @@ enum ByReferenceEffect
         }
 
         if (TsTypeShape::isWrapped($arm, '[', ']')) {
-            return array_map(static fn (string $member): array => [$member, 'number'], TsTypeShape::tupleMembers($arm));
+            $members = TsTypeShape::tupleMembers($arm);
+
+            return array_map(
+                static fn (string $member, int $at): array => [$member, 'number', (string) $at],
+                $members,
+                array_keys($members),
+            );
         }
 
         $record = TsTypeShape::recordArguments($arm);
@@ -146,52 +255,105 @@ enum ByReferenceEffect
                 'number' => 'number',
                 'string' => 'string',
                 default => 'string | number',
-            }]];
+            }, null]];
         }
 
         $members = VisibleGaps::members($arm)[0] ?? null;
 
         return $members === null ? null : array_map(
-            static fn (array $member): array => [$member[1], TsTypeShape::isNumericKey($member[0]) ? 'number' : 'string'],
+            static fn (array $member): array => [
+                $member[1],
+                TsTypeShape::isNumericKey($member[0]) ? 'number' : 'string',
+                $member[0],
+            ],
             $members,
         );
     }
 
     /**
-     * The values a recursive walk visits below an array arm, with their keys: at each element, the union of its arms
-     * that hold no array, and below each that does, the same again. Null when the arm holds no array.
+     * An arm with each element elements() names as $map leaves it, the arm as it is where none changes; null where
+     * $map declines one, or elements() names none.
      *
-     * @return list<KeyedElement>|null
+     * @param  ElementMap  $map
      */
-    private static function leaves(string $arm): ?array
+    private static function withElements(string $arm, Closure $map): ?string
     {
         $elements = self::elements($arm);
+        $left = [];
 
-        if ($elements === null) {
-            return null;
+        foreach ($elements ?? [] as $element) {
+            $mapped = $map(...$element);
+
+            if ($mapped === null) {
+                return null;
+            }
+
+            $left[] = $mapped;
         }
 
-        $leaves = [];
+        $record = TsTypeShape::recordArguments($arm);
 
-        foreach ($elements as [$element, $key]) {
-            $values = [];
+        return match (true) {
+            $elements === null => null,
+            $left === array_column($elements, 0) => $arm,
+            self::listedElements($arm) !== null => TsTypeShape::listType($left),
+            $record !== null => 'Record<'.$record[0].', '.$left[0].'>',
+            TsTypeShape::isWrapped($arm, '[', ']') => '['.implode(', ', array_map(
+                static fn (string $member, array $read): string => $read[1] ? TsTypeShape::postfixOperand($member).'?' : $member,
+                $left,
+                TsTypeShape::tupleElements($arm),
+            )).']',
+            default => VisibleGaps::opened('{ '.implode(TsTypeShape::memberSeparator($arm), array_map(
+                static fn (array $element, string $member): string => $element[2].': '.$member,
+                $elements,
+                $left,
+            )).' }', VisibleGaps::members($arm)[1] ?? false),
+        };
+    }
 
-            foreach (TsTypeShape::splitTopLevel($element, ['|']) as $part) {
-                $below = self::leaves($part);
+    /**
+     * An array arm with what the call writes into each element; null when an element does not hold a value written into
+     * it, or the arm holds none the scan can name.
+     *
+     * @param  Written  $written
+     */
+    private static function elementsWritten(string $arm, Closure $written): ?string
+    {
+        return self::withElements(
+            $arm,
+            static fn (string $element, string $key): ?string => self::holding($element, $written($element, $key)),
+        );
+    }
+
+    /**
+     * An array arm with what a recursive walk writes into each leaf it visits: at each element, the union of its arms
+     * that hold no array, after the same below each that does. Null when a leaf does not hold a value written into it,
+     * or the arm holds no array.
+     *
+     * @param  Written  $written
+     */
+    private static function leavesWritten(string $arm, Closure $written): ?string
+    {
+        return self::withElements($arm, static function (string $element, string $key) use ($written): ?string {
+            $arms = TsTypeShape::splitTopLevel($element, ['|']);
+            $leaves = array_filter($arms, static fn (string $part): bool => self::elements($part) === null);
+            $left = [];
+
+            foreach ($arms as $at => $part) {
+                $below = isset($leaves[$at]) ? $part : self::leavesWritten($part, $written);
 
                 if ($below === null) {
-                    $values[] = $part;
-                } else {
-                    array_push($leaves, ...$below);
+                    return null;
                 }
+
+                $left[] = $below;
             }
 
-            if ($values !== []) {
-                $leaves[] = [implode(' | ', $values), $key];
-            }
-        }
+            $element = $left === $arms ? $element : implode(' | ', array_unique($left));
+            $leaf = implode(' | ', $leaves);
 
-        return $leaves;
+            return $leaves === [] ? $element : self::holding($element, $written($leaf, $key), $leaf);
+        });
     }
 
     /**
@@ -242,32 +404,119 @@ enum ByReferenceEffect
     }
 
     /**
-     * Whether every value the call writes into each element falls within that element's type, so writing any of them
-     * keeps it.
-     *
-     * @param  list<KeyedElement>|null  $elements
-     * @param  Written  $written
+     * A type with the member under a key as a call leaves it where the call added only gaps, in each arm that holds it:
+     * holdsAnother() has left no arm holding a member that differs by more than its own gaps. Null where such an arm is
+     * of a form withElements() cannot rebuild.
      */
-    private static function holdsEach(?array $elements, Closure $written): bool
+    private static function withMemberGaps(string $type, string $key, string $member, string $left): ?string
     {
-        return $elements !== null && array_all(
-            $elements,
-            static fn (array $element): bool => array_all(
-                $written($element[0], $element[1]),
-                static fn (string $value): bool => self::within($value, $element[0]),
-            ),
+        $map = static fn (string $value, string $of, ?string $name): string => match (true) {
+            $name !== null && ! str_starts_with($name, '[') && ! PrintedKey::names($name, $key) => $value,
+            $value === $member => $left,
+            default => self::withGapsOf($value, $left),
+        };
+
+        $arms = array_map(
+            static fn (string $arm): ?string => self::armMember($arm, $key) === null ? $arm : self::withElements($arm, $map),
+            TsTypeShape::splitTopLevel($type, ['|']),
         );
+
+        return in_array(null, $arms, true) ? null : implode(' | ', $arms);
     }
 
     /**
-     * Whether every arm of a type is an arm of another, or the other is `unknown`, which holds anything.
+     * An element with the gaps of each value the call writes into it; null when one falls outside it, or outside $leaf,
+     * the arms of it a recursive walk writes. Each is compared with its gaps set aside, as out of the gap mode.
+     *
+     * @param  list<string>  $values
      */
-    private static function within(string $type, string $of): bool
+    private static function holding(string $element, array $values, ?string $leaf = null): ?string
     {
-        $held = TsTypeShape::splitTopLevel($of, ['|']);
+        $of = VisibleGaps::stripped($leaf ?? $element)[0];
 
-        return in_array('unknown', $held, true)
-            || array_all(TsTypeShape::splitTopLevel($type, ['|']), static fn (string $arm): bool => in_array($arm, $held, true));
+        return array_all($values, static fn (string $value): bool => self::within(VisibleGaps::stripped($value)[0], $of))
+            ? array_reduce($values, self::withGapsOf(...), $element)
+            : null;
+    }
+
+    /**
+     * A type with each gap, open marker and proven `null` of a value within it, each where the value holds it, or
+     * beside an arm nothing can open. An arm the two spell alike but for those stays one arm, so a strip leaves the
+     * type, and the classes it names, as it was.
+     */
+    private static function withGapsOf(string $type, string $value): string
+    {
+        if ($type === $value || (! VisibleGaps::holds($type) && ! VisibleGaps::holds($value))) {
+            return $type;
+        }
+
+        $arms = TsTypeShape::splitTopLevel($type, ['|']);
+        $written = TsTypeShape::splitTopLevel($value, ['|']);
+        $gaps = array_filter($written, static fn (string $arm): bool => VisibleGaps::isGap($arm) && ! VisibleGaps::isMark($arm));
+
+        // A `null` the value proves is proven, though the type holds it as a declared one's mark.
+        if (in_array('null', $written, true) && ! in_array('null', $arms, true)) {
+            $arms = array_map(static fn (string $arm): string => $arm === VisibleGaps::DECLARED_NULL ? 'null' : $arm, $arms);
+        }
+
+        foreach (array_diff($written, $arms, $gaps, ['null', VisibleGaps::DECLARED_NULL]) as $arm) {
+            $bare = VisibleGaps::stripped($arm)[0];
+            $at = array_find_key($arms, static fn (string $own): bool => VisibleGaps::stripped($own)[0] === $bare);
+
+            if ($at !== null) {
+                $arms[$at] = self::armWithGapsOf($arms[$at], $arm);
+            }
+        }
+
+        $joined = implode(' | ', $arms);
+        $unplaced = array_diff(VisibleGaps::ids($value), VisibleGaps::ids($joined));
+
+        return VisibleGaps::restored($joined, [...$gaps, ...array_map(VisibleGaps::arm(...), $unplaced)]);
+    }
+
+    /**
+     * One arm with the gaps of another spelled alike but for those, element by element; of two arms whose elements
+     * nothing names, such as intersections, the one that shows a gap.
+     */
+    private static function armWithGapsOf(string $arm, string $other): string
+    {
+        $values = array_column(self::elements($other) ?? [], 0);
+        $joined = self::withElements($arm, static function (string $element) use (&$values): string {
+            return self::withGapsOf($element, array_shift($values) ?? $element);
+        });
+
+        return $joined === null
+            ? (VisibleGaps::holds($arm) ? $arm : $other)
+            : VisibleGaps::opened($joined, VisibleGaps::members($other)[1] ?? false);
+    }
+
+    /**
+     * Whether the call leaves a member as it is, gaps aside: each element holds the values it writes, and an empty list
+     * holds no element for any call but an append to write. A key path names the member below that the call takes, in
+     * each arm that holds it.
+     *
+     * @param  list<string>  $path
+     * @param  list<string>  $written
+     */
+    private function keeps(string $member, array $path, array $written): bool
+    {
+        $arms = TsTypeShape::splitTopLevel(VisibleGaps::stripped($member)[0], ['|']);
+
+        if ($path !== []) {
+            $key = array_shift($path);
+
+            return array_all($arms, function (string $arm) use ($key, $path, $written): bool {
+                $own = self::armMember($arm, $key);
+
+                return $own === null ? ! self::holdsUnlisted($arm) : $this->keeps($own, $path, $written);
+            });
+        }
+
+        $values = array_map(static fn (string $value): string => VisibleGaps::stripped($value)[0], $written);
+
+        return array_all($arms, fn (string $arm): bool => $arm === 'null'
+            || ($this !== self::Appends && in_array($arm, ['never[]', '[]'], true))
+            || $this->left($arm, static fn (): array => $values) === $arm);
     }
 
     /**
@@ -328,9 +577,9 @@ enum ByReferenceEffect
                 ),
                 default => self::keyedOutOfOrder($arm),
             },
-            self::Appends => self::holdsEach(self::listedElements($arm), $written) ? $arm : null,
-            self::WritesElements => self::holdsEach(self::elements($arm), $written) ? $arm : null,
-            self::WritesLeaves => self::holdsEach(self::leaves($arm), $written) ? $arm : null,
+            self::Appends => self::listedElements($arm) === null ? null : self::elementsWritten($arm, $written),
+            self::WritesElements => self::elementsWritten($arm, $written),
+            self::WritesLeaves => self::leavesWritten($arm, $written),
             self::KeepsNumber, self::WritesMatches, self::Replaces => null,
         };
     }

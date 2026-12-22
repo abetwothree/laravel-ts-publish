@@ -37,6 +37,7 @@ use PhpParser\Node\Name;
 use PhpParser\Node\Scalar\String_;
 use PhpParser\Node\Stmt\Expression;
 use PhpParser\NodeFinder;
+use PhpParser\PrettyPrinter\Standard;
 use Workbench\App\Models\Post;
 
 // The gap gate (.github/scripts/gap-gate.sh) reads every key in the gap mode, which must change no published byte.
@@ -356,6 +357,24 @@ function gappedValue(string $php, string $resource, ?string $model = null): arra
     };
 
     return $analyzer->resolve(new AstParser()->parseSource('<?php '.$php.';')[0]->expr);
+}
+
+/**
+ * The operand whose keys bound one expression's value, printed, read over a Post with `$m` bound to a shape and `$x` to
+ * a list; null where the value says no such thing, or says it of another expression or another type.
+ */
+function keysWithinOperand(string $php): ?string
+{
+    $scope = new AnalysisScope(new ReflectionClass(JsonResource::class), Post::class);
+    $scope->bindValue('m', ['type' => '{ a: number; b: null }', 'optional' => false]);
+    $scope->bindValue('x', ['type' => 'number[]', 'optional' => false, 'listKeys' => true]);
+    $expr = new AstParser()->parseSource('<?php '.$php.';')[0]->expr;
+    $result = new ResourceAstAnalyzer(new ReflectionClass(JsonResource::class), Post::class, 'toArray', null, $scope)->resolve($expr);
+    $fact = $result['keysWithin'] ?? null;
+
+    return $fact === null || $fact['node'] !== $expr || $fact['of'] !== $result['type']
+        ? null
+        : new Standard()->prettyPrintExpr($fact['operand']);
 }
 
 /**

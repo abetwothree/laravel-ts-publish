@@ -14,6 +14,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionEngine;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionHandler;
 use AbeTwoThree\LaravelTsPublish\Ast\Receivers\ReceiverClassResolver;
 use AbeTwoThree\LaravelTsPublish\Ast\Receivers\ReceiverType;
+use AbeTwoThree\LaravelTsPublish\Ast\Values\KeptKeys;
 use AbeTwoThree\LaravelTsPublish\Ast\Values\ReflectedTypeAcceptor;
 use AbeTwoThree\LaravelTsPublish\Ast\Values\ValueResult;
 use AbeTwoThree\LaravelTsPublish\Facades\LaravelTsPublish;
@@ -46,7 +47,8 @@ use stdClass;
 /**
  * A call to a known PHP built-in function typed from its reflected return type, `array_filter()`, `array_values()`,
  * `array_keys()` and `array_map()` as the array they send, and Laravel helpers whose shape is knowable: `config()`,
- * `auth()->user()`, `request()->user()`, `now()`, `today()`, `str()`, `url()` and `collect()`.
+ * `auth()->user()`, `request()->user()`, `now()`, `today()`, `str()`, `url()` and `collect()`. `array_filter()`,
+ * `array_diff_key()` and `array_intersect_key()` say which array bounds their keys (KeptKeys).
  *
  * @phpstan-import-type ValueExpressionResult from ExpressionHandler
  *
@@ -82,8 +84,17 @@ final class KnownFunctionCallHandler implements ExpressionHandler
                 return $this->dataGetRule(CallArguments::for($expr, new ReflectionFunction('data_get')), $scope, $engine);
             }
 
+            // No later handler claims a function call, so a kept-keys call's unknown is what a decline leaves.
+            $kept = KeptKeys::ofFunction($expr);
+
             if ($name === 'array_filter') {
-                return $this->arrayFilterRule(CallArguments::for($expr, new ReflectionFunction('array_filter')), $scope, $engine);
+                $filtered = $this->arrayFilterRule(CallArguments::for($expr, new ReflectionFunction('array_filter')), $scope, $engine);
+
+                return $kept === null ? $filtered : KeptKeys::of($filtered ?? ValueResult::unknown(), $expr, $kept);
+            }
+
+            if ($kept !== null) {
+                return KeptKeys::of(ValueResult::unknown(), $expr, $kept);
             }
 
             if ($name === 'array_values') {

@@ -6,6 +6,8 @@ namespace AbeTwoThree\LaravelTsPublish\Ast\Calls;
 
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\DeclaredArms;
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionEngine;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionHandler;
 use AbeTwoThree\LaravelTsPublish\Ast\Docblocks\PropertyDocblockTypeReader;
@@ -245,7 +247,7 @@ final class ParameterBinder
             $element = $filled ? [...$element, 'type' => TsTypeString::withoutNullArm($element['type'])] : $element;
 
             if ($element['type'] !== 'unknown') {
-                $scope->varValueBindings[$name] = [...$element, 'type' => ValueResult::arrayWrapType($element['type']), 'optional' => false];
+                $scope->bindValue($name, [...$element, 'type' => ValueResult::arrayWrapType($element['type']), 'optional' => false]);
             }
 
             return;
@@ -264,7 +266,7 @@ final class ParameterBinder
         if ($argument instanceof Expr) {
             $scope->closureParamExprBindings[$name] = $argument;
         } elseif ($argument['type'] !== 'unknown') {
-            $scope->varValueBindings[$name] = self::coercedValue($param, $argument);
+            $scope->bindValue($name, self::coercedValue($param, $argument));
         }
     }
 
@@ -506,7 +508,7 @@ final class ParameterBinder
         }
 
         if ($value !== null) {
-            $scope->varValueBindings[$name] = $scope->declaredParameters[$name] = $value;
+            $scope->bindDeclared($name, $value);
         }
     }
 
@@ -547,7 +549,13 @@ final class ParameterBinder
             $declaredModel = $scope->varModelBindings[$name] ?? null;
 
             if ($refines && (isset($scope->varDeclaredBindings[$name]) || isset($scope->varCollectionBindings[$name]))) {
-                unset($scope->varDeclaredBindings[$name], $scope->varCollectionBindings[$name], $scope->varValueBindings[$name]);
+                unset(
+                    $scope->varDeclaredBindings[$name],
+                    $scope->varCollectionBindings[$name],
+                    $scope->varValueBindings[$name],
+                    $scope->sealTemplates[$name],
+                    $scope->writtenTemplates[$name],
+                );
             } elseif ($unsaved && $classes !== null && $declaredModel !== null && is_a($classes[0], $declaredModel, true)) {
                 // A declared concrete model binds as a saved row, so a passed one no row backs yet replaces it.
                 unset($scope->varModelBindings[$name]);
@@ -595,7 +603,9 @@ final class ParameterBinder
             }
 
             if ($value !== null && ! $loaded) {
-                $scope->varValueBindings[$name] = $value;
+                // The template takes the argument's claim over, and each read of it carries a fresh id.
+                SealLedger::retire(KeyMarks::seals($value), bound: true);
+                $scope->bindValue($name, $value, template: true);
             }
         }
     }
@@ -1175,7 +1185,7 @@ final class ParameterBinder
             }
 
             if ($value !== null) {
-                $scope->varValueBindings[$name] = $scope->declaredParameters[$name] = $value;
+                $scope->bindDeclared($name, $value);
             }
         }
     }

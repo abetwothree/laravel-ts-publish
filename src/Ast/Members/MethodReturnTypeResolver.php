@@ -9,6 +9,8 @@ use AbeTwoThree\LaravelTsPublish\Ast\Analysis\DeclaredArms;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\DroppedUnionArms;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\Reading;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\RuntimeClass;
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
 use AbeTwoThree\LaravelTsPublish\Ast\AstEngine;
 use AbeTwoThree\LaravelTsPublish\Ast\Calls\CallSite;
 use AbeTwoThree\LaravelTsPublish\Ast\Calls\ParameterBinder;
@@ -77,21 +79,35 @@ final class MethodReturnTypeResolver
             return null;
         }
 
-        // Read before the memo opens the callee's frame, so what the arguments record belongs to the caller's.
-        $passed = $site === null ? [] : $this->passedToBody($class, $methodName, $site);
-        $reading = ($site?->reading() ?? Reading::Encoded)->over($class);
-        $memo = resolve(AnalysisMemo::class);
-        $literals = ! $memo->readsCasesAsEnums();
+        // The call's arguments and the body read are one unit, which owns the body's analyzeMethod() read.
+        $read = function () use ($class, $methodName, $site, $backing, $runtime): ?array {
+            // Read before the memo opens the callee's frame, so what the arguments record belongs to the caller's.
+            $passed = $site === null ? [] : $this->passedToBody($class, $methodName, $site);
+            $reading = ($site?->reading() ?? Reading::Encoded)->over($class);
+            $memo = resolve(AnalysisMemo::class);
+            $literals = ! $memo->readsCasesAsEnums();
+            $computed = false;
 
-        return $memo->remember(
-            'method-return:'.$class.'@'.$methodName.CallSite::signature($passed).($backing === null ? '' : '@backing:'.$backing)
-                .($runtime?->memoKey($class) ?? '').$reading->memoKey(),
-            function () use ($class, $methodName, $passed, $backing, $runtime, $reading, $literals): ?array {
-                $result = $this->reflectOrReadBody($class, $methodName, $passed, $backing, $runtime, $reading, $literals);
+            $value = $memo->remember(
+                'method-return:'.$class.'@'.$methodName.CallSite::signature($passed).($backing === null ? '' : '@backing:'.$backing)
+                    .($runtime?->memoKey($class) ?? '').$reading->memoKey(),
+                function () use (&$computed, $class, $methodName, $passed, $backing, $runtime, $reading, $literals): ?array {
+                    $computed = true;
+                    $result = $this->reflectOrReadBody($class, $methodName, $passed, $backing, $runtime, $reading, $literals);
 
-                return $result !== null && ValueResult::namesOnlyPublishedModels($result) ? $result : null;
-            },
-        );
+                    return $result !== null && ValueResult::namesOnlyPublishedModels($result) ? $result : null;
+                },
+            );
+
+            // A reused answer binds no argument, so the arguments' ids go as bindPassed() would retire them.
+            if (! $computed) {
+                CallSite::retirePassed($passed);
+            }
+
+            return $value;
+        };
+
+        return SealLedger::unit('method-value', $read, KeyMarks::sealsIn(...), $read);
     }
 
     /**
@@ -155,12 +171,23 @@ final class MethodReturnTypeResolver
             return [...$reflected, 'type' => DeclaredArms::markedNull($reflected['type'])];
         }
 
-        return $this->bodyType($class, $methodName, $reflected, $passed, $backing, $runtime, $reading, $literals)
-            ?? $this->declaredOverVagueList(
-                $this->bodyValue($class, $methodName, $passed, $backing, $runtime, $reading, $literals),
-                $reflected,
-            )
-            ?? $reflected;
+        $typed = $this->bodyType($class, $methodName, $reflected, $passed, $backing, $runtime, $reading, $literals);
+
+        if ($typed !== null) {
+            return $typed;
+        }
+
+        $sealMark = SealLedger::mark();
+        $value = $this->bodyValue($class, $methodName, $passed, $backing, $runtime, $reading, $literals);
+
+        // Where the declaration replaces the body's value whole, no claim of that value stands.
+        if ($value === null || $this->spellsVagueListAsRecord($value, $reflected)) {
+            SealLedger::retireSince($sealMark);
+
+            return $reflected;
+        }
+
+        return $value;
     }
 
     /**
@@ -179,18 +206,15 @@ final class MethodReturnTypeResolver
     }
 
     /**
-     * A body value, or the declaration where it spells that value's vague list as a `Record`, as
+     * Whether the declaration spells a body value's vague list as a `Record`, so it publishes in the value's place, as
      * LaravelTsPublish::methodOrDocblockReturnTypes() prefers it: a string-keyed array encodes as an object.
      *
-     * @param  ValueExpressionResult|null  $value
+     * @param  ValueExpressionResult  $value
      * @param  ValueExpressionResult|null  $reflected
-     * @return ValueExpressionResult|null
      */
-    private function declaredOverVagueList(?array $value, ?array $reflected): ?array
+    private function spellsVagueListAsRecord(array $value, ?array $reflected): bool
     {
-        return $value !== null && $reflected !== null && TsTypeString::spellsListAsRecord($value['type'], $reflected['type'])
-            ? $reflected
-            : $value;
+        return $reflected !== null && TsTypeString::spellsListAsRecord($value['type'], $reflected['type']);
     }
 
     /**

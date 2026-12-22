@@ -1087,7 +1087,7 @@ final class ConditionalMethodHandler implements ExpressionHandler, SplitsOnCondi
         // A scalar parameter holds what PHP converts the value to, never the model or the binding it came from.
         if ($resolvedValue !== null && $resolvedValue['type'] !== 'unknown' && ParameterBinder::declaresScalar($firstParam)) {
             $passed = $keepNull ? $resolvedValue : [...$resolvedValue, 'type' => TsTypeString::withoutNullArm($resolvedValue['type'])];
-            $scope->varValueBindings[$name] = ParameterBinder::coercedValue($firstParam, $passed);
+            $scope->bindValue($name, ParameterBinder::coercedValue($firstParam, $passed));
 
             return;
         }
@@ -1121,7 +1121,7 @@ final class ConditionalMethodHandler implements ExpressionHandler, SplitsOnCondi
         }
 
         if ($resolvedValue['type'] !== 'unknown') {
-            $scope->varValueBindings[$name] = $resolvedValue;
+            $scope->bindValue($name, $resolvedValue);
         } else {
             $scope->passedValues[$name] = $value;
         }

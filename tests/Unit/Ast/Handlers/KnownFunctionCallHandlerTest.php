@@ -5,6 +5,7 @@ declare(strict_types=1);
 use AbeTwoThree\LaravelTsPublish\Analyzers\ResourceAstAnalyzer;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
 use AbeTwoThree\LaravelTsPublish\Ast\AstEngine;
+use AbeTwoThree\LaravelTsPublish\Ast\Calls\CallSite;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\AstParser;
 use AbeTwoThree\LaravelTsPublish\Ast\Values\ValueResult;
 use AbeTwoThree\LaravelTsPublish\Facades\JsEmitter;
@@ -731,4 +732,52 @@ it('reads list keys only from a list, and a coalesce left whole only through a n
         .'"author_posts":{"x":1,"y":2},"first_replies":{"x":1,"y":2},"last_replies":{"x":1,"y":2},'
         .'"author_comments":{"a":1},"comments_only":[]}',
     );
+});
+
+// array_filter() keeps a subset of its array's keys in every mode, with each value as it was, and the two key-set
+// functions keep some of their first array's; a fact a wrapper copies past them holds for no call of its own.
+it('says which operand bounds the keys of array_filter(), array_diff_key() and array_intersect_key()', function (string $php, ?string $operand) {
+    expect(keysWithinOperand($php))->toBe($operand);
+})->with([
+    'array_filter() with no callback' => ['array_filter($m)', '$m'],
+    'array_filter() of another variable' => ['array_filter($x)', '$x'],
+    'array_filter() with a null callback by key' => ['array_filter($m, null, ARRAY_FILTER_USE_KEY)', '$m'],
+    'array_filter() by value' => ['array_filter($m, fn ($v) => $v !== null)', '$m'],
+    'array_filter() by value, mode 0' => ['array_filter($m, fn ($v) => $v !== null, 0)', '$m'],
+    'array_filter() by key' => ['array_filter($m, fn ($k) => $k !== \'a\', ARRAY_FILTER_USE_KEY)', '$m'],
+    'array_filter() by both' => ['array_filter($m, fn ($v, $k) => $v !== null, ARRAY_FILTER_USE_BOTH)', '$m'],
+    'array_filter() by name' => ['array_filter(array: $m)', '$m'],
+    'array_filter() with a callable string' => ['array_filter($m, \'is_int\')', '$m'],
+    'array_diff_key()' => ['array_diff_key($m, [\'a\' => 1])', '$m'],
+    'array_diff_key() of three arrays' => ['array_diff_key($m, $x, [\'b\' => 1])', '$m'],
+    'array_intersect_key()' => ['array_intersect_key($m, [\'a\' => 1])', '$m'],
+    'array_filter() with a by-reference closure' => ['array_filter($m, function (&$v) { return true; })', null],
+    'array_filter() with a by-reference arrow function' => ['array_filter($m, fn (&$v) => true)', null],
+    'array_filter() of a spread' => ['array_filter(...$x)', null],
+    'array_diff_key() of a spread' => ['array_diff_key(...$x)', null],
+    'array_values() of array_filter()' => ['array_values(array_filter($m))', null],
+    'array_map() over array_filter()' => ['array_map(fn ($v) => $v, array_filter($m))', null],
+    'a + of array_filter()' => ['array_filter($m) + $x', null],
+    'array_merge()' => ['array_merge($m, [\'c\' => 1])', null],
+]);
+
+it('types array_diff_key() and array_intersect_key() as before, though each now says what bounds its keys', function (string $php) {
+    expect(knownFunctionCallType($php))->toBe('unknown');
+})->with([
+    ['array_diff_key([\'a\' => 1, \'b\' => 2], [\'a\' => 1])'],
+    ['array_intersect_key([\'a\' => 1, \'b\' => 2], [\'a\' => 1])'],
+]);
+
+// The fact holds the call's nodes, which a memo key must never read: two calls that bind alike share one answer.
+it('keeps the fact out of the memo key of a call it is passed to', function () {
+    $value = ['type' => '{ a?: number }', 'optional' => false];
+    $passed = static fn (array $value): array => ['m' => [
+        'model' => null, 'classes' => null, 'elementModel' => null, 'value' => $value, 'unsaved' => false,
+        'refines' => false, 'declaredOnly' => false, 'guard' => null,
+    ]];
+    $call = new AstParser()->parseSource('<?php array_filter($m);')[0]->expr;
+    $fact = ['of' => $value['type'], 'node' => $call, 'operand' => $call->getArgs()[0]->value];
+
+    expect(ValueResult::withoutChannel([...$value, 'keysWithin' => $fact]))->toBe($value)
+        ->and(CallSite::signature($passed([...$value, 'keysWithin' => $fact])))->toBe(CallSite::signature($passed($value)));
 });

@@ -16,9 +16,11 @@ use AbeTwoThree\LaravelTsPublish\Ast\Analysis\MethodAnalysis;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\ModelFills;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\Reading;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\RuntimeClass;
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\UnreadSpreads;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Ops\ShapeSpread;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\ArrayShapes;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\OpaqueKind;
 use AbeTwoThree\LaravelTsPublish\Ast\AstEngine;
 use AbeTwoThree\LaravelTsPublish\Ast\Calls\CallableForms;
@@ -783,8 +785,8 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
         $members = ReturnMembers::of($method);
         $stmts = $targetMethod->stmts;
 
-        // The arguments' gaps flow into the helper's keys, so one extent holds both reads.
-        return $this->inGapExtent(function () use ($call, $method, $methodName, $members, $stmts, $topLevel): ResourceAnalysis {
+        // The arguments' gaps flow into the helper's keys, so one extent holds both reads, and one unit.
+        $read = function () use ($call, $method, $methodName, $members, $stmts, $topLevel): ResourceAnalysis {
             // Read in the caller's tables, before they are set aside; a value bound here may reach a key it types.
             $passed = $call instanceof CallLike ? $this->scope->readingLevel(
                 fn (): array => new CallSite($call, $this->scope, $this)->passedTo($method),
@@ -804,7 +806,9 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
             }, fn (): ResourceAnalysis => $this->spreadReturnAnalysis($methodName, $stmts, $topLevel));
 
             return $this->methodShaped($analysis, $method, $members, keepsUnresolvedNames: true, fillsPositions: true);
-        });
+        };
+
+        return $this->inGapExtent(static fn (): ResourceAnalysis => SealLedger::unit('spread', $read, KeyMarks::sealsIn(...), $read));
     }
 
     /**
@@ -1121,9 +1125,10 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
         return $this->inGapExtent(function () use ($members, $stmts, $passesKeys): ResourceAnalysis {
             // share() and provide() lay their own `@return` over every key, so no key of theirs reads in the gap mode.
             $typesKeys = $members !== null && ! $this->docblockOutranksBody();
+            $read = fn (): ?ResourceAnalysis => $this->analyzeAllReturnBranches($stmts) ?? $this->ownFirstReturnAnalysis($stmts);
             $analysis = $this->scope->typingKeys(
                 $typesKeys ? $members->typedKeys() : [],
-                fn (): ?ResourceAnalysis => $this->analyzeAllReturnBranches($stmts) ?? $this->ownFirstReturnAnalysis($stmts),
+                static fn (): ?ResourceAnalysis => SealLedger::unit('subject', $read, KeyMarks::sealsIn(...), $read),
                 $typesKeys ? $members->declaredKeys() : [],
             );
 
@@ -1721,7 +1726,8 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
                 }
 
                 $merged = $item->value;
-                $mergeResult = $this->scope->readingLevel(fn (): ResourceAnalysis => $this->analyzeMergeExpression($merged));
+                $merge = fn (): ResourceAnalysis => $this->analyzeMergeExpression($merged);
+                $mergeResult = $this->scope->readingLevel(static fn (): ResourceAnalysis => SealLedger::unit('merge', $merge, KeyMarks::sealsIn(...), $merge));
                 $writes->record($mergeResult, $index, fromMerge: true, site: $item->value);
 
                 // A spread's keys stand where it does; only a merge call's are lifted over the keys after it.

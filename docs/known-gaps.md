@@ -59,10 +59,11 @@ A `@return` that types the key, on `toArray()` or a spread helper, types the arm
 body proves is sent: `DeclaredGapsResource`'s `score`, which holds `null`, a length or an untypable value, publishes
 `number | null | string` under `int|string|null`. A drop that warned no longer does: `count` in the same resource's
 `summary`, `null` or an untypable value, publishes `number | null` under `int|null` with no warning. Only what the
-docblock leaves untyped, such as a `mixed` member or a key it does not name, is left out and warned of as above. A `+`
-or `+=` default is left out and warned of even under such a `@return`: `if ($c) { $d['k'] = 5; }` then
-`$d += ['k' => cache('k')];` publishes `k: number` under `@return array{k: int|string}`, while Inertia's `$props + […]`
-publishes that key `unknown` (#162).
+docblock leaves untyped, such as a `mixed` member or a key it does not name, is left out and warned of as above, and so
+is an arm in a list whose docblock is a tuple: `['ok', $counts[0] ?? 'z']` publishes `string[]` under
+`array{string, int}`. A `+` or `+=` default is left out and warned of even under such a `@return`:
+`if ($c) { $d['k'] = 5; }` then `$d += ['k' => cache('k')];` publishes `k: number` under `@return array{k: int|string}`,
+while Inertia's `$props + […]` publishes that key `unknown` (#162).
 
 The exception is a key that a spread of a local or of a ternary writes into the literal `toArray()` returns, or into
 the one a spread helper returns under its own `@return` where `toArray()` has none: such a literal writes its keys out
@@ -686,6 +687,14 @@ package emits either, since every docblock reader looks an alias up through
 Overriding `shapeTypeInfo()` no longer changes a value object's shape, since `shapeMemberTypes()` reads each member
 through `docblockTypeInfo()`, which carries the class behind each token. Override `shapeMemberTypes()` instead, and
 return `tokenFqcns` for each member naming an enum or a model, or that member publishes `unknown`.
+
+### A bound `InertiaPageAnalyzer` subclass's `buildPageData()` override is trusted with the page
+
+A page whose props read makes a claim `develop` never made publishes that reading only where the claim reaches the
+page; otherwise the action is read again without it. An override that builds the page without calling the parent
+cannot hand the claim over, so it runs twice and any state its first call changed stays changed. An override that calls
+the parent and then replaces the page is published as it returns, even where its own join of the branches drops the
+claim. No public subclass of the analyzer was found, so keep an override safe to repeat and build on the parent's page.
 
 ### A `#[TsCasts]` value that spells an imported name inside a string, template or comment keeps the import
 

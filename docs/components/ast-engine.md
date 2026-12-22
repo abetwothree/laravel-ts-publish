@@ -48,6 +48,7 @@ These are the classes a change to the engine usually touches:
 | [`AstParser`], [`MethodLocator`] | Parse a file, cached and recorded as a cache dependency, with a call argument's docblock moved onto the closure it holds, and find one method's AST node, under a trait alias too |
 | [`ParentCallChain`] | The classes whose declaration of a method a call returns the keys of, through `parent::` calls |
 | [`AnalysisMemo`] | The cycle guards and the per-run memo of analyses |
+| [`SealLedger`] | The seals a publish root's units must deliver, and each unit's fallback ([Seal units](#seal-units)) |
 | [`DroppedUnionArms`] | The record of union arms the engine left out |
 | [`ReturnLiteralReader`] | The string, or list of strings, every return of a method spells, for `broadcastAs()`, `getAuthIdentifierName()` and `uniqueIds()`; whether a method returns a literal `null` itself, or can run to its end, for a caster's `get()`; and the expressions a helper returns, for a case read off a helper that names no class |
 
@@ -666,10 +667,15 @@ keys; `sort()`, `array_pop()` and `array_shift()` a list; `asort()` and `uksort(
 order as `Record<number, T>`, except where `AnalysisScope::$reindexesNumericKeys` says an API resource re-indexes it
 back to the list it was, a tuple to the list of its members; a count out-parameter a number; `array_push()` and
 `array_splice()` a list of the values they add; `array_walk()` or a by-reference `foreach` each element its writes stay
-within, and `array_walk_recursive()` each leaf. A walk's callback values are read in the callback's own scope, its
-parameters bound to the element and its key, and `.=` or an arithmetic operator as the operation it performs. A
-`foreach` element written before the loop counts only when a loop around both can run it again. A call on a literal key
-of a local, such as `sort($groups['x'])`, needs the member at that key to keep the form. `preg_match()` and
+within, and `array_walk_recursive()` each leaf. A written value's [gaps](#visible-gaps) are set aside as the effect
+decides and carried into the element it lands in, unless the text misses what one of the calls on the local wrote: a
+value of another class of a name the local spells, or a write under a key another arm of the local holds another member
+at, where the call does not leave both members as they were. An empty list holds nothing for a walk to write, and a
+wider list holds a value pushed that the read one holds. The local is given up there, and the `@return` answers whole. A
+walk's callback values are read in the callback's own scope, its parameters bound to the element and its key, and `.=`
+or an arithmetic operator as the operation it performs.
+A `foreach` element written before the loop counts only when a loop around both can run it again. A call on a literal
+key of a local, such as `sort($groups['x'])`, needs the member at that key to keep the form. `preg_match()` and
 `preg_match_all()` with a literal pattern and constant flags write their `$matches` variable the type
 [`PregMatches`](../../src/Ast/Calls/PregMatches.php) reads, `WritesMatches`, carried as the form's `matches`: PCRE
 itself names the pattern's groups, from a probe that wraps the pattern in a `(?(DEFINE)…)` group PCRE never enters. The
@@ -717,6 +723,40 @@ These shapes stay unbound on purpose, so they resolve as `unknown` rather than a
   read takes what its own `$x = …;` writes where it binds a value, or a model the write gives a typed value, and past
   a write nested in a block the old value or the one written; a `foreach`, `catch` or by-reference write ends it, but
   a call that keeps the value's form.
+
+### Key marks
+
+A [`KeyMark`](../../src/Ast/Arrays/Shape/KeyMark.php) says whether every key a value or an analysis may hold was read.
+[`KeyMarks`](../../src/Ast/Arrays/Read/KeyMarks.php) stamps and reads it. A value's mark holds while its `of` is still
+the value's `type`. An analysis's mark holds while its rows and read flags hash to `of`, so any later change voids it. A
+text that names every key it may hold (`KeyMarks::closedByText()`) is complete with no mark.
+
+- **Who stamps.** The returned-variable walk stamps its analysis, and the value an inline read of it gives, complete
+  only where `ArrayWalk::readsEveryKey()` holds and no left-out value warned while it ran. `AstEngine::analyzeMethod()`
+  copies the mark onto its clone.
+- **Who may trust it.** Only the walk, for a parameter's start, a whole write, a key's write
+  (`ArrayWalk::writeName()`), a `+=` operand and a `??=` default (`ArrayWalk::coalesce()`). Nothing published reads a
+  mark yet, so a mark changes no type.
+- **Where it may not go.** `AnalysisScope::bindValue()` is the one writer of `varValueBindings` and strips the mark. A
+  passed argument's mark stays as a template in `$sealTemplates`. A value read (`boundValue()`) takes it back only
+  while it holds and the body writes the name in no form (`$writtenTemplates`, noted once as the body is seeded); where
+  the body writes it, the read re-mints the template's seals and drops the mark, so its unit falls back. A walk's start
+  (`seedValue()`) takes it whatever the body writes, since the walk reads those writes. A closure capture
+  copies it as incomplete. A memo key reads `KeyMarks::fingerprint()`, never the object
+  (`CallSite::signature()`), and a fixpoint seed is stored without its mark.
+
+### Seal units
+
+A complete mark carries seals: run-unique ids for a claim no unsealed read makes. [`SealLedger`] tracks them inside a
+publish root (`SealLedger::publishing()`, opened by the resource and route transformers). A unit (`SealLedger::unit()`:
+a method, value or closure read, a resource subject, spread or merge, an Inertia page from its props reads through the
+render join and the rewrites after it) passes only where its result carries every id its reads registered. Otherwise it
+settles its drops as `DroppedUnionArms::unitRead()` does, retires its ids, rolls `AnalysisWarnings` back to its mark (a
+`durable()` entry, which a cache outside the memo will not replay, stays), evicts the memo answers it stored
+(`AnalysisMemo::evictSince()`), and returns its read with sealing off. A unit holds only a gap's warnings and raises the
+rest where the unsealed read does, so a unit that passes prints its warnings in the same order. While sealing, the memo
+keeps a sealed answer in a second slot, so a sealed read never replays an unsealed one. A walk's start re-mints a passed
+template's seals, and `ParameterBinder` retires the argument's. Nothing mints outside tests yet.
 
 ## Subject mode
 
@@ -1326,6 +1366,7 @@ These pages cover the engine's neighbors:
 [`ResponseExtras`]: ../../src/Ast/Resources/ResponseExtras.php
 [`ReturnLiteralReader`]: ../../src/Ast/Parsing/ReturnLiteralReader.php
 [`RuntimeClass`]: ../../src/Ast/Analysis/RuntimeClass.php
+[`SealLedger`]: ../../src/Ast/Analysis/SealLedger.php
 [`SentAsRead`]: ../../src/Ast/Effects/SentAsRead.php
 [`SubjectPropertyTypeResolver`]: ../../src/Ast/Members/SubjectPropertyTypeResolver.php
 [`ThisPathWrites`]: ../../src/Ast/Effects/ThisPathWrites.php

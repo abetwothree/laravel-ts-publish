@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace AbeTwoThree\LaravelTsPublish\Transformers;
 
 use AbeTwoThree\LaravelTsPublish\Analyzers\Inertia\InertiaPageAnalyzer;
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
 use AbeTwoThree\LaravelTsPublish\Ast\Composition\FileImportNames;
 use AbeTwoThree\LaravelTsPublish\Attributes\TsExclude;
 use AbeTwoThree\LaravelTsPublish\Concerns\FiltersRoutes;
@@ -337,7 +338,8 @@ class RouteTransformer extends CoreTransformer
             $controllerClass = ltrim((string) $route->getControllerClass(), '\\');
             $uses = $controllerClass.'@'.$originalMethodName;
 
-            $inertiaData = $this->inertiaPageAnalyzer->analyze(['uses' => $uses]);
+            $pages = $this->inertiaPageAnalyzer;
+            $inertiaData = SealLedger::publishing(fn (): ?array => $pages->analyze(['uses' => $uses]));
 
             if ($inertiaData !== null) {
                 $action['component'] = $this->normalizeComponent($inertiaData['component']);

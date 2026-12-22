@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\MethodAnalysis;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Build\ArrayWalk;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Build\DoubtEffect;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Build\WalkDoubt;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Build\WalkProvenance;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Print\ShapeLowering;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\ArrayShapes;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ArrayShape;
@@ -12,11 +15,14 @@ use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyValue;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\OpaqueKind;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\OpaquePart;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeKey;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeWide;
 use PhpParser\Node\ArrayItem;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\Array_;
 use PhpParser\Node\Expr\Variable;
 use PhpParser\Node\Scalar\String_;
+use Workbench\App\Http\Resources\AddressResource;
+use Workbench\App\Models\Address;
 
 // Each row's expectation is what the returned-variable walk publishes for the same writes.
 
@@ -364,7 +370,7 @@ it('keeps the empty path a join beside `[]` leaves until a write fills it', func
     ],
     'a loosening' => [static fn (ArrayWalk $walk) => $walk->loosen(null), ['?k' => 'number'], []],
     'a part it holds unread' => [static fn (ArrayWalk $walk) => $walk->holdOpaque(walkPart()), ['?k' => 'number'], []],
-    'a body that repeats, as a `do` body does' => [static fn (ArrayWalk $walk) => $walk->repeated(), ['?k' => 'number'], []],
+    'a body that repeats, as a `do` body does' => [static fn (ArrayWalk $walk) => $walk->repeated(clone $walk), ['?k' => 'number'], []],
     'a body writing nothing' => [
         static fn (ArrayWalk $walk) => $walk->branches([clone $walk], true, static function (): void {}),
         ['?k' => 'number'],
@@ -453,3 +459,199 @@ it('joins the bodies\' opaque parts, a part they copied once, and none from a bo
         ->and($joined([$replaced], true))->toBe([$before])
         ->and($joined([$kept, clone $kept], false))->toBe([$before, $own]);
 });
+
+/**
+ * Each doubt a walk records, as its effect, the key it names and the keys it spares.
+ *
+ * @return list<array{string, string|null, list<string>}>
+ */
+function walkedDoubts(ArrayWalk $walk): array
+{
+    return array_map(
+        static fn (WalkDoubt $doubt): array => [$doubt->effect->name, $doubt->key, $doubt->spares],
+        $walk->provenance()->doubts,
+    );
+}
+
+it('records no doubt of its own until a write it cannot read, and starts from the record it is given', function () {
+    $start = WalkProvenance::unknownStart(new Variable('d'));
+    $walk = ArrayWalk::from(
+        null, 'd', static fn (): MethodAnalysis => new MethodAnalysis, static fn (array $result): array => $result,
+        static fn (): ?string => null, $start,
+    );
+
+    expect(arrayWalk()->provenance()->complete())->toBeTrue()
+        ->and($walk->provenance())->toBe($start);
+});
+
+it('records a part it holds by its kind, at the part\'s site', function (OpaquePart $part, DoubtEffect $effect, ?string $stored, array $doubts) {
+    $walk = arrayWalk(walkAnalysis(['a' => 'number']));
+    $walk->write('b', ['type' => 'number', 'optional' => false], true);
+    $walk->holdOpaque($part, $effect, $stored);
+    $recorded = $walk->provenance()->doubts;
+
+    expect(walkedDoubts($walk))->toBe($doubts)
+        ->and($recorded[array_key_last($recorded)]->stored)->toBe($stored)
+        ->and($recorded[0]->numbered)->toBe($part->kind === OpaqueKind::ByReferenceAppend)
+        ->and(array_all($recorded, static fn (WalkDoubt $doubt): bool => $doubt->site === $part->site))->toBeTrue();
+})->with([
+    'a whole write that keeps each key held' => [walkPart(), DoubtEffect::Adds, null, [['Adds', null, ['a']]]],
+    'a whole write that may replace them' => [walkPart(), DoubtEffect::Whole, null, [['Whole', null, []]]],
+    'a key it cannot name' => [walkPart(OpaqueKind::UnnamedKeyWrite), DoubtEffect::Adds, 'string', [['Adds', null, ['a']], ['Retypes', null, []]]],
+    'an append by reference' => [walkPart(OpaqueKind::ByReferenceAppend), DoubtEffect::Adds, null, [['Adds', null, []]]],
+]);
+
+it('records a loosening and an unset() that names no key at the site given, or at the variable', function () {
+    $site = new Variable('rest');
+    $part = walkPart();
+    $walk = arrayWalk(walkAnalysis(['a' => 'number']));
+    $walk->loosen($part);
+    $walk->loosen(null, $site);
+    $walk->unset(null, false, $site);
+    $walk->unset('a', false, $site);
+    $bare = arrayWalk(walkAnalysis(['a' => 'number']));
+    $bare->loosen(null);
+    $bare->unset(null, true);
+
+    expect(walkedDoubts($walk))->toBe([['Whole', null, []], ['Removes', null, []]])
+        ->and($walk->provenance()->doubts[0]->site)->toBe($part->site)
+        ->and($walk->provenance()->doubts[1]->site)->toBe($site)
+        ->and(array_unique(array_column(walkedDoubts($bare), 0)))->toBe(['Removes'])
+        ->and($bare->provenance()->doubts[0]->site)->toEqual(new Variable('d'));
+});
+
+it('doubts a whole write or a += whose shape names not every key, though its literal does', function (ArrayShape $write, bool $doubts) {
+    $whole = arrayWalk();
+    $whole->assign($write, false, new Array_);
+    $added = arrayWalk();
+    $added->plus($write, false, new Array_);
+
+    expect(walkedDoubts($whole))->toBe($doubts ? [['Whole', null, []]] : [])
+        ->and(walkedDoubts($added))->toBe($doubts ? [['Adds', null, []]] : []);
+})->with([
+    'a shape of named keys' => [new ArrayShape([new ShapeKey('a', new KeyValue(['name' => 'a', 'type' => 'number', 'optional' => false]), new KeyPresence)]), false],
+    'one that holds an unread part' => [new ArrayShape(opaque: [walkPart()]), true],
+    'one not read completely' => [new ArrayShape(wide: new ShapeWide(readsCompletely: false)), true],
+]);
+
+// A pass that leaves early ends before the replacement, so the key the earlier `do` may take is not spared past it.
+it('spares no key a `do` body may take, on the path that leaves its body early either', function () {
+    $walk = arrayWalk(walkAnalysis(['a' => 'number', 'k' => 'number']));
+    $body = clone $walk;
+    $start = clone $body;
+    $body->holdOpaque(walkPart());
+    $body->unset('k', true);
+    $body->repeated($start);
+    $body->leaves(new Variable('v'), 1);
+    $body->assign(new ArrayShape, false, new Array_);
+    $walk->branches([$body], true, static function (): void {}, mayLeaveEarly: true, repeats: true);
+
+    expect(walkedDoubts($walk))->toBe([['Adds', null, []]]);
+});
+
+it('takes a path that left early into the record at the loop it leaves to, or at the end', function (int $levels, array $inner, array $outer, array $end) {
+    $number = ['type' => 'number', 'optional' => false];
+    $walk = arrayWalk(walkAnalysis(['k' => 'string']));
+    $body = clone $walk;
+    $nested = clone $body;
+    $nested->write('k', $number, false);
+    $nested->leaves(new Variable('v'), $levels);
+    $nested->write('k', ['type' => 'string', 'optional' => false], false, readsVar: false);
+    $body->branches([$nested], true, static function (): void {}, repeats: true);
+    $atInner = walkedDoubts($body);
+    $body->write('k', ['type' => 'string', 'optional' => false], false, readsVar: false);
+    $walk->branches([$body], true, static function (): void {}, repeats: true);
+    $atOuter = walkedDoubts($walk);
+    $walk->write('k', ['type' => 'string', 'optional' => false], false, readsVar: false);
+    $walk->returned();
+
+    expect([$atInner, $atOuter, walkedDoubts($walk)])->toBe([$inner, $outer, $end]);
+})->with([
+    'the inner loop' => [1, [['Retypes', 'k', []]], [['Retypes', 'k', ['k']]], [['Retypes', 'k', ['k']]]],
+    'the outer loop' => [2, [['Retypes', 'k', []]], [['Retypes', 'k', []]], [['Retypes', 'k', ['k']]]],
+    'the end' => [PHP_INT_MAX, [['Retypes', 'k', []]], [['Retypes', 'k', []]], [['Retypes', 'k', []]]],
+]);
+
+// Two classes of one name print alike, though each sends its own shape.
+it('doubts a key a skipped write leaves to another class of the same name', function (array $held, array $doubts) {
+    $walk = arrayWalk();
+    $walk->write('k', ['type' => 'Address', 'optional' => false, ...$held], false);
+    $walk->write('k', ['type' => 'Address', 'optional' => false, 'modelFqcn' => Address::class], true, readsVar: false);
+
+    expect(walkedDoubts($walk))->toBe($doubts);
+})->with([
+    'another class' => [['resourceFqcn' => AddressResource::class], [['Retypes', 'k', []]]],
+    'the same class' => [['modelFqcn' => Address::class], []],
+]);
+
+// A fill claims that nothing unread touched its key, and a path that left past the fill still sends what it claims.
+it('keeps a seal a path that left early holds, though the body then drops it', function (string $end) {
+    $walk = arrayWalk();
+    $body = clone $walk;
+    $body->write('k', ['type' => 'number', 'optional' => false], false);
+    (function (): void {
+        $this->provenance = $this->provenance->sealed(7, 'k', false);
+    })->call($body);
+    $body->leaves(new Variable('v'), $end === 'loop' ? 1 : PHP_INT_MAX);
+    $body->assign(new ArrayShape, false, new Array_, readsVar: false);
+
+    if ($end === 'loop') {
+        $walk->branches([$body], true, static function (): void {}, repeats: true);
+    } else {
+        $walk = $body;
+        $walk->returned();
+    }
+
+    expect($walk->provenance()->seals)->toBe([7 => 'k'])
+        ->and($walk->provenance()->toRegister())->toBe([7]);
+})->with(['loop', 'return']);
+
+it('doubts each unread site no arm landed', function () {
+    $landed = new Variable('read');
+    $unread = new Variable('unread');
+    $walk = arrayWalk();
+    $walk->landed($landed);
+    $walk->doubtUnread([$landed, $unread]);
+
+    expect(walkedDoubts($walk))->toBe([['Whole', null, []]])
+        ->and($walk->provenance()->doubts[0]->site)->toBe($unread);
+});
+
+it('spares a key a write always fixes, and none an append names or a write builds on', function () {
+    $doubted = static function (): ArrayWalk {
+        $walk = arrayWalk();
+        $walk->doubt(new WalkDoubt(new Variable('x'), DoubtEffect::Whole));
+
+        return $walk;
+    };
+    $value = ['type' => 'number', 'optional' => false];
+    $fixed = $doubted();
+    $fixed->write('k', $value, false, readsVar: false);
+    $maybe = $doubted();
+    $maybe->write('k', $value, true, readsVar: false);
+    $built = $doubted();
+    $built->write('k', $value, false);
+    $appended = $doubted();
+    $appended->writeName('k', $value, false);
+    $signature = $doubted();
+    $signature->write('[key: string]', $value, false, readsVar: false);
+
+    expect(walkedDoubts($fixed))->toBe([['Whole', null, ['k']]]);
+
+    foreach ([$maybe, $built, $appended, $signature] as $walk) {
+        expect(walkedDoubts($walk))->toBe([['Whole', null, []]]);
+    }
+});
+
+it('joins its bodies\' records, the one before them beside them where none may run', function (bool $mayRunNone, array $spares) {
+    $walk = arrayWalk(walkAnalysis(['a' => 'number']));
+    $walk->doubt(new WalkDoubt(new Variable('x'), DoubtEffect::Whole));
+    $body = clone $walk;
+    $body->write('k', ['type' => 'number', 'optional' => false], false, readsVar: false);
+    $walk->branches([$body], $mayRunNone, static function (): void {});
+
+    expect(walkedDoubts($walk))->toBe([['Whole', null, $spares]]);
+})->with([
+    'a body that always runs' => [false, ['k']],
+    'a body that may not' => [true, []],
+]);

@@ -12,8 +12,10 @@ use AbeTwoThree\LaravelTsPublish\Ast\Analysis\DroppedUnionArms;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\MethodAnalysis;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\Reading;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\RuntimeClass;
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\UnreadSpreads;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Ops\ArrayUnion;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
 use AbeTwoThree\LaravelTsPublish\Ast\AstEngine;
 use AbeTwoThree\LaravelTsPublish\Ast\Composition\CastChannels;
 use AbeTwoThree\LaravelTsPublish\Ast\Composition\FileImportNames;
@@ -93,6 +95,9 @@ class InertiaPageAnalyzer
     /** @var WeakMap<ResourceAnalysis, Expr>|null the props value each page analysis was read from, a drop's name */
     private ?WeakMap $propsSources = null;
 
+    /** @var list<int> each seal the page under way is printed from; not a parameter, as apps override buildPageData() */
+    private array $pageSeals = [];
+
     /**
      * Analyze a controller action and extract Inertia page data.
      *
@@ -161,24 +166,33 @@ class InertiaPageAnalyzer
         }
 
         $this->markTableReads($context);
-        $scope = resolve(AstEngine::class)->bindingsFor($context);
-        $analyzer = $this->analyzerFor($context, $scope);
-        $branches = $this->collectComponentBranches($context, $analyzer, $scope);
 
-        if ($branches === []) {
-            return null;
-        }
+        // One unit from the props reads past the render join and the rewrites after it, any of which may drop a claim
+        // a branch made.
+        $read = function () use ($context, $controllerClass, $methodName): array {
+            $scope = resolve(AstEngine::class)->bindingsFor($context);
+            $analyzer = $this->analyzerFor($context, $scope);
+            $branches = $this->collectComponentBranches($context, $analyzer, $scope);
 
-        $parsed = $this->parseTsCastsFromMethod($controllerClass, $methodName);
+            if ($branches === []) {
+                return ['page' => null, 'seals' => []];
+            }
 
-        return $this->buildPageData(
-            $branches,
-            $analyzer,
-            $parsed['overrides'],
-            $parsed['importPaths'] ?? [], // @phpstan-ignore nullCoalesce.offset (a 2.7-shaped override omits it)
-            $parsed['optionalOverrides'] ?? [],
-            $controllerClass.'@'.$methodName,
-        );
+            $parsed = $this->parseTsCastsFromMethod($controllerClass, $methodName);
+            $this->pageSeals = [];
+            $page = $this->buildPageData(
+                $branches,
+                $analyzer,
+                $parsed['overrides'],
+                $parsed['importPaths'] ?? [], // @phpstan-ignore nullCoalesce.offset (a 2.7-shaped override omits it)
+                $parsed['optionalOverrides'] ?? [],
+                $controllerClass.'@'.$methodName,
+            );
+
+            return ['page' => $page, 'seals' => $this->pageSeals];
+        };
+
+        return SealLedger::unit('page', $read, static fn (array $read): array => $read['seals'], $read)['page'];
     }
 
     /**
@@ -435,6 +449,11 @@ class InertiaPageAnalyzer
             resolve(IndexSignatureReconciler::class)->reconcile($analysis, $casts, subject: $subject);
             $analysis->absorbRedundantArms();
             resolve(CastChannels::class)->fit($analysis, $this->castsInForce($analysis, $casts, $paths));
+
+            // Read once the rows are final, so a claim the render join or a rewrite dropped fails the page unit.
+            if (SealLedger::anyMinted()) {
+                array_push($this->pageSeals, ...KeyMarks::seals($analysis));
+            }
 
             $props = $this->collectProps($analysis);
             $members = $this->buildMembersWithOverrides(

@@ -93,6 +93,9 @@ final class DroppedUnionArms
     /** @var list<list<HeldWarning>> the warnings each replaceable() read under way holds, innermost last */
     private static array $held = [];
 
+    /** @var array<int, true> each held frame a seal unit opened (unitRead()), which holds only a gap's warnings */
+    private static array $unitFrames = [];
+
     /** @var array<string, int> each gap id, by the subject, site, gap-free union and place of the arm that left it */
     private static array $gapIds = [];
 
@@ -155,6 +158,7 @@ final class DroppedUnionArms
         self::$extents = 0;
         self::$emitted = [];
         self::$besideTyped = [];
+        self::$unitFrames = [];
     }
 
     /**
@@ -712,7 +716,7 @@ final class DroppedUnionArms
 
     /**
      * Run a read its caller may throw away, as a fixpoint check is: where $kept says the value does not stand, neither
-     * its warnings, the gap warnings it held, its count nor its audit entries outlive it.
+     * its warnings, the gap warnings it held, its count, its audit entries nor the seals it registered outlive it.
      *
      * @template TRead
      *
@@ -724,13 +728,53 @@ final class DroppedUnionArms
     {
         $counts = [self::$dropped, self::$droppedAlone, self::$droppedAtJoins, self::$droppedCovered];
         $recorded = self::$arms === null ? null : count(self::$arms);
+        $sealMark = SealLedger::mark();
         $value = self::replaceable($read, $kept);
 
         if (! $kept($value)) {
             [self::$dropped, self::$droppedAlone, self::$droppedAtJoins, self::$droppedCovered] = $counts;
+            SealLedger::retireSince($sealMark);
 
             if ($recorded !== null && self::$arms !== null) {
                 self::$arms = array_slice(self::$arms, 0, $recorded);
+            }
+        }
+
+        return $value;
+    }
+
+    /**
+     * Run a seal unit's read as provisional() runs one, but with each warning that is not a gap's raised where the
+     * unsealed read raises it, so a unit that stands keeps that order; where $kept says the read does not stand, each
+     * such warning goes with it, held below the unit or logged (AnalysisWarnings::rollBackTo() drops what it printed).
+     *
+     * @template TRead
+     *
+     * @param  Closure(): TRead  $read
+     * @param  Closure(TRead): bool  $kept  asked more than once, so it must only inspect the value
+     * @return TRead
+     */
+    public static function unitRead(Closure $read, Closure $kept): mixed
+    {
+        $log = count(self::$emitted);
+        $below = self::holder(gap: false);
+        $belowHeld = $below === null ? 0 : count(self::$held[$below]);
+        $frame = count(self::$held);
+        self::$unitFrames[$frame] = true;
+
+        try {
+            $value = self::provisional($read, $kept);
+        } finally {
+            unset(self::$unitFrames[$frame]);
+        }
+
+        if (! $kept($value)) {
+            if ($below !== null) {
+                self::settle(array_splice(self::$held[$below], $belowHeld));
+            }
+
+            for ($at = $log; $at < count(self::$emitted); $at++) {
+                self::$emitted[$at] = null;
             }
         }
 
@@ -1210,21 +1254,37 @@ final class DroppedUnionArms
     }
 
     /**
-     * Hold a warning for the innermost replaceable() read under way; false where none is.
+     * Hold a warning for the innermost replaceable() read under way that holds its kind (holder()); false where none
+     * is.
      *
      * @param  HeldWarning  $warning
      */
     private static function holdInRead(array $warning): bool
     {
-        $innermost = array_key_last(self::$held);
+        $holder = self::holder(isset($warning['gap']));
 
-        if ($innermost === null) {
+        if ($holder === null) {
             return false;
         }
 
-        self::$held[$innermost][] = $warning;
+        self::$held[$holder][] = $warning;
 
         return true;
+    }
+
+    /**
+     * The frame of $held a warning waits in: the innermost, past each a seal unit opened unless the warning is a gap's,
+     * as a unit raises the rest where the unsealed read does; null where none is under way.
+     */
+    private static function holder(bool $gap): ?int
+    {
+        $at = array_key_last(self::$held);
+
+        while ($at !== null && ! $gap && isset(self::$unitFrames[$at])) {
+            $at = $at === 0 ? null : $at - 1;
+        }
+
+        return $at;
     }
 
     /**
