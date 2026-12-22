@@ -16,15 +16,9 @@ use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\VisibleGaps;
 use WeakMap;
 
 /**
- * Stamps, reads, interns and joins the marks that say whether every key a value or an analysis may hold was read. A
- * mark is bound to its text: a value's to its type, an analysis's to a hash of its rows, so any change voids it.
- *
- * An owe says a read may be empty. Each stamp decides afresh whether it is paid, and only a paid owe is delivered.
- * Only the joins, copied() and the re-mints here, onValueAs(), and LiteralMark's spreads and merges, carry owes on; any
- * other mark made drops them, so their unit falls back.
- *
- * A mark's may-lift bit says whether the read may hold a merge() item a resource's filter() lifts; a mark made with no
- * word on it, and a read with no valid mark, may.
+ * Stamps and reads the marks that say whether every key a read may hold was read, each bound to its text, so any change
+ * voids it. An owe says a read may be empty: only a paid one is delivered, and a mark made without its source's owes
+ * drops them, so their unit falls back. See docs/components/ast-engine.md § Key marks.
  *
  * @phpstan-import-type ValueExpressionResult from ExpressionHandler
  *
@@ -263,10 +257,9 @@ final class KeyMarks
     }
 
     /**
-     * Give a copy of an analysis its original's mark as a read again carries it: the ids its read registered, each
-     * group that travels together as one fresh id (its plain seals, its other seals, its owes, and those it does not
-     * carry), registered in the innermost unit; the ids it carries from before, and every flag, stay. False, and no
-     * mark, where an id is due and no unit is open.
+     * Give a copy of an analysis its original's mark: the ids its read registered become one fresh id for each group
+     * that travels together, registered in the innermost unit; the ids it carries from before, and every flag, stay.
+     * False, and no mark, where an id is due and no unit is open.
      *
      * @param  SealIds  $registered  the ids the original's read registered
      */
@@ -521,10 +514,9 @@ final class KeyMarks
     }
 
     /**
-     * Stamp a join of branches complete, with the seals and the owes each branch holds, only where every own return was
-     * read and every branch is complete; clear its mark otherwise, a single branch the join is itself included. Its
-     * owes are paid where every branch is paid or holds a key it always sends, as the join's own rows may not, and it
-     * may lift a merge, or be unsure, where any branch may.
+     * Stamp a join of branches complete, with every branch's claims, only where every own return was read and every
+     * branch is complete; clear its mark otherwise, as a lone branch may be the join itself. Its owes are paid by the
+     * branches, since a key each of them sends may be optional in the join's own rows.
      *
      * @param  list<MethodAnalysis>  $branches
      */

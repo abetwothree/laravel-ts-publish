@@ -385,9 +385,8 @@ final class ArrayWalk
 
     /**
      * Land a `$var += value` of a value read as $added: PHP's union keeps every key already set, so a held key takes
-     * the value only where some path left it unset, as ArrayUnion::plus() lays it, and the new keys and each signature
-     * entry join. A key every path holds drops the value's channels along with its value, and the claims a value
-     * whose every key was read brings stand only on the keys it may lay.
+     * the value only where some path left it unset (ArrayUnion::plus()), and the claims of a value whose every key was
+     * read stand only on the keys it may lay.
      *
      * @param  PlusLeftOut|null  $leftOut  hears of each value ArrayUnion::plus() leaves out
      * @param  KeyMark|null  $mark  the value's valid mark: whether each key and value it holds was read, and its claims
@@ -1214,10 +1213,9 @@ final class ArrayWalk
     }
 
     /**
-     * Merge a whole-array write into the keys the walk holds, noting what each written key holds on each path: a new
-     * key or signature entry is appended, and a key set again keeps its first position and takes the last value, each
-     * optional where its value can vanish or a conditional write leaves it, or an old optional one, unset. The value
-     * brings its may-lift and unsure bits.
+     * Merge a whole-array write into the keys the walk holds, noting what each written key holds on each path. As in
+     * PHP, a key set again keeps its first position and takes the last value; it is optional only where a path may
+     * leave it unset. The value brings its may-lift and unsure bits.
      *
      * @param  KeyMark|null  $mark  the value's valid mark; none may lift and be unsure
      */

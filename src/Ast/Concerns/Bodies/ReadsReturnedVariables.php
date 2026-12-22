@@ -1494,9 +1494,8 @@ trait ReadsReturnedVariables
 
     /**
      * The inline object a variable's walk reads; null where the walk reads it only partly, or reads no key. Where it
-     * may be read empty, `never[]` stands beside it unless the walk holds a key on every path, and each key the walk
-     * sends wherever it is not `[]` is required beside it. It carries the walk's claims, its owes paid only where the
-     * walk's own rows pay them and no `never[]` stands beside it.
+     * may be read empty and the walk holds no key on every path, `never[]` stands beside it, with each key sent
+     * wherever it is not `[]` required, and its owes stay unpaid.
      *
      * @return ValueExpressionResult|null
      */
@@ -1865,14 +1864,9 @@ trait ReadsReturnedVariables
     }
 
     /**
-     * What the walk cannot know of a variable where it starts: its value, until a write replaces it, as a caller or an
-     * enclosing body may have set it, and each reference or unseen write, which may run at any time: one of the body, a
-     * by-reference parameter's caller, or an `&` item of any array, which the variable may come to hold.
-     *
-     * A seed whose every key was read gives a known start, and one read from a template holding seals or owes brings
-     * fresh ids of them tied to the whole value, the owes unpaid, as each read of the template does
-     * (KeyMarks::reminted()), none of them plain, and the template's may-lift and unsure bits; with no unit open to
-     * register them in, the start is unknown.
+     * What the walk cannot know of a variable where it starts: its value, until a write replaces it, and each reference
+     * or unseen write, which may run at any time. A seed whose every key was read gives a known start, its claims as
+     * fresh ids; with no unit open to register them in, the start is unknown.
      *
      * @param  array<Node\Stmt>  $stmts
      * @param  UnreadWrites  $unread

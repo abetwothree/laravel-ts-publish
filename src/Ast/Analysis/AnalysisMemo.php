@@ -400,11 +400,8 @@ final class AnalysisMemo
 
     /**
      * A stored answer for a key when computing it again could not differ, else a fresh one, stored with the guards it
-     * found held, since only those can cut a fresh computation short somewhere else; one a seed shaped is kept apart.
-     * So is one computed while a read needs enum cases as their enums, shows gaps or marks declared arms, each under
-     * its own key; the gap mode brings the marks, so its key says both, and an outer declaration too where one is.
-     * One sealed where joins are refused (SealLedger::joinsRefused()) is keyed apart too, as it reads no join, and one
-     * in a merge() there apart from both, as it reads no `return [];` guard (SealLedger::mergesJoinless()).
+     * found held, since only those can cut a fresh computation short somewhere else. A read in another mode, or where
+     * joins are refused, has its own key: see docs/components/ast-engine.md § The run memo replays what it recorded.
      *
      * @template T
      *

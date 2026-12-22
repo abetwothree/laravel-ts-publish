@@ -10,13 +10,9 @@ use LogicException;
 use Throwable;
 
 /**
- * The ledger of seals: run-unique ids of claims the unsealed read never makes. A read unit registers each claim it
- * brings and publishes only where every one it registered arrives on its result; otherwise it reads again with joins
- * refused, and then unsealed.
- *
- * Seals are minted only while sealing() holds: inside publishing(), with a unit open, and outside unsealed() and
- * suspended(). A re-mint of an existing claim, and a walk's export of one, register in any mode while a unit is open.
- * A read that cannot join its arms refuses (refuse()): an id no carrier holds, so its unit reads again.
+ * The ledger of seals: run-unique ids of claims the unsealed read never makes. A unit publishes only where every id its
+ * reads registered arrives on its result, as a claim a reader lost may no longer hold; else it reads again with joins
+ * refused, and then unsealed. See docs/components/ast-engine.md § Seal units.
  *
  * @phpstan-type SealIds = list<int>
  * @phpstan-type SealStats = array{minted: int, registered: int, delivered: int, retired: int,

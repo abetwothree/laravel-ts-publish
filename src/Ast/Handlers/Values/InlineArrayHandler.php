@@ -250,10 +250,9 @@ final class InlineArrayHandler implements ExpressionHandler
     }
 
     /**
-     * Plan which spreads of a nested literal its print keeps as arms, each spread classified once: one whose keys the
-     * item loop writes in place, or a literal one, stays an arm only where a later arm follows, as the print places
-     * every arm before the keys and a later arm wins. The value each classifying read resolved goes with the plan, so
-     * the item loop carries the claims that read made.
+     * Plan which spreads of a nested literal its print keeps as arms, each classified once: one whose keys the item
+     * loop writes in place, or a literal one, only where a later arm follows, as the print places every arm before the
+     * keys. The value each classifying read resolved goes with the plan, for the claims it made.
      *
      * @param  array<ArrayItem>  $items  the literal's items
      */

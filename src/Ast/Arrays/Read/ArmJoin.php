@@ -31,13 +31,9 @@ use PhpParser\Node\Scalar\String_;
 use PhpParser\NodeFinder;
 
 /**
- * Reads a branched base (a ternary, `?:` or `match`) or a local through the writes its read sees as the exclusive join
- * of its arms, and a closed `array_merge()` as the fold of its arguments in order, only while SealLedger::joining() and
- * only from arms an allowlist admits.
- *
- * The gate admits a form by its arms' syntax (A1) where no arm reads a variable under way (A5). The read then reads
- * every arm and refuses the join (SealLedger::refuse()) where one is not read whole, typed and keyed by names that lift
- * no merge, or drops or warns (A2 to A4), so its unit reads again with joins refused. A join mints a seal and an owe.
+ * Reads a branched base (a ternary, `?:` or `match`), a local through its writes or a closed `array_merge()` as one
+ * join of its arms, and only from arms an allowlist admits, since an arm not read whole may send a key the join says
+ * it lacks. See docs/components/ast-engine.md § Seal units (Refusals).
  *
  * @internal
  */
@@ -53,9 +49,9 @@ final class ArmJoin
     private const array EXCLUSIVE = [BaseForm::Branches, BaseForm::JoinedLocal];
 
     /**
-     * The form a branched or closed-merge base reads as while a join may be read, where every arm passes A1 and none
-     * reads a variable under way; outside one, null and a note that the read would have sealed. Null for any other
-     * expression, and for one an arm of which reads a variable under way, with no note.
+     * The form a branched or closed-merge base reads as while a join may be read, where admitsArm() takes every arm
+     * and none reads a variable under way; outside one, null and a note that the read would have sealed. Null for any
+     * other expression, and for one an arm of which reads a variable under way, with no note.
      *
      * @param  Closure(Expr): bool  $readsBase  whether the host reads a local or an own helper call as a base
      */
@@ -71,7 +67,7 @@ final class ArmJoin
             return null;
         }
 
-        // A5 at the gate: an arm reading a variable under way would read itself, so the form is no join to refuse.
+        // An arm reading a variable under way would read itself, so the form is no join to refuse.
         $admits = static fn (): bool => ! self::readsUnderWay($expr, $scope) && self::admits($expr, $scope, $readsBase);
 
         if (! self::admitted('form', [$expr], $scope, $admits)) {
@@ -89,7 +85,7 @@ final class ArmJoin
 
     /**
      * The form a local reads as through the writes its read sees, two or more, while a join may be read: JoinedLocal
-     * where each passes A1 and none reads a variable under way; outside one, null and a note. Null for fewer writes.
+     * where admitsArm() takes each and none reads a variable under way; outside one, null and a note. Null for fewer.
      *
      * @param  list<Expr>|null  $writes  the writes the read sees, where their syntax alone spells its value
      * @param  Closure(Expr): bool  $readsBase  whether the host reads a local or an own helper call as a base
@@ -121,7 +117,7 @@ final class ArmJoin
     /**
      * The join of a base form() or localForm() admitted, read into $target: every arm read by $readArm in turn, then
      * joined exclusively (Branches, JoinedLocal) or folded in order (ClosedMerge), an unsure arm's keys optional, and
-     * sealed. Null, after refusing, where an arm fails A2 to A5 or no arm gives a value.
+     * sealed. Null, after refusing, where an arm fails armRead() or no arm gives a value.
      *
      * @template TAnalysis of MethodAnalysis
      *
@@ -188,7 +184,7 @@ final class ArmJoin
 
     /**
      * An arm read whole, typed and keyed by names that lifts no merge, with nothing dropped or warned on its way; null
-     * where any of A2 to A4 fails, or where it reads a variable that went under way since the gate (A5).
+     * for any other, or where it reads a variable that went under way since the gate.
      *
      * @template TAnalysis of MethodAnalysis
      *
@@ -274,7 +270,7 @@ final class ArmJoin
     }
 
     /**
-     * Whether every arm of a branched or closed-merge base passes A1, and there is one at least.
+     * Whether every arm of a branched or closed-merge base passes admitsArm(), and there is one at least.
      *
      * @param  Closure(Expr): bool  $readsBase
      */
@@ -287,8 +283,8 @@ final class ArmJoin
     }
 
     /**
-     * A1: a literal keyed only by names, a nested branched or closed-merge base, or a local or an own helper the host
-     * reads as a base.
+     * Whether the gate takes an arm: a literal keyed only by names, a nested branched or closed-merge base, or a local
+     * or an own helper the host reads as a base.
      *
      * @param  Closure(Expr): bool  $readsBase
      */
@@ -376,7 +372,7 @@ final class ArmJoin
     }
 
     /**
-     * A5: whether an arm reads a variable under way anywhere in it.
+     * Whether an arm reads a variable under way anywhere in it.
      */
     private static function readsUnderWay(Expr $arm, AnalysisScope $scope): bool
     {
@@ -387,7 +383,7 @@ final class ArmJoin
     }
 
     /**
-     * A2: whether an arm was read whole, every key it may hold named.
+     * Whether an arm was read whole, every key it may hold named.
      */
     private static function readWhole(MethodAnalysis $read): bool
     {
@@ -397,8 +393,8 @@ final class ArmJoin
     }
 
     /**
-     * What A1 asks of a literal arm, asked of any arm's read: no key an int stands for, and no `merge()` Laravel's
-     * `filter()` lifts, as neither the fold nor a later write of a key reads a renumbered key or a lift.
+     * What admitsArm() asks of a literal arm, asked of any arm's read: no key an int stands for, and no `merge()`
+     * Laravel's `filter()` lifts, as neither the fold nor a later write of a key reads a renumbered key or a lift.
      */
     private static function keyedByNames(MethodAnalysis $read): bool
     {
@@ -407,7 +403,7 @@ final class ArmJoin
     }
 
     /**
-     * A3: whether no key's type holds `unknown` or a gap at any depth.
+     * Whether no key's type holds `unknown` or a gap at any depth.
      */
     private static function typed(MethodAnalysis $read): bool
     {

@@ -5,11 +5,8 @@ declare(strict_types=1);
 namespace AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape;
 
 /**
- * A value's or analysis's provenance as a reader downstream sees it, valid only while its text is $of: whether every
- * key it may hold was read, the claims that rest on that, the owes that say it may be empty, whether it may hold a
- * merge() item a resource's filter() lifts out of it, and whether a key it calls sure may still be missing.
- *
- * Instances are interned (KeyMarks::mark()), so two marks that say the same are the same object.
+ * A value's or analysis's provenance as a reader downstream sees it, valid only while its text is $of. Instances are
+ * interned (KeyMarks::mark()), so two marks that say the same are the same object.
  *
  * @internal
  */

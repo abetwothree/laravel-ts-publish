@@ -14,18 +14,8 @@ use Closure;
 use PhpParser\Node;
 
 /**
- * Remembers what one base read under way read of each branched base and each local's writes, so a chain of locals
- * whose writes read earlier ones reads each once, not once for each path through the chain.
- *
- * A session lasts one outermost remembered read; a call out of the base-read recursion into the host's readers is a
- * barrier, and a remembered read inside one opens a session of its own, as only between barriers do the scope's tables,
- * the guards, the open unit and the read modes stand still. An answer is reused while each local whose read it asked
- * about is under way as it was then, and only where its read left nothing behind but dependencies and the ids it
- * registered, which a reuse records again, the ids as fresh ones.
- *
- * A helper's body is read behind a barrier, afresh at each call, so a chain of helpers that each read the one before
- * twice still doubles: an outermost session computes at most BUDGET reads where a join may be read, past which each
- * refuses its join, and its unit reads again with joins refused, as develop reads it.
+ * Remembers what one base read reads of each branched base and each local's writes, so a chain of locals reads each
+ * link once, not once for each path. See docs/components/ast-engine.md § Seal units for sessions, barriers and BUDGET.
  *
  * @phpstan-import-type SealIds from SealLedger
  * @phpstan-import-type SealStats from SealLedger
@@ -100,9 +90,8 @@ final class BaseReadMemo
 
     /**
      * A remembered answer of a read in the session under way, else a fresh one, stored where its read left nothing
-     * behind a reuse would not record again; a reused analysis is a copy carrying fresh ids. Where no session is under
-     * way, or a barrier is innermost, a fresh one read in a session of its own. Past the budget, where a join may be
-     * read, $declined after refusing the join.
+     * behind that a reuse would not record again. Past BUDGET, where a join may be read, $declined, after refusing the
+     * join.
      *
      * @template T of MethodAnalysis|bool|null
      *

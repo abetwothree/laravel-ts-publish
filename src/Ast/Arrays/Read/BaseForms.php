@@ -23,10 +23,9 @@ use PhpParser\Node\Expr\Variable;
 final class BaseForms
 {
     /**
-     * The form of a base: a literal or a `+` by syntax, none for a local whose read is under way, which would read
-     * itself without end, a branched base or an `array_merge()` no host reads as ArmJoin::form() admits it, and any
-     * other form as the host reads it; a local the host does not read, through the writes its read sees, as
-     * ArmJoin::localForm() admits them.
+     * The form of a base: by syntax for a literal or a `+`, as ArmJoin's gates admit it for a branched base, a merge or
+     * a local the host does not read, and as the host reads it for any other. None for a local whose read is under way,
+     * which would read itself without end.
      *
      * @param  Closure(Expr): ?BaseForm  $host  the forms only the host classifies: a local, a merge, a host base
      * @param  Closure(Expr): bool  $readsBase  whether the host reads a local or own helper arm as a base

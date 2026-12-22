@@ -10,10 +10,8 @@ use AbeTwoThree\LaravelTsPublish\Ast\Values\InlineObjectResult;
 use PhpParser\Node\Expr\ArrayItem;
 
 /**
- * Which spreads of one nested literal its print keeps as arms, each spread classified once
- * (InlineArrayHandler::planArms()): the items its item loop reads, whether an arm follows each, the arm each prints as,
- * and the value each classifying read resolved. The item loop records each printed arm in LiteralWrites, whose shape
- * holds each as a ShapeArm.
+ * Which spreads of one nested literal its print keeps as arms (InlineArrayHandler::planArms()), and the value each
+ * classifying read resolved, so the item loop carries the claims that read made too.
  *
  * @phpstan-import-type ValueExpressionResult from ExpressionHandler
  * @phpstan-import-type InlineSpreadArm from InlineObjectResult

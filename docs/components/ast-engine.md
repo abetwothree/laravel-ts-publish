@@ -776,8 +776,8 @@ then reads again with joins refused, and only where that fails too, or its frame
 off; the `joinless` stat counts the units the second read passes. A unit holds only a gap's warnings and raises the rest
 where the unsealed read does, so a unit that passes prints its warnings in the same order. While sealing, the memo keeps
 a sealed answer in a second slot, so a sealed read never replays an unsealed one. A walk's start re-mints a passed
-template's seals, and `ParameterBinder` retires the argument's. A `??=` fill mints; a merge closure's body reads its
-captures as a closure does, incomplete.
+template's seals and owes, tied to the whole value, none plain and no owe paid, and `ParameterBinder` retires the
+argument's. A `??=` fill mints; a merge closure's body reads its captures as a closure does, incomplete.
 
 - **Owes and `paid`.** A mark's owes say its read may be empty, and every join owes. Each stamp decides afresh whether
   they are paid: a row the read always sends pays them, an exclusive join (a branched base or a joined local) is paid
@@ -790,7 +790,9 @@ captures as a closure does, incomplete.
   owe and is never "never empty", and a join takes an unsure arm's rows as optional.
 - **Refused frames.** A value, method-value or closure unit, and every unit below one, refuses joins
   (`SealLedger::joinsRefused()`): no branched or merged base reads as a join there, so a value keeps its union of arms,
-  and `AnalysisMemo` keys an answer read in one apart. `SealLedger::joining()` holds in the other sealing frames.
+  and `AnalysisMemo` keys an answer read in one apart, and one read in a `merge()` there apart from both
+  (`SealLedger::mergesJoinless()`), as it leaves a `return [];` branch unread. `SealLedger::joining()` holds in the
+  other sealing frames.
 - **Refusals.** `ArmJoin` reads a ternary, `?:`, `match` or closed `array_merge()` base as one join only while
   `joining()`, and only from arms its allowlist admits: by syntax at the gate (`ArmJoin::form()`), where no arm reads a
   variable under way, then read whole, typed and keyed by names with no `merge()` it may lift, nothing dropped or
@@ -803,13 +805,14 @@ captures as a closure does, incomplete.
   is the one value the body can end with.
 - **Remembered base reads.** [`BaseReadMemo`], one per scope, keeps the gates and joins of one base read, so a chain of
   locals whose writes read earlier ones reads each link once, not once a path. A session lasts the outermost remembered
-  read; a call into the host's readers (a literal, a host base, a walk) is a barrier. An answer is reused only while
-  each local it asked about (`AnalysisScope::readsLocal()`) is under way as it was, and only where its read left
-  nothing behind but dependencies and ids; a reused analysis is a copy, its ids re-minted one per group
-  (`KeyMarks::rereadInto()`). A unit that passes inside a read leaves nothing behind, one that falls back does. A
-  helper's body is read afresh at each call, so a chain of helpers that each read the one before twice doubles with each
-  link: past `BaseReadMemo::BUDGET` computed reads in one outermost session, each refuses its join, and its unit
-  re-reads with joins refused.
+  read; a call into the host's readers (a literal, a host base, a walk) is a barrier, and a remembered read behind one
+  opens a session of its own, as only between barriers do the scope's tables, the guards, the open unit and the read
+  modes stand still. An answer is reused only while each local it asked about (`AnalysisScope::readsLocal()`) is under
+  way as it was, and only where its read left nothing behind but dependencies and ids; a reused analysis is a copy, its
+  ids re-minted one per group (`KeyMarks::rereadInto()`). A unit that passes inside a read leaves nothing behind, one
+  that falls back does. A helper's body is read afresh at each call, so a chain of helpers that each read the one before
+  twice doubles with each link: past `BaseReadMemo::BUDGET` computed reads in one outermost session, each refuses its
+  join, and its unit re-reads with joins refused.
 
 `InlineArrayHandler::planArms()` reads each spread to classify it, and that read registers claims of its own.
 `LiteralArms::$values` hands it to `ResourceAstAnalyzer`'s item loop, so a spread written in place carries both reads'

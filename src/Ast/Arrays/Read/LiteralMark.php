@@ -9,19 +9,9 @@ use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyPresence;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionHandler;
 
 /**
- * The mark an array literal's items give it, item by item in order: complete where every key is spelled and every
- * item complete, and carrying each item's seals where no other item may write over the keys it claims.
- *
- * PHP lets a later item write over an earlier one's key; a resource's merge() is laid where it stands but keeps the
- * keys before it and wins over the keys after it, as its filter() unions them. That filter() lifts a merge() item a
- * spread holds too, though the spread's read shows its keys as the spread's own.
- *
- * A spread's or a merge's owes pass on unpaid, as only the literal's own keys, or a never-empty spread no later item
- * may unsend a key of, say whether it may be empty; a keyed value's owes are delivered as seals while that value is
- * paid, and dropped where it is not, so its unit falls back.
- *
- * Only an item at an int key can be a merge() a filter() around a spread of the literal lifts, so the literal's
- * may-lift bit is set by an item that may lay one, never by a value under a name, which lifts a merge inside it only.
+ * The mark an array literal's items give it, item by item in order, since a later item writes over an earlier one's
+ * key, while a resource's filter() lifts a merge() over the keys after it. So an item's claims stand only where no
+ * other may win over its keys. See docs/components/ast-engine.md § Key marks (May lift) and § Seal units (Owes).
  *
  * @phpstan-import-type ValueExpressionResult from ExpressionHandler
  * @phpstan-import-type SealIds from KeyMarks
@@ -134,13 +124,12 @@ final class LiteralMark
     }
 
     /**
-     * A spread: its seals stand while every later item is keyed or complete; one not complete may write any key before
-     * it. Where merges are lifted, a merge() item a read that may lift holds loses to the keys before it and wins over
-     * those after it, so only its plain seals stand past a key its read shows, and no later item's do. Null for one no
-     * read reached. $classified, where given, is the plan's read of the same spread, whose claims it carries too.
+     * A spread: its seals stand while every later item is keyed or complete, as one not complete may write any key
+     * before it. Where merges are lifted, a merge() item it may hold loses to the keys before it and wins over those
+     * after it, so then only its plain seals stand past a key its read shows. Null for one no read reached.
      *
      * @param  ValueExpressionResult|MethodAnalysis|null  $read
-     * @param  ValueExpressionResult|null  $classified
+     * @param  ValueExpressionResult|null  $classified  the plan's read of the same spread, whose claims it carries too
      */
     public function spread(array|MethodAnalysis|null $read, ?array $classified = null): void
     {

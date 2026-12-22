@@ -11,12 +11,9 @@ use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\IndexSignatureKey;
 use PhpParser\Node;
 
 /**
- * What the walk could not read, the claims it made because nothing unread could touch a key, the keys whose held
- * value may itself hold a key no read named, and whether its start or a value it took in whole may hold a merge().
- *
- * The walk's may-lift bit is never set by a write. It is read off what the walk ends with, and holds unless each part
- * is on the merge-free list below: its start and each value it took in whole, by their marks; each doubt, which is
- * every write it could not read (mergeFreeDoubt()); and what each path holds (mergeFreeShape()).
+ * What the walk could not read, the claims it made because nothing unread could touch a key, the keys whose value may
+ * hold a key no read named, and whether it may hold a merge(). See docs/components/array-model.md for the record, and
+ * docs/components/ast-engine.md § Key marks for the may-lift bit.
  *
  * @phpstan-type DoubtList = list<WalkDoubt>
  * @phpstan-type ClaimKeys = array<int, list<string>>
