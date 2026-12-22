@@ -594,8 +594,8 @@ it('lands a default on the path of a join that lacks the key, beside a when() va
     'M1: a +=' => ['plus', '{ id: number; by?: number | string }', ['{"id":1,"by":7}', '{"id":1}', '{"id":2,"by":"z"}']],
 ]);
 
-// PR #192 T2: a `return [];` guard is read whole, holding no key and no merge(), so it keeps the join or the fill beside
-// it and an earlier key takes each value PHP sends over it.
+// PR #192 T2: a `return [];` guard is read whole, holding no key and no merge(), so it keeps the join or the fill
+// beside it and an earlier key takes each value PHP sends over it.
 it('keeps a join beside a guard that returns an empty array', function (string $key, string $type, array $sent) {
     expect(joinFloorKey(GuardedJoinResource::class, $key))->toBe([$type, $sent]);
 })->with([
@@ -775,8 +775,8 @@ it('joins arms keyed by a class constant that holds a name', function (string $k
     ],
 ]);
 
-// PR #192 T11: every statement that writes a local in branches. Each copies the local first, so the row reads the join of
-// its writes (BaseForm::JoinedLocal) and no walk of the branches themselves.
+// PR #192 T11: every statement that writes a local in branches. Each copies the local first, so the row reads the join
+// of its writes (BaseForm::JoinedLocal) and no walk of the branches themselves.
 it('joins a local written in each statement that branches', function (string $key, string $type, array $sent) {
     expect(joinFloorKey(JoinArmFormsResource::class, $key))->toBe([$type, $sent]);
 })->with([
