@@ -269,7 +269,7 @@ final class ArmJoin
      */
     private static function admitted(string $key, array $nodes, AnalysisScope $scope, Closure $admits): bool
     {
-        return $scope->baseReads()->remembered($key, $nodes, $scope->readingLocals, $admits);
+        return $scope->baseReads()->remembered($key, $nodes, $scope->readingLocals, $admits, declined: false);
     }
 
     /**

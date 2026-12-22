@@ -23,10 +23,15 @@ use PhpParser\Node;
  * about is under way as it was then, and only where its read left nothing behind but dependencies and the ids it
  * registered, which a reuse records again, the ids as fresh ones.
  *
+ * A read whose links open a unit leaves something behind, so a chain of them still reads once for each path: an
+ * outermost session computes at most BUDGET reads where a join may be read, past which each refuses its join, and its
+ * unit reads again with joins refused, as develop reads it.
+ *
  * @phpstan-import-type SealIds from SealLedger
  * @phpstan-import-type SealStats from SealLedger
  *
  * @phpstan-type Asked array<string, bool>
+ * @phpstan-type Asking array{asked: Asked, mixed: bool}
  * @phpstan-type Versions array{int, int, int}
  * @phpstan-type Effects array{int, int, int, int, int, int, int, int, int, int, SealStats}
  * @phpstan-type Entry array{
@@ -36,6 +41,7 @@ use PhpParser\Node;
  *     ids: SealIds,
  *     sealable: bool,
  *     paths: list<string>,
+ *     recording: bool,
  *     versions: Versions,
  * }
  *
@@ -43,14 +49,23 @@ use PhpParser\Node;
  */
 final class BaseReadMemo
 {
+    /**
+     * The reads an outermost session may compute where a join may be read: far above what a long chain read once a link
+     * needs, and low enough that a chain whose reads double with each link stops within a fraction of a second.
+     */
+    public const int BUDGET = 1024;
+
     /** @var list<bool> each level, innermost last: true for a session, false for a barrier */
     private array $levels = [];
 
     /** @var array<int, array<string, list<Entry>>> each session's answers by key, by its level */
     private array $entries = [];
 
-    /** @var array<int, list<Asked>> what each answer being computed in a session asked, innermost last, by its level */
+    /** @var array<int, list<Asking>> what each answer being computed in a session asked, innermost last, by its level */
     private array $asking = [];
+
+    /** How many reads the outermost session under way computed, those of the sessions behind its barriers included. */
+    private int $computes = 0;
 
     /**
      * Run a call out of the base-read recursion apart from the session under way.
@@ -86,7 +101,8 @@ final class BaseReadMemo
     /**
      * A remembered answer of a read in the session under way, else a fresh one, stored where its read left nothing
      * behind a reuse would not record again; a reused analysis is a copy carrying fresh ids. Where no session is under
-     * way, or a barrier is innermost, a fresh one read in a session of its own.
+     * way, or a barrier is innermost, a fresh one read in a session of its own. Past the budget, where a join may be
+     * read, $declined after refusing the join.
      *
      * @template T of MethodAnalysis|bool|null
      *
@@ -94,11 +110,37 @@ final class BaseReadMemo
      * @param  list<Node>  $nodes  the nodes the answer reads, held so that no other node takes their ids
      * @param  array<string, true>  $readingLocals  the locals whose read is under way
      * @param  Closure(): T  $compute
+     * @param  T  $declined  the answer of a read that refuses its join
      * @return T
      */
-    public function remembered(string $key, array $nodes, array $readingLocals, Closure $compute): mixed
+    public function remembered(string $key, array $nodes, array $readingLocals, Closure $compute, mixed $declined): mixed
     {
         $level = array_key_last($this->levels);
+
+        if ($level !== null && $this->levels[$level]) {
+            $key .= SealLedger::joining() ? '+' : '-';
+
+            foreach ($this->entries[$level][$key] ?? [] as $entry) {
+                $reused = $entry['nodes'] === $nodes && self::holds($entry, $readingLocals) ? self::reused($entry) : null;
+
+                if ($reused !== null) {
+                    $this->askedAll($entry['asked']);
+
+                    /** @var T */
+                    return $reused[0];
+                }
+            }
+        }
+
+        if ($level === null) {
+            $this->computes = 0;
+        }
+
+        if (++$this->computes > self::BUDGET && SealLedger::joining()) {
+            SealLedger::refuse();
+
+            return $declined;
+        }
 
         if ($level === null || ! $this->levels[$level]) {
             $this->levels[] = true;
@@ -111,32 +153,20 @@ final class BaseReadMemo
             }
         }
 
-        $key .= SealLedger::joining() ? '+' : '-';
-
-        foreach ($this->entries[$level][$key] ?? [] as $entry) {
-            $reused = $entry['nodes'] === $nodes && self::holds($entry, $readingLocals) ? self::reused($entry) : null;
-
-            if ($reused !== null) {
-                $this->askedAll($entry['asked']);
-
-                /** @var T */
-                return $reused[0];
-            }
-        }
-
         return $this->computed($level, $key, $nodes, $compute);
     }
 
     /**
-     * Whether an entry may be reused: each local its read asked about is under way as it was, and nothing published
-     * since could change what it read.
+     * Whether an entry may be reused: each local its read asked about is under way as it was, nothing published since
+     * could change what it read, and it recorded its dependencies where they are recorded now.
      *
      * @param  Entry  $entry
      * @param  array<string, true>  $readingLocals
      */
     private static function holds(array $entry, array $readingLocals): bool
     {
-        if ($entry['versions'] !== self::versions()) {
+        // An answer read while dependencies went unrecorded has none to record again in a recording run.
+        if ($entry['versions'] !== self::versions() || (! $entry['recording'] && DependencyRecorder::isRecording())) {
             return false;
         }
 
@@ -220,7 +250,7 @@ final class BaseReadMemo
 
     /**
      * Compute an answer in a frame that collects what its read asks, and store it where that read left nothing behind
-     * a reuse would not record again.
+     * a reuse would not record again and asked after no local twice with two answers.
      *
      * @template T of MethodAnalysis|bool|null
      *
@@ -234,20 +264,21 @@ final class BaseReadMemo
         $sealMark = SealLedger::mark();
         $sealables = SealLedger::sealables();
         $pathMark = DependencyRecorder::mark();
-        $this->asking[$level][] = [];
+        $recording = DependencyRecorder::isRecording();
+        $this->asking[$level][] = ['asked' => [], 'mixed' => false];
 
         try {
             $value = $compute();
         } finally {
             $asking = $this->asking[$level] ?? [];
-            $asked = array_pop($asking) ?? [];
+            $frame = array_pop($asking) ?? ['asked' => [], 'mixed' => false];
             $this->asking[$level] = $asking;
-            $this->askedAll($asked);
+            $this->askedAll($frame['asked'], $frame['mixed']);
         }
 
         $ids = SealLedger::since($sealMark);
 
-        if (self::effects() !== $effects || (! $value instanceof MethodAnalysis && $ids !== [])) {
+        if ($frame['mixed'] || self::effects() !== $effects || (! $value instanceof MethodAnalysis && $ids !== [])) {
             return $value;
         }
 
@@ -261,13 +292,12 @@ final class BaseReadMemo
 
         $this->entries[$level][$key][] = [
             'nodes' => $nodes,
-            'asked' => $asked,
+            'asked' => $frame['asked'],
             'value' => $stored,
             'ids' => $ids,
             'sealable' => SealLedger::sealables() !== $sealables,
-            'paths' => DependencyRecorder::isRecording()
-                ? array_values(array_unique(DependencyRecorder::since($pathMark)))
-                : [],
+            'paths' => $recording ? array_values(array_unique(DependencyRecorder::since($pathMark))) : [],
+            'recording' => $recording,
             'versions' => self::versions(),
         ];
 
@@ -276,23 +306,33 @@ final class BaseReadMemo
 
     /**
      * Hand what a read asked to the answer being computed around it in every session, as one inside a barrier asks
-     * for the answer whose read crossed it too.
+     * for the answer whose read crossed it too; an answer that asked after one local twice with two answers, which one
+     * entry cannot hold, is never stored.
      *
      * @param  Asked  $asked
+     * @param  bool  $mixed  whether the read asked after one local twice with two answers
      */
-    private function askedAll(array $asked): void
+    private function askedAll(array $asked, bool $mixed = false): void
     {
-        if ($asked === []) {
+        if ($asked === [] && ! $mixed) {
             return;
         }
 
         foreach ($this->asking as $at => $frames) {
             $innermost = array_key_last($frames);
 
-            if ($innermost !== null) {
-                $frames[$innermost] += $asked;
-                $this->asking[$at] = $frames;
+            if ($innermost === null) {
+                continue;
             }
+
+            $frame = $frames[$innermost];
+            $frame['mixed'] = $frame['mixed'] || $mixed || array_any(
+                array_keys(array_intersect_key($asked, $frame['asked'])),
+                static fn (string $name): bool => $asked[$name] !== $frame['asked'][$name],
+            );
+            $frame['asked'] += $asked;
+            $frames[$innermost] = $frame;
+            $this->asking[$at] = $frames;
         }
     }
 }

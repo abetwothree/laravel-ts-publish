@@ -2,8 +2,12 @@
 
 declare(strict_types=1);
 
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\BaseReadMemo;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\ChainedClosureValueLinksResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\ChainedCrossedLinksResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\ChainedHelperMergeLinksResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\ChainedHelperValueLinksResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\ChainedMergeLinksResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\ChainedRefusedLinkResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\ChainedSameArmLinksResource;
@@ -71,6 +75,7 @@ use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\NullRet
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\ObjectArmJoinResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\ReturnedHelperFilledArmResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\ReturnedJoinedLocalResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\ShortHelperValueChainResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\ThrowingJoinHelperResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\VoidReturningArmResource;
 use AbeTwoThree\LaravelTsPublish\Transformers\ResourceTransformer;
@@ -464,6 +469,44 @@ it('reads as head a chain a link of which refuses the join or reads a local unde
         ['{"y":{"k0":0,"k1":1,"k2":2,"z":1}}', '{"y":{"k0":0,"k1":1,"z":1}}', '{"y":{"k0":0,"z":1}}'],
     ],
 ]);
+
+// A link that opens a unit (an own helper's value or merge, a closure) leaves no answer to reuse, so its chain doubles
+// with each link: past the budget the join is refused, and 30 links read as develop instead of never ending.
+it('reads as develop a chain of links that each open a unit, past the budget', function (string $resource, array $sent) {
+    expect(joinFloorReading($resource))->toBe(['x: Record<string, unknown>', ['subject' => 1], ['subject' => 1], $sent])
+        ->and(SealLedger::stats()['minted'])->toBeLessThan(10 * BaseReadMemo::BUDGET);
+})->with([
+    'an own helper\'s value in each link' => [
+        ChainedHelperValueLinksResource::class,
+        [
+            '{"x":{"k0":0,'.implode(',', array_map(fn (int $at): string => "\"k{$at}\":\"hi\"", range(1, 30))).',"z":1}}',
+            '{"x":{"k0":0,"z":1}}',
+        ],
+    ],
+    'a closure in each link' => [
+        ChainedClosureValueLinksResource::class,
+        [
+            '{"x":{"k0":0,'.implode(',', array_map(fn (int $at): string => "\"k{$at}\":{}", range(1, 30))).',"z":1}}',
+            '{"x":{"k0":0,"z":1}}',
+        ],
+    ],
+    'an own helper merged by each link' => [
+        ChainedHelperMergeLinksResource::class,
+        ['{"x":{"k0":0,"e":"hi","z":1}}', '{"x":{"k0":0,"z":1}}'],
+    ],
+]);
+
+it('keeps the join of such a chain just under the budget', function () {
+    expect(joinFloorReading(ShortHelperValueChainResource::class))->toBe([
+        'x: { k0: number; '.implode('; ', array_map(fn (int $at): string => "k{$at}?: string", range(1, 8))).'; z: number }',
+        [],
+        [],
+        [
+            '{"x":{"k0":0,'.implode(',', array_map(fn (int $at): string => "\"k{$at}\":\"hi\"", range(1, 8))).',"z":1}}',
+            '{"x":{"k0":0,"z":1}}',
+        ],
+    ]);
+});
 
 // PR #192 F2: a helper's parameter keeps its argument's may-lift mark, so a helper filling a literal argument reads as
 // a join's arm; an argument holding a `merge()` or an int key, or one that may be null, still refuses the join.

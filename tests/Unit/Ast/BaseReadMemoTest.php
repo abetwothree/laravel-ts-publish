@@ -7,6 +7,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\BaseReadMemo;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
+use AbeTwoThree\LaravelTsPublish\Cache\DependencyRecorder;
 use PhpParser\Node\Expr\Variable;
 
 /**
@@ -19,7 +20,7 @@ use PhpParser\Node\Expr\Variable;
  */
 function inMemoSession(BaseReadMemo $memo, Closure $read): mixed
 {
-    return $memo->remembered('session', [], [], $read);
+    return $memo->remembered('session', [], [], $read, declined: null);
 }
 
 /**
@@ -50,13 +51,13 @@ it('reuses a read in its session, of the same node, and reads afresh in the next
     };
 
     inMemoSession($memo, function () use ($memo, $node, $read): bool {
-        $memo->remembered('read', [$node], [], $read);
-        $memo->remembered('read', [$node], [], $read);
+        $memo->remembered('read', [$node], [], $read, declined: null);
+        $memo->remembered('read', [$node], [], $read, declined: null);
 
-        return $memo->remembered('read', [new Variable('a')], [], $read);
+        return $memo->remembered('read', [new Variable('a')], [], $read, declined: null);
     });
     $inOne = $computes;
-    inMemoSession($memo, fn (): bool => $memo->remembered('read', [$node], [], $read));
+    inMemoSession($memo, fn (): bool => $memo->remembered('read', [$node], [], $read, declined: null));
 
     expect([$inOne, $computes])->toBe([2, 3]);
 });
@@ -71,7 +72,7 @@ it('reads afresh where a local the read asked about went under way, and reuses i
 
         return $scope->readsLocal('a');
     };
-    $remembered = fn (): bool => $memo->remembered('read', [$node], $scope->readingLocals, $read);
+    $remembered = fn (): bool => $memo->remembered('read', [$node], $scope->readingLocals, $read, declined: null);
 
     $seen = inMemoSession($memo, fn (): array => [
         $remembered(),
@@ -92,7 +93,7 @@ it('hands what a read behind a barrier asked to the read around it', function ()
 
         return $memo->barrier(fn (): bool => $scope->readsLocal('a'));
     };
-    $remembered = fn (): bool => $memo->remembered('read', [$node], $scope->readingLocals, $read);
+    $remembered = fn (): bool => $memo->remembered('read', [$node], $scope->readingLocals, $read, declined: null);
 
     $seen = inMemoSession($memo, fn (): array => [$remembered(), $scope->readingLocal('a', $remembered)]);
 
@@ -108,7 +109,7 @@ it('reads afresh behind a barrier, in a session of its own', function () {
 
         return true;
     };
-    $remembered = fn (): bool => $memo->remembered('read', [$node], [], $read);
+    $remembered = fn (): bool => $memo->remembered('read', [$node], [], $read, declined: null);
 
     inMemoSession($memo, function () use ($memo, $remembered): bool {
         $remembered();
@@ -138,8 +139,8 @@ it('never reuses a read that refused a join', function (bool $refuses, int $comp
         };
 
         inMemoSession($memo, fn (): array => [
-            $memo->remembered('read', [$node], [], $read),
-            $memo->remembered('read', [$node], [], $read),
+            $memo->remembered('read', [$node], [], $read, declined: null),
+            $memo->remembered('read', [$node], [], $read, declined: null),
         ]);
         $passes[] = $count;
     });
@@ -161,9 +162,9 @@ it('keeps apart a read where a join may be read and one in a unit that refuses j
 
             return true;
         };
-        $refusing = static fn (): bool => $memo->remembered('read', [$node], [], $read);
+        $refusing = static fn (): bool => $memo->remembered('read', [$node], [], $read, declined: null);
 
-        inMemoSession($memo, fn (): bool => $memo->remembered('read', [$node], [], $read)
+        inMemoSession($memo, fn (): bool => $memo->remembered('read', [$node], [], $read, declined: null)
             && SealLedger::unit('test', $refusing, static fn (): array => [], $refusing, refusesJoins: true));
     });
 
@@ -191,9 +192,9 @@ it('reuses an analysis as a copy of its own, its ids registered afresh', functio
         };
 
         $passes[] = inMemoSession($memo, fn (): array => [
-            $memo->remembered('read', [$node], [], $read),
-            $memo->remembered('read', [$node], [], $read),
-            $memo->remembered('read', [$node], [], $read),
+            $memo->remembered('read', [$node], [], $read, declined: null),
+            $memo->remembered('read', [$node], [], $read, declined: null),
+            $memo->remembered('read', [$node], [], $read, declined: null),
         ]);
     });
 
@@ -204,4 +205,77 @@ it('reuses an analysis as a copy of its own, its ids registered afresh', functio
         ->and($reads[2])->not->toBe($reads[1])
         ->and(array_map(count(...), $seals))->toBe([1, 1, 1])
         ->and(array_unique(array_merge(...$seals)))->toHaveCount(3);
+});
+
+it('refuses the join of each read past its budget where a join may be read, and reads afresh in the next session', function () {
+    $memo = new BaseReadMemo;
+    $passes = [];
+
+    inSealUnit(function () use ($memo, &$passes): void {
+        $computes = 0;
+        $read = function () use (&$computes): bool {
+            $computes++;
+
+            return true;
+        };
+        $refusals = SealLedger::refusals();
+        // The session's own read is the first of its budget.
+        $answers = inMemoSession($memo, fn (): array => array_map(
+            fn (int $at): bool => $memo->remembered('read', [new Variable("v{$at}")], [], $read, declined: false),
+            range(1, BaseReadMemo::BUDGET),
+        ));
+        $refused = SealLedger::refusals() - $refusals;
+        $next = inMemoSession($memo, fn (): bool => $memo->remembered('read', [new Variable('w')], [], $read, declined: false));
+        $passes[] = [$computes, count(array_filter($answers, fn (bool $answer): bool => ! $answer)), $refused, $next];
+    });
+
+    expect($passes)->toBe([
+        [BaseReadMemo::BUDGET, 1, 1, true],
+        [BaseReadMemo::BUDGET + 1, 0, 0, true],
+    ]);
+});
+
+it('never stores a read that asked after one local twice with two answers', function (bool $twice, int $computes) {
+    $scope = new AnalysisScope(new ReflectionClass(stdClass::class));
+    $memo = $scope->baseReads();
+    $node = new Variable('a');
+    $count = 0;
+    $read = function () use ($scope, $twice, &$count): bool {
+        $count++;
+
+        return $scope->readsLocal('a') || ($twice && $scope->readingLocal('a', fn (): bool => $scope->readsLocal('a')));
+    };
+    $remembered = fn (): bool => $memo->remembered('read', [$node], $scope->readingLocals, $read, declined: false);
+
+    inMemoSession($memo, fn (): array => [$remembered(), $remembered()]);
+
+    expect($count)->toBe($computes);
+})->with([
+    'a read that asks twice with two answers' => [true, 2],
+    'a read that asks once' => [false, 1],
+]);
+
+it('reads afresh where dependencies are recorded and were not when it was read', function () {
+    $memo = new BaseReadMemo;
+    $node = new Variable('a');
+    $computes = 0;
+    $read = function () use (&$computes): bool {
+        $computes++;
+
+        return true;
+    };
+
+    inMemoSession($memo, function () use ($memo, $node, $read): bool {
+        $memo->remembered('read', [$node], [], $read, declined: false);
+        DependencyRecorder::start();
+
+        try {
+            return $memo->remembered('read', [$node], [], $read, declined: false)
+                && $memo->remembered('read', [$node], [], $read, declined: false);
+        } finally {
+            DependencyRecorder::stop();
+        }
+    });
+
+    expect($computes)->toBe(2);
 });

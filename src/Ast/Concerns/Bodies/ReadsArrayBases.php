@@ -453,7 +453,7 @@ trait ReadsArrayBases
     {
         $scope = $this->analysisScope();
 
-        return $scope->baseReads()->remembered($key, $nodes, $scope->readingLocals, $read);
+        return $scope->baseReads()->remembered($key, $nodes, $scope->readingLocals, $read, declined: null);
     }
 
     /**
