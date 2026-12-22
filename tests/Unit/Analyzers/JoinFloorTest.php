@@ -41,6 +41,7 @@ use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\FillBes
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\FillBesideUntypedJoinResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\FilledHelperBesideRefusedJoinResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\GuardedJoinResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\HelperDefaultedJoinResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\HelperFilledArmResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\HelperFilledIntKeyArmResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\HelperFilledMergeArmResource;
@@ -620,5 +621,59 @@ it('keeps a join beside a guard that returns an empty array', function (string $
         'literal',
         '{ id: number; by: { name: string | null; email: string | null } | string }',
         ['{"id":1,"by":"z"}', '{"id":1,"by":{"name":"Ada","email":"a@x"}}'],
+    ],
+]);
+
+// PR #192 T10: a value passed on says why each optional key is optional, so a default a helper fills lands where the
+// caller's array may lack the key, and not over a `when()` value, which PHP holds until Laravel removes it.
+it('lands a helper\'s default on a key the array passed to it may lack', function (string $key, string $type, array $sent) {
+    expect(joinFloorKey(HelperDefaultedJoinResource::class, $key))->toBe([$type, $sent]);
+})->with([
+    'B1: a ??= past a ternary' => [
+        'coalesced',
+        '{ n: number; a: boolean | string; k: number }',
+        ['{"n":1,"a":true,"k":1}', '{"n":2,"k":1,"a":"none"}'],
+    ],
+    'B2: a += past a ternary' => [
+        'added',
+        '{ n: number; a: boolean | string; k: number }',
+        ['{"n":1,"a":true,"k":1}', '{"n":2,"k":1,"a":"none"}'],
+    ],
+    'B3: a ??= past a key an if writes' => [
+        'ifBuilt',
+        '{ n: number; a: boolean | string; k: number }',
+        ['{"n":2,"a":true,"k":1}', '{"n":2,"k":1,"a":"none"}'],
+    ],
+    'a ??= past a when() value' => [
+        'whenValue',
+        '{ n: number; a?: boolean; k: number }',
+        ['{"n":1,"a":true,"k":1}', '{"n":1,"k":1}'],
+    ],
+    'a ??= past a when() value one arm holds' => [
+        'whenInOneArm',
+        '{ n: number; a?: boolean | string; k: number }',
+        ['{"n":1,"a":true,"k":1}', '{"n":1,"k":1}', '{"n":2,"k":1,"a":"none"}'],
+    ],
+    'a ??= past two arms printed alike, one holding a when() value' => [
+        'eitherArm',
+        '{ n: number; a?: boolean | string; k: number }',
+        [
+            '{"n":1,"a":true,"k":1}',
+            '{"n":1,"k":1,"a":"none"}',
+            '{"n":1,"k":1}',
+            '{"n":2,"a":true,"k":1}',
+            '{"n":2,"k":1,"a":"none"}',
+        ],
+    ],
+    'a spread of two arms printed alike, one holding a when() value' => [
+        'spreadArm',
+        '{ a?: number | boolean; n: number; k: number }',
+        [
+            '{"a":5,"n":1,"k":1}',
+            '{"a":5,"n":2,"k":1}',
+            '{"a":true,"n":1,"k":1}',
+            '{"a":true,"n":2,"k":1}',
+            '{"n":1,"k":1}',
+        ],
     ],
 ]);

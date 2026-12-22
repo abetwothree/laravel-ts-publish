@@ -199,9 +199,10 @@ A method that builds an array in a variable and returns it publishes the keys it
   `1`. A `switch` case, a `try` body and a `catch` are read in sequence instead: a key first set there is optional, and
   a key re-set there publishes only its last write's type. A compound write or an increment there, or past an early
   `return $data;`, publishes the operator's result beside the value held before it.
-- A `??=` of a key a helper's array, a parent `toArray()` or a parameter's argument holds optionally keeps the key's
-  type, as over a `when()` value, though the key may be unset there and the default sent: after
-  `$d = $this->base(); $d['k'] ??= 'x';`, `k?: number` publishes where `base()` sets `k` only in a branch.
+- A `??=` or `+=` of a key held optionally by the shape a docblock declares for a parameter or for the argument passed
+  to it, or by the array another key holds, keeps the key's type, as over a `when()` value, though the key may be unset
+  there and the default sent: with `@param array{k?: int} $d`, `$d['k'] ??= 'x';` publishes `k?: number`, and so does
+  `$d['in']['k'] ??= 'x';` where a branch set the inner `k`.
 - A `??=` of a key the walk proves the variable lacks publishes its default only where every later write, spread,
   `merge()`, join, helper call and closure on its way keeps the variable's keys. Elsewhere it reads as before: past a
   key written through a private class constant, a render's or stored response's `with()`, a closure capturing the

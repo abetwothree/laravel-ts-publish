@@ -874,8 +874,8 @@ trait ReadsReturnedVariables
             return null;
         }
 
-        $seed = ObjectMembers::seed($bound, $scope->carriesImports);
         $complete = KeyMarks::complete($bound);
+        $seed = ObjectMembers::seed($bound, $scope->carriesImports, readWhole: $complete);
         $seals = KeyMarks::seals($bound);
         $owes = KeyMarks::owes($bound);
 

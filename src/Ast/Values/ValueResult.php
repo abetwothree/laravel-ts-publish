@@ -830,6 +830,17 @@ final class ValueResult
             }
         }
 
+        foreach ($arms as $arm) {
+            $object = VisibleGaps::stripped($arm['type'])[0];
+
+            // A print records no key that may be either, so an arm read whole that is silent on one says both.
+            foreach (KeyMarks::ofValue($arm)?->complete ? array_keys($presence[$object] ?? []) : [] as $name) {
+                $presence[$object][$name] = isset($arm['keyPresence'][$object][$name])
+                    ? $presence[$object][$name]
+                    : MethodAnalysis::presenceFacts(absent: true, removed: true);
+            }
+        }
+
         return $presence;
     }
 

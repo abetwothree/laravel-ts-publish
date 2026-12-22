@@ -122,6 +122,12 @@ final class ArrayWalk
         if ($seed !== null) {
             $walk->held = ShapeWrites::seeded($seed);
             $walk->noteVanishing($walk->held);
+
+            foreach ($walk->held->entries as $entry) {
+                if (ShapeWrites::presenceOf($entry)->absent) {
+                    $walk->markUnset($entry->writtenName(), $entry->value->type());
+                }
+            }
         }
 
         return $walk;
