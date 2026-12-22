@@ -1114,8 +1114,8 @@ trait ReadsReturnedVariables
     }
 
     /**
-     * Whether readsAsArray() accepts what a whole write assigns, through no join where the walk lands the write nowhere,
-     * as in a condition: the walk would then publish the keys written past it without the join's.
+     * Whether readsAsArray() accepts what a whole write assigns, through no join where the walk lands the write
+     * nowhere, as in a condition: the walk would then publish the keys written past it without the join's.
      *
      * @param  array<Node\Stmt>  $stmts
      */

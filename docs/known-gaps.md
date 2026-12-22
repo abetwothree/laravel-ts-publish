@@ -208,8 +208,8 @@ A method that builds an array in a variable and returns it publishes the keys it
   `k` a branch set. Where the branch writes `$d['in']['k'] = 5;` in place, no `k` publishes.
 - A `??=` of a key the walk proves the variable lacks publishes its default only where every later write, spread,
   `merge()`, join, helper call and closure on its way keeps the variable's keys. Elsewhere it reads as before: past a
-  key written through a private class constant, a render's or stored response's `with()`, a closure capturing the
-  variable after a write, or a write no scan records, as through `$o = $this; $o->fill($d);` (#161).
+  render's or stored response's `with()`, a closure capturing the variable after a write, or a write no scan records, as
+  through `$o = $this; $o->fill($d);` (#161).
 - A value that reads a key of the variable, as `$d['k'] = $d['k'] ?? $this->fallback();` does, reads it as the walk
   holds it only where nothing else in the value leaves out an arm, a helper's dropped return or a closure's covered one
   aside. Where a ternary in `fallback()` leaves one out, `$d['k']` is left out and warned of too, so `k: string`
@@ -364,6 +364,9 @@ writes stay outside that reading:
 - An empty or list `merge()` renames the string keys after it to numbers, which publish under their names, and lets a
   later merge's keys replace the keys before it: `['v' => 'k', $this->merge([]), $this->merge(['v' => 1])]` sends
   `v: 1` but publishes `v: string`.
+- An int key beside named ones, spelled or held by a class constant of any visibility, publishes under its number where
+  a spread or a `merge()` lays it, though PHP or Laravel renumbers it: `['by' => 's', ...[5 => 1]]` publishes
+  `"5": number` and sends `0`. A spread of an `array_merge()` that holds one publishes none of its keys.
 - An `=` of a key past a `merge()` or `mergeWhen()` a local holds publishes the type it writes, though Laravel sends the
   merged value: `$r = ['b' => 's', $this->merge(['a' => 1])]; $r['a'] = true;` publishes `a: boolean`.
 - Where that merged array is a ternary, a `match`, or a helper's that a `??=` gave a key, a statement that writes or

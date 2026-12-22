@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor;
 
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JsonApi\ConstantResolverApiResource;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use RuntimeException;
@@ -11,7 +12,7 @@ use Workbench\App\ValueObjects\CreditLine;
 
 /**
  * A test-only resource whose helpers join arms keyed by a class constant, or a local's writes in each statement that
- * branches, or keep a `self::` arm unjoined, one form to a key (GH-161 PR #192 T1, T7, T11).
+ * branches, or keep a `self::` arm unjoined, one form to a key (GH-161 PR #192 T1, T7, T11; T6 of its second review).
  *
  * @property-read CreditLine $resource
  */
@@ -23,11 +24,19 @@ class JoinArmFormsResource extends JsonResource
 
     public const string SIGNATURE = '[key: string]';
 
+    protected const string HELD = 'by';
+
+    private const string OWN = 'by';
+
     /** @return array<string, mixed> */
     public function toArray(Request $request): array
     {
         return [
             'constantSpread' => ['by' => $this->resource->author, ...$this->constantSpread()],
+            'privateConstant' => ['by' => $this->resource->author, ...$this->privateConstant()],
+            'protectedConstant' => ['by' => $this->resource->author, ...$this->protectedConstant()],
+            'privateLiteral' => [...$this->privateLiteral()],
+            'otherConstant' => [...$this->otherConstant()],
             'constantLocal' => [...$this->constantLocal()],
             'intConstant' => [...$this->intConstant()],
             'besideIntConstant' => [...$this->besideIntConstant()],
@@ -51,6 +60,30 @@ class JoinArmFormsResource extends JsonResource
     private function constantSpread(): array
     {
         return $this->resource->flag ? [self::BY => 1] : [self::BY => 'z'];
+    }
+
+    /** @return array<string, mixed> */
+    private function privateConstant(): array
+    {
+        return $this->resource->flag ? [self::OWN => 1] : [self::OWN => 'z'];
+    }
+
+    /** @return array<string, mixed> */
+    private function protectedConstant(): array
+    {
+        return $this->resource->flag ? [static::HELD => 1] : [static::HELD => 'z'];
+    }
+
+    /** @return array<string, mixed> */
+    private function privateLiteral(): array
+    {
+        return [self::OWN => 1, 'k' => 2];
+    }
+
+    /** @return array<string, mixed> */
+    private function otherConstant(): array
+    {
+        return [ConstantResolverApiResource::AUTHOR => 1, 'k' => 2];
     }
 
     /** @return array<string, mixed> */

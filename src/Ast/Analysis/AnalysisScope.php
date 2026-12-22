@@ -12,11 +12,13 @@ use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionEngine;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionHandler;
 use AbeTwoThree\LaravelTsPublish\Ast\Docblocks\PropertyDocblockTypeReader;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\ReadPath;
+use AbeTwoThree\LaravelTsPublish\Ast\Receivers\DeclaredClasses;
 use AbeTwoThree\LaravelTsPublish\Ast\Receivers\PaginatorSteps;
 use AbeTwoThree\LaravelTsPublish\Ast\Receivers\ReceiverType;
 use AbeTwoThree\LaravelTsPublish\Ast\Resources\ProxyDeclaration;
 use AbeTwoThree\LaravelTsPublish\Ast\Resources\ResourceCollections;
 use AbeTwoThree\LaravelTsPublish\Ast\Values\ValueResolver;
+use AbeTwoThree\LaravelTsPublish\Cache\DependencyRecorder;
 use AbeTwoThree\LaravelTsPublish\Facades\JsEmitter;
 use AbeTwoThree\LaravelTsPublish\Facades\LaravelTsPublish;
 use AbeTwoThree\LaravelTsPublish\Support\TsTypeString;
@@ -52,6 +54,7 @@ use PhpParser\Node\Scalar\String_;
 use PhpParser\NodeFinder;
 use ReflectionClass;
 use ReflectionMethod;
+use Throwable;
 
 /**
  * The mutable state threaded through one ResourceAstAnalyzer::analyze() call: the subject under
@@ -938,8 +941,7 @@ final class AnalysisScope
 
     /**
      * The class whose constant a fetch reads: relativeClass() for `self`, `static` and `parent`, else the name as
-     * written. Null for a `parent` the declaring class lacks: defined() and constant() would read a name left as
-     * written against the calling class.
+     * written. Null for a `parent` the declaring class lacks.
      */
     public function constantClassName(Name $class): ?string
     {
@@ -948,6 +950,7 @@ final class AnalysisScope
 
     /**
      * The int or string a class constant used as an array key holds, or null when it holds neither or cannot be read.
+     * Read by reflection, since constant() hides a private or protected one from this class.
      */
     public function constantKeyValue(ClassConstFetch $key): int|string|null
     {
@@ -956,8 +959,20 @@ final class AnalysisScope
         }
 
         $class = $this->constantClassName($key->class);
-        $constant = $class !== null ? $class.'::'.$key->name->toString() : null;
-        $value = $constant !== null && defined($constant) ? constant($constant) : null;
+
+        if ($class === null || ! DeclaredClasses::isValueClass($class)) {
+            return null;
+        }
+
+        DependencyRecorder::recordClass($class);
+        $constant = new ReflectionClass($class)->getReflectionConstant($key->name->toString());
+
+        try {
+            $value = $constant === false ? null : $constant->getValue();
+        } catch (Throwable) {
+            // PHP evaluates an initializer only here, so one naming a missing constant or class throws.
+            return null;
+        }
 
         return is_int($value) || is_string($value) ? $value : null;
     }

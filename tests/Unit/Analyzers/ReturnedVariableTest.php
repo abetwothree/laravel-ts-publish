@@ -1070,8 +1070,8 @@ test('a helper\'s ??= of a key its argument lacks writes the default only where 
         .'local_spread: { id: number; n: number; [key: string]: unknown }; '
         ."nested: {$open}; returned_early: { id: number }; concatenated: { id: number; href: string }; merged: {$open}; "
         ."merged_local: {$open}; merged_literal: { id: number; a: number; [key: string]: unknown }; declared: {$open}; "
-        ."merged_built: {$open}; keyless: {$open}; constant_key: {$open}; computed_key: {$open}; "
-        ."variable_key: {$open}; merged_constant_key: {$open}; overlaid: {$open}; "
+        ."merged_built: {$open}; keyless: {$open}; constant_key: { id: number; href: number }; computed_key: {$open}; "
+        ."variable_key: {$open}; merged_constant_key: { id: number; href: number }; overlaid: {$open}; "
         .'replaced: { id?: number; [key: string]: unknown }; '
         ."plus_after_branch: {$open}; aliased_local: {$open}; handed_local: {$open}; "
         ."chained_local: { id: number; n: unknown; [key: string]: unknown }; extracted_local: {$open}; "
@@ -2081,6 +2081,7 @@ test('a merge past a class-constant key the analysis reads keeps its claims', fu
 })->with([
     'self::, then a `??=` fill' => ['self::KQ', MERGED_FILL, '{ id: number; q: number; a: number; t: string }'],
     'static::, then a `??=` fill' => ['static::KQ', MERGED_FILL, '{ id: number; q: number; a: number; t: string }'],
+    'a constant that is not public, then a `??=` fill' => ['self::HIDDEN', MERGED_FILL, '{ id: number; q: number; a: number; t: string }'],
     'another class\'s constant, then a `??=` fill' => ['\Illuminate\Http\Request::METHOD_GET', MERGED_FILL, '{ id: number; GET: number; a: number; t: string }'],
     'self::, then a variable read per return' => [
         'self::KQ',
@@ -2102,7 +2103,7 @@ test('a merge past a key the analysis cannot name reads as the bases do', functi
     ],
     'a computed key, then a `??=` fill' => ['$this->resource->pick', MERGED_FILL, '{ id: number; a: number }', ['subject' => 1]],
     'a local, then a `??=` fill' => ['$k', MERGED_FILL, '{ id: number; a: number }', ['subject' => 1]],
-    'a constant that is not public, then a `??=` fill' => ['self::HIDDEN', MERGED_FILL, '{ id: number; a: number }', ['subject' => 1]],
+    'a constant that holds a bool, then a `??=` fill' => ['self::SWITCH', MERGED_FILL, '{ id: number; a: number }', ['subject' => 1]],
     'an enum case\'s value, then a `??=` fill' => ['\Workbench\App\Enums\PaymentMethod::CreditCard->value', MERGED_FILL, '{ id: number; a: number }', ['subject' => 1]],
     'a global constant, then a `??=` fill' => ['PHP_EOL', MERGED_FILL, '{ id: number; a: number }', ['subject' => 1]],
 ]);

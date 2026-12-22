@@ -21,7 +21,10 @@ class MergeClosureReturnedThereResource extends JsonResource
     /** A key the analysis reads by name. */
     public const string KQ = 'q';
 
-    /** A key the analysis cannot read, as it is not public. */
+    /** A key the analysis cannot read, as it holds neither an int nor a string. */
+    public const bool SWITCH = true;
+
+    /** A key the analysis reads though it is not public. */
     protected const string HIDDEN = 'q';
 
     /** @return array<string, mixed> */
