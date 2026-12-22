@@ -1,0 +1,381 @@
+<?php
+
+declare(strict_types=1);
+
+namespace AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor;
+
+use Illuminate\Http\Request;
+use Illuminate\Http\Resources\Json\JsonResource;
+use Workbench\App\ValueObjects\CreditLine;
+
+/**
+ * A test-only resource filling a key of a local that holds a `merge()`, one form to a key, each a helper spread alone
+ * so its unit reads apart (GH-161 PR #192, review round 2 T5, T7 and T8).
+ *
+ * @property-read CreditLine $resource
+ */
+class FillPastMergeResource extends JsonResource
+{
+    /** @return array<string, mixed> */
+    public function toArray(Request $request): array
+    {
+        return [
+            'writtenOver' => [...$this->writtenOver()],
+            'filledFirst' => [...$this->filledFirst()],
+            'writtenOverSpread' => [...$this->writtenOverSpread()],
+            'ifBuilt' => [...$this->ifBuilt()],
+            'spreadPastKey' => [...$this->spreadPastKey()],
+            'spreadFilledFirst' => [...$this->spreadFilledFirst()],
+            'spreadFromHelper' => [...$this->spreadFromHelper()],
+            'besideJoin' => [...$this->besideJoin()],
+            'mergeWrittenOver' => [...$this->mergeWrittenOver()],
+            'spreadPastMerge' => [...$this->spreadPastMerge()],
+            'unsetMerged' => [...$this->unsetMerged()],
+            'nullMergedKey' => [...$this->nullMergedKey()],
+            'namedThenEmpty' => [...$this->namedThenEmpty()],
+            'emptyThenNamed' => [...$this->emptyThenNamed()],
+            'conditionalNames' => [...$this->conditionalNames()],
+            'ownKeyPastSpread' => [...$this->ownKeyPastSpread()],
+            'emptyUnguarded' => [...$this->emptyUnguarded()],
+            'unfilledBesideJoin' => [...$this->unfilledBesideJoin()],
+            'guardedFill' => [...$this->guardedFill()],
+            'guardedMergeFill' => [...$this->guardedMergeFill()],
+            'unsetOwnKey' => [...$this->unsetOwnKey()],
+            'spreadFill' => [...$this->spreadFill()],
+            'claimFilled' => [...$this->claimFilled()],
+            'claimWritten' => [...$this->claimWritten()],
+            'claimWrittenOver' => [...$this->claimWrittenOver()],
+            'mergedKeyHeld' => [...$this->mergedKeyHeld()],
+            'twoNamed' => [...$this->twoNamed()],
+            'emptyDefault' => [...$this->emptyDefault()],
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    private function writtenOver(): array
+    {
+        $row = $this->guardedWhen();
+        $row['c'] = 'x';
+        $row['b'] ??= 'z';
+
+        return ['row' => $row];
+    }
+
+    /** @return array<string, mixed> */
+    private function filledFirst(): array
+    {
+        $row = $this->guardedWhen();
+        $row['b'] ??= 'z';
+        $row['c'] = 'x';
+
+        return ['row' => $row];
+    }
+
+    /** @return array<string, mixed> */
+    private function writtenOverSpread(): array
+    {
+        $row = $this->guardedWhen();
+        $row['c'] = 'x';
+        $row['b'] ??= 'z';
+
+        return ['row' => [...$row]];
+    }
+
+    /** @return array<string, mixed> */
+    private function ifBuilt(): array
+    {
+        $row = $this->guardedLocal();
+        $row['q'] ??= 2;
+
+        return ['row' => $row];
+    }
+
+    /** @return array<string, mixed> */
+    private function spreadPastKey(): array
+    {
+        $row = ['b' => 'x', $this->mergeWhen($this->resource->flag, ['a' => 1])];
+        $row['a'] = 'n';
+        $row['c'] ??= 2;
+
+        return ['row' => ['z' => 1, ...$row]];
+    }
+
+    /** @return array<string, mixed> */
+    private function spreadFilledFirst(): array
+    {
+        $row = ['b' => 'x', $this->mergeWhen($this->resource->flag, ['a' => 1])];
+        $row['c'] ??= 2;
+        $row['a'] = 'n';
+
+        return ['row' => ['z' => 1, ...$row]];
+    }
+
+    /** @return array<string, mixed> */
+    private function spreadFromHelper(): array
+    {
+        $row = $this->held();
+        $row['a'] = 'n';
+        $row['c'] ??= 2;
+
+        return ['row' => ['z' => 1, ...$row]];
+    }
+
+    /** @return array<string, mixed> */
+    private function besideJoin(): array
+    {
+        $data = $this->resource->flag ? ['a' => 1] : ['a' => 'x'];
+        $data['z'] = 1;
+        $row = ['b' => 's', $this->merge(['w' => 1])];
+        $row['q'] ??= 2;
+
+        return [...$data, 'row' => $row];
+    }
+
+    /** @return array<string, mixed> */
+    private function mergeWrittenOver(): array
+    {
+        $row = $this->guardedMerge();
+        $row['c'] = 'x';
+        $row['b'] ??= 'z';
+
+        return ['row' => $row];
+    }
+
+    /** @return array<string, mixed> */
+    private function spreadPastMerge(): array
+    {
+        $row = ['b' => 'x', $this->merge(['a' => 1])];
+        $row['a'] = 'n';
+        $row['c'] ??= 2;
+
+        return ['row' => ['z' => 1, ...$row]];
+    }
+
+    /** @return array<string, mixed> */
+    private function unsetMerged(): array
+    {
+        $row = ['b' => 'x', $this->merge(['a' => 1])];
+        $row['c'] ??= 2;
+        unset($row['a']);
+
+        return ['row' => ['z' => 1, ...$row]];
+    }
+
+    /** @return array<string, mixed> */
+    private function nullMergedKey(): array
+    {
+        $row = ['b' => 'x', $this->mergeWhen($this->resource->flag, ['a' => $this->resource->pick === 'x' ? null : 1])];
+        $row['a'] ??= 'n';
+        $row['c'] ??= 2;
+
+        return ['row' => ['z' => 1, ...$row]];
+    }
+
+    /** @return array<string, mixed> */
+    private function namedThenEmpty(): array
+    {
+        $row = ['b' => 'x', $this->merge(['a' => 1]), $this->merge($this->built())];
+        $row['q'] ??= 2;
+
+        return ['row' => ['z' => 1, ...$row]];
+    }
+
+    /** @return array<string, mixed> */
+    private function emptyThenNamed(): array
+    {
+        $row = ['b' => 'x', $this->merge($this->built()), $this->merge(['a' => 1])];
+        $row['q'] ??= 2;
+
+        return ['row' => ['z' => 1, ...$row]];
+    }
+
+    /** @return array<string, mixed> */
+    private function conditionalNames(): array
+    {
+        $row = $this->guardedConditional();
+        $row['q'] ??= 2;
+
+        return ['row' => $row];
+    }
+
+    /** @return array<string, mixed> */
+    private function ownKeyPastSpread(): array
+    {
+        $held = $this->held();
+        $row = [...$held, 'a' => 'n'];
+        $row['c'] ??= 2;
+
+        return ['row' => ['z' => 1, ...$row]];
+    }
+
+    /** @return array<string, mixed> */
+    private function emptyUnguarded(): array
+    {
+        $row = ['b' => 's', $this->merge(['c' => $this->when($this->resource->flag, 1)])];
+        $row['q'] ??= 2;
+
+        return ['row' => $row];
+    }
+
+    /** @return array<string, mixed> */
+    private function unfilledBesideJoin(): array
+    {
+        $data = $this->resource->flag ? ['a' => 1] : ['a' => 'x'];
+        $data['z'] = 1;
+        $row = $this->guardedConditional();
+        $row['q'] ??= 2;
+
+        return ['data' => $data, 'row' => $row];
+    }
+
+    /** @return array<string, mixed> */
+    private function guardedFill(): array
+    {
+        $row = $this->guardedWhen();
+        $row['b'] ??= 'z';
+
+        return ['row' => $row];
+    }
+
+    /** @return array<string, mixed> */
+    private function guardedMergeFill(): array
+    {
+        $row = $this->guardedMerge();
+        $row['q'] ??= 2;
+
+        return ['row' => $row];
+    }
+
+    /** @return array<string, mixed> */
+    private function unsetOwnKey(): array
+    {
+        $row = ['b' => 'x', $this->mergeWhen($this->resource->flag, ['a' => 1])];
+        unset($row['b']);
+        $row['c'] ??= 2;
+
+        return ['row' => ['z' => 1, ...$row]];
+    }
+
+    /** @return array<string, mixed> */
+    private function spreadFill(): array
+    {
+        $row = ['b' => 'x', $this->mergeWhen($this->resource->flag, ['a' => 1])];
+        $row['c'] ??= 2;
+
+        return ['row' => ['z' => 1, ...$row]];
+    }
+
+    /** @return array<string, mixed> */
+    private function claimFilled(): array
+    {
+        $row = ['b' => 's', $this->merge($this->resource->flag ? ['c' => 1] : ['c' => 'x'])];
+        $row['q'] ??= 2;
+
+        return ['row' => $row];
+    }
+
+    /** @return array<string, mixed> */
+    private function claimWritten(): array
+    {
+        $row = ['b' => 's', $this->merge($this->resource->flag ? ['c' => 1] : ['c' => 'x'])];
+        $row['q'] = 2;
+
+        return ['row' => $row];
+    }
+
+    /** @return array<string, mixed> */
+    private function claimWrittenOver(): array
+    {
+        $row = ['b' => 's', $this->merge($this->resource->flag ? ['c' => 1] : ['c' => 'x'])];
+        $row['c'] = 2;
+
+        return ['row' => $row];
+    }
+
+    /** @return array<string, mixed> */
+    private function mergedKeyHeld(): array
+    {
+        $row = ['b' => 's', $this->merge(['c' => 1])];
+        $row['c'] ??= 'x';
+        $row += ['c' => 'y', 'd' => 1];
+        $row['q'] ??= 2;
+
+        return ['row' => ['z' => 1, ...$row]];
+    }
+
+    /** @return array<string, mixed> */
+    private function twoNamed(): array
+    {
+        $row = ['b' => 's', $this->merge(['c' => 1]), $this->mergeWhen($this->resource->flag, ['d' => 1], ['e' => 1])];
+        $row['q'] ??= 2;
+
+        return ['row' => ['z' => 1, ...$row]];
+    }
+
+    /** @return array<string, mixed> */
+    private function emptyDefault(): array
+    {
+        $row = ['b' => 's', $this->mergeWhen($this->resource->flag, fn () => ['c' => 1], fn () => [])];
+        $row['q'] ??= 2;
+
+        return ['row' => ['z' => 1, ...$row]];
+    }
+
+    /** @return array<array-key, mixed> */
+    private function held(): array
+    {
+        return ['b' => 'x', $this->mergeWhen($this->resource->flag, ['a' => 1])];
+    }
+
+    /** @return array<array-key, mixed> */
+    private function guardedWhen(): array
+    {
+        if ($this->resource->pick === 'x') {
+            return [];
+        }
+
+        return ['id' => 1, $this->mergeWhen($this->resource->flag, ['c' => 1])];
+    }
+
+    /** @return array<array-key, mixed> */
+    private function guardedMerge(): array
+    {
+        if ($this->resource->pick === 'x') {
+            return [];
+        }
+
+        return ['id' => 1, $this->merge(['c' => 1])];
+    }
+
+    /** @return array<array-key, mixed> */
+    private function guardedConditional(): array
+    {
+        if ($this->resource->pick === 'x') {
+            return [];
+        }
+
+        return ['id' => 1, $this->merge(['c' => $this->when($this->resource->flag, 1)])];
+    }
+
+    /** @return array<array-key, mixed> */
+    private function guardedLocal(): array
+    {
+        if ($this->resource->pick === 'x') {
+            return [];
+        }
+
+        return ['id' => 1, $this->merge($this->built())];
+    }
+
+    /** @return array<string, mixed> */
+    private function built(): array
+    {
+        $extras = [];
+
+        if ($this->resource->flag) {
+            $extras['c'] = 1;
+        }
+
+        return $extras;
+    }
+}

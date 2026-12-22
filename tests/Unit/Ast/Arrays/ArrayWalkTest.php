@@ -15,6 +15,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ArrayShape;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyMark;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyPresence;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyValue;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\MergeHold;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\OpaqueKind;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\OpaquePart;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeKey;
@@ -327,7 +328,7 @@ it('proves it holds a key past a whole write of a complete, paid value, until a 
     $walk = arrayWalk();
     $value = new MethodAnalysis;
     $value->addProperty('a', ['type' => 'number', 'optional' => false], true);
-    $mark = new KeyMark('{ a?: number }', true, owes: [1], paid: $paid, mayLift: false, unsure: false);
+    $mark = new KeyMark('{ a?: number }', true, owes: [1], paid: $paid, merges: MergeHold::None, unsure: false);
     $walk->assign(ArrayShapes::ofAnalysis($value), $conditional, new Array_, false, $mark);
     $after?->__invoke($walk);
 
@@ -358,7 +359,7 @@ it('is unsure past a whole write of an unsure value, until a sure value replaces
         }
 
         [$conditional, $sure] = $write;
-        $mark = $sure === null ? null : new KeyMark('{ a: number }', true, mayLift: false, unsure: ! $sure);
+        $mark = $sure === null ? null : new KeyMark('{ a: number }', true, merges: MergeHold::None, unsure: ! $sure);
         $walk->assign(ArrayShapes::ofAnalysis($value), $conditional, new Array_, false, $mark);
     }
 
@@ -704,7 +705,7 @@ it('ties a += value\'s seals and owes to the keys it may lay, a key every path h
         $walk->doubt($doubt);
     }
 
-    $walk->plus(ArrayShapes::ofAnalysis(walkAnalysis($added)), false, new Array_, mark: KeyMarks::mark('{}', true, [7], owes: [8], mayLift: false));
+    $walk->plus(ArrayShapes::ofAnalysis(walkAnalysis($added)), false, new Array_, mark: KeyMarks::mark('{}', true, [7], owes: [8], merges: MergeHold::None));
     $record = $walk->provenance();
 
     expect($record->claims)->toBe($seals)
@@ -782,11 +783,11 @@ it('joins its bodies\' records, the one before them beside them where none may r
     'a body that may not' => [true, []],
 ]);
 
-// §2.7 and §13 G1b: a value the walk takes in whole brings its may-lift bit, true where it has no mark to say, and
+// §2.7 and §13 G1b: a value the walk takes in whole brings the merges its mark says, any where it has none, and
 // keeps its plain seals plain. A whole write that always runs and never reads the variable clears the bit first.
 // A walk holds a claim only while a unit is open, and a += of one beside a merge() fails that unit.
-it('takes in the may-lift bit and the plain seals of a whole write or a += value', function (string $write, ?bool $mayLift, bool $lifts) {
-    $mark = $mayLift === null ? null : KeyMarks::mark('{ a: number }', true, [7, 9], plain: [7], mayLift: $mayLift);
+it('takes in the merges and the plain seals of a whole write or a += value', function (string $write, ?MergeHold $merges, MergeHold $holds) {
+    $mark = $merges === null ? null : KeyMarks::mark('{ a: number }', true, [7, 9], plain: [7], merges: $merges);
     $added = ArrayShapes::ofAnalysis(walkAnalysis(['a' => 'number']));
     $land = static function () use (&$walk, $write, $added, $mark): void {
         $walk = arrayWalk(walkAnalysis(['k' => 'string']));
@@ -798,19 +799,21 @@ it('takes in the may-lift bit and the plain seals of a whole write or a += value
     };
     SealLedger::publishing(static fn () => SealLedger::unit('test', $land, static fn (): array => [], static function (): void {}));
 
-    expect($walk->mayLift())->toBe($lifts)
+    expect($walk->merges())->toBe($holds)
         ->and($walk->provenance()->plain())->toBe($mark === null ? [] : [7])
-        ->and(SealLedger::stats()['fallbacks'])->toBe($write === 'plus' && $mayLift === true ? ['test' => 1] : []);
+        ->and(SealLedger::stats()['fallbacks'])->toBe($write === 'plus' && $merges !== null && $merges !== MergeHold::None ? ['test' => 1] : []);
 })->with([
-    'a whole write that cannot lift' => ['assign', false, false],
-    'a whole write that may lift' => ['assign', true, true],
-    'a whole write with no mark' => ['assign', null, true],
-    'a += value that cannot lift' => ['plus', false, false],
-    'a += value that may lift' => ['plus', true, true],
-    'a += value with no mark' => ['plus', null, true],
+    'a whole write that holds none' => ['assign', MergeHold::None, MergeHold::None],
+    'a whole write that holds a named one' => ['assign', MergeHold::Named, MergeHold::Named],
+    'a whole write that may hold any' => ['assign', MergeHold::Any, MergeHold::Any],
+    'a whole write with no mark' => ['assign', null, MergeHold::Any],
+    'a += value that holds none' => ['plus', MergeHold::None, MergeHold::None],
+    'a += value that holds a named one' => ['plus', MergeHold::Named, MergeHold::Named],
+    'a += value that may hold any' => ['plus', MergeHold::Any, MergeHold::Any],
+    'a += value with no mark' => ['plus', null, MergeHold::Any],
 ]);
 
-it('clears the may-lift bit at a whole write that always runs and never reads the variable, and keeps it otherwise', function (bool $conditional, bool $readsVar, bool $lifts) {
+it('clears the merges it holds at a whole write that always runs and never reads the variable, and keeps it otherwise', function (bool $conditional, bool $readsVar, MergeHold $holds) {
     $walk = arrayWalk(walkAnalysis(['k' => 'string']));
     $walk->holdOpaque(walkPart());
     $walk->assign(
@@ -818,14 +821,75 @@ it('clears the may-lift bit at a whole write that always runs and never reads th
         $conditional,
         new Array_,
         $readsVar,
-        KeyMarks::mark('{ a: number }', true, mayLift: false),
+        KeyMarks::mark('{ a: number }', true, merges: MergeHold::None),
     );
 
-    expect($walk->mayLift())->toBe($lifts);
+    expect($walk->merges())->toBe($holds);
 })->with([
-    'always, not reading the variable' => [false, false, false],
-    'always, reading the variable' => [false, true, true],
-    'on one path' => [true, false, true],
+    'always, not reading the variable' => [false, false, MergeHold::None],
+    'always, reading the variable' => [false, true, MergeHold::Any],
+    'on one path' => [true, false, MergeHold::Any],
+]);
+
+/**
+ * A sealed walk of an array holding `b`, and `c` from a merge() of the kind given, whose value brings seal 7 where
+ * told, over the writes given: its keys, whether every fill is still proven, and the units that fell back.
+ *
+ * @param  Closure(ArrayWalk): void  $writes
+ * @return array{array<string, string>, bool, array<string, int>}
+ */
+function walkPastMerge(MergeHold $merges, bool $claims, bool $rests, Closure $writes): array
+{
+    $mark = KeyMarks::mark('{ b: string; c: number }', true, $claims ? [7] : [], merges: $merges, unsure: false, rests: $rests);
+    $read = static function () use (&$walk, $mark, $writes): void {
+        $walk = arrayWalk();
+        $walk->assign(ArrayShapes::ofAnalysis(walkAnalysis(['b' => 'string', 'c' => 'number'])), false, new Variable('x'), false, $mark);
+        $writes($walk);
+    };
+    SealLedger::publishing(static fn () => SealLedger::unit('test', $read, static fn (): array => [], static function (): void {}));
+
+    return [walkedKeys($walk), ! SealLedger::holdsUnproven($walk->provenance()->heldFills()), SealLedger::stats()['fallbacks']];
+}
+
+// PR #192 round 2, the decision table: filter() renumbers a key past a merge() that may be empty, and sends a merged
+// value over one written past it.
+it('fills past a merge() only what no merge() may void, unproven where develop fills it too', function (
+    MergeHold $merges, bool $claims, bool $rests, array $writes, array $keys, bool $proven, bool $fallsBack,
+) {
+    $number = ['type' => 'number', 'optional' => false];
+    $string = ['type' => 'string', 'optional' => false];
+    $run = static function (ArrayWalk $walk) use ($writes, $number, $string): void {
+        foreach ($writes as $write) {
+            match ($write) {
+                'fill q' => $walk->coalesce('q', static fn (): array => $number, false, pastReturn: false),
+                'fill c' => $walk->coalesce('c', static fn (): array => $string, false, pastReturn: false),
+                'write q' => $walk->write('q', $number, false, readsVar: false),
+                'write c' => $walk->write('c', $string, false, readsVar: false),
+                'unset c' => $walk->unset('c', false),
+                'unset any' => $walk->unset(null, false),
+                'whole' => $walk->assign(ArrayShapes::ofAnalysis(walkAnalysis(['b' => 'string'])), false, new Array_, false, KeyMarks::mark('t', true, merges: MergeHold::None)),
+            };
+        }
+    };
+
+    expect(walkPastMerge($merges, $claims, $rests, $run))->toBe([$keys, $proven, $fallsBack ? ['test' => 1] : []]);
+})->with([
+    'none: a fill' => [MergeHold::None, false, false, ['fill q'], ['b' => 'string', 'c' => 'number', 'q' => 'number'], true, false],
+    'any: a fill, as develop reads it' => [MergeHold::Any, false, false, ['fill q'], ['b' => 'string', 'c' => 'number', 'q' => 'number'], false, false],
+    'any: a fill beside a guard or a join' => [MergeHold::Any, false, true, ['fill q'], ['b' => 'string', 'c' => 'number'], true, false],
+    'any: a fill, past a claim' => [MergeHold::Any, true, false, ['fill q'], ['b' => 'string', 'c' => 'number', 'q' => 'number'], false, true],
+    'any: a write, past a claim' => [MergeHold::Any, true, false, ['write q'], ['b' => 'string', 'c' => 'number', 'q' => 'number'], true, true],
+    'named: a fill' => [MergeHold::Named, false, false, ['fill q'], ['b' => 'string', 'c' => 'number', 'q' => 'number'], true, false],
+    'named: a fill, past a claim and a guard' => [MergeHold::Named, true, true, ['fill q'], ['b' => 'string', 'c' => 'number', 'q' => 'number'], true, false],
+    'named: a write, past a claim' => [MergeHold::Named, true, false, ['write q'], ['b' => 'string', 'c' => 'number', 'q' => 'number'], true, false],
+    'named: a merged key written, then a fill' => [MergeHold::Named, false, false, ['write c', 'fill q'], ['b' => 'string', 'c' => 'string', 'q' => 'number'], false, false],
+    'named: a fill, then a merged key written' => [MergeHold::Named, false, false, ['fill q', 'write c'], ['b' => 'string', 'c' => 'string', 'q' => 'number'], false, false],
+    'named: a fill, then a merged key unset' => [MergeHold::Named, false, false, ['fill q', 'unset c'], ['b' => 'string', 'q' => 'number'], false, false],
+    'named: a merged key unset, then filled' => [MergeHold::Named, false, false, ['unset c', 'fill c'], ['b' => 'string', 'c' => 'string'], false, false],
+    'named: an unset of any key past a fill' => [MergeHold::Named, false, false, ['fill q', 'unset any'], ['b' => 'string', 'c' => 'number', 'q' => 'number'], false, false],
+    'named: a merged key written, past a claim' => [MergeHold::Named, true, false, ['write c'], ['b' => 'string', 'c' => 'string'], true, true],
+    'named: a merged key it holds filled, which keeps it' => [MergeHold::Named, false, false, ['fill c', 'fill q'], ['b' => 'string', 'c' => 'number', 'q' => 'number'], true, false],
+    'a whole write ends it' => [MergeHold::Any, false, true, ['whole', 'fill q'], ['b' => 'string', 'q' => 'number'], true, false],
 ]);
 
 // §13 C-1: each walk write that may lay an int key, where a resource's filter() may lift a merge() of the walked
@@ -834,7 +898,7 @@ it('may lift past a write that may lay an int key, and never past a write under 
     $walk = arrayWalk(walkAnalysis(['k' => 'string | null']));
     $write($walk, ['type' => 'number', 'optional' => false]);
 
-    expect($walk->mayLift())->toBe($lifts);
+    expect($walk->merges() !== MergeHold::None)->toBe($lifts);
 })->with([
     'no write' => [static fn (): null => null, false],
     '$d[\'k\'] = …' => [static fn (ArrayWalk $walk, array $value) => $walk->write('k', $value, false), false],
@@ -873,7 +937,7 @@ it('may lift from an int key it starts with, or one a path that leaves early hol
         $walk->returned();
     }
 
-    expect($walk->mayLift())->toBe($lifts);
+    expect($walk->merges() !== MergeHold::None)->toBe($lifts);
 })->with([
     '$d[0] ??= …' => [false, true],
     'returned early, then unset' => [true, true],

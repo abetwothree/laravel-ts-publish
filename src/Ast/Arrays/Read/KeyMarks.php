@@ -8,6 +8,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Analysis\MethodAnalysis;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyMark;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyPresence;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\MergeHold;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionHandler;
 use AbeTwoThree\LaravelTsPublish\Support\TsTypeShape;
 use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\IndexSignatureKey;
@@ -48,8 +49,9 @@ final class KeyMarks
      * @param  SealIds  $plain  the seals under a key the value spells itself; any not among $seals are dropped
      * @param  SealIds  $owes
      * @param  bool  $paid  whether the read is never empty; false where it holds no owe
-     * @param  bool  $mayLift  whether the read may hold a merge() item a resource's filter() lifts
+     * @param  MergeHold  $merges  what the read may hold of merge() items a resource's filter() lifts
      * @param  bool  $unsure  whether a key its rows call sure may still be missing, as where the read may be `null`
+     * @param  bool  $rests  whether it is complete only as a `return [];` guard or a join in it reads as whole
      */
     public static function mark(
         string $of,
@@ -59,8 +61,9 @@ final class KeyMarks
         array $plain = [],
         array $owes = [],
         bool $paid = false,
-        bool $mayLift = true,
+        MergeHold $merges = MergeHold::Any,
         bool $unsure = true,
+        bool $rests = false,
     ): KeyMark {
         $seals = array_values(array_unique($seals));
         $openTo = array_values(array_unique($openTo));
@@ -79,7 +82,7 @@ final class KeyMarks
             $key .= "\2".implode(',', $owes).($paid ? "\2" : '');
         }
 
-        $key .= ($mayLift ? '' : "\3").($unsure ? '' : "\4");
+        $key .= ["\3", "\5", ''][$merges->value].($unsure ? '' : "\4").($rests ? "\6" : '');
 
         return self::$interned[$key] ??= new KeyMark(
             $of,
@@ -89,8 +92,9 @@ final class KeyMarks
             $plain,
             $owes,
             $paid,
-            $mayLift,
+            $merges,
             $unsure,
+            $rests,
         );
     }
 
@@ -111,8 +115,9 @@ final class KeyMarks
         ?array $plain = null,
         ?array $owes = null,
         ?bool $paid = null,
-        ?bool $mayLift = null,
+        ?MergeHold $merges = null,
         ?bool $unsure = null,
+        ?bool $rests = null,
     ): KeyMark {
         return self::mark(
             $of ?? $mark->of,
@@ -122,8 +127,9 @@ final class KeyMarks
             $plain ?? $mark->plain,
             $owes ?? $mark->owes,
             $paid ?? $mark->paid,
-            $mayLift ?? $mark->mayLift,
+            $merges ?? $mark->merges,
             $unsure ?? $mark->unsure,
+            $rests ?? $mark->rests,
         );
     }
 
@@ -159,19 +165,20 @@ final class KeyMarks
         array $plain = [],
         array $owes = [],
         bool $armsPaid = false,
-        bool $mayLift = true,
+        MergeHold $merges = MergeHold::Any,
         bool $unsure = true,
+        bool $rests = false,
     ): array {
         $paid = $owes !== [] && ! $unsure && ($armsPaid || self::holdsRequiredKey($value));
-        $mark = self::mark($value['type'], $complete, $seals, $openTo, $plain, $owes, $paid, $mayLift, $unsure);
+        $mark = self::mark($value['type'], $complete, $seals, $openTo, $plain, $owes, $paid, $merges, $unsure, $rests);
 
         return [...$value, 'keyMark' => $mark];
     }
 
     /**
-     * The value stamped with the claims of the read it was made from: that read's completeness, seals, plain seals,
-     * owes, may-lift and unsure bits, paid as the caller decided from that read's own rows, never from the printed `?`,
-     * and never where that read is unsure. With no read to take, an incomplete mark that holds no id.
+     * The value stamped with every claim of the read it was made from but what an unnamed key may hold, paid as the
+     * caller decided from that read's own rows, never from the printed `?`, and never where that read is unsure. With
+     * no read to take, an incomplete mark that holds no id.
      *
      * @param  ValueExpressionResult  $value
      * @return ValueExpressionResult
@@ -217,8 +224,9 @@ final class KeyMarks
         array $plain = [],
         array $owes = [],
         bool $armsPaid = false,
-        bool $mayLift = true,
+        MergeHold $merges = MergeHold::Any,
         bool $unsure = true,
+        bool $rests = false,
     ): void {
         $paid = $owes !== [] && ! $unsure && ($armsPaid || self::holdsRequiredKey($analysis));
         self::$analyses ??= new WeakMap;
@@ -230,8 +238,9 @@ final class KeyMarks
             $plain,
             $owes,
             $paid,
-            $mayLift,
+            $merges,
             $unsure,
+            $rests,
         );
     }
 
@@ -247,7 +256,7 @@ final class KeyMarks
 
     /**
      * Give a copy of an analysis the mark its original holds, which stays valid while the copy's rows are the same: its
-     * owes and their paid bit with its seals, and its may-lift bit, as the copy carries them in place of the original.
+     * owes and their paid bit with its seals, and its merges, as the copy carries them in place of the original.
      */
     public static function copied(MethodAnalysis $from, MethodAnalysis $to): void
     {
@@ -269,10 +278,10 @@ final class KeyMarks
         $seals = $mark->seals ?? [];
         $plain = $mark->plain ?? [];
         $owes = $mark->owes ?? [];
-        $plainIds = self::freshFor(array_intersect($plain, $registered));
-        $sealIds = self::freshFor(array_intersect(array_diff($seals, $plain), $registered));
-        $oweIds = self::freshFor(array_intersect($owes, $registered));
-        $uncarried = self::freshFor(array_diff($registered, $seals, $owes));
+        $plainIds = SealLedger::remintAs(array_intersect($plain, $registered));
+        $sealIds = SealLedger::remintAs(array_intersect(array_diff($seals, $plain), $registered));
+        $oweIds = SealLedger::remintAs(array_intersect($owes, $registered));
+        $uncarried = SealLedger::remintAs(array_diff($registered, $seals, $owes));
 
         if ($plainIds === null || $sealIds === null || $oweIds === null || $uncarried === null) {
             return false;
@@ -294,7 +303,7 @@ final class KeyMarks
     /**
      * The value with a template's mark, its seals re-minted as one fresh id and each owe as a fresh unpaid one, all
      * registered in the innermost open unit, as each read of a templated or captured claim is a carrier of its own
-     * whatever sealing() says. The template's may-lift and unsure bits stay.
+     * whatever sealing() says. What else the template says stays.
      *
      * @param  ValueExpressionResult  $value
      * @return ValueExpressionResult the value with the template's mark where it holds no seal and no owe; without a
@@ -306,7 +315,7 @@ final class KeyMarks
             return [...$value, 'keyMark' => $template];
         }
 
-        $seals = SealLedger::remintMany($template->seals === [] ? 0 : 1);
+        $seals = SealLedger::remintAs($template->seals);
         $owes = $seals === null ? null : SealLedger::remintMany(count($template->owes));
 
         return $seals === null || $owes === null
@@ -376,13 +385,64 @@ final class KeyMarks
      */
     public static function mayLift(array|MethodAnalysis|null $read): bool
     {
+        return self::merges($read) !== MergeHold::None;
+    }
+
+    /**
+     * What a read may hold of merge() items at an int key: Any where no read was reached or it has no valid mark.
+     *
+     * @param  ValueExpressionResult|MethodAnalysis|null  $read
+     */
+    public static function merges(array|MethodAnalysis|null $read): MergeHold
+    {
         if ($read === null) {
-            return true;
+            return MergeHold::Any;
         }
 
         $mark = $read instanceof MethodAnalysis ? self::ofAnalysis($read) : self::ofValue($read);
 
-        return $mark->mayLift ?? true;
+        return $mark->merges ?? MergeHold::Any;
+    }
+
+    /**
+     * What a merge() is by the arrays each argument of it may merge: Named where every one always holds a key under a
+     * name, by a mark that is complete and sure and holds no merge() itself. An argument with none merges no name.
+     *
+     * @param  list<MethodAnalysis>  ...$sides
+     */
+    public static function mergeOf(array ...$sides): MergeHold
+    {
+        $named = array_all($sides, static fn (array $merged): bool => $merged !== [] && array_all(
+            $merged,
+            self::holdsSureName(...),
+        ));
+
+        return $named ? MergeHold::Named : MergeHold::Any;
+    }
+
+    /**
+     * Whether a read is complete only as a `return [];` guard or a join in it reads as whole, never where its text
+     * alone names every key.
+     *
+     * @param  ValueExpressionResult|MethodAnalysis  $read
+     */
+    public static function rests(array|MethodAnalysis $read): bool
+    {
+        $mark = $read instanceof MethodAnalysis ? self::ofAnalysis($read) : self::ofValue($read);
+
+        return $mark !== null && $mark->rests && ! (is_array($read) && self::closedByText($read['type']));
+    }
+
+    /**
+     * Whether a fill a merge() may void (SealLedger::unproven()) meets a read that rests on a guard or a join, beside
+     * which it may not stand.
+     *
+     * @param  array<array-key, ValueExpressionResult|MethodAnalysis>  $reads
+     */
+    public static function voids(array $reads): bool
+    {
+        return array_any($reads, static fn (array|MethodAnalysis $read): bool => SealLedger::holdsUnproven(self::seals($read)))
+            && array_any($reads, static fn (array|MethodAnalysis $read): bool => self::rests($read));
     }
 
     /**
@@ -479,9 +539,9 @@ final class KeyMarks
     }
 
     /**
-     * What a value's mark adds to its text for a memo key: whether it is complete where its text alone is not,
-     * whether it holds a seal, whether it holds an owe and that owe is paid, whether it cannot lift a merge, whether
-     * it is sure, and what an unnamed key may hold; never the ids. Empty where it adds nothing.
+     * What a value's mark adds to its text for a memo key, a letter to each: complete where its text alone is not, a
+     * seal, an owe paid or not, no merge() or only named ones, sure, resting on a guard or a join, and the types an
+     * unnamed key may hold; never the ids. Empty where it adds nothing.
      *
      * @param  ValueExpressionResult  $value
      */
@@ -496,8 +556,8 @@ final class KeyMarks
         $complete = $mark->complete && ! self::closedByText($value['type']);
         $owes = $mark->owes === [] ? '' : ($mark->paid ? 'p' : 'o');
 
-        return ($complete ? 'c' : '').($mark->seals === [] ? '' : 's').$owes.($mark->mayLift ? '' : 'n')
-            .($mark->unsure ? '' : 'r').($mark->openTo === [] ? '' : '>'.implode('|', $mark->openTo));
+        return ($complete ? 'c' : '').($mark->seals === [] ? '' : 's').$owes.['n', 'm', ''][$mark->merges->value]
+            .($mark->unsure ? '' : 'r').($mark->rests ? 'g' : '').($mark->openTo === [] ? '' : '>'.implode('|', $mark->openTo));
     }
 
     /**
@@ -523,7 +583,7 @@ final class KeyMarks
     public static function joined(array $branches, MethodAnalysis $join, bool $readsEveryReturn): void
     {
         $complete = $readsEveryReturn && $branches !== []
-            && array_all($branches, static fn (MethodAnalysis $branch): bool => self::complete($branch));
+            && array_all($branches, static fn (MethodAnalysis $branch): bool => self::complete($branch)) && ! self::voids($branches);
 
         if (! $complete) {
             self::cleared($join);
@@ -540,8 +600,9 @@ final class KeyMarks
             plain: array_merge(...array_map(self::plainSeals(...), $branches)),
             owes: $owes,
             armsPaid: $owes !== [] && array_all($branches, self::neverEmpty(...)),
-            mayLift: array_any($branches, self::mayLift(...)),
+            merges: MergeHold::most(...array_map(self::merges(...), $branches)),
             unsure: array_any($branches, self::unsure(...)),
+            rests: array_any($branches, self::rests(...)),
         );
     }
 
@@ -567,9 +628,8 @@ final class KeyMarks
     }
 
     /**
-     * A union of values marked as joined() marks a join: complete, with each arm's seals and owes, only where every own
-     * return was read and every arm is complete, lifting or unsure where any arm may be; unmarked otherwise. A lone
-     * return keeps its mark where every one was read.
+     * A union of values marked as joined() marks a join: complete, with each arm's claims, only where every own return
+     * was read and every arm is complete; unmarked otherwise. A lone return keeps its mark where every one was read.
      *
      * @param  list<ValueExpressionResult>  $arms
      * @param  ValueExpressionResult  $union
@@ -583,7 +643,7 @@ final class KeyMarks
         }
 
         $complete = $readsEveryReturn && $arms !== []
-            && array_all($arms, static fn (array $arm): bool => self::complete($arm));
+            && array_all($arms, static fn (array $arm): bool => self::complete($arm)) && ! self::voids($arms);
 
         if (! $complete) {
             return self::withoutMark($union);
@@ -598,8 +658,9 @@ final class KeyMarks
             plain: array_merge(...array_map(self::plainSeals(...), $arms)),
             owes: $owes,
             armsPaid: $owes !== [] && array_all($arms, self::neverEmpty(...)),
-            mayLift: array_any($arms, self::mayLift(...)),
+            merges: MergeHold::most(...array_map(self::merges(...), $arms)),
             unsure: array_any($arms, self::unsure(...)),
+            rests: array_any($arms, self::rests(...)),
         );
     }
 
@@ -624,18 +685,6 @@ final class KeyMarks
         $mark = $arm instanceof MethodAnalysis ? self::ofAnalysis($arm) : self::ofValue($arm);
 
         return $mark !== null && ! $mark->unsure && ($mark->paid || self::holdsRequiredKey($arm));
-    }
-
-    /**
-     * One fresh id, registered in the innermost unit, for a group of ids a reread carries as one; none for an empty
-     * group, and null where no unit is open.
-     *
-     * @param  array<int, int>  $group
-     * @return SealIds|null
-     */
-    private static function freshFor(array $group): ?array
-    {
-        return SealLedger::remintMany($group === [] ? 0 : 1);
     }
 
     /**
@@ -707,6 +756,20 @@ final class KeyMarks
             static fn (array $member): bool => ! str_ends_with($member[0], '?')
                 && PrintedKey::decode($member[0]) !== null,
         ));
+    }
+
+    /**
+     * Whether a merged array's mark proves it always holds a key under a name, and no merge() of its own.
+     */
+    private static function holdsSureName(MethodAnalysis $merged): bool
+    {
+        $mark = self::ofAnalysis($merged);
+
+        return $mark !== null && $mark->complete && ! $mark->unsure && $mark->merges === MergeHold::None && array_any(
+            $merged->properties,
+            static fn (array $row): bool => KeyPresence::ofRow($row)->isSure()
+                && ! is_numeric($row['name']) && ! IndexSignatureKey::is($row['name']),
+        );
     }
 
     /**

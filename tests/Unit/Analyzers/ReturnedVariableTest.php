@@ -9,6 +9,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisMemo;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\DroppedUnionArms;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\MergeHold;
 use AbeTwoThree\LaravelTsPublish\Ast\AstEngine;
 use AbeTwoThree\LaravelTsPublish\Ast\Members\MethodReturnTypeResolver;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\AstParser;
@@ -2977,7 +2978,7 @@ function owedWalk(string $body, bool $row = false): array
             $analysis->addProperty('a', ['type' => 'number', 'optional' => ! $unsure]);
             $owes = SealLedger::sealing() ? [SealLedger::seal()] : [];
             SealLedger::register($owes);
-            KeyMarks::onAnalysis($analysis, true, [], owes: $owes, armsPaid: $methodName === 'paidBasics', mayLift: false, unsure: $unsure);
+            KeyMarks::onAnalysis($analysis, true, [], owes: $owes, armsPaid: $methodName === 'paidBasics', merges: MergeHold::None, unsure: $unsure);
 
             return $analysis;
         }
@@ -3022,7 +3023,7 @@ function templatedWalk(string $body, array &$template, bool $sealed = true, bool
             $complete,
             array_slice($ids, 0, (int) $sealed),
             owes: array_slice($ids, (int) $sealed),
-            mayLift: false,
+            merges: MergeHold::None,
             unsure: false,
         );
 
@@ -3112,8 +3113,8 @@ test('a sealed walk pays an owe it carries only where its result holds a require
     ],
 ]);
 
-// §14.3 R2: a whole paid value starts the walk's proof, which its last stamp reads, so the owe is paid; a write that may
-// leave the value's key unsent, or a branch that lacks the proof, ends it, and the subject falls back.
+// §14.3 R2: a whole paid value starts the walk's proof, which its last stamp reads, so the owe is paid; a write that
+// may leave the value's key unsent, or a branch that lacks the proof, ends it, and the subject falls back.
 test('a sealed walk pays a whole paid value\'s owe while the walk keeps its proof', function (string $body, string $members, array $marks, array $fallbacks) {
     expect(owedWalk($body))->toBe([$members, $marks, $fallbacks]);
 })->with([

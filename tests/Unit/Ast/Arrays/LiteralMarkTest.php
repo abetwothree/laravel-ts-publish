@@ -6,6 +6,7 @@ use AbeTwoThree\LaravelTsPublish\Analyzers\ResourceAnalysis;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\LiteralMark;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\MergeHold;
 
 /**
  * A value of a type, marked complete or not, holding the given seals.
@@ -234,16 +235,16 @@ test('a literal delivers a keyed value\'s owes only while that value is paid, so
 ]);
 
 /**
- * A value of a type holding the given seals, plain seals and owes, complete and able to lift a merge as told.
+ * A value of a type holding the given seals, plain seals and owes, complete and holding merges as told.
  *
  * @param  list<int>  $seals
  * @param  list<int>  $plain
  * @param  list<int>  $owes
  * @return array{type: string, optional: bool}
  */
-function literalLifting(bool $mayLift, array $seals = [], array $plain = [], array $owes = [], bool $complete = true): array
+function literalHolding(MergeHold $merges, array $seals = [], array $plain = [], array $owes = [], bool $complete = true): array
 {
-    return KeyMarks::onValue(['type' => '{ a: number }', 'optional' => false], $complete, $seals, [], $plain, $owes, mayLift: $mayLift);
+    return KeyMarks::onValue(['type' => '{ a: number }', 'optional' => false], $complete, $seals, [], $plain, $owes, merges: $merges);
 }
 
 // §13 G1a: a literal may hold a merge() item at an int key only through an item that may lay one; a name keeps any
@@ -252,41 +253,119 @@ test('a literal may lift a merge only past an item that may lay one at an int ke
     $mark = new LiteralMark(true);
     $item($mark);
 
-    expect(KeyMarks::ofAnalysis(literalStamped($mark, false))?->mayLift)->toBe($lifts);
+    expect(KeyMarks::ofAnalysis(literalStamped($mark, false))?->merges !== MergeHold::None)->toBe($lifts);
 })->with([
     'no item' => [static fn (LiteralMark $mark) => null, false],
-    'a keyed value under a name' => [static fn (LiteralMark $mark) => $mark->keyed('k', literalLifting(true)), false],
-    'a keyed value under an int name' => [static fn (LiteralMark $mark) => $mark->keyed('0', literalLifting(false)), true],
-    'a merge' => [static fn (LiteralMark $mark) => $mark->merged(literalLifting(false)), true],
+    'a keyed value under a name' => [static fn (LiteralMark $mark) => $mark->keyed('k', literalHolding(MergeHold::Any)), false],
+    'a keyed value under an int name' => [static fn (LiteralMark $mark) => $mark->keyed('0', literalHolding(MergeHold::None)), true],
+    'a merge' => [static fn (LiteralMark $mark) => $mark->merged(literalHolding(MergeHold::None)), true],
     'a keyless item' => [static fn (LiteralMark $mark) => $mark->unread(), true],
     'a key no name spells' => [static fn (LiteralMark $mark) => $mark->writesAnyKey(), true],
-    'a spread that may lift' => [static fn (LiteralMark $mark) => $mark->spread(literalLifting(true)), true],
-    'a spread that cannot lift' => [static fn (LiteralMark $mark) => $mark->spread(literalLifting(false)), false],
+    'a spread that may lift' => [static fn (LiteralMark $mark) => $mark->spread(literalHolding(MergeHold::Any)), true],
+    'a spread that cannot lift' => [static fn (LiteralMark $mark) => $mark->spread(literalHolding(MergeHold::None)), false],
     'a spread no read reached' => [static fn (LiteralMark $mark) => $mark->spread(null), true],
-    'a spread whose classifying read may lift' => [static fn (LiteralMark $mark) => $mark->spread(literalLifting(false), literalLifting(true)), true],
-    'a spread neither of whose reads may lift' => [static fn (LiteralMark $mark) => $mark->spread(literalLifting(false), literalLifting(false)), false],
-    'an attributes spread' => [static fn (LiteralMark $mark) => $mark->attributesSpread(literalLifting(true)), false],
+    'a spread whose classifying read may lift' => [static fn (LiteralMark $mark) => $mark->spread(literalHolding(MergeHold::None), literalHolding(MergeHold::Any)), true],
+    'a spread neither of whose reads may lift' => [static fn (LiteralMark $mark) => $mark->spread(literalHolding(MergeHold::None), literalHolding(MergeHold::None)), false],
+    'an attributes spread' => [static fn (LiteralMark $mark) => $mark->attributesSpread(literalHolding(MergeHold::Any)), false],
 ]);
 
 // Laravel lifts a spread's merge() over the keys before the spread, so only a spread that may hold one is beaten there,
 // and only it may win over the keys after it.
-test('where merges are lifted, a spread that cannot lift passes every seal and leaves later items their claims', function (bool $mayLift, array $seals) {
+test('where merges are lifted, a spread that cannot lift passes every seal and leaves later items their claims', function (MergeHold $merges, array $seals) {
     $mark = new LiteralMark(true);
-    $mark->keyed('k', literalLifting(false, [1]));
-    $mark->spread(literalLifting($mayLift, [2, 4], [4]));
-    $mark->keyed('j', literalLifting(false, [3]));
+    $mark->keyed('k', literalHolding(MergeHold::None, [1]));
+    $mark->spread(literalHolding($merges, [2, 4], [4]));
+    $mark->keyed('j', literalHolding(MergeHold::None, [3]));
 
     expect(KeyMarks::seals(literalStamped($mark, false)))->toBe($seals);
 })->with([
-    'a read that cannot lift' => [false, [1, 2, 3, 4]],
-    'a read that may lift: its plain seals alone, and no later item\'s' => [true, [1, 4]],
+    'a read that holds none' => [MergeHold::None, [1, 2, 3, 4]],
+    'a read that may hold any: its plain seals alone, and no later item\'s' => [MergeHold::Any, [1, 4]],
+    'a read that holds a named one, as any' => [MergeHold::Named, [1, 4]],
 ]);
+
+// PR #192 round 2: filter() keeps the value that comes first where a named merge() and another item lay one key, while
+// the rows give the last, so such a literal is no longer known to hold only a named one.
+test('a literal holds a named merge() until another item lays a key it may lay', function (Closure $items, MergeHold $holds) {
+    $mark = new LiteralMark(true);
+    $items($mark);
+
+    expect(KeyMarks::ofAnalysis(literalStamped($mark, false))?->merges)->toBe($holds);
+})->with([
+    'a named merge' => [static fn (LiteralMark $mark) => $mark->merged(literalHolding(MergeHold::None), merge: MergeHold::Named), MergeHold::Named],
+    'a named merge and any, in either order' => [static function (LiteralMark $mark): void {
+        $mark->merged(literalHolding(MergeHold::None));
+        $mark->merged(literalHolding(MergeHold::None), merge: MergeHold::Named);
+    }, MergeHold::Any],
+    'a spread that holds a named one' => [static fn (LiteralMark $mark) => $mark->spread(literalSpreadRead(['a' => 'number'], merges: MergeHold::Named)), MergeHold::Named],
+    'such a spread past another key' => [static function (LiteralMark $mark): void {
+        $mark->keyed('k', literalHolding(MergeHold::None));
+        $mark->spread(literalSpreadRead(['a' => 'number'], merges: MergeHold::Named));
+    }, MergeHold::Named],
+    'such a spread past its own key' => [static function (LiteralMark $mark): void {
+        $mark->keyed('a', literalHolding(MergeHold::None));
+        $mark->spread(literalSpreadRead(['a' => 'number'], merges: MergeHold::Named));
+    }, MergeHold::Any],
+    'such a spread before its own key' => [static function (LiteralMark $mark): void {
+        $mark->spread(literalSpreadRead(['a' => 'number'], merges: MergeHold::Named));
+        $mark->keyed('a', literalHolding(MergeHold::None));
+    }, MergeHold::Any],
+    'such a spread before one of its own key' => [static function (LiteralMark $mark): void {
+        $mark->spread(literalSpreadRead(['a' => 'number'], merges: MergeHold::Named));
+        $mark->spread(literalHolding(MergeHold::None));
+    }, MergeHold::Any],
+    'such a spread before one of another key' => [static function (LiteralMark $mark): void {
+        $mark->spread(literalSpreadRead(['a' => 'number'], merges: MergeHold::Named));
+        $mark->spread(literalSpreadRead(['b' => 'number']));
+    }, MergeHold::Named],
+]);
+
+// PR #192 round 2: a read with no guard and no join leaves the item that rests on one unread, and so drops what that
+// item may write over, so a fill a merge() may void is dropped with it here and its unit falls back.
+test('a literal drops a fill a merge() may void where an item that rests may write over it', function (Closure $items, array $seals) {
+    SealLedger::unproven([1]);
+    $rests = KeyMarks::onValue(['type' => '{ b: number }', 'optional' => false], true, [2], merges: MergeHold::None, rests: true);
+    $mark = new LiteralMark(true);
+    $items($mark, literalHolding(MergeHold::None, [1, 3]), $rests);
+    $analysis = literalStamped($mark, false);
+
+    expect(KeyMarks::seals($analysis))->toBe($seals)->and(KeyMarks::rests($analysis))->toBeTrue();
+})->with([
+    'a key, then a spread that rests' => [static function (LiteralMark $mark, array $filled, array $rests): void {
+        $mark->keyed('k', $filled);
+        $mark->spread($rests);
+    }, [2, 3]],
+    'a spread that rests, then a key' => [static function (LiteralMark $mark, array $filled, array $rests): void {
+        $mark->spread($rests);
+        $mark->keyed('k', $filled);
+    }, [2, 3]],
+    'a spread, then a merge that rests' => [static function (LiteralMark $mark, array $filled, array $rests): void {
+        $mark->spread($filled);
+        $mark->merged($rests);
+    }, [3]],
+    'a key, then a merge that rests, which keeps the keys before it' => [static function (LiteralMark $mark, array $filled, array $rests): void {
+        $mark->keyed('k', $filled);
+        $mark->merged($rests);
+    }, [1, 2, 3]],
+    'a key beside a key that rests' => [static function (LiteralMark $mark, array $filled, array $rests): void {
+        $mark->keyed('k', $filled);
+        $mark->keyed('j', $rests);
+    }, [1, 2, 3]],
+]);
+
+test('a spread carries a fill a merge() may void once, never beside its classifying read\'s', function () {
+    SealLedger::unproven([3]);
+    $mark = new LiteralMark(true);
+    $mark->spread(literalHolding(MergeHold::None, [1]), literalHolding(MergeHold::None, [3]));
+
+    expect(KeyMarks::seals(literalStamped($mark, false)))->toBe([1]);
+});
 
 // §13 G5: the plan's classifying read and the item's own read are of one spread, so the item carries both reads'
 // claims.
 test('a spread carries its classifying read\'s claims beside its own, complete as its own read is', function (bool $complete, bool $classifiedComplete) {
     $mark = new LiteralMark(true);
-    $mark->spread(literalLifting(false, [1], [], [2], $complete), literalLifting(false, [3], [], [4], $classifiedComplete));
+    $mark->spread(literalHolding(MergeHold::None, [1], [], [2], $complete), literalHolding(MergeHold::None, [3], [], [4], $classifiedComplete));
     $analysis = literalStamped($mark, true);
 
     expect(KeyMarks::complete($analysis))->toBe($complete)
@@ -299,12 +378,12 @@ test('a spread carries its classifying read\'s claims beside its own, complete a
 ]);
 
 /**
- * A spread's read of the rows given, `?` before a name marking it optional, owing an id, lifting a merge only where
+ * A spread's read of the rows given, `?` before a name marking it optional, owing an id, holding a merge only where
  * told, read in part where $complete is false, and sure unless $unsure says it may be `null` in place of its keys.
  *
  * @param  array<string, string>  $rows
  */
-function literalSpreadRead(array $rows, bool $complete = true, bool $mayLift = false, bool $unsure = false): ResourceAnalysis
+function literalSpreadRead(array $rows, bool $complete = true, MergeHold $merges = MergeHold::None, bool $unsure = false): ResourceAnalysis
 {
     $read = new ResourceAnalysis;
 
@@ -312,7 +391,7 @@ function literalSpreadRead(array $rows, bool $complete = true, bool $mayLift = f
         $read->addProperty(ltrim($name, '?'), ['type' => $type, 'optional' => false], str_starts_with($name, '?'));
     }
 
-    KeyMarks::onAnalysis($read, $complete, [], owes: [9], mayLift: $mayLift, unsure: $unsure);
+    KeyMarks::onAnalysis($read, $complete, [], owes: [9], merges: $merges, unsure: $unsure);
 
     return $read;
 }
@@ -328,7 +407,7 @@ test('a literal pays its owes past a never-empty spread until an item may unsend
     'a never-empty spread' => [static fn (LiteralMark $mark) => $mark->spread(literalSpreadRead(['a' => 'number'])), true],
     'a spread that may be empty' => [static fn (LiteralMark $mark) => $mark->spread(literalSpreadRead(['?a' => 'number'])), false],
     'a never-empty spread that may lift' => [
-        static fn (LiteralMark $mark) => $mark->spread(literalSpreadRead(['a' => 'number'], mayLift: true)),
+        static fn (LiteralMark $mark) => $mark->spread(literalSpreadRead(['a' => 'number'], merges: MergeHold::Any)),
         false,
     ],
     'an unsure spread, whose keys may not be sent' => [
@@ -369,7 +448,7 @@ test('a literal pays its owes past a never-empty spread until an item may unsend
     }, false],
     'then a spread that may lift' => [static function (LiteralMark $mark): void {
         $mark->spread(literalSpreadRead(['a' => 'number']));
-        $mark->spread(literalSpreadRead(['?b' => 'number'], mayLift: true));
+        $mark->spread(literalSpreadRead(['?b' => 'number'], merges: MergeHold::Any));
     }, false],
     'then a merge' => [static function (LiteralMark $mark): void {
         $mark->spread(literalSpreadRead(['a' => 'number']));

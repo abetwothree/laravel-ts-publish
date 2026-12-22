@@ -6,6 +6,7 @@ namespace AbeTwoThree\LaravelTsPublish\Ast\Analysis;
 
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyMark;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\MergeHold;
 use AbeTwoThree\LaravelTsPublish\Ast\Calls\ByReferenceEffect;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionEngine;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionHandler;
@@ -2077,7 +2078,7 @@ final class AnalysisScope
      */
     private static function captured(KeyMark $template): KeyMark
     {
-        return KeyMarks::copy($template, complete: false, plain: [], paid: false, mayLift: true, unsure: true);
+        return KeyMarks::copy($template, complete: false, plain: [], paid: false, merges: MergeHold::Any, unsure: true);
     }
 
     /**

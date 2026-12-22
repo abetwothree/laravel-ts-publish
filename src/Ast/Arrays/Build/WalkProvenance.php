@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace AbeTwoThree\LaravelTsPublish\Ast\Arrays\Build;
 
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ArrayShape;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\MergeHold;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeKey;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeSignature;
 use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\IndexSignatureKey;
@@ -12,12 +14,13 @@ use PhpParser\Node;
 
 /**
  * What the walk could not read, the claims it made because nothing unread could touch a key, the keys whose value may
- * hold a key no read named, and whether it may hold a merge(). See docs/components/array-model.md for the record, and
- * docs/components/ast-engine.md § Key marks for the may-lift bit.
+ * hold a key no read named, and what it may hold of merge() items. See docs/components/array-model.md for the record,
+ * and docs/components/ast-engine.md § Key marks for what a merge() may be.
  *
  * @phpstan-type DoubtList = list<WalkDoubt>
  * @phpstan-type ClaimKeys = array<int, list<string>>
  * @phpstan-type OpenKeys = array<array-key, true>
+ * @phpstan-type MergedKeys = array<array-key, true>
  *
  * @internal
  */
@@ -35,11 +38,13 @@ final readonly class WalkProvenance
      * @param  OpenKeys  $open  each key some path wrote a value to whose keys were not all read (KeyMarks::complete())
      * @param  list<int>  $owes  the inherited ids that say a value may be empty, held or dropped
      * @param  list<int>  $inheritedPlain  the inherited seals the value that brought them spells under a key of its own
-     * @param  bool  $valueMayLift  whether its start, a value it took in whole, or what any path it took holds may hold
-     *                              a merge() item at an int key, as lifting() folds each in; false for a record of
-     *                              doubts or claims alone, which the bit reads apart
+     * @param  MergeHold  $valueMerges  what its start, a value it took in whole, or any path it took may hold of
+     *                                  merge() items at an int key, as merging() folds each in; None for a record of
+     *                                  doubts or claims alone, which merges() reads apart
      * @param  bool  $valueUnsure  whether its start or a value it took in whole may miss a key its rows call sure, as a
      *                             read that may be `null` does (KeyMarks::unsure())
+     * @param  MergedKeys  $mergedKeys  the keys a named merge() it holds may lay
+     * @param  bool  $rests  whether its start or such a value rests on a guard or a join (KeyMarks::rests())
      */
     public function __construct(
         public array $doubts = [],
@@ -50,8 +55,10 @@ final readonly class WalkProvenance
         public array $open = [],
         public array $owes = [],
         public array $inheritedPlain = [],
-        public bool $valueMayLift = false,
+        public MergeHold $valueMerges = MergeHold::None,
         public bool $valueUnsure = false,
+        public array $mergedKeys = [],
+        public bool $rests = false,
     ) {}
 
     /**
@@ -60,7 +67,7 @@ final readonly class WalkProvenance
      */
     public static function unknownStart(Node $site): self
     {
-        return new self(doubts: [new WalkDoubt($site, DoubtEffect::Whole)], valueMayLift: true, valueUnsure: true);
+        return new self(doubts: [new WalkDoubt($site, DoubtEffect::Whole)], valueMerges: MergeHold::Any, valueUnsure: true);
     }
 
     /**
@@ -105,12 +112,31 @@ final readonly class WalkProvenance
     }
 
     /**
-     * Whether the record says the walk's result may hold a merge() item at an int key: its start or a value it took in
-     * whole may, or a doubt is not merge-free. ArrayWalk::mayLift() adds what the walk holds.
+     * What the record says the walk's result may hold of merge() items at an int key: what its start or a value it took
+     * in whole may, or any where a doubt is not merge-free. ArrayWalk::merges() adds what the walk holds.
      */
-    public function mayLift(): bool
+    public function merges(): MergeHold
     {
-        return $this->valueMayLift || ! array_all($this->doubts, self::mergeFreeDoubt(...));
+        return array_all($this->doubts, self::mergeFreeDoubt(...)) ? $this->valueMerges : MergeHold::Any;
+    }
+
+    /**
+     * Whether a merge() the walk holds may renumber or overrule a value written to a key: none may, save one that may
+     * be empty or a list, or a named one that may lay the key.
+     */
+    public function mayVoid(string $key): bool
+    {
+        return $this->valueMerges === MergeHold::Any
+            || ($this->valueMerges === MergeHold::Named && isset($this->mergedKeys[$key]));
+    }
+
+    /**
+     * Whether it holds a fill a merge() may void beside a value that rests on a guard or a join, where it may not
+     * stand (KeyMarks::voids()).
+     */
+    public function voids(): bool
+    {
+        return $this->rests && SealLedger::holdsUnproven(array_keys($this->claims));
     }
 
     /**
@@ -148,9 +174,9 @@ final readonly class WalkProvenance
     }
 
     /**
-     * An unconditional replacement: only sticky doubts outlive it, and no key stays open; every claim is dropped,
-     * carried where $readsVar, and what may have held a merge or missed a sure key stays so only where $readsVar, as
-     * the new value may keep it.
+     * An unconditional replacement: only sticky doubts outlive it, and no key stays open; every claim is dropped. Only
+     * where $readsVar are the claims carried and what it says of merge() items, sure keys and what it rests on kept, as
+     * the new value may keep them.
      */
     public function replaced(bool $readsVar): self
     {
@@ -161,18 +187,32 @@ final readonly class WalkProvenance
             [],
             $readsVar,
             [],
-            $readsVar && $this->mayLift(),
-            $readsVar && $this->valueUnsure,
+            $readsVar ? $this : new self,
         );
     }
 
     /**
-     * The record whose start or values may hold a merge where they already may or $mayLift says a start, a value or a
-     * path it took in may.
+     * The record whose start or values may hold what they already may of merge() items, or what a start, a value or a
+     * path it took in may, a named one laying any of $keys.
+     *
+     * @param  list<array-key>  $keys
      */
-    public function lifting(bool $mayLift): self
+    public function merging(MergeHold $merges, array $keys = []): self
     {
-        return ! $mayLift || $this->valueMayLift ? $this : $this->copy(valueMayLift: true);
+        $named = $merges === MergeHold::Named ? array_diff_key(array_fill_keys($keys, true), $this->mergedKeys) : [];
+
+        return $merges->value <= $this->valueMerges->value && $named === [] ? $this : $this->copy(
+            valueMerges: MergeHold::most($this->valueMerges, $merges),
+            mergedKeys: $this->mergedKeys + $named,
+        );
+    }
+
+    /**
+     * The record whose start or values rest on a guard or a join where they already do or $rests says a value does.
+     */
+    public function resting(bool $rests): self
+    {
+        return ! $rests || $this->rests ? $this : $this->copy(rests: true);
     }
 
     /**
@@ -276,11 +316,24 @@ final readonly class WalkProvenance
     }
 
     /**
-     * Whether it holds a claim, a seal or an owe, that a value it consumed brought.
+     * Whether it holds a claim, a seal or an owe, that a value it consumed brought, save a fill a merge() may void.
      */
     public function inherits(): bool
     {
-        return array_diff(array_keys($this->claims), $this->minted) !== [];
+        return array_any(
+            array_diff(array_keys($this->claims), $this->minted),
+            static fn (int $claim): bool => ! SealLedger::holdsUnproven([$claim]),
+        );
+    }
+
+    /**
+     * The held seals the walk minted, each on a key a `??=` filled.
+     *
+     * @return list<int>
+     */
+    public function heldFills(): array
+    {
+        return array_values(array_intersect(array_keys($this->claims), $this->minted));
     }
 
     /**
@@ -383,7 +436,7 @@ final readonly class WalkProvenance
 
     /**
      * The record with other doubts, fewer claims and other open keys, the dropped claims carried where $readsVar, and
-     * the value bits $valueMayLift and $valueUnsure give, its own where none is given.
+     * what $values says of the values it took in, its own where none is given.
      *
      * @param  DoubtList  $doubts
      * @param  ClaimKeys  $claims
@@ -394,8 +447,7 @@ final readonly class WalkProvenance
         array $claims,
         bool $readsVar,
         array $open,
-        ?bool $valueMayLift = null,
-        ?bool $valueUnsure = null,
+        ?self $values = null,
     ): self {
         $dropped = $readsVar ? array_keys(array_diff_key($this->claims, $claims)) : [];
 
@@ -404,8 +456,10 @@ final readonly class WalkProvenance
             claims: $claims,
             carried: [...$this->carried, ...$dropped],
             open: $open,
-            valueMayLift: $valueMayLift,
-            valueUnsure: $valueUnsure,
+            valueMerges: $values?->merges(),
+            valueUnsure: $values?->valueUnsure,
+            mergedKeys: $values?->mergedKeys,
+            rests: $values?->rests,
         );
     }
 
@@ -416,14 +470,17 @@ final readonly class WalkProvenance
      * @param  ClaimKeys|null  $claims
      * @param  list<int>|null  $carried
      * @param  OpenKeys|null  $open
+     * @param  MergedKeys|null  $mergedKeys
      */
     private function copy(
         ?array $doubts = null,
         ?array $claims = null,
         ?array $carried = null,
         ?array $open = null,
-        ?bool $valueMayLift = null,
+        ?MergeHold $valueMerges = null,
         ?bool $valueUnsure = null,
+        ?array $mergedKeys = null,
+        ?bool $rests = null,
     ): self {
         return new self(
             doubts: $doubts ?? $this->doubts,
@@ -434,8 +491,10 @@ final readonly class WalkProvenance
             open: $open ?? $this->open,
             owes: $this->owes,
             inheritedPlain: $this->inheritedPlain,
-            valueMayLift: $valueMayLift ?? $this->valueMayLift,
+            valueMerges: $valueMerges ?? $this->valueMerges,
             valueUnsure: $valueUnsure ?? $this->valueUnsure,
+            mergedKeys: $mergedKeys ?? $this->mergedKeys,
+            rests: $rests ?? $this->rests,
         );
     }
 
@@ -477,8 +536,10 @@ final readonly class WalkProvenance
             open: $this->open + $other->open,
             owes: array_values(array_unique([...$this->owes, ...$other->owes])),
             inheritedPlain: array_values(array_unique([...$this->inheritedPlain, ...$other->inheritedPlain])),
-            valueMayLift: $this->valueMayLift || $other->valueMayLift,
+            valueMerges: MergeHold::most($this->valueMerges, $other->valueMerges),
             valueUnsure: $this->valueUnsure || $other->valueUnsure,
+            mergedKeys: $this->mergedKeys + $other->mergedKeys,
+            rests: $this->rests || $other->rests,
         );
     }
 }

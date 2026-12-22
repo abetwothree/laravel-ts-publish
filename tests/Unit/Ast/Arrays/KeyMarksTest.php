@@ -8,6 +8,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Analysis\MethodAnalysis;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyMark;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\MergeHold;
 use AbeTwoThree\LaravelTsPublish\Ast\AstEngine;
 use AbeTwoThree\LaravelTsPublish\Ast\Members\SubjectPropertyTypeResolver;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\AstParser;
@@ -52,6 +53,29 @@ function keyMarksAnalysis(array $rows): MethodAnalysis
     return $analysis;
 }
 
+/**
+ * A read of an array a merge() may take, `?` after a name marking it optional: read whole and sure, holding no merge(),
+ * unless told otherwise.
+ *
+ * @param  array<string, string>  $rows
+ */
+function keyMarksMerged(
+    array $rows,
+    MergeHold $merges = MergeHold::None,
+    bool $complete = true,
+    bool $unsure = false,
+): MethodAnalysis {
+    $analysis = new MethodAnalysis;
+
+    foreach ($rows as $name => $type) {
+        $analysis->addProperty(rtrim((string) $name, '?'), ['type' => $type, 'optional' => false], str_ends_with((string) $name, '?'));
+    }
+
+    KeyMarks::onAnalysis($analysis, $complete, [], merges: $merges, unsure: $unsure);
+
+    return $analysis;
+}
+
 describe('a mark', function () {
     it('is one object for what it says, its seals and types in any order', function () {
         expect(KeyMarks::mark('{ a: number }', true))->toBe(KeyMarks::mark('{ a: number }', true))
@@ -62,7 +86,7 @@ describe('a mark', function () {
     });
 
     it('copies every field but the ones named', function () {
-        $mark = KeyMarks::mark('t', true, [1, 2], ['string'], [1], [3], paid: true, mayLift: false, unsure: false);
+        $mark = KeyMarks::mark('t', true, [1, 2], ['string'], [1], [3], paid: true, merges: MergeHold::None, unsure: false, rests: true);
 
         // Each field differs from its default, so one added to KeyMark and left out of copy() fails here.
         foreach (new ReflectionMethod(KeyMark::class, '__construct')->getParameters() as $field) {
@@ -73,7 +97,7 @@ describe('a mark', function () {
 
         expect(KeyMarks::copy($mark))->toBe($mark)
             ->and(KeyMarks::copy($mark, plain: [], paid: false))
-            ->toBe(KeyMarks::mark('t', true, [1, 2], ['string'], [], [3], mayLift: false, unsure: false));
+            ->toBe(KeyMarks::mark('t', true, [1, 2], ['string'], [], [3], merges: MergeHold::None, unsure: false, rests: true));
     });
 
     it('holds on a value while its type is the text it was stamped for', function () {
@@ -425,24 +449,27 @@ describe('a join\'s owes', function () {
 
 // A resource's filter() lifts a merge() only at an int key of the array a spread brings, so a read that says it holds
 // none passes its claims past a key before it. A read that says nothing may hold one.
-describe('the may-lift bit', function () {
-    it('is true unless a mark says otherwise, and a mark that cannot lift is one of its own', function () {
+describe('the merges a mark says', function () {
+    it('is any unless a mark says otherwise, and each is a mark of its own', function () {
         $object = ['type' => '{ a: number }', 'optional' => false];
 
-        expect(KeyMarks::mark('t', true)->mayLift)->toBeTrue()
-            ->and(KeyMarks::mark('t', true, [1], mayLift: false)->mayLift)->toBeFalse()
-            ->and(KeyMarks::mark('t', true, [1], mayLift: false))->toBe(KeyMarks::mark('t', true, [1], mayLift: false))
-            ->and(KeyMarks::mark('t', true, [1], mayLift: false))->not->toBe(KeyMarks::mark('t', true, [1]))
-            ->and(KeyMarks::fingerprint(KeyMarks::onValue($object, true, [4], mayLift: false)))->toBe('csn')
+        expect(KeyMarks::mark('t', true)->merges)->toBe(MergeHold::Any)
+            ->and(KeyMarks::mark('t', true, [1], merges: MergeHold::None)->merges)->toBe(MergeHold::None)
+            ->and(KeyMarks::mark('t', true, [1], merges: MergeHold::None))->toBe(KeyMarks::mark('t', true, [1], merges: MergeHold::None))
+            ->and(KeyMarks::mark('t', true, [1], merges: MergeHold::None))->not->toBe(KeyMarks::mark('t', true, [1]))
+            ->and(KeyMarks::mark('t', true, [1], merges: MergeHold::Named))->not->toBe(KeyMarks::mark('t', true, [1]))
+            ->and(KeyMarks::mark('t', true, [1], merges: MergeHold::Named))->not->toBe(KeyMarks::mark('t', true, [1], merges: MergeHold::None))
+            ->and(KeyMarks::fingerprint(KeyMarks::onValue($object, true, [4], merges: MergeHold::None)))->toBe('csn')
+            ->and(KeyMarks::fingerprint(KeyMarks::onValue($object, true, [4], merges: MergeHold::Named)))->toBe('csm')
             ->and(KeyMarks::fingerprint(KeyMarks::onValue($object, true, [4])))->toBe('cs');
     });
 
     it('says a read may lift where it has no valid mark', function () {
         $object = ['type' => '{ a: number }', 'optional' => false];
-        $held = KeyMarks::onValue($object, true, [], mayLift: false);
+        $held = KeyMarks::onValue($object, true, [], merges: MergeHold::None);
         $analysis = keyMarksAnalysis(['a' => 'number']);
         $unmarked = keyMarksAnalysis(['a' => 'number']);
-        KeyMarks::onAnalysis($analysis, true, [], mayLift: false);
+        KeyMarks::onAnalysis($analysis, true, [], merges: MergeHold::None);
 
         expect(KeyMarks::mayLift(null))->toBeTrue()
             ->and(KeyMarks::mayLift($object))->toBeTrue()
@@ -453,33 +480,35 @@ describe('the may-lift bit', function () {
             ->and(KeyMarks::mayLift(KeyMarks::onValue($object, true, [])))->toBeTrue();
     });
 
-    it('lifts in a join where any branch or returned value may lift', function (bool $left, bool $right, bool $lifts) {
+    it('holds in a join the most any branch or returned value may hold', function (MergeHold $left, MergeHold $right, MergeHold $holds) {
         $first = keyMarksAnalysis(['a' => 'number']);
         $second = keyMarksAnalysis(['a' => 'string']);
         $join = keyMarksAnalysis(['a' => 'number | string']);
-        KeyMarks::onAnalysis($first, true, [1], mayLift: $left);
-        KeyMarks::onAnalysis($second, true, [2], mayLift: $right);
+        KeyMarks::onAnalysis($first, true, [1], merges: $left);
+        KeyMarks::onAnalysis($second, true, [2], merges: $right);
         KeyMarks::joined([$first, $second], $join, true);
         $union = ['type' => '{ a: number } | { a: string }', 'optional' => false];
         $values = [
-            KeyMarks::onValue(['type' => '{ a: number }', 'optional' => false], true, [1], mayLift: $left),
-            KeyMarks::onValue(['type' => '{ a: string }', 'optional' => false], true, [2], mayLift: $right),
+            KeyMarks::onValue(['type' => '{ a: number }', 'optional' => false], true, [1], merges: $left),
+            KeyMarks::onValue(['type' => '{ a: string }', 'optional' => false], true, [2], merges: $right),
         ];
 
-        expect(KeyMarks::ofAnalysis($join)?->mayLift)->toBe($lifts)
-            ->and(KeyMarks::ofValue(KeyMarks::joinedValues($values, $union, true))?->mayLift)->toBe($lifts);
+        expect(KeyMarks::ofAnalysis($join)?->merges)->toBe($holds)
+            ->and(KeyMarks::ofValue(KeyMarks::joinedValues($values, $union, true))?->merges)->toBe($holds);
     })->with([
-        'neither' => [false, false, false],
-        'the first' => [true, false, true],
-        'the second' => [false, true, true],
+        'none in either' => [MergeHold::None, MergeHold::None, MergeHold::None],
+        'any in the first' => [MergeHold::Any, MergeHold::None, MergeHold::Any],
+        'any in the second' => [MergeHold::None, MergeHold::Any, MergeHold::Any],
+        'a named one in the first' => [MergeHold::Named, MergeHold::None, MergeHold::Named],
+        'a named one and any' => [MergeHold::Named, MergeHold::Any, MergeHold::Any],
     ]);
 
     it('stays on a copy and on each re-mint of a template', function (array $seals) {
         $analysis = keyMarksAnalysis(['a' => 'number']);
-        KeyMarks::onAnalysis($analysis, true, [3], mayLift: false);
+        KeyMarks::onAnalysis($analysis, true, [3], merges: MergeHold::None);
         $copy = clone $analysis;
         KeyMarks::copied($analysis, $copy);
-        $template = KeyMarks::mark('{ a: number }', true, $seals, mayLift: false);
+        $template = KeyMarks::mark('{ a: number }', true, $seals, merges: MergeHold::None);
         $read = SealLedger::publishing(fn () => SealLedger::unit(
             'test',
             static fn (): array => KeyMarks::reminted(['type' => '{ a: number }', 'optional' => false], $template),
@@ -487,10 +516,94 @@ describe('the may-lift bit', function () {
             static fn (): array => [],
         ));
 
-        expect(KeyMarks::ofAnalysis($copy)?->mayLift)->toBeFalse()
-            ->and(KeyMarks::ofValue($read)?->mayLift)->toBeFalse()
+        expect(KeyMarks::ofAnalysis($copy)?->merges)->toBe(MergeHold::None)
+            ->and(KeyMarks::ofValue($read)?->merges)->toBe(MergeHold::None)
             ->and(KeyMarks::ofValue($read)?->seals)->toBe($seals === [] ? [] : [1]);
     })->with(['beside a seal' => [[6]], 'with no seal' => [[]]]);
+});
+
+// PR #192 round 2: a `return [];` guard and a join are what a read with neither leaves unread, so a fill a merge() may
+// void stands beside none of either.
+describe('what a mark rests on', function () {
+    it('is nothing unless a mark says otherwise, and the fingerprint spells a mark that rests g', function () {
+        $value = KeyMarks::onValue(['type' => '{ a: number }', 'optional' => false], true, [], rests: true);
+
+        expect(KeyMarks::mark('t', true)->rests)->toBeFalse()
+            ->and(KeyMarks::mark('t', true, rests: true))->not->toBe(KeyMarks::mark('t', true))
+            ->and(KeyMarks::rests($value))->toBeTrue()
+            ->and(KeyMarks::fingerprint($value))->toBe('cg')
+            ->and(KeyMarks::rests(KeyMarks::withoutMark($value)))->toBeFalse()
+            ->and(KeyMarks::rests(KeyMarks::onValue(['type' => 'number[]', 'optional' => false], true, [], rests: true)))->toBeFalse();
+    });
+
+    it('holds in a join where any branch or returned value rests', function (bool $left, bool $right, bool $rests) {
+        $first = keyMarksAnalysis(['a' => 'number']);
+        $second = keyMarksAnalysis(['a' => 'string']);
+        $join = keyMarksAnalysis(['a' => 'number | string']);
+        KeyMarks::onAnalysis($first, true, [], rests: $left);
+        KeyMarks::onAnalysis($second, true, [], rests: $right);
+        KeyMarks::joined([$first, $second], $join, true);
+        $values = [
+            KeyMarks::onValue(['type' => '{ a: number }', 'optional' => false], true, [], rests: $left),
+            KeyMarks::onValue(['type' => '{ a: string }', 'optional' => false], true, [], rests: $right),
+        ];
+        $union = KeyMarks::joinedValues($values, ['type' => '{ a: number } | { a: string }', 'optional' => false], true);
+
+        expect(KeyMarks::rests($join))->toBe($rests)->and(KeyMarks::rests($union))->toBe($rests);
+    })->with([
+        'neither' => [false, false, false],
+        'the first' => [true, false, true],
+        'the second' => [false, true, true],
+    ]);
+
+    it('ends a join of a fill a merge() may void and a read that rests', function (bool $unproven, bool $rests, bool $joins) {
+        $filled = keyMarksAnalysis(['a' => 'number']);
+        $guarded = keyMarksAnalysis(['a' => 'string']);
+        $join = keyMarksAnalysis(['a' => 'number | string']);
+        SealLedger::unproven($unproven ? [1] : []);
+        KeyMarks::onAnalysis($filled, true, [1]);
+        KeyMarks::onAnalysis($guarded, true, [], rests: $rests);
+        KeyMarks::joined([$filled, $guarded], $join, true);
+        $values = array_map(
+            static fn (array $seals, bool $rests): array => KeyMarks::onValue(['type' => '{ a: number }', 'optional' => false], true, $seals, rests: $rests),
+            [[1], []],
+            [false, $rests],
+        );
+        $union = KeyMarks::joinedValues($values, ['type' => '{ a: number }', 'optional' => false], true);
+
+        expect(KeyMarks::complete($join))->toBe($joins)->and(KeyMarks::complete($union))->toBe($joins);
+    })->with([
+        'an unproven fill beside a guard' => [true, true, false],
+        'an unproven fill alone' => [true, false, true],
+        'a proven fill beside a guard' => [false, true, true],
+    ]);
+});
+
+// PR #192 round 2: a merge() is named only by proof, that each array it may merge always holds a key under a name, so
+// filter() never reads it as a list.
+it('names a merge() only where each array it may merge always holds a key under a name', function (Closure $arrays, MergeHold $merge) {
+    expect(KeyMarks::mergeOf($arrays()))->toBe($merge);
+})->with([
+    'a sure key' => [static fn (): array => [keyMarksMerged(['a' => 'number'])], MergeHold::Named],
+    'two arrays, each with one' => [static fn (): array => [keyMarksMerged(['a' => 'number']), keyMarksMerged(['b' => 'number'])], MergeHold::Named],
+    'a sure key beside an int one' => [static fn (): array => [keyMarksMerged(['0' => 'number', 'a' => 'number'])], MergeHold::Named],
+    'two arrays, one with none' => [static fn (): array => [keyMarksMerged(['a' => 'number']), keyMarksMerged([])], MergeHold::Any],
+    'no array' => [static fn (): array => [], MergeHold::Any],
+    'an optional key' => [static fn (): array => [keyMarksMerged(['a?' => 'number'])], MergeHold::Any],
+    'an int key' => [static fn (): array => [keyMarksMerged(['0' => 'number'])], MergeHold::Any],
+    'a signature' => [static fn (): array => [keyMarksMerged(['[key: string]' => 'number'])], MergeHold::Any],
+    'a read in part' => [static fn (): array => [keyMarksMerged(['a' => 'number'], complete: false)], MergeHold::Any],
+    'a read that may be null' => [static fn (): array => [keyMarksMerged(['a' => 'number'], unsure: true)], MergeHold::Any],
+    'a named merge() in it' => [static fn (): array => [keyMarksMerged(['a' => 'number'], MergeHold::Named)], MergeHold::Any],
+    'a read with no mark' => [static fn (): array => [keyMarksAnalysis(['a' => 'number'])], MergeHold::Any],
+]);
+
+it('names a mergeWhen() only where its value and its default each do', function () {
+    $named = [keyMarksMerged(['a' => 'number'])];
+
+    expect(KeyMarks::mergeOf($named, $named))->toBe(MergeHold::Named)
+        ->and(KeyMarks::mergeOf($named, []))->toBe(MergeHold::Any)
+        ->and(KeyMarks::mergeOf([], $named))->toBe(MergeHold::Any);
 });
 
 // R4: a read that may be `null` in place of its keys is unsure, so it pays no owe and is never "never empty"; only a
@@ -503,8 +616,8 @@ describe('the unsure bit', function () {
             ->and(KeyMarks::mark('t', true, [1], unsure: false)->unsure)->toBeFalse()
             ->and(KeyMarks::mark('t', true, [1], unsure: false))->toBe(KeyMarks::mark('t', true, [1], unsure: false))
             ->and(KeyMarks::mark('t', true, [1], unsure: false))->not->toBe(KeyMarks::mark('t', true, [1]))
-            ->and(KeyMarks::fingerprint(KeyMarks::onValue($object, true, [4], mayLift: false, unsure: false)))->toBe('csnr')
-            ->and(KeyMarks::fingerprint(KeyMarks::onValue($object, true, [4], mayLift: false)))->toBe('csn');
+            ->and(KeyMarks::fingerprint(KeyMarks::onValue($object, true, [4], merges: MergeHold::None, unsure: false)))->toBe('csnr')
+            ->and(KeyMarks::fingerprint(KeyMarks::onValue($object, true, [4], merges: MergeHold::None)))->toBe('csn');
     });
 
     it('says a read is unsure where it has no valid mark', function () {
@@ -618,10 +731,10 @@ describe('the unsure bit', function () {
 // G2 and G4: a value stamped from one analysis's mark takes its claims, and the paid bit that analysis's rows decided.
 describe('a value stamped as another read', function () {
     it('takes the read\'s completeness, seals, plain seals, owes and bits, and the paid bit as given', function (string $type, bool $paid) {
-        $from = KeyMarks::mark('rows', true, [1, 2], ['string'], [1], [3], true, false, false);
+        $from = KeyMarks::mark('rows', true, [1, 2], ['string'], [1], [3], true, MergeHold::None, false, true);
         $mark = KeyMarks::ofValue(KeyMarks::onValueAs(['type' => $type, 'optional' => false], $from, $paid));
 
-        expect($mark)->toBe(KeyMarks::mark($type, true, [1, 2], [], [1], [3], $paid, false, false));
+        expect($mark)->toBe(KeyMarks::mark($type, true, [1, 2], [], [1], [3], $paid, MergeHold::None, false, true));
     })->with([
         'paid, though its type prints no required key' => ['{ a?: number }', true],
         'unpaid, though its type prints one' => ['{ a: number }', false],

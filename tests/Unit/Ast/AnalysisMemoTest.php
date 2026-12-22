@@ -908,7 +908,8 @@ describe('the plain and sealing slots', function () {
 });
 
 describe('refused joins and owes', function () {
-    // J3: a join read where joins are allowed is more than develop's union of its arms, so neither replays into the other.
+    // J3: a join read where joins are allowed is more than develop's union of its arms, so neither replays into the
+    // other.
     it('keeps an answer read where joins are refused apart from one read where they are allowed', function (string $first, string $second) {
         $memo = resolve(AnalysisMemo::class);
         $runs = [];

@@ -12,6 +12,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Analysis\Reading;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\UnreadSpreads;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\MergeHold;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionEngine;
 use AbeTwoThree\LaravelTsPublish\Ast\Handlers\Values\InlineArrayHandler;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\AstParser;
@@ -723,14 +724,14 @@ it('publishes a local a ??= fills, spread into a nested literal, with no fallbac
 it('stamps a nested literal\'s value with the literal\'s claims, paid as the literal\'s own rows decide', function (array $presence, bool $paid) {
     $array = new Array_([new ArrayItem(new Variable('x'), new String_('a'))]);
     $analysis = new ResourceAnalysis(properties: [['name' => 'a', 'type' => 'number', 'description' => '', ...$presence]]);
-    KeyMarks::onAnalysis($analysis, true, [1, 2], plain: [1], owes: [3], mayLift: false, unsure: false);
+    KeyMarks::onAnalysis($analysis, true, [1, 2], plain: [1], owes: [3], merges: MergeHold::None, unsure: false);
     $scope = new AnalysisScope(new ReflectionClass(NestedResourceSpreadResource::class));
 
     $result = (new InlineArrayHandler)->resolve($array, $scope, new InlineArrayHandlerReturnArrayStubEngine($array, $analysis));
 
     expect($result['type'] ?? null)->toBe('{ a: number }')
         ->and(KeyMarks::ofValue($result ?? ['type' => '', 'optional' => false]))
-        ->toBe(KeyMarks::mark('{ a: number }', true, [1, 2], [], [1], [3], $paid, false, false));
+        ->toBe(KeyMarks::mark('{ a: number }', true, [1, 2], [], [1], [3], $paid, MergeHold::None, false));
 })->with([
     'a required key' => [['optional' => false], true],
     'a removed key printed without its ?' => [['optional' => false, 'removed' => true], false],

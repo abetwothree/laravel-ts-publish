@@ -16,6 +16,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ArrayShape;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyMark;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyPresence;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\MergeHold;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\OpaqueKind;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\OpaquePart;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeKey;
@@ -226,12 +227,12 @@ final class ArrayWalk
     }
 
     /**
-     * Whether the walk's result may hold a merge() item at an int key, which a resource's filter() lifts over the keys
-     * before a spread of it: where its record says so, or what it holds is not merge-free (WalkProvenance).
+     * What the walk's result may hold of merge() items at an int key, which a resource's filter() lifts over the keys
+     * before a spread of it: what its record says, or any where what it holds is not merge-free (WalkProvenance).
      */
-    public function mayLift(): bool
+    public function merges(): MergeHold
     {
-        return $this->provenance->mayLift() || ! WalkProvenance::mergeFreeShape($this->shape());
+        return WalkProvenance::mergeFreeShape($this->shape()) ? $this->provenance->merges() : MergeHold::Any;
     }
 
     /**
@@ -326,8 +327,8 @@ final class ArrayWalk
      */
     public function replaced(bool $readsVar): void
     {
-        $kept = $readsVar && $this->mayLift();
-        $this->provenance = $this->provenance->replaced($readsVar)->lifting($kept);
+        $kept = $readsVar ? $this->merges() : MergeHold::None;
+        $this->provenance = $this->provenance->replaced($readsVar)->merging($kept);
     }
 
     /**
@@ -354,12 +355,19 @@ final class ArrayWalk
         }
 
         if ($complete) {
-            $this->provenance = $this->provenance->inheriting($mark->seals, $mark->owes, ['*'], $mark->plain);
+            $this->inherit($mark, ['*']);
         }
 
-        if (! $complete && ! $this->namesEveryKey($value, $whole)) {
+        // A literal whose items name its every key needs no mark, nor a guard's read behind one, to say which it holds.
+        $named = ($complete && ! $mark->rests) || $this->namesEveryKey($value, $whole);
+
+        if (! $complete && ! $named) {
             $this->doubt(new WalkDoubt($value, DoubtEffect::Whole));
         }
+
+        $merges = $mark->merges ?? MergeHold::Any;
+        $this->provenance = $this->provenance->resting($complete && ! $named)
+            ->merging($merges, $merges === MergeHold::Named ? $this->mergedKeys($whole, $value) : []);
 
         if (! $complete) {
             $this->openValues($whole);
@@ -401,11 +409,15 @@ final class ArrayWalk
         $complete = $mark !== null && $mark->complete;
 
         if ($complete) {
-            $this->provenance = $this->provenance
-                ->inheriting($mark->seals, $mark->owes, $this->keysLaid($added), $mark->plain);
+            $this->inherit($mark, $this->keysLaid($added));
         }
 
         $this->doubtAdded($added, $value, $complete);
+        $merges = $mark->merges ?? MergeHold::Any;
+        // PHP's `+` drops the merge() item of the right side where the left holds one at the same int key.
+        $merges = $merges === MergeHold::Named && $this->merges() !== MergeHold::None ? MergeHold::Any : $merges;
+        $this->provenance = $this->provenance->resting($complete && $mark->rests)
+            ->merging($merges, $merges === MergeHold::Named ? array_keys(ShapeWrites::typesOf($added)) : []);
 
         if (! $complete) {
             $this->openValues($added);
@@ -416,7 +428,7 @@ final class ArrayWalk
         $this->noteUntypedItems($value, $write);
         $this->merge($write, $conditional, $value, $mark);
         // Asked last, so a merge() the value itself brings counts too.
-        $this->refuseClaimsPastMerge();
+        $this->touched($added->isSealed() && $added->arms === [] ? array_keys(ShapeWrites::typesOf($added)) : null);
     }
 
     /**
@@ -465,7 +477,7 @@ final class ArrayWalk
      */
     public function writeName(string $key, array $result, bool $conditional, ?Expr $written = null): void
     {
-        $this->refuseClaimsPastMerge();
+        $this->touched([$key], replaces: true);
         $this->noteUntyped($key, $result, $written);
         $this->held = $this->written($this->held, $key, $result, $conditional);
 
@@ -492,7 +504,7 @@ final class ArrayWalk
         ?Expr $written = null,
         bool $pastReturn = true,
     ): bool {
-        $this->refuseClaimsPastMerge();
+        $this->touched([$key]);
         $at = ShapeWrites::firstOf($this->held->entries, $key);
 
         if ($at === null) {
@@ -510,6 +522,11 @@ final class ArrayWalk
 
         if (! ($signature || $nullLands || ($heldOptional && ($paths->unset || (! $leftOut && ! $paths->object))))) {
             return true;
+        }
+
+        // The default takes the null's place in the rows, where filter() still sends a null a merge() laid.
+        if ($nullLands) {
+            $this->touched([$key], replaces: true);
         }
 
         $filling = $default($this->state());
@@ -671,7 +688,7 @@ final class ArrayWalk
      */
     public function unset(?string $key, bool $conditional, ?Node $site = null): void
     {
-        $this->refuseClaimsPastMerge();
+        $this->touched($key === null ? null : [$key], replaces: true);
         $this->nonEmptyProof = false;
 
         if ($key === null) {
@@ -680,6 +697,9 @@ final class ArrayWalk
 
             return;
         }
+
+        // The key taken may have stood before a merge() that lays it too, so nothing proves the walk lacks it now.
+        $this->provenance = $this->provenance->merging($this->provenance->valueMerges, [$key]);
 
         if (! $conditional) {
             $this->held = ShapeWrites::without($this->held, $key);
@@ -903,15 +923,17 @@ final class ArrayWalk
     }
 
     /**
-     * Fill a key the walk proves the variable lacks with `??=`'s default, a claim the unsealed read never makes: only
-     * while sealing, where the walk read every write before it, no `return` of the variable may run first, and the
-     * default reads complete with no arm left out. The seal it mints stands on the key until the walk ends.
+     * Fill a key the walk proves the variable lacks with `??=`'s default: only while sealing, past no unread write and
+     * no `return` of the variable, where the default reads complete with no arm left out. Its seal is unproven where a
+     * merge() may void the key, and no such key is filled where the walk or the default rests on a guard or a join.
      *
      * @param  Closure(MethodAnalysis): ValueExpressionResult  $default
      */
     private function fillLacking(string $key, Closure $default, bool $conditional, ?Expr $written, bool $pastReturn): bool
     {
-        if ($pastReturn || ! $this->provenance->complete() || ! $this->lacks($key)) {
+        $mayVoid = $this->provenance->mayVoid($key);
+
+        if ($pastReturn || ! $this->provenance->complete() || ! $this->lacks($key) || ($mayVoid && $this->provenance->rests)) {
             return false;
         }
 
@@ -922,35 +944,86 @@ final class ArrayWalk
             return false;
         }
 
-        $filling = SealLedger::attempt(fn (): array => $default($this->state()), KeyMarks::complete(...));
+        $filling = SealLedger::attempt(
+            fn (): array => $default($this->state()),
+            static fn (array $filling): bool => KeyMarks::complete($filling) && ! ($mayVoid && KeyMarks::rests($filling)),
+        );
 
         if ($filling === null) {
             return false;
         }
 
-        // filter() renumbers a key filled past an empty merge(), and only the read with joins refused leaves unread a
-        // merge() that a `return [];` guard may empty (SealLedger::mergesJoinless()).
-        if ($this->provenance->valueMayLift && SealLedger::joining()) {
-            SealLedger::refuse();
-        }
-
         $this->writeName($key, $filling, $conditional, $written);
-        $this->provenance = $this->provenance->sealed(SealLedger::seal(), $key, false);
+        $seal = SealLedger::seal();
+        $this->provenance = $this->provenance->sealed($seal, $key, false);
+
+        if ($mayVoid) {
+            SealLedger::unproven([$seal]);
+        }
 
         return true;
     }
 
     /**
-     * Refuse the claims a value brought to a walk that may hold a merge(), as a statement touches a key: filter() sends
-     * the merged value over a key written past it, and renumbers that key where the merge is empty.
+     * Answer a statement on keys a merge() the walk holds may void, as filter() renumbers a key past an empty one and
+     * sends a merged value over it: the claims a value brought are refused. One that $replaces what a key held leaves
+     * its row wrong, so the walk's fills are no longer proven, nor is any later one.
+     *
+     * @param  list<array-key>|null  $keys  null where it may touch any
      */
-    private function refuseClaimsPastMerge(): void
+    private function touched(?array $keys, bool $replaces = false): void
     {
+        $merges = $this->provenance->valueMerges;
+
+        if ($merges === MergeHold::None || ($keys !== null
+            && ! array_any($keys, fn (int|string $key): bool => $this->provenance->mayVoid((string) $key)))) {
+            return;
+        }
+
         // Not only while joining(): a `return [];` guard read as a value brings its claims with joins refused as well.
-        // The bit does not say which value held the merge(), so a claim that came beside it refuses too.
-        if ($this->provenance->valueMayLift && $this->provenance->inherits()) {
+        // Nothing says which value held the merge(), so a claim that came beside it refuses too.
+        if ($this->provenance->inherits()) {
             SealLedger::refuse();
         }
+
+        if ($replaces) {
+            SealLedger::unproven($this->provenance->heldFills());
+            $this->provenance = $this->provenance->merging(MergeHold::Any);
+        }
+    }
+
+    /**
+     * Take over the claims of a value whose every key was read, on the keys given. A fill a merge() may void stands for
+     * one read of its value, so it stays undelivered here and its unit falls back.
+     *
+     * @param  list<string>  $keys
+     */
+    private function inherit(KeyMark $mark, array $keys): void
+    {
+        if (! SealLedger::holdsUnproven($mark->seals)) {
+            $this->provenance = $this->provenance->inheriting($mark->seals, $mark->owes, $keys, $mark->plain);
+        }
+    }
+
+    /**
+     * The keys a merge() a whole value holds may lay: each it holds, save one a literal spells before its first item
+     * with no key, which filter() keeps over a merged one.
+     *
+     * @return list<array-key>
+     */
+    private function mergedKeys(ArrayShape $whole, Expr $value): array
+    {
+        $before = [];
+
+        foreach ($value instanceof Array_ ? $value->items : [] as $item) {
+            if ($item->key === null) {
+                break;
+            }
+
+            $before[] = ($this->namedKey)($item->key);
+        }
+
+        return array_keys(array_diff_key(ShapeWrites::typesOf($whole), array_flip(array_filter($before, is_string(...)))));
     }
 
     /**
@@ -1214,14 +1287,13 @@ final class ArrayWalk
     /**
      * Merge a whole-array write into the keys the walk holds, noting what each written key holds on each path. As in
      * PHP, a key set again keeps its first position and takes the last value; it is optional only where a path may
-     * leave it unset. The value brings its may-lift and unsure bits.
+     * leave it unset.
      *
-     * @param  KeyMark|null  $mark  the value's valid mark; none may lift and be unsure
+     * @param  KeyMark|null  $mark  the value's valid mark; none is unsure
      */
     private function merge(ArrayShape $write, bool $conditional, Expr $value, ?KeyMark $mark): void
     {
-        // What a value brings is lifted into its named keys, so only its mark can say it holds no merge() item.
-        $this->provenance = $this->provenance->lifting($mark->mayLift ?? true)->unsuring($mark->unsure ?? true);
+        $this->provenance = $this->provenance->unsuring($mark->unsure ?? true);
         $this->noteVanishing($write);
         $unset = $this->keysLeftUnset($value, $write);
 

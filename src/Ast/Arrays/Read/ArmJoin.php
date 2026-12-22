@@ -9,6 +9,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Analysis\DroppedUnionArms;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\Fold\LiteralWrites;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\MethodAnalysis;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\MergeHold;
 use AbeTwoThree\LaravelTsPublish\Ast\Composition\BranchJoin;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\BranchArms;
 use AbeTwoThree\LaravelTsPublish\Support\AnalysisWarnings;
@@ -233,8 +234,9 @@ final class ArmJoin
             plain: array_merge(...array_map(KeyMarks::plainSeals(...), $reads)),
             owes: $owes,
             armsPaid: $armsPaid,
-            mayLift: array_any($reads, KeyMarks::mayLift(...)),
+            merges: MergeHold::most(...array_map(KeyMarks::merges(...), $reads)),
             unsure: false,
+            rests: true,
         );
     }
 

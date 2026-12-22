@@ -8,6 +8,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Ops\ShapeWrites;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ArrayShape;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyPresence;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyValue;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\MergeHold;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeKey;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeSignature;
 use AbeTwoThree\LaravelTsPublish\Facades\TsTypeString;
@@ -71,7 +72,7 @@ final readonly class WalkExit
     public function within(ArrayShape $claimed, array $paths): WalkProvenance
     {
         // What the path holds is sent, whatever the walk holds where it goes on.
-        $record = $this->provenance->lifting(! WalkProvenance::mergeFreeShape($this->held));
+        $record = WalkProvenance::mergeFreeShape($this->held) ? $this->provenance : $this->provenance->merging(MergeHold::Any);
 
         if ($claimed === $this->held) {
             return $record;

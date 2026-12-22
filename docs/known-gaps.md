@@ -366,13 +366,17 @@ writes stay outside that reading:
   `v: 1` but publishes `v: string`.
 - An `=` of a key past a `merge()` or `mergeWhen()` a local holds publishes the type it writes, though Laravel sends the
   merged value: `$r = ['b' => 's', $this->merge(['a' => 1])]; $r['a'] = true;` publishes `a: boolean`.
-- Where that merged array is a ternary, a `match`, or a helper's that a `??=` gave a key, any statement that writes or
-  removes a key of the local loses the merged keys. The local read as a value is `unknown`, its spread adds no key, and
-  returned whole it publishes only its other keys, without one a `??=` adds, where `+=` too publishes the type it
-  writes: `$r += ['a' => true];` publishes `a: boolean`, as does `$r['in'] += ['a' => true];` where `$r['in']` holds the
-  merge. With no such statement, a spread of the local after another key still drops the merged keys. With no `merge()`,
+- Where that merged array is a ternary, a `match`, or a helper's that a `??=` gave a key, a statement that writes or
+  removes a merged key of the local loses the merged keys, and so does one on any key where the merged array has no key
+  it always sends, as past a `[]` arm, arms that share no key or a `return [];` guard. The local read as a value is
+  `unknown`, its spread adds no key, and returned whole it publishes only its other keys, without one a `??=` adds,
+  where `+=` too publishes the type it writes: `$r += ['a' => true];` publishes `a: boolean`, as does
+  `$r['in'] += ['a' => true];` where `$r['in']` holds the merge. A spread of the local after another key drops the
+  merged keys whatever is written, and every key of it past a statement that writes or removes one. With no `merge()`,
   `$extras = $this->extras(); $row = ['b' => 's', ...$extras]; $row['q'] = 2;` loses the keys of an `extras()` that has
   a `return [];` guard and a `??=`.
+- A `??=` of a missing key past a `merge()` that may be empty, such as one of `when()` values alone, fills nothing where
+  the local's array also has a `return [];` guard, so the local read as a value is `unknown`.
 - A write to an inner array past its `mergeWhen()`, by `=`, `??=` or `+=`, keeps the merged type alone:
   `$r = ['in' => ['b' => 's', $this->mergeWhen($c, ['a' => 1])]]; $r['in']['a'] = true;` publishes `a?: number`, though
   `true` is sent where the merge does not run.

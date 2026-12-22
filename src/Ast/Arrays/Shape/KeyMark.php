@@ -14,17 +14,19 @@ final readonly class KeyMark
 {
     /**
      * Hold the text a mark is bound to, whether every key was read, its seals, what any unnamed key may hold, its owes,
-     * whether it may lift a merge and whether its sure keys may be missing.
+     * what it may hold of merge() items, whether its sure keys may be missing and whether a guard or a join is in it.
      *
      * @param  list<int>  $seals
      * @param  list<string>  $openTo  types any unnamed key may hold, where typed stores are its only openness
      * @param  list<int>  $plain  the seals under a key the value spells itself, never under a merge() item it holds
      * @param  list<int>  $owes  ids that say the read may be empty, delivered only while it is paid
      * @param  bool  $paid  whether the stamp that made it found the read never empty; false where it holds no owe
-     * @param  bool  $mayLift  whether the read may hold a merge() item at an int key, which a spread of it lifts over
-     *                         the keys before that spread; true unless a stamp knows it holds none
+     * @param  MergeHold  $merges  what the read may hold of merge() items at an int key, which a spread of it lifts
+     *                             over the keys before that spread; Any unless a stamp knows more
      * @param  bool  $unsure  whether a key its rows call sure may still be missing, as where the read may be `null`;
      *                        true unless a stamp knows the read is an array that sends each such key
+     * @param  bool  $rests  whether it is complete only as a `return [];` guard or a join in it reads as whole, so no
+     *                       fill a merge() may void stands on it
      */
     public function __construct(
         public string $of,
@@ -34,7 +36,8 @@ final readonly class KeyMark
         public array $plain = [],
         public array $owes = [],
         public bool $paid = false,
-        public bool $mayLift = true,
+        public MergeHold $merges = MergeHold::Any,
         public bool $unsure = true,
+        public bool $rests = false,
     ) {}
 }

@@ -749,19 +749,33 @@ text that names every key it may hold (`KeyMarks::closedByText()`) is complete w
   (`seedValue()`) takes it whatever the body writes, since the walk reads those writes. A closure capture
   copies it as incomplete. A memo key reads `KeyMarks::fingerprint()`, never the object
   (`CallSite::signature()`), and a fixpoint seed is stored without its mark.
-- **May lift.** `KeyMark::$mayLift` says whether a read may hold a `merge()` item at an int key, which a resource's
-  `filter()` lifts over the keys before a spread of it. A read with no mark, or a mark that does not say, may lift
-  (`KeyMarks::mayLift()`). `LiteralMark::unpacked()` treats a spread over an earlier name as beaten, passing only plain
-  seals, only where that spread may lift; `mergeBeats` still follows whether the literal lifts merges at all.
-  - A literal sets it at a merge item, an unread item, an item that writes any key, a key under a numeric name, and a
-    spread whose read or classifying read may lift. A value under a string name keeps its merge inside it.
-  - A join (`KeyMarks::joined()`, `joinedValues()`) ORs its branches' bits; a copy or re-mint keeps the bit.
-  - The walk's bit (`ArrayWalk::mayLift()`) is never set by a write; it is read off what the walk ends with, so a
-    write path it misses lifts. It holds unless each part is on the merge-free list in `WalkProvenance`: the start and
-    each value taken whole, by their marks (`ArrayWalk::merge()`, `$valueMayLift`); each doubt, which is every write
-    it could not read (`mergeFreeDoubt()`); and the shape each path holds, the walk's own and each early exit's
-    (`mergeFreeShape()`, `WalkExit::within()`). A whole write that never reads the variable drops the start's bit
+- **May lift.** `KeyMark::$merges` ([`MergeHold`](../../src/Ast/Arrays/Shape/MergeHold.php)) says what a read may hold
+  of `merge()` items at an int key: none, named ones alone, or any. A resource's `filter()` lifts one over the keys
+  before a spread of it, sends its values over the keys after it, and renumbers those keys where the merged array is
+  empty or a list, which a named one never is. A read with no mark, or a mark that does not say, may hold any
+  (`KeyMarks::merges()`); `KeyMarks::mayLift()` is "not none". `LiteralMark::unpacked()` treats a spread over an earlier
+  name as beaten, passing only plain seals, only where that spread may lift; `mergeBeats` still follows whether the
+  literal lifts merges at all.
+  - A literal holds any at an unread item, an item that writes any key and a key under a numeric name. A merge item is
+    named only by proof (`KeyMarks::mergeOf()`): each array the call may merge is read whole, sure, holds no `merge()`
+    and has a sure key under a name. A spread holds what its read and classifying read do, a named one any where another
+    item lays a key it may lay. A value under a string name keeps its merge inside it.
+  - A join (`KeyMarks::joined()`, `joinedValues()`) holds the most any branch does; a copy or re-mint keeps it.
+  - The walk's (`ArrayWalk::merges()`) is never set by a write; it is read off what the walk ends with, so a write path
+    it misses holds any. It is what the start and each value taken whole hold, by their marks (`ArrayWalk::assign()`,
+    `plus()`, `$valueMerges`), unless a doubt, which is every write it could not read (`mergeFreeDoubt()`), or the shape
+    a path holds, the walk's own or an early exit's (`mergeFreeShape()`, `WalkExit::within()`), is off the merge-free
+    list in `WalkProvenance`. A whole write that never reads the variable drops the start's
     (`WalkProvenance::replaced()`).
+- **Rests.** `KeyMark::$rests` says a read is complete only as a `return [];` guard (`emptyBranch()`) or a join in it
+  reads as whole.
+- **Past a merge.** `WalkProvenance::mayVoid()` says a `merge()` the walk holds may void a write of a key: any may, a
+  named one only at a key it may lay (`$mergedKeys`). There `ArrayWalk::touched()` refuses the claims a value brought,
+  and a `??=` fill (`fillLacking()`) is unproven (`SealLedger::unproven()`), and not made at all where the walk rests. A
+  write or `unset()` of a key a named one may lay makes the walk's fills unproven too, and what it holds any. An
+  unproven seal stands only where the same read with no guard and no join passes it on: not in a join or a walk's result
+  beside a read that rests (`voids()`), not where such an item of a literal may write over it (`LiteralMark::restsOn()`),
+  not from a spread's classifying read, and not past a whole write or a `+=` (`ArrayWalk::inherit()`).
 
 ### Seal units
 
@@ -790,9 +804,7 @@ argument's. A `??=` fill mints; a merge closure's body reads its captures as a c
   owe and is never "never empty", and a join takes an unsure arm's rows as optional.
 - **Refused frames.** A value, method-value or closure unit, and every unit below one, refuses joins
   (`SealLedger::joinsRefused()`): no branched or merged base reads as a join there, so a value keeps its union of arms,
-  and `AnalysisMemo` keys an answer read in one apart, and one read in a `merge()` there apart from both
-  (`SealLedger::mergesJoinless()`), as it leaves a `return [];` branch unread. `SealLedger::joining()` holds in the
-  other sealing frames.
+  and `AnalysisMemo` keys an answer read in one apart. `SealLedger::joining()` holds in the other sealing frames.
 - **Refusals.** `ArmJoin` reads a ternary, `?:`, `match` or closed `array_merge()` base as one join only while
   `joining()`, and only from arms its allowlist admits: by syntax at the gate (`ArmJoin::form()`), where no arm reads a
   variable under way, then read whole, typed and keyed by names with no `merge()` it may lift, nothing dropped or
@@ -800,9 +812,8 @@ argument's. A `??=` fill mints; a merge closure's body reads its captures as a c
   gate. Outside a joining frame either gate notes the read would have sealed (`noteSealable()`). An arm that fails at
   read time calls `SealLedger::refuse()`, an id no carrier holds, so its unit falls back to the read with joins refused.
   An arm the gate stops mints no id, so the unit's other joins pass unless beside its spread, or with it in a returned
-  local. A statement that writes or removes a key past a `merge()`, in a local that holds a claim a value brought,
-  refuses too (`ArrayWalk::refuseClaimsPastMerge()`), as `filter()` sends the merged value over it. A join mints one
-  seal and one owe, ORs its arms' may-lift bits, and is never plain. A spread or subject unit whose body can end without
+  local. A statement on a key a `merge()` may void, in a local that holds a claim a value brought, refuses too
+  (`ArrayWalk::touched()`). A join mints one seal and one owe, always rests, and is never plain. A spread or subject unit whose body can end without
   a value refuses joins from its first read (`SealLedger::unit()`'s `$refusesJoins`). `ResourceAstAnalyzer` reads a
   `toArray()` whose returns the sweep cannot read sealed only where its lone own return is the one value the body can
   end with.

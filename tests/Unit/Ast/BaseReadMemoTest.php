@@ -207,27 +207,6 @@ it('reuses a read a unit inside it passed, and never one a unit inside it fell b
     'a unit that passes' => [false, 1],
 ]);
 
-it('keeps apart, where joins are refused, a read inside a merge() and one outside it', function () {
-    $memo = new BaseReadMemo;
-    $node = new Variable('a');
-    $joinless = [];
-
-    inSealUnit(function () use ($memo, $node, &$joinless): void {
-        $read = function () use (&$joinless): bool {
-            $joinless[] = SealLedger::mergesJoinless();
-
-            return true;
-        };
-        $remembered = static fn (): bool => $memo->remembered('read', [$node], [], $read, declined: null);
-        $merge = static fn (): bool => SealLedger::unit('merge', $remembered, static fn (): array => [], $remembered);
-        $refusing = static fn (): bool => $remembered() && $merge() && $remembered();
-
-        inMemoSession($memo, fn (): bool => SealLedger::unit('test', $refusing, static fn (): array => [], $refusing, true));
-    });
-
-    expect($joinless)->toBe([false, true]);
-});
-
 it('reuses an analysis as a copy of its own, its ids registered afresh', function () {
     $memo = new BaseReadMemo;
     $node = new Variable('a');

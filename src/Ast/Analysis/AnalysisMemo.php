@@ -420,7 +420,7 @@ final class AnalysisMemo
         $sealing = SealLedger::sealing();
 
         if ($sealing && SealLedger::joinsRefused()) {
-            $key .= SealLedger::mergesJoinless() ? '@mergesJoinless' : '@joinsRefused';
+            $key .= '@joinsRefused';
         }
 
         return $sealing

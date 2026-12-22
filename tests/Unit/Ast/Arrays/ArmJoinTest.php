@@ -11,6 +11,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\ArmJoin;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\BaseForm;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyMark;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\MergeHold;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\AstParser;
 use AbeTwoThree\LaravelTsPublish\Support\AnalysisWarnings;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinedWhenLooseDefaultResource;
@@ -128,7 +129,7 @@ function armJoinForm(string $source, ?string $kind = 'subject', array $underWay 
  *
  * @param  array<string, string>  $rows
  */
-function armJoinArm(array $rows, bool $mayLift = false, bool $unsure = false): ResourceAnalysis
+function armJoinArm(array $rows, MergeHold $merges = MergeHold::None, bool $unsure = false): ResourceAnalysis
 {
     $analysis = new ResourceAnalysis;
 
@@ -136,7 +137,7 @@ function armJoinArm(array $rows, bool $mayLift = false, bool $unsure = false): R
         $analysis->addProperty(ltrim($name, '?'), ['type' => $type, 'optional' => false], str_starts_with($name, '?'));
     }
 
-    KeyMarks::onAnalysis($analysis, true, [], mayLift: $mayLift, unsure: $unsure);
+    KeyMarks::onAnalysis($analysis, true, [], merges: $merges, unsure: $unsure);
 
     return $analysis;
 }
@@ -154,12 +155,12 @@ function armJoinMembers(MethodAnalysis $analysis): string
 
 /**
  * The join ArmJoin::read() makes of a base whose arms are variables, read in a sealed subject unit: its members and
- * mark (seals, owes, paid, may lift, plain seals), or nulls where it refused, and the units that fell back.
+ * mark (seals, owes, paid, merges, plain seals), or nulls where it refused, and the units that fell back.
  *
  * @param  array<string, Closure(): MethodAnalysis>  $arms  each arm's read, by its variable's name
  * @param  list<string>  $underWay  the locals a key walk has under way once the gate has passed
  * @param  KeyMark|null  $joinMark  set to the join's whole mark
- * @return array{string|null, array{list<int>, list<int>, bool, bool, list<int>}|null, array<string, int>}
+ * @return array{string|null, array{list<int>, list<int>, bool, MergeHold, list<int>}|null, array<string, int>}
  */
 function armJoinRead(string $source, array $arms, array $underWay = [], ?KeyMark &$joinMark = null): array
 {
@@ -192,7 +193,7 @@ function armJoinRead(string $source, array $arms, array $underWay = [], ?KeyMark
 
     return [
         $joined === null ? null : armJoinMembers($joined),
-        $mark === null ? null : [$mark->seals, $mark->owes, $mark->paid, $mark->mayLift, $mark->plain],
+        $mark === null ? null : [$mark->seals, $mark->owes, $mark->paid, $mark->merges, $mark->plain],
         SealLedger::stats()['fallbacks'],
     ];
 }
@@ -328,7 +329,7 @@ describe('the join', function () {
         expect(armJoinRead('$c ? $a : $b', [
             'a' => static fn (): MethodAnalysis => armJoinArm(['a' => 'number', 'k' => 'string']),
             'b' => static fn (): MethodAnalysis => armJoinArm(['b' => 'string', 'k' => 'string']),
-        ]))->toBe(['a?: number; k: string; b?: string', [[1], [2], true, false, []], []]);
+        ]))->toBe(['a?: number; k: string; b?: string', [[1], [2], true, MergeHold::None, []], []]);
     });
 
     // §2.5, §14.3 R2: every join owes a second id, as a later write may empty it; its stamp pays it where every arm is
@@ -339,10 +340,10 @@ describe('the join', function () {
             'b' => static fn (): MethodAnalysis => armJoinArm($b),
         ]))->toBe([$members, $mark, $fallbacks]);
     })->with([
-        'an empty arm' => [[], 'a?: number', [[1], [2], false, false, []], ['subject' => 1]],
-        'an arm of optional keys alone' => [['?b' => 'string'], 'a?: number; b?: string', [[1], [2], false, false, []], ['subject' => 1]],
-        'an arm holding a key it always sends' => [['b' => 'string'], 'a?: number; b?: string', [[1], [2], true, false, []], []],
-        'arms that both hold the key' => [['a' => 'string'], 'a: number | string', [[1], [2], true, false, []], []],
+        'an empty arm' => [[], 'a?: number', [[1], [2], false, MergeHold::None, []], ['subject' => 1]],
+        'an arm of optional keys alone' => [['?b' => 'string'], 'a?: number; b?: string', [[1], [2], false, MergeHold::None, []], ['subject' => 1]],
+        'an arm holding a key it always sends' => [['b' => 'string'], 'a?: number; b?: string', [[1], [2], true, MergeHold::None, []], []],
+        'arms that both hold the key' => [['a' => 'string'], 'a: number | string', [[1], [2], true, MergeHold::None, []], []],
     ]);
 
     // §14.3 R2: an arm whose own mark is paid is never empty, though every key it shows is optional, so the join's owe
@@ -352,13 +353,13 @@ describe('the join', function () {
             $analysis = armJoinArm(['?a' => 'number']);
             $owe = SealLedger::seal();
             SealLedger::register([$owe]);
-            KeyMarks::onAnalysis($analysis, true, [], owes: [$owe], armsPaid: true, mayLift: false, unsure: false);
+            KeyMarks::onAnalysis($analysis, true, [], owes: [$owe], armsPaid: true, merges: MergeHold::None, unsure: false);
 
             return $analysis;
         };
 
         expect(armJoinRead('$c ? $a : $b', ['a' => $paid, 'b' => $paid]))
-            ->toBe(['a?: number', [[3], [1, 2, 4], true, false, []], []]);
+            ->toBe(['a?: number', [[3], [1, 2, 4], true, MergeHold::None, []], []]);
     });
 
     // T1 review m3: a row a write removed may print without its `?`; it is no key the join always sends, so it pays
@@ -367,13 +368,13 @@ describe('the join', function () {
         $removed = static function (): MethodAnalysis {
             $analysis = new ResourceAnalysis;
             $analysis->properties[] = ['name' => 'b', 'type' => 'string', 'optional' => false, 'description' => '', 'removed' => true];
-            KeyMarks::onAnalysis($analysis, true, [], mayLift: false, unsure: false);
+            KeyMarks::onAnalysis($analysis, true, [], merges: MergeHold::None, unsure: false);
 
             return $analysis;
         };
 
         expect(armJoinRead('$c ? $a : $b', ['a' => $removed, 'b' => $removed]))
-            ->toBe(['b: string', [[1], [2], false, false, []], ['subject' => 1]]);
+            ->toBe(['b: string', [[1], [2], false, MergeHold::None, []], ['subject' => 1]]);
     });
 
     // §2.3, review M-1, §14.3 R2: a closed merge folds its arguments in order as a spread does, and owes as every join
@@ -384,23 +385,24 @@ describe('the join', function () {
             'b' => static fn (): MethodAnalysis => armJoinArm($b),
         ]))->toMatchArray([0 => $members, 1 => $mark]);
     })->with([
-        'a later required key overrides' => [['k' => 'number', 'n' => 'number'], ['k' => 'string'], 'k: string; n: number', [[1], [2], true, false, []]],
-        'a later absent key unions' => [['k' => 'number'], ['?k' => 'string'], 'k: number | string', [[1], [2], true, false, []]],
-        'nothing always sent' => [['?k' => 'number'], [], 'k?: number', [[1], [2], false, false, []]],
+        'a later required key overrides' => [['k' => 'number', 'n' => 'number'], ['k' => 'string'], 'k: string; n: number', [[1], [2], true, MergeHold::None, []]],
+        'a later absent key unions' => [['k' => 'number'], ['?k' => 'string'], 'k: number | string', [[1], [2], true, MergeHold::None, []]],
+        'nothing always sent' => [['?k' => 'number'], [], 'k?: number', [[1], [2], false, MergeHold::None, []]],
     ]);
 
     // §2.7, §14.2: an arm that may lift a merge refuses the join (null), so a join that seals lifts none.
-    it('may lift no merge, refusing an arm that may', function (bool $a, bool $b, ?bool $lifts) {
+    it('may lift no merge, refusing an arm that may', function (MergeHold $a, MergeHold $b, ?MergeHold $merges) {
         $mark = armJoinRead('$c ? $a : $b', [
             'a' => static fn (): MethodAnalysis => armJoinArm(['a' => 'number'], $a),
             'b' => static fn (): MethodAnalysis => armJoinArm(['b' => 'number'], $b),
         ])[1];
 
-        expect($mark[3] ?? null)->toBe($lifts);
+        expect($mark[3] ?? null)->toBe($merges);
     })->with([
-        'neither arm' => [false, false, false],
-        'one arm' => [false, true, null],
-        'both arms' => [true, true, null],
+        'neither arm' => [MergeHold::None, MergeHold::None, MergeHold::None],
+        'one arm' => [MergeHold::None, MergeHold::Any, null],
+        'one arm, a named merge' => [MergeHold::Named, MergeHold::None, null],
+        'both arms' => [MergeHold::Any, MergeHold::Any, null],
     ]);
 
     // §14.2 R1: Laravel lifts a merge() over the keys before its spread, and array_merge() renumbers an int key;
@@ -412,7 +414,8 @@ describe('the join', function () {
         'a branched base' => ['$c ? $a : $b'],
         'a closed merge' => ['array_merge($a, $b)'],
     ])->with([
-        'an arm that may lift' => [static fn (): MethodAnalysis => armJoinArm(['b' => 'number'], true)],
+        'an arm that may hold any merge' => [static fn (): MethodAnalysis => armJoinArm(['b' => 'number'], MergeHold::Any)],
+        'an arm that holds a named one' => [static fn (): MethodAnalysis => armJoinArm(['b' => 'number'], MergeHold::Named)],
         'an arm with no mark to say it lifts none' => [static function (): MethodAnalysis {
             $analysis = new ResourceAnalysis;
             $analysis->addProperty('b', ['type' => 'number', 'optional' => false]);
@@ -422,7 +425,7 @@ describe('the join', function () {
         'an arm with an int key' => [static function (): MethodAnalysis {
             $analysis = new ResourceAnalysis;
             $analysis->addProperty('5', ['type' => 'number', 'optional' => false]);
-            KeyMarks::onAnalysis($analysis, true, [], mayLift: false, unsure: false);
+            KeyMarks::onAnalysis($analysis, true, [], merges: MergeHold::None, unsure: false);
 
             return $analysis;
         }],
@@ -451,13 +454,13 @@ describe('the join', function () {
             $seal = SealLedger::seal();
             SealLedger::register([$seal]);
             $analysis = armJoinArm(['a' => 'number']);
-            KeyMarks::onAnalysis($analysis, true, [$seal], plain: [$seal], mayLift: false, unsure: false);
+            KeyMarks::onAnalysis($analysis, true, [$seal], plain: [$seal], merges: MergeHold::None, unsure: false);
 
             return $analysis;
         };
 
         expect(armJoinRead('$c ? $a : $b', ['a' => $sealed, 'b' => static fn (): MethodAnalysis => armJoinArm(['a' => 'string'])]))
-            ->toBe(['a: number | string', [[1, 2], [3], true, false, [1]], []]);
+            ->toBe(['a: number | string', [[1, 2], [3], true, MergeHold::None, [1]], []]);
     });
 
     // J4: an arm A1 admits but whose read is not whole (A2), typed at every depth (A3), or free of drops and warnings

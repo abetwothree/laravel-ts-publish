@@ -579,6 +579,28 @@ describe('re-mints (NH2)', function () {
     })->with(['a call binds it' => [true], 'a closure captures it' => [false]]);
 });
 
+// PR #192 round 2: a claim a merge() may void stays one where it is read again.
+describe('an unproven claim', function () {
+    it('stays unproven where it is re-minted, and a proven one stays proven', function (array $unproven, bool $holds) {
+        SealLedger::unproven($unproven);
+        $ids = SealLedger::publishing(static fn () => sealUnit(static fn (): array => SealLedger::remintAs([101, 102]) ?? []));
+
+        expect($ids)->toHaveCount(1)->and(SealLedger::holdsUnproven($ids))->toBe($holds);
+    })->with(['one of the group is' => [[102], true], 'none is' => [[103], false]]);
+
+    it('is no part of the proven ids, and a reset forgets it', function () {
+        SealLedger::unproven([101]);
+        $proven = SealLedger::proven([101, 102]);
+        SealLedger::reset();
+
+        expect($proven)->toBe([102])->and(SealLedger::proven([101, 102]))->toBe([101, 102]);
+    });
+
+    it('re-mints nothing for no id', function () {
+        expect(SealLedger::publishing(static fn () => sealUnit(static fn (): ?array => SealLedger::remintAs([]))))->toBe([]);
+    });
+});
+
 describe('a failed unit\'s memo answers (NM1)', function () {
     it('evicts the answers its attempt stored, so the re-read raises their warnings again', function () {
         $runs = 0;

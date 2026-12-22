@@ -51,7 +51,7 @@ final class BaseReadMemo
     /** @var array<int, array<string, list<Entry>>> each session's answers by key, by its level */
     private array $entries = [];
 
-    /** @var array<int, list<Asking>> what each answer being computed in a session asked, innermost last, by its level */
+    /** @var array<int, list<Asking>> what each answer a session is computing asked, innermost last, by its level */
     private array $asking = [];
 
     /** How many reads the outermost session under way computed, those of the sessions behind its barriers included. */
@@ -107,11 +107,7 @@ final class BaseReadMemo
         $level = array_key_last($this->levels);
 
         if ($level !== null && $this->levels[$level]) {
-            $key .= match (true) {
-                SealLedger::joining() => '+',
-                SealLedger::mergesJoinless() => '*',
-                default => '-',
-            };
+            $key .= SealLedger::joining() ? '+' : '-';
 
             foreach ($this->entries[$level][$key] ?? [] as $entry) {
                 $reused = $entry['nodes'] === $nodes && self::holds($entry, $readingLocals) ? self::reused($entry) : null;

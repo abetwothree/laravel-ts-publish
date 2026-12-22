@@ -5,8 +5,12 @@ declare(strict_types=1);
 namespace AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read;
 
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\MethodAnalysis;
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyPresence;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\MergeHold;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionHandler;
+use AbeTwoThree\LaravelTsPublish\Support\TsTypeShape;
+use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\PrintedKey;
 
 /**
  * The mark an array literal's items give it, item by item in order, since a later item writes over an earlier one's
@@ -59,8 +63,17 @@ final class LiteralMark
     /** Whether an item so far may write a key no name spells. */
     private bool $unnamed = false;
 
-    /** Whether an item so far may be a merge() item at an int key, which a filter() around a spread of it lifts. */
-    private bool $mayLift = false;
+    /** What the items so far may hold of merge() items at an int key, which a filter() around a spread of it lifts. */
+    private MergeHold $merges = MergeHold::None;
+
+    /** @var array<array-key, true> the keys of each spread that holds a named merge(), each one it may lay */
+    private array $mergedNames = [];
+
+    /** Whether the items so far are complete only as a guard or a join in one reads as whole (KeyMarks::rests()). */
+    private bool $rests = false;
+
+    /** Whether a spread or merge that rests came before, past which no fill a merge() may void stands. */
+    private bool $restedOn = false;
 
     /** @var array<string, true>|null the keys of the never-empty spreads so far, null once an item may unsend one */
     private ?array $nonEmpty = null;
@@ -114,10 +127,12 @@ final class LiteralMark
             $this->nonEmpty = null;
         }
         $this->complete = $this->complete && KeyMarks::complete($value);
-        $this->mayLift = $this->mayLift || is_numeric($name);
+        $this->rests = $this->rests || KeyMarks::rests($value);
+        // filter() sends a merged value over a key after the merge(), which the rows give this item's.
+        $this->holds(is_numeric($name) || isset($this->mergedNames[$name]) ? MergeHold::Any : MergeHold::None);
 
         if (! $this->mergedUnread) {
-            $delivered = KeyMarks::delivered($value);
+            $delivered = $this->standing(KeyMarks::delivered($value));
             array_push($this->keyed, ...$delivered);
             array_push($this->plain, ...$delivered);
         }
@@ -156,12 +171,21 @@ final class LiteralMark
      * @param  list<string>|null  $openTo  the types it may hold under a key it does not name, [] for none;
      *                                     null where it may hold any value
      * @param  list<string>|null  $appends  the types it may append under int keys, null where one is unknown
+     * @param  MergeHold  $merge  what the merge() is: Named where every array it may merge holds a key under a name
      */
-    public function merged(array|MethodAnalysis|null $read, ?array $openTo = null, ?array $appends = []): void
-    {
+    public function merged(
+        array|MethodAnalysis|null $read,
+        ?array $openTo = null,
+        ?array $appends = [],
+        MergeHold $merge = MergeHold::Any,
+    ): void {
         $this->nonEmpty = null;
         $complete = $read !== null && KeyMarks::complete($read);
-        $this->mayLift = true;
+        $this->holds($merge);
+
+        if ($read !== null && KeyMarks::rests($read)) {
+            $this->restsOn(keysToo: false, blocks: true);
+        }
 
         if ($read !== null && $openTo !== null && ! $complete) {
             $this->complete = false;
@@ -171,7 +195,7 @@ final class LiteralMark
         }
 
         if ($read !== null && ! $this->mergeBeats) {
-            $seals = KeyMarks::seals($read);
+            $seals = $this->standing(KeyMarks::seals($read));
             array_push($this->spread, ...$seals);
             array_push($this->mergeSeals, ...$seals);
         }
@@ -200,7 +224,7 @@ final class LiteralMark
     {
         $this->nonEmpty = null;
         $this->dropsSpreads();
-        $this->mayLift = true;
+        $this->holds(MergeHold::Any);
         $this->mergedUnread = $this->mergedUnread || $this->liftsMerges;
         $this->mergeBeats = $this->mergeBeats || $this->liftsMerges;
     }
@@ -216,7 +240,7 @@ final class LiteralMark
         $this->keyed = [];
         $this->unnamed = true;
         $this->mergeBeats = true;
-        $this->mayLift = true;
+        $this->holds(MergeHold::Any);
     }
 
     /**
@@ -232,9 +256,27 @@ final class LiteralMark
             plain: $this->plain,
             owes: $this->owes,
             armsPaid: $this->nonEmpty !== null,
-            mayLift: $this->mayLift,
+            merges: $this->merges,
             unsure: false,
+            rests: $this->rests,
         );
+    }
+
+    /**
+     * The keys a read shows, null where its text does not list them.
+     *
+     * @param  ValueExpressionResult|MethodAnalysis  $read
+     * @return array<array-key, true>|null
+     */
+    private static function shownBy(array|MethodAnalysis $read): ?array
+    {
+        $names = $read instanceof MethodAnalysis ? array_column($read->properties, 'name') : array_map(
+            static fn (array $member): ?string => PrintedKey::decode($member[0]),
+            TsTypeShape::members($read['type']) ?? [],
+        );
+        $named = array_filter($names, is_string(...));
+
+        return $named === [] || count($named) !== count($names) ? null : array_fill_keys($named, true);
     }
 
     /**
@@ -250,7 +292,8 @@ final class LiteralMark
         bool $holdsMerges,
         ?array $classified = null,
     ): void {
-        $readLifts = KeyMarks::mayLift($read) || ($classified !== null && KeyMarks::mayLift($classified));
+        $merges = MergeHold::most(KeyMarks::merges($read), $classified === null ? MergeHold::None : KeyMarks::merges($classified));
+        $readLifts = $merges !== MergeHold::None;
         $lifts = $mayMerge && $readLifts;
         $keysRead = $read instanceof MethodAnalysis && KeyMarks::complete($read) ? $read : null;
         // A spread not read whole, one that may lift, or one that may leave a proven key unsent ends the proof.
@@ -259,7 +302,8 @@ final class LiteralMark
             fn (array $row): bool => $this->proves((string) $row['name']) && ! KeyPresence::ofRow($row)->isSure(),
         ) ? null : $this->nonEmpty;
         $proves = $read !== null && ! $readLifts && KeyMarks::neverEmpty($read);
-        $this->mayLift = $this->mayLift || ($holdsMerges && $readLifts);
+        $this->holdsSpread($holdsMerges ? $merges : MergeHold::None, $read);
+
         // A value's read names no keys here, so any key before it may be one a merge() it holds loses to.
         $shown = $read instanceof MethodAnalysis ? array_column($read->properties, 'name') : null;
         $named = $shown === null ? $this->names !== [] : array_intersect_key(array_flip($shown), $this->names) !== [];
@@ -273,11 +317,17 @@ final class LiteralMark
             $this->names += array_fill_keys($shown, true);
         }
 
-        $reads = $read === null ? [] : ($classified === null ? [$read] : [$read, $classified]);
+        if ($read !== null && KeyMarks::rests($read)) {
+            $this->restsOn(keysToo: true, blocks: $mayMerge);
+        }
+
+        // A fill a merge() may void stands for one read of the value, never for a second beside it.
+        $twice = $classified !== null && ! SealLedger::holdsUnproven(KeyMarks::seals($classified));
+        $reads = $read === null ? [] : ($twice ? [$read, $classified] : [$read]);
 
         if ($reads !== [] && ! $this->mergedUnread) {
-            $seals = array_merge(...array_map(KeyMarks::seals(...), $reads));
-            $plain = $lifts ? array_merge(...array_map(KeyMarks::plainSeals(...), $reads)) : $seals;
+            $seals = $this->standing(array_merge(...array_map(KeyMarks::seals(...), $reads)));
+            $plain = $lifts ? $this->standing(array_merge(...array_map(KeyMarks::plainSeals(...), $reads))) : $seals;
             array_push($this->spread, ...($beaten ? $plain : $seals));
             array_push($this->plain, ...$plain);
         }
@@ -296,11 +346,70 @@ final class LiteralMark
     }
 
     /**
+     * Take in what an item may hold of merge() items at an int key.
+     */
+    private function holds(MergeHold $merges): void
+    {
+        $this->merges = MergeHold::most($this->merges, $merges);
+    }
+
+    /**
+     * Take in what a spread may hold of merge() items: Any where a key a named one may lay stands in another item too,
+     * as filter() keeps the value that comes first and the rows give the last.
+     *
+     * @param  ValueExpressionResult|MethodAnalysis|null  $read
+     */
+    private function holdsSpread(MergeHold $merges, array|MethodAnalysis|null $read): void
+    {
+        $this->holds($merges);
+
+        if ($this->merges !== MergeHold::Named || ($merges === MergeHold::None && $this->mergedNames === [])) {
+            return;
+        }
+
+        $names = $read === null ? null : self::shownBy($read);
+        $beside = $merges === MergeHold::None ? $this->mergedNames : $this->names;
+
+        if ($names === null || $this->unnamed || array_intersect_key($names, $beside) !== []) {
+            $this->holds(MergeHold::Any);
+        } elseif ($merges === MergeHold::Named) {
+            $this->mergedNames += $names;
+        }
+    }
+
+    /**
      * Whether a never-empty spread before may hold a key under this name.
      */
     private function proves(string $name): bool
     {
         return isset($this->nonEmpty[$name]) || isset($this->nonEmpty[self::ANY_KEY]);
+    }
+
+    /**
+     * Take in a spread or merge that rests on a guard or a join: a read with neither leaves it unread, and so drops
+     * each seal it may write over, so a fill a merge() may void is dropped here as well.
+     *
+     * @param  bool  $keysToo  whether it may write over a spelled key, as a spread may and a merge() may not
+     * @param  bool  $blocks  whether it may win over a later item's keys
+     */
+    private function restsOn(bool $keysToo, bool $blocks): void
+    {
+        $this->rests = true;
+        $this->keyed = $keysToo ? SealLedger::proven($this->keyed) : $this->keyed;
+        $this->spread = SealLedger::proven($this->spread);
+        $this->mergeSeals = SealLedger::proven($this->mergeSeals);
+        $this->restedOn = $this->restedOn || $blocks;
+    }
+
+    /**
+     * The seals of an item that stand where it is, none a merge() may void past one that rests.
+     *
+     * @param  SealIds  $seals
+     * @return SealIds
+     */
+    private function standing(array $seals): array
+    {
+        return $this->restedOn ? SealLedger::proven($seals) : $seals;
     }
 
     /**

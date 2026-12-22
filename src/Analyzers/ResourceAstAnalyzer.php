@@ -22,6 +22,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Ops\ShapeSpread;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\ArrayShapes;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\LiteralMark;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\MergeHold;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\OpaqueKind;
 use AbeTwoThree\LaravelTsPublish\Ast\AstEngine;
 use AbeTwoThree\LaravelTsPublish\Ast\Calls\CallableForms;
@@ -124,9 +125,9 @@ use WeakMap;
  * @phpstan-import-type InlineSpreadArm from InlineObjectResult
  * @phpstan-import-type ObjectSpreadArm from InlineObjectResult
  * @phpstan-import-type SealIds from KeyMarks
- * @phpstan-import-type MergeOpenness from ReadsReturnedVariables
  *
  * @phpstan-type ClassifiedSpreadArm = array{analysis: MethodAnalysis|null, placeholder: bool}
+ * @phpstan-type ReadMerge = array{openTo: list<string>, appends: list<string>|null, merge: MergeHold}
  * @phpstan-type MergedBranches = array{list<ResourceAnalysis>, bool, bool, list<ResourceAnalysis>, bool}
  *
  * @internal
@@ -182,7 +183,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
     /** The run's memo, held for the value site each expression marks. */
     private ?AnalysisMemo $memo = null;
 
-    /** @var WeakMap<ResourceAnalysis, MergeOpenness>|null what a merge open only to typed stores or appends may hold */
+    /** @var WeakMap<ResourceAnalysis, ReadMerge>|null what a merge open only to typed stores or appends holds */
     private ?WeakMap $mergedOpenTo = null;
 
     /**
@@ -649,10 +650,9 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
             fn (): array => $this->resolveMergedBranches(CallableForms::heldCallable($value->value, $this->scope), $before !== null),
         );
         $defaultBranches = [];
+        $default = $isMerge ? null : $args->named('default')?->value;
 
         if (! $isMerge) {
-            $default = $args->named('default')?->value;
-
             // Laravel calls a default closure with no argument, so one requiring an argument never merges an array.
             [$defaultBranches, $defaultComplete, $defaultReadsEvery, $defaultSkipped, $defaultReached] = $default === null || $this->closureRequiresArguments($default)
                 ? [[], true, true, [], true]
@@ -674,6 +674,13 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
             $complete = $complete && $read === count($branches) + count($defaultBranches);
             $skipped = [];
         }
+
+        // Read before the join below changes a branch's rows, or adds the side a failed condition leaves, which merges
+        // nothing. Past an unread array or return, nothing says the call is never empty.
+        $merge = $stamp === null && $skipped === [] && $complete && $readsEvery && $reached
+            ? KeyMarks::mergeOf($branches, ...($default === null ? [] : [$defaultBranches]))
+            : MergeHold::Any;
+        $rests = array_any([...$branches, ...$defaultBranches], KeyMarks::rests(...));
 
         // Read before the join below changes a branch's rows. A withdrawn read leaves its variable's keys unread, so a
         // merge laid after may lose any key to this one.
@@ -711,7 +718,9 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
 
         // Stamped once its flags are final, which the mark is bound to.
         match (true) {
-            is_array($stamp) => KeyMarks::onAnalysis($merged, $stamp['complete'], $stamp['seals'], $stamp['openTo'], $stamp['plain']),
+            is_array($stamp) => KeyMarks::onAnalysis(
+                $merged, $stamp['complete'], $stamp['seals'], $stamp['openTo'], $stamp['plain'], rests: $rests,
+            ),
             count($branches) === 1 => KeyMarks::keptAlone($merged, $complete && $readsEvery),
             default => KeyMarks::joined($branches, $merged, $complete && $readsEvery),
         };
@@ -722,7 +731,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
 
         if ($openTo !== null) {
             $this->mergedOpenTo ??= new WeakMap;
-            $this->mergedOpenTo[$merged] = $openTo;
+            $this->mergedOpenTo[$merged] = [...$openTo, 'merge' => $merge];
         }
 
         return $merged;
@@ -1114,7 +1123,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
      * before it name.
      *
      * @param  list<int|string>  $names  the keys the merges before it name
-     * @param  MergeOpenness  $open  the types its typed stores and its appends hold
+     * @param  ReadMerge  $open  the types its typed stores and its appends hold
      */
     private static function sentUnderAnyKey(array $names, array $open): ResourceAnalysis
     {
@@ -1457,7 +1466,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
             // The strip names no key a seal stands on, so one that changed a row keeps whether the keys were read,
             // never a claim.
             if ($mark !== null && KeyMarks::ofAnalysis($analysis) === null) {
-                KeyMarks::onAnalysis($analysis, $mark->complete, []);
+                KeyMarks::onAnalysis($analysis, $mark->complete, [], rests: $mark->rests);
             }
         }
 
@@ -1466,15 +1475,11 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
 
     /**
      * The branch a `return [];` is: read whole, holding no key and no merge(), so it voids no claim a sibling makes.
-     * A merge() read with joins refused leaves it unread, so nothing fills a key past that merge(), which it may empty.
      */
     private function emptyBranch(): ResourceAnalysis
     {
         $empty = new ResourceAnalysis;
-
-        if (! SealLedger::mergesJoinless()) {
-            KeyMarks::onAnalysis($empty, true, [], mayLift: false, unsure: false);
-        }
+        KeyMarks::onAnalysis($empty, true, [], merges: MergeHold::None, unsure: false, rests: true);
 
         return $empty;
     }
@@ -1955,7 +1960,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
                 } elseif ($open === null || ($open['appends'] === null && self::namesIntKey(array_keys($mergedNames)))) {
                     $mark->merged($mergeResult);
                 } else {
-                    $mark->merged($mergeResult, $open['openTo'], $open['appends']);
+                    $mark->merged($mergeResult, $open['openTo'], $open['appends'], $open['merge']);
                 }
 
                 if (! $item->unpack) {

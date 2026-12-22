@@ -79,6 +79,9 @@ final class SealLedger
     /** @var array<int, true> each id retired at a binding, which no unit's result may hold */
     private static array $bound = [];
 
+    /** @var array<int, true> each claim a merge() may void (unproven()) */
+    private static array $unproven = [];
+
     /** @var array<int, true> each refusal standing, which only its unit's fallback or a reset clears */
     private static array $refused = [];
 
@@ -159,15 +162,6 @@ final class SealLedger
     }
 
     /**
-     * Whether the argument of a merge() is read while sealing(), with joins refused.
-     */
-    public static function mergesJoinless(): bool
-    {
-        return self::sealing() && self::joinsRefused()
-            && array_any(self::$frames, static fn (array $frame): bool => $frame['kind'] === 'merge');
-    }
-
-    /**
      * A fresh id for a claim; a misuse outside a unit.
      */
     public static function seal(): int
@@ -221,6 +215,58 @@ final class SealLedger
         }
 
         return $ids;
+    }
+
+    /**
+     * One fresh id for a group of ids read again as one, unproven where one of them is; none for an empty group, and
+     * null where no unit is open.
+     *
+     * @param  array<int, int>  $group
+     * @return SealIds|null
+     */
+    public static function remintAs(array $group): ?array
+    {
+        $ids = self::remintMany($group === [] ? 0 : 1);
+
+        if ($ids !== null && self::holdsUnproven($group)) {
+            self::unproven($ids);
+        }
+
+        return $ids;
+    }
+
+    /**
+     * Record that a merge() may renumber or overrule the key each id fills. Such a fill stands only where a value is
+     * read once, with no join or guard beside it, so what it reads is never less than a read with neither.
+     *
+     * @param  array<int, int>  $seals
+     */
+    public static function unproven(array $seals): void
+    {
+        self::$unproven += array_fill_keys($seals, true);
+    }
+
+    /**
+     * Whether any of these ids is unproven().
+     *
+     * @param  array<int, int>  $seals
+     */
+    public static function holdsUnproven(array $seals): bool
+    {
+        return self::$unproven !== [] && array_any($seals, static fn (int $seal): bool => isset(self::$unproven[$seal]));
+    }
+
+    /**
+     * The ids given that are not unproven().
+     *
+     * @param  SealIds  $seals
+     * @return SealIds
+     */
+    public static function proven(array $seals): array
+    {
+        return self::$unproven === []
+            ? $seals
+            : array_values(array_filter($seals, static fn (int $seal): bool => ! isset(self::$unproven[$seal])));
     }
 
     /**
@@ -530,6 +576,7 @@ final class SealLedger
         self::$standing = [];
         self::$inRoot = [];
         self::$bound = [];
+        self::$unproven = [];
         self::$refused = [];
         self::$recomputes = [];
         self::$sealables = 0;

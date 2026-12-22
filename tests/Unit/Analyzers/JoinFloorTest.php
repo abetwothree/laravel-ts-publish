@@ -41,6 +41,7 @@ use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\FallThr
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\FillBesideRefusedJoinResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\FillBesideUntypedJoinResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\FilledHelperBesideRefusedJoinResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\FillPastMergeResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\GuardedJoinResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\HelperDefaultedJoinResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\HelperFilledArmResource;
@@ -779,6 +780,176 @@ it('fills no key past a merge() of a method whose guard returns an empty array',
         ['{"row":{"b":"s","w":1,"q":2}}'],
     ],
 ]);
+
+// PR #192 round 2, T5 and T8: a merge() renumbers a key filled past it where it may be empty, and sends its own value
+// over a key written past it, so no fill develop leaves unread stands beside either.
+it('reads as develop a key filled past a merge() that may be empty or is written over', function (string $key, string $type, array $sent) {
+    expect(joinFloorKey(FillPastMergeResource::class, $key))->toBe([$type, $sent]);
+})->with([
+    'M1: the merged key written before the fill' => [
+        'writtenOver',
+        '{ row: unknown }',
+        ['{"row":{"c":"x","b":"z"}}', '{"row":{"id":1,"c":"x","b":"z"}}', '{"row":{"id":1,"c":1,"b":"z"}}'],
+    ],
+    'M2: the merged key written past the fill' => [
+        'filledFirst',
+        '{ row: unknown }',
+        ['{"row":{"b":"z","c":"x"}}', '{"row":{"id":1,"b":"z","c":"x"}}', '{"row":{"id":1,"c":1,"b":"z"}}'],
+    ],
+    'M1Spread: M1 in a spread' => [
+        'writtenOverSpread',
+        '{ row: Record<string, unknown> }',
+        ['{"row":{"c":"x","b":"z"}}', '{"row":{"id":1,"c":"x","b":"z"}}', '{"row":{"id":1,"c":1,"b":"z"}}'],
+    ],
+    'X3: a merged array an if builds' => [
+        'ifBuilt',
+        '{ row: unknown }',
+        ['{"row":{"id":1,"0":2}}', '{"row":{"id":1,"c":1,"q":2}}', '{"row":{"q":2}}'],
+    ],
+    'P1: a spread past a key, the merged key written first' => [
+        'spreadPastKey',
+        '{ row: { z: number } }',
+        ['{"row":{"z":1,"b":"x","a":"n","c":2}}', '{"row":{"z":1,"b":"x","a":1,"c":2}}'],
+    ],
+    'P5: P1 with the fill first' => [
+        'spreadFilledFirst',
+        '{ row: { z: number } }',
+        ['{"row":{"z":1,"b":"x","a":1,"c":2}}', '{"row":{"z":1,"b":"x","c":2,"a":"n"}}'],
+    ],
+    'P6: P1 with the array from a helper' => [
+        'spreadFromHelper',
+        '{ row: { z: number } }',
+        ['{"row":{"z":1,"b":"x","a":"n","c":2}}', '{"row":{"z":1,"b":"x","a":1,"c":2}}'],
+    ],
+    'M1Merge: M1 past a merge() that always holds a name' => [
+        'mergeWrittenOver',
+        '{ row: unknown }',
+        ['{"row":{"c":"x","b":"z"}}', '{"row":{"id":1,"c":1,"b":"z"}}'],
+    ],
+    'P7: P1 past a merge() that always holds a name' => [
+        'spreadPastMerge',
+        '{ row: { z: number } }',
+        ['{"row":{"z":1,"b":"x","a":1,"c":2}}'],
+    ],
+    'a merged key unset past the fill' => [
+        'unsetMerged',
+        '{ row: { z: number } }',
+        ['{"row":{"z":1,"b":"x","a":1,"c":2}}'],
+    ],
+    'a default laid over the null of a merged key' => [
+        'nullMergedKey',
+        '{ row: { z: number } }',
+        [
+            '{"row":{"z":1,"b":"x","a":"n","c":2}}',
+            '{"row":{"z":1,"b":"x","a":1,"c":2}}',
+            '{"row":{"z":1,"b":"x","a":null,"c":2}}',
+        ],
+    ],
+    'a named merge(), then one that may be empty' => [
+        'namedThenEmpty',
+        '{ row: { z: number } }',
+        ['{"row":{"z":1,"b":"x","a":1,"0":2}}', '{"row":{"z":1,"b":"x","a":1,"c":1,"q":2}}'],
+    ],
+    'a merge() that may be empty, then a named one' => [
+        'emptyThenNamed',
+        '{ row: { z: number } }',
+        ['{"row":{"z":1,"b":"x","a":1,"0":2}}', '{"row":{"z":1,"b":"x","c":1,"a":1,"q":2}}'],
+    ],
+    'a mergeWhen() whose default is a closure of an empty array' => [
+        'emptyDefault',
+        '{ row: { z: number } }',
+        ['{"row":{"z":1,"b":"s","0":2}}', '{"row":{"z":1,"b":"s","c":1,"q":2}}'],
+    ],
+    'a merge() of when() keys alone, past a guard' => [
+        'conditionalNames',
+        '{ row: unknown }',
+        ['{"row":{"id":1,"c":1,"q":2}}', '{"row":{"id":1,"q":2}}', '{"row":{"q":2}}'],
+    ],
+    'a key of its own past a spread that holds a merge()' => [
+        'ownKeyPastSpread',
+        '{ row: { z: number } }',
+        ['{"row":{"z":1,"b":"x","a":"n","c":2}}', '{"row":{"z":1,"b":"x","a":1,"c":2}}'],
+    ],
+]);
+
+// PR #192 round 2, T5: past a merge() that may be empty a ??= fills only what develop fills too, and one it leaves
+// unread costs no join beside it.
+it('fills past a merge() that may be empty only as develop does', function (string $key, string $type, array $sent) {
+    expect(joinFloorKey(FillPastMergeResource::class, $key))->toBe([$type, $sent]);
+})->with([
+    'a merge() of when() keys alone, as develop reads it' => [
+        'emptyUnguarded',
+        '{ row: { b: string; c?: number; q: number } }',
+        ['{"row":{"b":"s","c":1,"q":2}}', '{"row":{"b":"s","q":2}}'],
+    ],
+    'such a merge() past a guard, unfilled, with a join beside it' => [
+        'unfilledBesideJoin',
+        '{ data: { a: number | string; z: number }; row: unknown }',
+        [
+            '{"data":{"a":"x","z":1},"row":{"id":1,"q":2}}',
+            '{"data":{"a":"x","z":1},"row":{"q":2}}',
+            '{"data":{"a":1,"z":1},"row":{"id":1,"c":1,"q":2}}',
+            '{"data":{"a":1,"z":1},"row":{"q":2}}',
+        ],
+    ],
+]);
+
+// PR #192 round 2, T7: a merge() that always holds a name is never empty, so it renumbers nothing and costs no join.
+it('fills a key past a merge() that always holds a name, beside the joins of its unit', function (string $key, string $type, array $sent) {
+    expect(joinFloorKey(FillPastMergeResource::class, $key))->toBe([$type, $sent]);
+})->with([
+    'Q3: a join spread beside it' => [
+        'besideJoin',
+        '{ a: number | string; z: number; row: { b: string; w: number; q: number } }',
+        ['{"a":"x","z":1,"row":{"b":"s","w":1,"q":2}}', '{"a":1,"z":1,"row":{"b":"s","w":1,"q":2}}'],
+    ],
+    'M4: a lone fill past a mergeWhen() and a guard' => [
+        'guardedFill',
+        '{ row: { id?: number; c?: number; b: string } }',
+        ['{"row":{"b":"z"}}', '{"row":{"id":1,"b":"z"}}', '{"row":{"id":1,"c":1,"b":"z"}}'],
+    ],
+    'E1Plain: a fill past a merge() and a guard' => [
+        'guardedMergeFill',
+        '{ row: { id?: number; c?: number; q: number } }',
+        ['{"row":{"id":1,"c":1,"q":2}}', '{"row":{"q":2}}'],
+    ],
+    'P9: a key the literal spells before the merge() unset' => [
+        'unsetOwnKey',
+        '{ row: { z: number; a?: number; c: number } }',
+        ['{"row":{"z":1,"a":1,"c":2}}', '{"row":{"z":1,"c":2}}'],
+    ],
+    'P10: a fill in a spread' => [
+        'spreadFill',
+        '{ row: { z: number; b: string; a?: number; c: number } }',
+        ['{"row":{"z":1,"b":"x","a":1,"c":2}}', '{"row":{"z":1,"b":"x","c":2}}'],
+    ],
+    'a fill past a merged join' => [
+        'claimFilled',
+        '{ row: { b: string; c: number | string; q: number } }',
+        ['{"row":{"b":"s","c":"x","q":2}}', '{"row":{"b":"s","c":1,"q":2}}'],
+    ],
+    'another key written past a merged join' => [
+        'claimWritten',
+        '{ row: { b: string; c: number | string; q: number } }',
+        ['{"row":{"b":"s","c":"x","q":2}}', '{"row":{"b":"s","c":1,"q":2}}'],
+    ],
+    'a merged key a ??= and a += leave as it is' => [
+        'mergedKeyHeld',
+        '{ row: { z: number; b: string; c: number; d: number; q: number } }',
+        ['{"row":{"z":1,"b":"s","c":1,"d":1,"q":2}}'],
+    ],
+    'two merges, each always holding a name' => [
+        'twoNamed',
+        '{ row: { z: number; b: string; c: number; d?: number; e?: number; q: number } }',
+        ['{"row":{"z":1,"b":"s","c":1,"d":1,"q":2}}', '{"row":{"z":1,"b":"s","c":1,"e":1,"q":2}}'],
+    ],
+]);
+
+// PR #192 round 2, T8: a key a named merge() lays, written past it, still refuses a claim the merged value brought.
+it('refuses the join of a named merge() where a merged key is written over', function () {
+    expect(joinFloorKey(FillPastMergeResource::class, 'claimWrittenOver'))
+        ->toBe(['{ row: unknown }', ['{"row":{"b":"s","c":"x"}}', '{"row":{"b":"s","c":1}}']]);
+});
 
 // PR #192: a `return [];` guard empties the merge() though the method's other return holds a claim of its own, so a
 // statement past it refuses here too, and the row reads as develop. Nothing written past it, the keys stay.

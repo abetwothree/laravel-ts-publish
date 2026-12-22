@@ -12,6 +12,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\ArrayShapes;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ArrayShape;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyValue;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ListPart;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\MergeHold;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\OpaqueKind;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\OpaquePart;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeArm;
@@ -335,31 +336,68 @@ describe('the record', function () {
     // and off each doubt, which is every write the walk could not read; a replacement ends all but a sticky doubt.
     it('may lift a merge where its start or a value it took in may, or a doubt is not merge-free', function () {
         $record = new WalkProvenance;
-        $lifted = $record->lifting(true);
+        $lifted = $record->merging(MergeHold::Any);
         $start = WalkProvenance::unknownStart(new Variable('m'));
         $sticky = $record->doubted(new WalkDoubt(new Variable('m'), DoubtEffect::Whole, sticky: true));
 
-        expect($record->mayLift())->toBeFalse()
-            ->and($record->lifting(false)->mayLift())->toBeFalse()
-            ->and($lifted->mayLift())->toBeTrue()
-            ->and($lifted->lifting(false)->mayLift())->toBeTrue()
-            ->and($start->mayLift())->toBeTrue()
-            ->and($start->replaced(false)->mayLift())->toBeFalse()
-            ->and($start->replaced(true)->mayLift())->toBeTrue()
-            ->and($sticky->replaced(false)->mayLift())->toBeTrue()
-            ->and(WalkProvenance::joined($record, $lifted)->mayLift())->toBeTrue()
-            ->and(WalkProvenance::joined($record, $sticky)->mayLift())->toBeTrue()
-            ->and(WalkProvenance::joined($record, $record->sealed(1, 'k', false))->mayLift())->toBeFalse();
+        expect($record->merges())->toBe(MergeHold::None)
+            ->and($record->merging(MergeHold::None)->merges())->toBe(MergeHold::None)
+            ->and($lifted->merges())->toBe(MergeHold::Any)
+            ->and($lifted->merging(MergeHold::None)->merges())->toBe(MergeHold::Any)
+            ->and($start->merges())->toBe(MergeHold::Any)
+            ->and($start->replaced(false)->merges())->toBe(MergeHold::None)
+            ->and($start->replaced(true)->merges())->toBe(MergeHold::Any)
+            ->and($sticky->replaced(false)->merges())->toBe(MergeHold::Any)
+            ->and(WalkProvenance::joined($record, $lifted)->merges())->toBe(MergeHold::Any)
+            ->and(WalkProvenance::joined($record, $sticky)->merges())->toBe(MergeHold::Any)
+            ->and(WalkProvenance::joined($record, $record->sealed(1, 'k', false))->merges())->toBe(MergeHold::None);
     });
 
-    it('keeps its may-lift bit past a doubt, a write, an opened key and a body that repeats', function () {
-        $record = new WalkProvenance()->lifting(true);
+    // PR #192 round 2: a named merge() renumbers no key and overrules only the keys it may lay.
+    it('says a merge() may void any key where it may be empty, and where it is named only a key it may lay', function () {
+        $named = new WalkProvenance()->merging(MergeHold::Named, ['c']);
+        $any = $named->merging(MergeHold::Any);
 
-        expect($record->doubted(new WalkDoubt(new Variable('m'), DoubtEffect::Removes))->mayLift())->toBeTrue()
-            ->and($record->sparing('k', false)->mayLift())->toBeTrue()
-            ->and($record->opened('k')->mayLift())->toBeTrue()
-            ->and($record->repeating(new WalkProvenance, [])->mayLift())->toBeTrue()
-            ->and($record->inheriting([1], [], ['*'])->mayLift())->toBeTrue();
+        expect(new WalkProvenance()->mayVoid('c'))->toBeFalse()
+            ->and([$named->mayVoid('c'), $named->mayVoid('q')])->toBe([true, false])
+            ->and([$any->mayVoid('c'), $any->mayVoid('q')])->toBe([true, true])
+            ->and($named->merging(MergeHold::Named, ['c']))->toBe($named)
+            ->and($named->merging(MergeHold::Named, ['q'])->mayVoid('q'))->toBeTrue()
+            ->and(WalkProvenance::joined(new WalkProvenance, $named)->mayVoid('c'))->toBeTrue()
+            ->and($named->replaced(false)->mayVoid('c'))->toBeFalse()
+            ->and($named->replaced(true)->mayVoid('c'))->toBeTrue();
+    });
+
+    it('voids a held fill a merge() may void beside a value that rests on a guard or a join', function () {
+        SealLedger::unproven([1]);
+        $filled = new WalkProvenance()->sealed(1, 'k', false);
+        $proven = new WalkProvenance()->sealed(2, 'k', false);
+
+        expect($filled->voids())->toBeFalse()
+            ->and($filled->resting(true)->voids())->toBeTrue()
+            ->and($proven->resting(true)->voids())->toBeFalse()
+            ->and(WalkProvenance::joined($filled, new WalkProvenance()->resting(true))->voids())->toBeTrue()
+            ->and($filled->resting(true)->replaced(false)->rests)->toBeFalse()
+            ->and($filled->resting(true)->sparing('k', false)->voids())->toBeFalse()
+            ->and([$filled->heldFills(), $filled->inherits()])->toBe([[1], false]);
+    });
+
+    it('inherits a claim a value brought, save a fill a merge() may void', function () {
+        SealLedger::unproven([1]);
+
+        expect(new WalkProvenance()->inheriting([1], [], ['*'])->inherits())->toBeFalse()
+            ->and(new WalkProvenance()->inheriting([2], [], ['*'])->inherits())->toBeTrue()
+            ->and(new WalkProvenance()->inheriting([1], [3], ['*'])->inherits())->toBeTrue();
+    });
+
+    it('keeps the merges it says past a doubt, a write, an opened key and a body that repeats', function () {
+        $record = new WalkProvenance()->merging(MergeHold::Any);
+
+        expect($record->doubted(new WalkDoubt(new Variable('m'), DoubtEffect::Removes))->merges())->toBe(MergeHold::Any)
+            ->and($record->sparing('k', false)->merges())->toBe(MergeHold::Any)
+            ->and($record->opened('k')->merges())->toBe(MergeHold::Any)
+            ->and($record->repeating(new WalkProvenance, [])->merges())->toBe(MergeHold::Any)
+            ->and($record->inheriting([1], [], ['*'])->merges())->toBe(MergeHold::Any);
     });
 });
 
@@ -380,7 +418,7 @@ describe('the merge-free list', function () {
 
     it('holds a doubt that only removes, or touches one merge-free key, and the record reads its bit so', function (WalkDoubt $doubt, bool $free) {
         expect(WalkProvenance::mergeFreeDoubt($doubt))->toBe($free)
-            ->and(new WalkProvenance()->doubted($doubt)->mayLift())->toBe(! $free);
+            ->and(new WalkProvenance()->doubted($doubt)->merges())->toBe($free ? MergeHold::None : MergeHold::Any);
     })->with([
         'a removal of any key' => [new WalkDoubt(new Variable('m'), DoubtEffect::Removes), true],
         'a removal of an int key' => [new WalkDoubt(new Variable('m'), DoubtEffect::Removes, '0'), true],

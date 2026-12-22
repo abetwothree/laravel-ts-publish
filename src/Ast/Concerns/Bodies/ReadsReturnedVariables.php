@@ -24,6 +24,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ArrayShape;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\Certainty;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyPresence;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyValue;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\MergeHold;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\OpaqueKind;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\OpaquePart;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeObserver;
@@ -877,7 +878,7 @@ trait ReadsReturnedVariables
         $complete = KeyMarks::complete($bound);
         $mark = KeyMarks::ofValue($bound) ?? KeyMarks::mark($bound['type'], $complete);
         // Past an empty merge(), filter() renumbers a default laid on a missing key, so why it is missing is not said.
-        $seed = ObjectMembers::seed($bound, $scope->carriesImports, readWhole: $complete && ! $mark->mayLift);
+        $seed = ObjectMembers::seed($bound, $scope->carriesImports, readWhole: $complete && $mark->merges === MergeHold::None);
 
         // A caller's value whose every key was read gives the walk a start it knows (startingRecord()); what else a
         // template's mark says rides on the seed for the walk that starts from it to re-mint, no seal of it plain.
@@ -1343,6 +1344,7 @@ trait ReadsReturnedVariables
         // read's owes drop here and the call's unit falls back (PerReturnStamp).
         $seals = $claim['complete'] ? KeyMarks::seals($read) : [];
         $plain = $claim['complete'] ? KeyMarks::plainSeals($read) : [];
+        $rests = KeyMarks::rests($read);
         self::takenOptional($read, $claim['optional']);
         $seal = SealLedger::sealing() ? SealLedger::seal() : null;
         $stored = array_map(static fn (array $store): string => (string) $store[0]->stored, $claim['stores']);
@@ -1352,6 +1354,7 @@ trait ReadsReturnedVariables
             [...$seals, ...($seal === null ? [] : [$seal])],
             $stored,
             $plain,
+            rests: $rests,
         );
         $this->returnedReads ??= new WeakMap;
         $this->returnedReads[$read] = [
@@ -1836,8 +1839,8 @@ trait ReadsReturnedVariables
         $this->walkedShapes[$analysis] = $walk->shape();
         resolve(ShapeObserver::class)->observed($analysis);
         // A value left out with a warning leaves no trace in the record: a join drops it, or `??` or `+=` does.
-        $complete = $walk->readsEveryKey() && DroppedUnionArms::warningMark() === $warned;
         $record = $walk->provenance();
+        $complete = $walk->readsEveryKey() && DroppedUnionArms::warningMark() === $warned && ! $record->voids();
         $this->walkedRecords ??= new WeakMap;
         $this->walkedRecords[$analysis] = $record;
 
@@ -1856,8 +1859,9 @@ trait ReadsReturnedVariables
             plain: $record->plain(),
             owes: $complete ? $record->heldOwes() : [],
             armsPaid: $walk->shape()->nonEmpty()->yes(),
-            mayLift: $walk->mayLift(),
+            merges: $walk->merges(),
             unsure: $walk->unsure(),
+            rests: $record->rests,
         );
 
         return $analysis;
@@ -1877,13 +1881,20 @@ trait ReadsReturnedVariables
         $start = new Variable($varName);
         $mark = $seed === null ? null : KeyMarks::ofAnalysis($seed);
         $record = ($mark->complete ?? false) ? new WalkProvenance : WalkProvenance::unknownStart($start);
-        $seals = SealLedger::remintMany(($mark->seals ?? []) === [] ? 0 : 1);
+        $seals = SealLedger::remintAs($mark->seals ?? []);
         $owes = $seals === null ? null : SealLedger::remintMany(count($mark->owes ?? []));
+
+        // Past a merge() that may be empty, such a claim refuses the unit, save where a read with no join makes it too.
+        if ($seals !== null && $mark !== null && $mark->merges === MergeHold::Any && ! $mark->rests) {
+            SealLedger::unproven($seals);
+        }
+
         $record = $seals === null || $owes === null
             ? WalkProvenance::unknownStart($start)
             : $record->inheriting($seals, $owes, ['*'])
-                ->lifting($mark->mayLift ?? true)
-                ->unsuring($mark->unsure ?? true);
+                ->merging($mark->merges ?? MergeHold::Any, $seed === null ? [] : array_column($seed->properties, 'name'))
+                ->unsuring($mark->unsure ?? true)
+                ->resting($mark->rests ?? false);
 
         $writes = [
             ...$unread['references'],
