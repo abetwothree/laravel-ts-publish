@@ -11,6 +11,8 @@ use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
 use AbeTwoThree\LaravelTsPublish\Ast\Calls\ByReferenceEffect;
 use AbeTwoThree\LaravelTsPublish\Ast\Concerns\Bodies\CollectsLocalVarBindings;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\AstParser;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\JoinArmFormsResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\MergeClosureReturnedThereResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\PageItemCollection;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\StaticSyntaxResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Models\DraftPost;
@@ -22,9 +24,11 @@ use PhpParser\Node;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\ArrayDimFetch;
 use PhpParser\Node\Expr\ArrowFunction;
+use PhpParser\Node\Expr\ClassConstFetch;
 use PhpParser\Node\Expr\Closure;
 use PhpParser\Node\Expr\ConstFetch;
 use PhpParser\Node\Expr\Variable;
+use PhpParser\Node\Identifier;
 use PhpParser\Node\Name;
 use PhpParser\Node\Param;
 use PhpParser\Node\Scalar\Int_;
@@ -32,6 +36,7 @@ use PhpParser\Node\Stmt;
 use PhpParser\Node\Stmt\Return_;
 use PhpParser\NodeFinder;
 use PhpParser\PrettyPrinter\Standard;
+use Workbench\App\Enums\Priority;
 use Workbench\App\Http\Resources\BareFuncCallResource;
 use Workbench\App\Http\Resources\Concerns\IncludesMorphValue;
 use Workbench\App\Http\Resources\PostResource;
@@ -41,6 +46,7 @@ use Workbench\App\Models\Post;
 use Workbench\App\Models\SubscribedTeam;
 use Workbench\App\Models\Team;
 use Workbench\App\Models\User;
+use Workbench\App\Services\ChannelDefaults;
 use Workbench\App\ValueObjects\BasePanelPayload;
 use Workbench\App\ValueObjects\PanelPayload;
 use Workbench\App\ValueObjects\PostStats;
@@ -1188,3 +1194,20 @@ it('re-mints a written name\'s template as it strips the mark, so the unit aroun
     expect($result)->toBe('develop')
         ->and(SealLedger::stats())->toMatchArray(['registered' => 2, 'fallbacks' => ['test' => 1], 'joinless' => []]);
 });
+
+// PR #192 round 2, T6: visibility hides no constant, and one that names no key, or throws, reads as none.
+it('reads the int or string a class constant keys an array by', function (string $class, string $constant, int|string|null $key) {
+    $scope = new AnalysisScope(new ReflectionClass(JoinArmFormsResource::class));
+
+    expect($scope->constantKeyValue(new ClassConstFetch(new Name($class), new Identifier($constant))))->toBe($key);
+})->with([
+    'a private one' => ['self', 'OWN', 'by'],
+    'a protected one' => ['static', 'HELD', 'by'],
+    'a public int' => ['self', 'FIVE', 5],
+    'another class\'s' => [ChannelDefaults::class, 'MAX_RETRIES', 3],
+    'one whose initializer throws' => [ChannelDefaults::class, 'BROKEN', null],
+    'a bool' => [MergeClosureReturnedThereResource::class, 'SWITCH', null],
+    'an enum case' => [Priority::class, 'High', null],
+    'a missing constant' => ['self', 'NOWHERE', null],
+    'a missing class' => ['Missing\\Nowhere', 'BY', null],
+]);
