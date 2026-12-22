@@ -1027,7 +1027,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
 
         $analyses = array_map(fn (Array_|ResourceAnalysis $branch): ResourceAnalysis => $this->untypedKeysStripped(match (true) {
             $branch instanceof ResourceAnalysis => $branch,
-            $branch->items === [] => new ResourceAnalysis,
+            $branch->items === [] => $this->emptyBranch(),
             default => $this->analyzeReturnArray($branch),
         }), $branches);
 
@@ -1465,6 +1465,17 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
     }
 
     /**
+     * The branch a `return [];` is: read whole, holding no key and no merge(), so it voids no claim a sibling makes.
+     */
+    private function emptyBranch(): ResourceAnalysis
+    {
+        $empty = new ResourceAnalysis;
+        KeyMarks::onAnalysis($empty, true, [], mayLift: false, unsure: false);
+
+        return $empty;
+    }
+
+    /**
      * Mark a sweep's join of a method's own returns: a lone branch keeps its own mark, and a join of several takes
      * one only where each is complete, in either case only where every own return was swept and read.
      *
@@ -1660,7 +1671,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
 
             foreach ($returns as $returned) {
                 $branch = match (true) {
-                    $returned instanceof Array_ && $returned->items === [] => new ResourceAnalysis,
+                    $returned instanceof Array_ && $returned->items === [] => $this->emptyBranch(),
                     $returned instanceof Array_ => $this->literalBranch($returned, $this->analyzeReturnArray($returned, $topLevel)),
                     $returned instanceof Variable && is_string($returned->name) => $this->resolveVariableReturnAnalysis($stmts, $returned->name, $topLevel),
                     $this->joinsArms($returned) => $this->analyzeArrayExpression($returned, $topLevel),

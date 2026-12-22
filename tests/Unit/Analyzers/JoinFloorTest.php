@@ -40,6 +40,7 @@ use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\FallThr
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\FillBesideRefusedJoinResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\FillBesideUntypedJoinResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\FilledHelperBesideRefusedJoinResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\GuardedJoinResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\HelperFilledArmResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\HelperFilledIntKeyArmResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\HelperFilledMergeArmResource;
@@ -588,4 +589,36 @@ it('lands a default on the path of a join that lacks the key, beside a when() va
     'A6: a when() value in every arm' => ['everyArm', '{ id: number; by?: number }', ['{"id":1,"by":7}', '{"id":1}', '{"id":2,"by":8}', '{"id":2}']],
     'A7: no when() value' => ['plain', '{ id: number; by: number | string }', ['{"id":1,"by":7}', '{"id":2,"by":"z"}']],
     'M1: a +=' => ['plus', '{ id: number; by?: number | string }', ['{"id":1,"by":7}', '{"id":1}', '{"id":2,"by":"z"}']],
+]);
+
+// PR #192 T2: a `return [];` guard is read whole, holding no key and no merge(), so it keeps the join or the fill beside
+// it and an earlier key takes each value PHP sends over it.
+it('keeps a join beside a guard that returns an empty array', function (string $key, string $type, array $sent) {
+    expect(joinFloorKey(GuardedJoinResource::class, $key))->toBe([$type, $sent]);
+})->with([
+    'D3: a ternary returned past it' => [
+        'by',
+        '{ name: string | null; email: string | null } | number | string',
+        ['"z"', '1', '{"name":"Ada","email":"a@x"}'],
+    ],
+    'D1: a ternary held by a local' => [
+        'local',
+        '{ id: number; by: { name: string | null; email: string | null } | number | string; c?: number }',
+        ['{"id":1,"by":"z","c":1}', '{"id":1,"by":1,"c":1}', '{"id":1,"by":{"name":"Ada","email":"a@x"}}'],
+    ],
+    'D7: a key a ??= fills' => [
+        'filled',
+        '{ id: number; by: { name: string | null; email: string | null } | string; c?: number }',
+        ['{"id":1,"by":"z","c":1}', '{"id":1,"by":{"name":"Ada","email":"a@x"}}'],
+    ],
+    'D8: the guarded helper an arm of a ternary' => [
+        'arm',
+        '{ a?: number; b?: number; z: number }',
+        ['{"a":1,"z":1}', '{"b":1,"z":1}', '{"z":1}'],
+    ],
+    'D6: a literal returned past it' => [
+        'literal',
+        '{ id: number; by: { name: string | null; email: string | null } | string }',
+        ['{"id":1,"by":"z"}', '{"id":1,"by":{"name":"Ada","email":"a@x"}}'],
+    ],
 ]);
