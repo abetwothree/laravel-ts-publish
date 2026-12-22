@@ -217,6 +217,15 @@ final class ArrayWalk
     }
 
     /**
+     * Whether the walk's result may hold a merge() item at an int key, which a resource's filter() lifts over the keys
+     * before a spread of it: where its record says so, or what it holds is not merge-free (WalkProvenance).
+     */
+    public function mayLift(): bool
+    {
+        return $this->provenance->mayLift() || ! WalkProvenance::mergeFreeShape($this->shape());
+    }
+
+    /**
      * Record a write the walk could not fully read.
      */
     public function doubt(WalkDoubt $doubt): void
@@ -295,17 +304,18 @@ final class ArrayWalk
 
     /**
      * End each doubt before a whole write that always runs, and drop each seal, which stays to be delivered where the
-     * written value names the variable ($readsVar).
+     * written value names the variable ($readsVar), as does whatever may have held a merge().
      */
     public function replaced(bool $readsVar): void
     {
-        $this->provenance = $this->provenance->replaced($readsVar);
+        $kept = $readsVar && $this->mayLift();
+        $this->provenance = $this->provenance->replaced($readsVar)->lifting($kept);
     }
 
     /**
      * Land a whole write `$var = value` of a value read as $whole. A write that always runs replaces every key held
      * before it, and every part held unread, unless its value spreads the variable into itself. A value whose every
-     * key was read brings its claims, which stand on all it holds, and any value its may-lift bit.
+     * key was read brings its claims, which stand on all it holds.
      *
      * @param  bool  $readsVar  whether the value names the variable
      * @param  KeyMark|null  $mark  the value's valid mark: whether each key and value it holds was read, and its claims
@@ -328,8 +338,6 @@ final class ArrayWalk
             $this->provenance = $this->provenance->inheriting($mark->seals, $mark->owes, ['*'], $mark->plain);
         }
 
-        $this->provenance = $this->provenance->lifting($mark->mayLift ?? true);
-
         if (! $complete && ! $this->namesEveryKey($value, $whole)) {
             $this->doubt(new WalkDoubt($value, DoubtEffect::Whole));
         }
@@ -348,7 +356,7 @@ final class ArrayWalk
         }
 
         $this->noteUntypedItems($value, $whole);
-        $this->merge($whole, $conditional, $value);
+        $this->merge($whole, $conditional, $value, $mark);
 
         if ($conditional) {
             $ran = ShapeWrites::merged($kept, $whole, false);
@@ -360,7 +368,7 @@ final class ArrayWalk
      * Land a `$var += value` of a value read as $added: PHP's union keeps every key already set, so a held key takes
      * the value only where some path left it unset, as ArrayUnion::plus() lays it, and the new keys and each signature
      * entry join. A key every path holds drops the value's channels along with its value, and the claims a value
-     * whose every key was read brings stand only on the keys it may lay. Any value brings its may-lift bit.
+     * whose every key was read brings stand only on the keys it may lay.
      *
      * @param  PlusLeftOut|null  $leftOut  hears of each value ArrayUnion::plus() leaves out
      * @param  KeyMark|null  $mark  the value's valid mark: whether each key and value it holds was read, and its claims
@@ -379,8 +387,6 @@ final class ArrayWalk
                 ->inheriting($mark->seals, $mark->owes, $this->keysLaid($added), $mark->plain);
         }
 
-        $this->provenance = $this->provenance->lifting($mark->mayLift ?? true);
-
         $this->doubtAdded($added, $value, $complete);
 
         if (! $complete) {
@@ -390,13 +396,12 @@ final class ArrayWalk
         $this->layOnUnset($added, $conditional, $value, $leftOut);
         $write = ShapeWrites::withoutKeys($added, array_map(static fn (ShapeKey|ShapeSignature $entry): string => $entry->writtenName(), $this->held->entries));
         $this->noteUntypedItems($value, $write);
-        $this->merge($write, $conditional, $value);
+        $this->merge($write, $conditional, $value, $mark);
     }
 
     /**
-     * Land a key write. A signature key is one more runtime key its signature covers, which may be an int key a
-     * merge() is lifted from; a named key lands as writeName() lands it. $written, where given, is the value the
-     * statement writes, noted where the engine cannot type it.
+     * Land a key write. A signature key is one more runtime key its signature covers; a named key lands as writeName()
+     * lands it. $written, where given, is the value the statement writes, noted where the engine cannot type it.
      *
      * @param  ValueExpressionResult  $result
      * @param  bool|null  $readsVar  whether the value or the key names the variable; null where the write builds on the
@@ -426,7 +431,6 @@ final class ArrayWalk
             return;
         }
 
-        $this->provenance = $this->provenance->lifting(true);
         $this->noteUntyped($key, $result, $written);
         // A signature key may be any held key, so a value that may be left unsent ends a join's proof.
         $this->nonEmptyProof = $this->nonEmptyProof && ! $result['optional'];
@@ -435,17 +439,12 @@ final class ArrayWalk
 
     /**
      * Land a write of the key PHP stores under this very name, as an appended attribute name is, whatever text it
-     * spells: written again, it keeps its first position and takes the last value. A numeric name may be an int key a
-     * merge() is lifted from.
+     * spells: written again, it keeps its first position and takes the last value.
      *
      * @param  ValueExpressionResult  $result
      */
     public function writeName(string $key, array $result, bool $conditional, ?Expr $written = null): void
     {
-        if (is_numeric($key)) {
-            $this->provenance = $this->provenance->lifting(true);
-        }
-
         $this->noteUntyped($key, $result, $written);
         $this->held = $this->written($this->held, $key, $result, $conditional);
 
@@ -489,11 +488,6 @@ final class ArrayWalk
 
         if (! ($signature || $nullLands || ($heldOptional && ($paths->unset || (! $leftOut && ! $paths->object))))) {
             return true;
-        }
-
-        // The default lands here, at an int key a merge() is lifted from where the key is numeric or a signature.
-        if ($signature || is_numeric($key)) {
-            $this->provenance = $this->provenance->lifting(true);
         }
 
         $filling = $default($this->state());
@@ -629,8 +623,7 @@ final class ArrayWalk
 
     /**
      * Hold the keys a part brings that no name the walk reads names, so the walk is not read completely. An unnamed key
-     * write may also set a held key, to a value of type $stored where it is known. Any such part may lay a merge() at
-     * an int key.
+     * write may also set a held key, to a value of type $stored where it is known.
      *
      * @param  DoubtEffect  $effect  Whole where the write may take or replace the keys held, too
      */
@@ -646,7 +639,6 @@ final class ArrayWalk
 
         $this->opaque[] = $part;
         $this->held = ShapeWrites::withFlags($this->held, readsCompletely: false, holdsUnreadKeys: true);
-        $this->provenance = $this->provenance->lifting(true);
     }
 
     /**
@@ -1178,10 +1170,15 @@ final class ArrayWalk
     /**
      * Merge a whole-array write into the keys the walk holds, noting what each written key holds on each path: a new
      * key or signature entry is appended, and a key set again keeps its first position and takes the last value, each
-     * optional where its value can vanish or a conditional write leaves it, or an old optional one, unset.
+     * optional where its value can vanish or a conditional write leaves it, or an old optional one, unset. The value
+     * brings its may-lift bit.
+     *
+     * @param  KeyMark|null  $mark  the value's valid mark; none may lift
      */
-    private function merge(ArrayShape $write, bool $conditional, Expr $value): void
+    private function merge(ArrayShape $write, bool $conditional, Expr $value, ?KeyMark $mark): void
     {
+        // What a value brings is lifted into its named keys, so only its mark can say it holds no merge() item.
+        $this->provenance = $this->provenance->lifting($mark->mayLift ?? true);
         $this->noteVanishing($write);
         $unset = $this->keysLeftUnset($value, $write);
 

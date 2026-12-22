@@ -739,7 +739,7 @@ it('takes in the may-lift bit and the plain seals of a whole write or a += value
         default => $walk->plus($added, false, new Array_, mark: $mark),
     };
 
-    expect($walk->provenance()->mayLift)->toBe($lifts)
+    expect($walk->mayLift())->toBe($lifts)
         ->and($walk->provenance()->plain())->toBe($mark === null ? [] : [7]);
 })->with([
     'a whole write that cannot lift' => ['assign', false, false],
@@ -761,7 +761,7 @@ it('clears the may-lift bit at a whole write that always runs and never reads th
         KeyMarks::mark('{ a: number }', true, mayLift: false),
     );
 
-    expect($walk->provenance()->mayLift)->toBe($lifts);
+    expect($walk->mayLift())->toBe($lifts);
 })->with([
     'always, not reading the variable' => [false, false, false],
     'always, reading the variable' => [false, true, true],
@@ -769,15 +769,14 @@ it('clears the may-lift bit at a whole write that always runs and never reads th
 ]);
 
 // §13 C-1: each walk write that may lay an int key, where a resource's filter() may lift a merge() of the walked
-// array.
+// array. No write sets the bit: it is read off what the walk holds and what it doubts.
 it('may lift past a write that may lay an int key, and never past a write under a string name', function (Closure $write, bool $lifts) {
-    $seed = walkAnalysis(['k' => 'string | null']);
-    $seed->addProperty('0', ['type' => 'string | null', 'optional' => false]);
-    $walk = arrayWalk($seed);
+    $walk = arrayWalk(walkAnalysis(['k' => 'string | null']));
     $write($walk, ['type' => 'number', 'optional' => false]);
 
-    expect($walk->provenance()->mayLift)->toBe($lifts);
+    expect($walk->mayLift())->toBe($lifts);
 })->with([
+    'no write' => [static fn (): null => null, false],
     '$d[\'k\'] = …' => [static fn (ArrayWalk $walk, array $value) => $walk->write('k', $value, false), false],
     '$d[\'k\'] = …, as an append names it' => [static fn (ArrayWalk $walk, array $value) => $walk->writeName('k', $value, false), false],
     '$d[] = …, as an append names it' => [static fn (ArrayWalk $walk, array $value) => $walk->writeName('1', $value, false), true],
@@ -787,6 +786,35 @@ it('may lift past a write that may lay an int key, and never past a write under 
     '$d[$k] = …, held unread' => [static fn (ArrayWalk $walk) => $walk->holdOpaque(walkPart(OpaqueKind::UnnamedKeyWrite)), true],
     'array_push($d, …)' => [static fn (ArrayWalk $walk) => $walk->holdOpaque(walkPart(OpaqueKind::ByReferenceAppend)), true],
     'a whole write it cannot read' => [static fn (ArrayWalk $walk) => $walk->loosen(walkPart()), true],
-    '$d[0] ??= …' => [static fn (ArrayWalk $walk, array $value) => $walk->coalesce('0', static fn (): array => $value, false), true],
     '$d[\'k\'] ??= …' => [static fn (ArrayWalk $walk, array $value) => $walk->coalesce('k', static fn (): array => $value, false), false],
+    'a doubt of a write it cannot read' => [static fn (ArrayWalk $walk) => $walk->doubt(new WalkDoubt(new Variable('d'), DoubtEffect::Whole)), true],
+    'a path that returned early past writes it skipped' => [static function (ArrayWalk $walk): void {
+        $walk->leaves(new Variable('d'), PHP_INT_MAX, unread: true);
+        $walk->returned();
+    }, true],
+    'an unset of a key it cannot name' => [static fn (ArrayWalk $walk) => $walk->unset(null, false), false],
+    '$d[0] = … then unset' => [static function (ArrayWalk $walk, array $value): void {
+        $walk->write('0', $value, false);
+        $walk->unset('0', false);
+    }, false],
+]);
+
+// A start holding an int key may hold a merge() there, so a `??=` of it, which lands only on a held key, lifts as it
+// stands; a path that leaves holding one lifts wherever the walk goes on.
+it('may lift from an int key it starts with, or one a path that leaves early holds', function (bool $leaves, bool $lifts) {
+    $seed = walkAnalysis(['k' => 'string | null']);
+    $seed->addProperty('0', ['type' => 'string | null', 'optional' => false]);
+    $walk = arrayWalk($seed);
+    $walk->coalesce('0', static fn (): array => ['type' => 'number', 'optional' => false], false);
+
+    if ($leaves) {
+        $walk->leaves(new Variable('d'), PHP_INT_MAX);
+        $walk->unset('0', false);
+        $walk->returned();
+    }
+
+    expect($walk->mayLift())->toBe($lifts);
+})->with([
+    '$d[0] ??= …' => [false, true],
+    'returned early, then unset' => [true, true],
 ]);

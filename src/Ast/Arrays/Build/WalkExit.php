@@ -63,14 +63,18 @@ final readonly class WalkExit
 
     /**
      * The path's record where the walk claims $claimed: what the path could not read, and a doubt on each key it holds
-     * otherwise than claimed. The walk dropped that value, or that absence, for a write the path never ran.
+     * otherwise than claimed. The walk dropped that value, or that absence, for a write the path never ran. What the
+     * path holds may lift a merge() where it is not merge-free.
      *
      * @param  array<string, WalkKeyState>  $paths  what the walk knows of each key there
      */
     public function within(ArrayShape $claimed, array $paths): WalkProvenance
     {
+        // What the path holds is sent, whatever the walk holds where it goes on.
+        $record = $this->provenance->lifting(! WalkProvenance::mergeFreeShape($this->held));
+
         if ($claimed === $this->held) {
-            return $this->provenance;
+            return $record;
         }
 
         $claims = self::byName($claimed);
@@ -104,7 +108,7 @@ final readonly class WalkExit
             }
         }
 
-        return WalkProvenance::joined($this->provenance, new WalkProvenance($doubts));
+        return WalkProvenance::joined($record, new WalkProvenance($doubts));
     }
 
     /**

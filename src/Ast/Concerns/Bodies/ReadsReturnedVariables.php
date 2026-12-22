@@ -1890,7 +1890,7 @@ trait ReadsReturnedVariables
             $complete ? $record->heldSeals() : [],
             plain: $record->plain(),
             owes: $complete ? $record->heldOwes() : [],
-            mayLift: $record->mayLift,
+            mayLift: $walk->mayLift(),
         );
 
         return $analysis;

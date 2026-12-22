@@ -54,6 +54,7 @@ use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\MergeClosureUnimp
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\MergedLocalResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\MergeLift\AppendedMergeBeforeFillResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\MergeLift\FilledThenAppendedMergeResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\MergeLift\ShortCircuitAppendedMergeResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\PlusThenCoalesceResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ReadLocalHelperLocalsResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ReturnedBodylessParentChildResource;
@@ -3131,6 +3132,13 @@ test('a walked local read as a keyed value carries its owe, delivered only where
 // never delivered; without that, `b: string` published while every run sends `b: 5`.
 it('passes no claim past a spread a merge() is appended to, so a later fill of its key falls back', function () {
     expect(returnedVariableMembers(AppendedMergeBeforeFillResource::class))->toBe('id: number; a: number')
+        ->and(SealLedger::stats()['fallbacks'])->toBe(['subject' => 1]);
+});
+
+// §13 C-1, fix round 1: an append the walk cannot read is a doubt, which may lift, so the later fill's claim is never
+// delivered and the subject falls back to develop's reading; every run where the line is flagged sends `b: 5`.
+it('passes no claim past a spread a merge() may be appended to inside an expression, so a later fill falls back', function () {
+    expect(returnedVariableMembers(ShortCircuitAppendedMergeResource::class))->toBe('id: number; a: number')
         ->and(SealLedger::stats()['fallbacks'])->toBe(['subject' => 1]);
 });
 

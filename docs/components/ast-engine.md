@@ -756,10 +756,12 @@ text that names every key it may hold (`KeyMarks::closedByText()`) is complete w
   - A literal sets it at a merge item, an unread item, an item that writes any key, a key under a numeric name, and a
     spread whose read or classifying read may lift. A value under a string name keeps its merge inside it.
   - A join (`KeyMarks::joined()`, `joinedValues()`) ORs its branches' bits; a copy or re-mint keeps the bit.
-  - The walk's bit (`WalkProvenance::$mayLift`) starts clear, since the walk sees each write it keeps. An unknown
-    start, a whole value, `+=` operand or seed template that may lift, `ArrayWalk::holdOpaque()`, `write()` of a
-    signature key, `writeName()` at a numeric key and `coalesce()` landing at one set it; a whole write that never
-    reads the variable clears it (`WalkProvenance::replaced()`).
+  - The walk's bit (`ArrayWalk::mayLift()`) is never set by a write; it is read off what the walk ends with, so a
+    write path it misses lifts. It holds unless each part is on the merge-free list in `WalkProvenance`: the start and
+    each value taken whole, by their marks (`ArrayWalk::merge()`, `$valueMayLift`); each doubt, which is every write
+    it could not read (`mergeFreeDoubt()`); and the shape each path holds, the walk's own and each early exit's
+    (`mergeFreeShape()`, `WalkExit::within()`). A whole write that never reads the variable drops the start's bit
+    (`WalkProvenance::replaced()`).
 
 ### Seal units
 
