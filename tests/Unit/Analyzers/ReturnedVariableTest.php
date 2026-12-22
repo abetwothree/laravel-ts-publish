@@ -2916,7 +2916,8 @@ function sealedWalk(string $body, Closure $analyzer): array
 /**
  * The sealed walk of `$d` with `$this->basics()` standing for a join that may be empty: it reads `{ a?: number }` whole
  * and, while the read seals, owes an id, as a join with an arm that has no required key does. `$this->paidBasics()`
- * reads the same, its owe paid, as a join of arms that are never empty. With $row, the read is instead of the body's
+ * reads the same, its owe paid, as a join of arms that are never empty. `$this->unsureBasics()` reads `{ a: number }`
+ * owing an id, unsure, as a helper that can end without a value does. With $row, the read is instead of the body's
  * first returned literal, which reads `$d` as a value.
  *
  * @return array{string, list<array{list<int>, list<int>, bool}>, array<string, int>}
@@ -2956,8 +2957,8 @@ function owedWalk(string $body, bool $row = false): array
         }
 
         /**
-         * Read `basics()` as an owing join and `paidBasics()` as one its stamp found never empty, and any other method
-         * as the resource does.
+         * Read `basics()` as an owing join, `paidBasics()` as one its stamp found never empty and `unsureBasics()` as
+         * the read of a helper that can end without a value, and any other method as the resource does.
          *
          * @param  ReflectionClass<object>|null  $on
          */
@@ -2967,15 +2968,16 @@ function owedWalk(string $body, bool $row = false): array
             ?Node\Expr $call = null,
             ?ReflectionClass $on = null,
         ): ?ResourceAnalysis {
-            if ($methodName !== 'basics' && $methodName !== 'paidBasics') {
+            if (! in_array($methodName, ['basics', 'paidBasics', 'unsureBasics'], true)) {
                 return parent::analyzeThisMethodSpread($methodName, $topLevel, $call, $on);
             }
 
+            $unsure = $methodName === 'unsureBasics';
             $analysis = new ResourceAnalysis;
-            $analysis->addProperty('a', ['type' => 'number', 'optional' => true]);
+            $analysis->addProperty('a', ['type' => 'number', 'optional' => ! $unsure]);
             $owes = SealLedger::sealing() ? [SealLedger::seal()] : [];
             SealLedger::register($owes);
-            KeyMarks::onAnalysis($analysis, true, [], owes: $owes, armsPaid: $methodName === 'paidBasics');
+            KeyMarks::onAnalysis($analysis, true, [], owes: $owes, armsPaid: $methodName === 'paidBasics', mayLift: ! $unsure, unsure: $unsure);
 
             return $analysis;
         }
@@ -3020,6 +3022,7 @@ function templatedWalk(string $body, array &$template, bool $sealed = true, bool
             $complete,
             array_slice($ids, 0, (int) $sealed),
             owes: array_slice($ids, (int) $sealed),
+            unsure: false,
         );
 
         return $analyzer;
@@ -3137,6 +3140,38 @@ test('a sealed walk pays a whole paid value\'s owe while the walk keeps its proo
         'if ($x) { $d = $this->paidBasics(); } else { $d = ["n" => 1]; }',
         'a?: number; n?: number',
         [[[], [1], true]],
+        [],
+    ],
+]);
+
+// §14.4 R4: a helper that can end without a value may give `null` in place of its keys, so a walk that took its read
+// whole pays no owe, a key written past it included, until a sure value replaces it; a join takes that read's keys as
+// optional, and the join itself is sure, so a required key written past the join pays (QH13).
+test('a sealed walk of an unsure value pays no owe until a sure value replaces it', function (string $body, string $members, array $marks, array $fallbacks) {
+    expect(owedWalk($body))->toBe([$members, $marks, $fallbacks]);
+})->with([
+    'the value alone' => [
+        '$d = $this->unsureBasics();',
+        'a: number',
+        [[[], [1], false], [[], [2], false], [[], [], false]],
+        ['subject' => 1],
+    ],
+    'a required key past it' => [
+        '$d = $this->unsureBasics(); $d["n"] = 2;',
+        'a: number; n: number',
+        [[[], [1], false], [[], [2], false], [[], [], false]],
+        ['subject' => 1],
+    ],
+    'a sure value past it' => [
+        '$d = $this->unsureBasics(); $d = $this->basics(); $d["n"] = 2;',
+        'a?: number; n: number',
+        [[[], [1], true]],
+        [],
+    ],
+    'a join with it as an arm, then a required key (QH13)' => [
+        '$d = $x ? $this->unsureBasics() : ["b" => 2]; $d["n"] = 1;',
+        'a?: number; b?: number; n: number',
+        [[[2], [1, 3], true]],
         [],
     ],
 ]);

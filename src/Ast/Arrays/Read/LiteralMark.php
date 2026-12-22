@@ -231,7 +231,8 @@ final class LiteralMark
     }
 
     /**
-     * Stamp the literal's analysis, once its rows are final, which decides whether the owes it carries are paid.
+     * Stamp the literal's analysis, once its rows are final, which decides whether the owes it carries are paid. It is
+     * sure: a literal is an array that sends each key its rows call sure.
      */
     public function stamp(MethodAnalysis $analysis): void
     {
@@ -243,6 +244,7 @@ final class LiteralMark
             owes: $this->owes,
             armsPaid: $this->nonEmpty !== null,
             mayLift: $this->mayLift,
+            unsure: false,
         );
     }
 

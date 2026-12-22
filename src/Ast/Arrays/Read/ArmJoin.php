@@ -75,8 +75,8 @@ final class ArmJoin
 
     /**
      * The join of a base form() admitted, read into $target: every arm read by $readArm in turn, then joined
-     * exclusively (Branches) or folded in order (ClosedMerge), and sealed. Null, after refusing, where an arm fails A2
-     * to A5 or no arm gives a value.
+     * exclusively (Branches) or folded in order (ClosedMerge), an unsure arm's keys optional, and sealed. Null, after
+     * refusing, where an arm fails A2 to A5 or no arm gives a value.
      *
      * @template TAnalysis of MethodAnalysis
      *
@@ -113,16 +113,18 @@ final class ArmJoin
             $reads[] = $read;
         }
 
+        $joined = array_map(self::sureOnly(...), $reads);
+
         if ($form === BaseForm::ClosedMerge) {
             $writes = new LiteralWrites(null, $scope);
 
-            foreach ($reads as $position => $read) {
+            foreach ($joined as $position => $read) {
                 $writes->record($read, $position);
             }
 
             $writes->applyTo($target, false);
         } else {
-            BranchJoin::joinInto($target, $reads, true, true);
+            BranchJoin::joinInto($target, $joined, true, true);
         }
 
         // A join retypes no value it was given, but it is checked as any arm is.
@@ -189,7 +191,27 @@ final class ArmJoin
             owes: $owes,
             armsPaid: $armsPaid,
             mayLift: array_any($reads, KeyMarks::mayLift(...)),
+            unsure: false,
         );
+    }
+
+    /**
+     * An arm as the join takes it: one whose sure keys may be missing, as a call that may give `null` instead of its
+     * keys, joins with every key optional (KeyMarks::unsure()).
+     */
+    private static function sureOnly(MethodAnalysis $read): MethodAnalysis
+    {
+        if (! KeyMarks::unsure($read)) {
+            return $read;
+        }
+
+        $copy = clone $read;
+        $copy->properties = array_map(
+            static fn (array $row): array => MethodAnalysis::withPresence($row, true, true, $row['removed'] ?? false),
+            $read->properties,
+        );
+
+        return $copy;
     }
 
     /**

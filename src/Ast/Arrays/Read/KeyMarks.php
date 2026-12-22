@@ -55,6 +55,7 @@ final class KeyMarks
      * @param  SealIds  $owes
      * @param  bool  $paid  whether the read is never empty; false where it holds no owe
      * @param  bool  $mayLift  whether the read may hold a merge() item a resource's filter() lifts
+     * @param  bool  $unsure  whether a key its rows call sure may still be missing, as where the read may be `null`
      */
     public static function mark(
         string $of,
@@ -65,6 +66,7 @@ final class KeyMarks
         array $owes = [],
         bool $paid = false,
         bool $mayLift = true,
+        bool $unsure = true,
     ): KeyMark {
         $seals = array_values(array_unique($seals));
         $openTo = array_values(array_unique($openTo));
@@ -83,9 +85,19 @@ final class KeyMarks
             $key .= "\2".implode(',', $owes).($paid ? "\2" : '');
         }
 
-        $key .= $mayLift ? '' : "\3";
+        $key .= ($mayLift ? '' : "\3").($unsure ? '' : "\4");
 
-        return self::$interned[$key] ??= new KeyMark($of, $complete, $seals, $openTo, $plain, $owes, $paid, $mayLift);
+        return self::$interned[$key] ??= new KeyMark(
+            $of,
+            $complete,
+            $seals,
+            $openTo,
+            $plain,
+            $owes,
+            $paid,
+            $mayLift,
+            $unsure,
+        );
     }
 
     /**
@@ -102,7 +114,7 @@ final class KeyMarks
 
     /**
      * The value stamped with a mark bound to its type, its owes paid where every arm of the type prints a key without
-     * its `?`, or where $armsPaid says every arm of the join it is was never empty.
+     * its `?`, or where $armsPaid says every arm of the join it is was never empty, and never where it is unsure.
      *
      * @param  ValueExpressionResult  $value
      * @param  SealIds  $seals
@@ -121,17 +133,18 @@ final class KeyMarks
         array $owes = [],
         bool $armsPaid = false,
         bool $mayLift = true,
+        bool $unsure = true,
     ): array {
-        $paid = $owes !== [] && ($armsPaid || self::holdsRequiredKey($value));
-        $mark = self::mark($value['type'], $complete, $seals, $openTo, $plain, $owes, $paid, $mayLift);
+        $paid = $owes !== [] && ! $unsure && ($armsPaid || self::holdsRequiredKey($value));
+        $mark = self::mark($value['type'], $complete, $seals, $openTo, $plain, $owes, $paid, $mayLift, $unsure);
 
         return [...$value, 'keyMark' => $mark];
     }
 
     /**
      * The value stamped with the claims of the read it was made from: that read's completeness, seals, plain seals,
-     * owes and may-lift bit, paid as the caller decided from that read's own rows, never from the printed `?`. With no
-     * read to take, an incomplete mark that holds no id.
+     * owes, may-lift and unsure bits, paid as the caller decided from that read's own rows, never from the printed `?`,
+     * and never where that read is unsure. With no read to take, an incomplete mark that holds no id.
      *
      * @param  ValueExpressionResult  $value
      * @return ValueExpressionResult
@@ -147,8 +160,9 @@ final class KeyMarks
                 [],
                 $from->plain,
                 $from->owes,
-                $paid,
+                $paid && ! $from->unsure,
                 $from->mayLift,
+                $from->unsure,
             );
 
         return [...$value, 'keyMark' => $mark];
@@ -170,7 +184,7 @@ final class KeyMarks
 
     /**
      * Stamp an analysis with a mark bound to its rows and flags as they stand, its owes paid where a row is a key it
-     * always sends, or where $armsPaid says every arm of the join it is was never empty.
+     * always sends, or where $armsPaid says every arm of the join it is was never empty, and never where it is unsure.
      *
      * @param  SealIds  $seals
      * @param  list<string>  $openTo
@@ -187,8 +201,9 @@ final class KeyMarks
         array $owes = [],
         bool $armsPaid = false,
         bool $mayLift = true,
+        bool $unsure = true,
     ): void {
-        $paid = $owes !== [] && ($armsPaid || self::holdsRequiredKey($analysis));
+        $paid = $owes !== [] && ! $unsure && ($armsPaid || self::holdsRequiredKey($analysis));
         self::$analyses ??= new WeakMap;
         self::$analyses[$analysis] = self::mark(
             self::textOf($analysis),
@@ -199,6 +214,7 @@ final class KeyMarks
             $owes,
             $paid,
             $mayLift,
+            $unsure,
         );
     }
 
@@ -216,7 +232,7 @@ final class KeyMarks
     /**
      * The value with a template's mark, its seals re-minted as one fresh id and each owe as a fresh unpaid one, all
      * registered in the innermost open unit, as each read of a templated or captured claim is a carrier of its own
-     * whatever sealing() says. The template's may-lift bit stays.
+     * whatever sealing() says. The template's may-lift and unsure bits stay.
      *
      * @param  ValueExpressionResult  $value
      * @return ValueExpressionResult the value with the template's mark where it holds no seal and no owe; without a
@@ -240,6 +256,7 @@ final class KeyMarks
                 $template->openTo,
                 owes: $owes,
                 mayLift: $template->mayLift,
+                unsure: $template->unsure,
             )];
     }
 
@@ -315,6 +332,42 @@ final class KeyMarks
     }
 
     /**
+     * Whether a key a read's rows call sure may still be missing: true where it has no valid mark, as only a stamp
+     * that knows the read is an array sending each such key can say otherwise.
+     *
+     * @param  ValueExpressionResult|MethodAnalysis  $read
+     */
+    public static function unsure(array|MethodAnalysis $read): bool
+    {
+        $mark = $read instanceof MethodAnalysis ? self::ofAnalysis($read) : self::ofValue($read);
+
+        return $mark->unsure ?? true;
+    }
+
+    /**
+     * Mark unsure, its owes unpaid, the read of a method that can end without a value: where that read is taken
+     * whole, it may be `null` in place of its keys. Its rows stay as they are.
+     */
+    public static function unsured(MethodAnalysis $analysis): void
+    {
+        $mark = self::ofAnalysis($analysis);
+
+        if ($mark !== null && ! $mark->unsure) {
+            self::$analyses ??= new WeakMap;
+            self::$analyses[$analysis] = self::mark(
+                $mark->of,
+                $mark->complete,
+                $mark->seals,
+                $mark->openTo,
+                $mark->plain,
+                $mark->owes,
+                false,
+                $mark->mayLift,
+            );
+        }
+    }
+
+    /**
      * The ids a read's valid mark delivers where it stands: its seals, and its owes while it is paid.
      *
      * @param  ValueExpressionResult|MethodAnalysis  $read
@@ -382,8 +435,8 @@ final class KeyMarks
 
     /**
      * What a value's mark adds to its text for a memo key: whether it is complete where its text alone is not,
-     * whether it holds a seal, whether it holds an owe and that owe is paid, whether it cannot lift a merge, and what
-     * an unnamed key may hold; never the ids. Empty where it adds nothing.
+     * whether it holds a seal, whether it holds an owe and that owe is paid, whether it cannot lift a merge, whether
+     * it is sure, and what an unnamed key may hold; never the ids. Empty where it adds nothing.
      *
      * @param  ValueExpressionResult  $value
      */
@@ -399,7 +452,7 @@ final class KeyMarks
         $owes = $mark->owes === [] ? '' : ($mark->paid ? 'p' : 'o');
 
         return ($complete ? 'c' : '').($mark->seals === [] ? '' : 's').$owes.($mark->mayLift ? '' : 'n')
-            .($mark->openTo === [] ? '' : '>'.implode('|', $mark->openTo));
+            .($mark->unsure ? '' : 'r').($mark->openTo === [] ? '' : '>'.implode('|', $mark->openTo));
     }
 
     /**
@@ -419,7 +472,7 @@ final class KeyMarks
      * Stamp a join of branches complete, with the seals and the owes each branch holds, only where every own return was
      * read and every branch is complete; clear its mark otherwise, a single branch the join is itself included. Its
      * owes are paid where every branch is paid or holds a key it always sends, as the join's own rows may not, and it
-     * may lift a merge where any branch may.
+     * may lift a merge, or be unsure, where any branch may.
      *
      * @param  list<MethodAnalysis>  $branches
      */
@@ -444,6 +497,7 @@ final class KeyMarks
             owes: $owes,
             armsPaid: $owes !== [] && array_all($branches, self::neverEmpty(...)),
             mayLift: array_any($branches, self::mayLift(...)),
+            unsure: array_any($branches, self::unsure(...)),
         );
     }
 
@@ -470,8 +524,8 @@ final class KeyMarks
 
     /**
      * A union of values marked as joined() marks a join: complete, with each arm's seals and owes, only where every own
-     * return was read and every arm is complete, lifting where any arm may; unmarked otherwise. A lone return keeps its
-     * mark where every one was read.
+     * return was read and every arm is complete, lifting or unsure where any arm may be; unmarked otherwise. A lone
+     * return keeps its mark where every one was read.
      *
      * @param  list<ValueExpressionResult>  $arms
      * @param  ValueExpressionResult  $union
@@ -501,6 +555,7 @@ final class KeyMarks
             owes: $owes,
             armsPaid: $owes !== [] && array_all($arms, self::neverEmpty(...)),
             mayLift: array_any($arms, self::mayLift(...)),
+            unsure: array_any($arms, self::unsure(...)),
         );
     }
 
@@ -515,8 +570,8 @@ final class KeyMarks
     }
 
     /**
-     * Whether a read is never empty, as a join's arm or a literal's spread: its valid mark is paid, or it holds a key
-     * it always sends.
+     * Whether a read is never empty, as a join's arm or a literal's spread: its valid mark is sure, and paid or holding
+     * a key it always sends.
      *
      * @param  ValueExpressionResult|MethodAnalysis  $arm
      */
@@ -524,7 +579,7 @@ final class KeyMarks
     {
         $mark = $arm instanceof MethodAnalysis ? self::ofAnalysis($arm) : self::ofValue($arm);
 
-        return ($mark !== null && $mark->paid) || self::holdsRequiredKey($arm);
+        return $mark !== null && ! $mark->unsure && ($mark->paid || self::holdsRequiredKey($arm));
     }
 
     /**

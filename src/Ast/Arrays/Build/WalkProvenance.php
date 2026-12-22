@@ -28,7 +28,7 @@ final readonly class WalkProvenance
 {
     /**
      * Hold a walk's doubts, the seals and owes it minted or took from a value it consumed, its open keys, the seals
-     * plain in a value it consumed, and whether its start or such a value may hold a merge.
+     * plain in a value it consumed, and whether its start or such a value may hold a merge or miss a sure key.
      *
      * @param  DoubtList  $doubts
      * @param  ClaimKeys  $claims  each held id, a seal or an owe => the keys it stands on, `['*']` for the whole value
@@ -40,6 +40,8 @@ final readonly class WalkProvenance
      * @param  list<int>  $inheritedPlain  the inherited seals the value that brought them spells under a key of its own
      * @param  bool  $valueMayLift  whether its start or a value it took in whole may hold a merge() item at an int key;
      *                              false for a record of doubts or claims alone, which the bit reads apart
+     * @param  bool  $valueUnsure  whether its start or a value it took in whole may miss a key its rows call sure, as a
+     *                             read that may be `null` does (KeyMarks::unsure())
      */
     public function __construct(
         public array $doubts = [],
@@ -51,14 +53,16 @@ final readonly class WalkProvenance
         public array $owes = [],
         public array $inheritedPlain = [],
         public bool $valueMayLift = false,
+        public bool $valueUnsure = false,
     ) {}
 
     /**
-     * A start no read can name: a Whole doubt sparing nothing, which may hold a merge() item at an int key.
+     * A start no read can name: a Whole doubt sparing nothing, which may hold a merge() item at an int key and miss a
+     * key it calls sure.
      */
     public static function unknownStart(Node $site): self
     {
-        return new self(doubts: [new WalkDoubt($site, DoubtEffect::Whole)], valueMayLift: true);
+        return new self(doubts: [new WalkDoubt($site, DoubtEffect::Whole)], valueMayLift: true, valueUnsure: true);
     }
 
     /**
@@ -147,14 +151,21 @@ final readonly class WalkProvenance
 
     /**
      * An unconditional replacement: only sticky doubts outlive it, and no key stays open; every claim is dropped,
-     * carried where $readsVar, and what may have held a merge stays so only where $readsVar, as the new value may keep
-     * it.
+     * carried where $readsVar, and what may have held a merge or missed a sure key stays so only where $readsVar, as
+     * the new value may keep it.
      */
     public function replaced(bool $readsVar): self
     {
         $sticky = array_filter($this->doubts, static fn (WalkDoubt $doubt): bool => $doubt->sticky);
 
-        return $this->dropping(array_values($sticky), [], $readsVar, [], $readsVar && $this->mayLift());
+        return $this->dropping(
+            array_values($sticky),
+            [],
+            $readsVar,
+            [],
+            $readsVar && $this->mayLift(),
+            $readsVar && $this->valueUnsure,
+        );
     }
 
     /**
@@ -164,6 +175,15 @@ final readonly class WalkProvenance
     public function lifting(bool $mayLift): self
     {
         return ! $mayLift || $this->valueMayLift ? $this : $this->copy(valueMayLift: true);
+    }
+
+    /**
+     * The record whose start or values may miss a key their rows call sure where they already may or $unsure says a
+     * start or a value it took in may.
+     */
+    public function unsuring(bool $unsure): self
+    {
+        return ! $unsure || $this->valueUnsure ? $this : $this->copy(valueUnsure: true);
     }
 
     /**
@@ -357,7 +377,7 @@ final readonly class WalkProvenance
 
     /**
      * The record with other doubts, fewer claims and other open keys, the dropped claims carried where $readsVar, and
-     * the value bit $valueMayLift gives, its own where none is given.
+     * the value bits $valueMayLift and $valueUnsure give, its own where none is given.
      *
      * @param  DoubtList  $doubts
      * @param  ClaimKeys  $claims
@@ -369,6 +389,7 @@ final readonly class WalkProvenance
         bool $readsVar,
         array $open,
         ?bool $valueMayLift = null,
+        ?bool $valueUnsure = null,
     ): self {
         $dropped = $readsVar ? array_keys(array_diff_key($this->claims, $claims)) : [];
 
@@ -378,6 +399,7 @@ final readonly class WalkProvenance
             carried: [...$this->carried, ...$dropped],
             open: $open,
             valueMayLift: $valueMayLift,
+            valueUnsure: $valueUnsure,
         );
     }
 
@@ -395,6 +417,7 @@ final readonly class WalkProvenance
         ?array $carried = null,
         ?array $open = null,
         ?bool $valueMayLift = null,
+        ?bool $valueUnsure = null,
     ): self {
         return new self(
             doubts: $doubts ?? $this->doubts,
@@ -406,6 +429,7 @@ final readonly class WalkProvenance
             owes: $this->owes,
             inheritedPlain: $this->inheritedPlain,
             valueMayLift: $valueMayLift ?? $this->valueMayLift,
+            valueUnsure: $valueUnsure ?? $this->valueUnsure,
         );
     }
 
@@ -448,6 +472,7 @@ final readonly class WalkProvenance
             owes: array_values(array_unique([...$this->owes, ...$other->owes])),
             inheritedPlain: array_values(array_unique([...$this->inheritedPlain, ...$other->inheritedPlain])),
             valueMayLift: $this->valueMayLift || $other->valueMayLift,
+            valueUnsure: $this->valueUnsure || $other->valueUnsure,
         );
     }
 }

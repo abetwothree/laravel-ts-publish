@@ -979,7 +979,7 @@ test('retires a passed value\'s owes with its seals, and each read of the templa
 
         resolve(ParameterBinder::class)->bindPassed(['m' => [
             'model' => null, 'classes' => null, 'elementModel' => null, 'unsaved' => false, 'refines' => false,
-            'value' => KeyMarks::onValue(['type' => '{ a: number }', 'optional' => false], true, [$seal], owes: [$owe]),
+            'value' => KeyMarks::onValue(['type' => '{ a: number }', 'optional' => false], true, [$seal], owes: [$owe], unsure: false),
             'declaredOnly' => false, 'guard' => null,
         ]], $scope);
         $reads = [$scope->boundValue('m'), $scope->boundValue('m')];

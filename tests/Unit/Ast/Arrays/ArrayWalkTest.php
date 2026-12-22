@@ -326,7 +326,7 @@ it('proves it holds a key past a whole write of a complete, paid value, until a 
     $walk = arrayWalk();
     $value = new MethodAnalysis;
     $value->addProperty('a', ['type' => 'number', 'optional' => false], true);
-    $mark = new KeyMark('{ a?: number }', true, owes: [1], paid: $paid, mayLift: false);
+    $mark = new KeyMark('{ a?: number }', true, owes: [1], paid: $paid, mayLift: false, unsure: false);
     $walk->assign(ArrayShapes::ofAnalysis($value), $conditional, new Array_, false, $mark);
     $after?->__invoke($walk);
 
@@ -340,6 +340,36 @@ it('proves it holds a key past a whole write of a complete, paid value, until a 
     'a paid value, then an optional value over its key' => [false, true, static fn (ArrayWalk $walk) => $walk->write('a', ['type' => 'number', 'optional' => true], false), false],
     'a paid value, then an unset()' => [false, true, static fn (ArrayWalk $walk) => $walk->unset('a', false), false],
     'a paid value, then a loosening' => [false, true, static fn (ArrayWalk $walk) => $walk->loosen(null), false],
+]);
+
+// §14.4 R4: a whole value whose sure keys may be missing, as a call to a helper that can end without a value gives,
+// leaves the walk unsure past any key write; only an unconditional whole write of a sure value clears it.
+it('is unsure past a whole write of an unsure value, until a sure value replaces it on every path', function (array $writes, bool $unsure) {
+    $walk = arrayWalk();
+    $value = new MethodAnalysis;
+    $value->addProperty('a', ['type' => 'number', 'optional' => false]);
+
+    foreach ($writes as $write) {
+        if ($write === 'key') {
+            $walk->write('n', ['type' => 'number', 'optional' => false], false);
+
+            continue;
+        }
+
+        [$conditional, $sure] = $write;
+        $mark = $sure === null ? null : new KeyMark('{ a: number }', true, mayLift: false, unsure: ! $sure);
+        $walk->assign(ArrayShapes::ofAnalysis($value), $conditional, new Array_, false, $mark);
+    }
+
+    expect($walk->unsure())->toBe($unsure);
+})->with([
+    'a sure value' => [[[false, true]], false],
+    'an unsure value' => [[[false, false]], true],
+    'a value with no mark' => [[[false, null]], true],
+    'an unsure value, then a required key' => [[[false, false], 'key'], true],
+    'an unsure value, then a sure one' => [[[false, false], [false, true]], false],
+    'an unsure value, then a sure one on one path' => [[[false, false], [true, true]], true],
+    'a sure value, then an unsure one on one path' => [[[false, true], [true, false]], true],
 ]);
 
 it('proves no key past a join where a body may hold none', function () {

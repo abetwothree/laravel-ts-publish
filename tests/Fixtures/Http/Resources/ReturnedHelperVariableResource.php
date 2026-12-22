@@ -39,4 +39,14 @@ class ReturnedHelperVariableResource extends JsonResource
     {
         return $this->basics();
     }
+
+    /**
+     * The same keys, for a test that reads this helper as one that can end without a value.
+     *
+     * @return array<string, mixed>
+     */
+    protected function unsureBasics(): array
+    {
+        return $this->basics();
+    }
 }

@@ -320,6 +320,7 @@ final class MethodReturnTypeResolver
                 $mark->seals ?? [],
                 plain: $mark->plain ?? [],
                 mayLift: $mark->mayLift ?? true,
+                unsure: $mark->unsure ?? true,
             )
             : $object;
     }

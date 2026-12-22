@@ -157,7 +157,7 @@ test('a merge read in part keeps the claims of the merges before it where only t
 ]);
 
 /**
- * A value of a type, stamped complete with the seals and owes given.
+ * A value of a type, stamped complete and sure with the seals and owes given.
  *
  * @param  list<int>  $seals
  * @param  list<int>  $owes
@@ -165,7 +165,7 @@ test('a merge read in part keeps the claims of the merges before it where only t
  */
 function literalOwing(string $type, array $seals, array $owes): array
 {
-    return KeyMarks::onValue(['type' => $type, 'optional' => false], true, $seals, owes: $owes);
+    return KeyMarks::onValue(['type' => $type, 'optional' => false], true, $seals, owes: $owes, unsure: false);
 }
 
 /**
@@ -299,12 +299,12 @@ test('a spread carries its classifying read\'s claims beside its own, complete a
 ]);
 
 /**
- * A spread's read of the rows given, `?` before a name marking it optional, owing an id, lifting a merge only where told
- * and read in part where $complete is false.
+ * A spread's read of the rows given, `?` before a name marking it optional, owing an id, lifting a merge only where
+ * told, read in part where $complete is false, and sure unless $unsure says it may be `null` in place of its keys.
  *
  * @param  array<string, string>  $rows
  */
-function literalSpreadRead(array $rows, bool $complete = true, bool $mayLift = false): ResourceAnalysis
+function literalSpreadRead(array $rows, bool $complete = true, bool $mayLift = false, bool $unsure = false): ResourceAnalysis
 {
     $read = new ResourceAnalysis;
 
@@ -312,7 +312,7 @@ function literalSpreadRead(array $rows, bool $complete = true, bool $mayLift = f
         $read->addProperty(ltrim($name, '?'), ['type' => $type, 'optional' => false], str_starts_with($name, '?'));
     }
 
-    KeyMarks::onAnalysis($read, $complete, [], owes: [9], mayLift: $mayLift);
+    KeyMarks::onAnalysis($read, $complete, [], owes: [9], mayLift: $mayLift, unsure: $unsure);
 
     return $read;
 }
@@ -329,6 +329,10 @@ test('a literal pays its owes past a never-empty spread until an item may unsend
     'a spread that may be empty' => [static fn (LiteralMark $mark) => $mark->spread(literalSpreadRead(['?a' => 'number'])), false],
     'a never-empty spread that may lift' => [
         static fn (LiteralMark $mark) => $mark->spread(literalSpreadRead(['a' => 'number'], mayLift: true)),
+        false,
+    ],
+    'an unsure spread, whose keys may not be sent' => [
+        static fn (LiteralMark $mark) => $mark->spread(literalSpreadRead(['a' => 'number'], unsure: true)),
         false,
     ],
     'a never-empty spread read in part' => [

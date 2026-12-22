@@ -855,9 +855,11 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
 
         $members = ReturnMembers::of($method);
         $stmts = $targetMethod->stmts;
+        // A body that may give its caller `null` in place of its keys reads no join, and no key it shows is sure.
+        $endsEmpty = $this->canEndWithoutValue($targetMethod);
 
         // The arguments' gaps flow into the helper's keys, so one extent holds both reads, and one unit.
-        $read = function () use ($call, $method, $methodName, $members, $stmts, $topLevel): ResourceAnalysis {
+        $read = function () use ($call, $method, $methodName, $members, $stmts, $topLevel, $endsEmpty): ResourceAnalysis {
             // Read in the caller's tables, before they are set aside; a value bound here may reach a key it types.
             $passed = $call instanceof CallLike ? $this->scope->readingLevel(
                 fn (): array => new CallSite($call, $this->scope, $this)->passedTo($method),
@@ -875,11 +877,18 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
                 $scope->readingLocals = [];
                 $this->seedVarBindings($method, $stmts, $passed);
             }, fn (): ResourceAnalysis => $this->spreadReturnAnalysis($methodName, $stmts, $topLevel));
+            $shaped = $this->methodShaped($analysis, $method, $members, keepsUnresolvedNames: true, fillsPositions: true);
 
-            return $this->methodShaped($analysis, $method, $members, keepsUnresolvedNames: true, fillsPositions: true);
+            if ($endsEmpty) {
+                KeyMarks::unsured($shaped);
+            }
+
+            return $shaped;
         };
 
-        return $this->inGapExtent(static fn (): ResourceAnalysis => SealLedger::unit('spread', $read, KeyMarks::passedIn(...), $read));
+        return $this->inGapExtent(
+            static fn (): ResourceAnalysis => SealLedger::unit('spread', $read, KeyMarks::passedIn(...), $read, $endsEmpty),
+        );
     }
 
     /**
@@ -1221,9 +1230,16 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
             $typesKeys = $members !== null && ! $this->docblockOutranksBody();
             $read = fn (): ?ResourceAnalysis => $this->analyzeAllReturnBranches($stmts)
                 ?? $this->loneReturnAnalysis($stmts, $toArrayMethod);
+            $refusesJoins = $this->canEndWithoutValue($toArrayMethod);
             $analysis = $this->scope->typingKeys(
                 $typesKeys ? $members->typedKeys() : [],
-                static fn (): ?ResourceAnalysis => SealLedger::unit('subject', $read, KeyMarks::deliveredIn(...), $read),
+                static fn (): ?ResourceAnalysis => SealLedger::unit(
+                    'subject',
+                    $read,
+                    KeyMarks::deliveredIn(...),
+                    $read,
+                    $refusesJoins,
+                ),
                 $typesKeys ? $members->declaredKeys() : [],
             );
 

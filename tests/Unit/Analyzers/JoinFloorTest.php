@@ -3,6 +3,30 @@
 declare(strict_types=1);
 
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\FallThroughArmBesideHelperResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\FallThroughArmBesideJoinHelperResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\FallThroughArmBesideSharedKeyResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\FallThroughArmBesideTernaryResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\FallThroughArmCopiedLocalResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\FallThroughArmLocalResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\FallThroughArmMatchResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\FallThroughArmSharedKeyResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\FallThroughArmTernaryResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\FallThroughArmThenKeyResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\FallThroughDocblockArmResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\FallThroughDocblockBesideHelperResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\FallThroughElseArmResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\FallThroughElvisResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\FallThroughJoinHelperResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\FallThroughJoinHelperSpreadResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\FallThroughJoinHelperThenKeyResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\FallThroughLocalArmResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\FallThroughLocalResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\FallThroughNestedArmResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\FallThroughNestedJoinResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\FallThroughReturnResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\FallThroughSpreadResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\FallThroughToArrayResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\FillBesideRefusedJoinResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\FillBesideUntypedJoinResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\FilledHelperBesideRefusedJoinResource;
@@ -17,8 +41,11 @@ use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\MergeAr
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\MergedIntKeyHelperResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\MergedMergeHelperResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\NestedJoinSpreadResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\NullReturningArmResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\ObjectArmJoinResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\ReturnedJoinedLocalResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\ThrowingJoinHelperResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\VoidReturningArmResource;
 use AbeTwoThree\LaravelTsPublish\Transformers\ResourceTransformer;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -28,7 +55,7 @@ use Workbench\App\ValueObjects\MailRecipient;
 /**
  * What a resource over a CreditLine publishes, one `name: type` or `name?: type` per key, the units whose sealed read
  * failed and those of them that passed with joins refused, and each distinct payload Laravel sends for it over the
- * line's flag and pick and the `c` query.
+ * line's flag and pick and the `c` query, or the message of what a run throws.
  *
  * @param  class-string<JsonResource>  $resource
  * @return array{string, array<string, int>, array<string, int>, list<string>}
@@ -45,7 +72,12 @@ function joinFloorReading(string $resource): array
         foreach (['x', 'y'] as $pick) {
             foreach ([['c' => '1'], []] as $query) {
                 $line = new CreditLine(new MailRecipient('Ada', 'a@x'), 'hi', $flag, $pick);
-                $sent[] = (string) json_encode((new $resource($line))->resolve(Request::create('/', 'GET', $query)));
+
+                try {
+                    $sent[] = (string) json_encode((new $resource($line))->resolve(Request::create('/', 'GET', $query)));
+                } catch (Throwable $thrown) {
+                    $sent[] = 'throws: '.$thrown->getMessage();
+                }
             }
         }
     }
@@ -169,4 +201,75 @@ it('reads as develop a join a later write may leave empty, and keeps a join noth
         [],
         ['{"row":{"a":1}}', '{"row":{"b":"x"}}'],
     ],
+]);
+
+// §14.4 R4, part 1: a helper or `toArray()` that can end without a value gives `null` in place of its keys, so its body
+// reads no join, as at develop; a helper with a declared return type throws there instead, so it still joins.
+it('reads no join in an untyped body that can end without a value, and joins in a typed one', function (string $resource, string $members, array $sent) {
+    expect(joinFloorReading($resource))->toBe([$members, [], [], $sent]);
+})->with([
+    'an untyped toArray()' => [FallThroughToArrayResource::class, '', ['[]', '{"a":1}', '{"b":2}']],
+    'A1: an untyped helper returned' => [FallThroughJoinHelperResource::class, '', ['[]', '{"a":1}', '{"b":2}']],
+    'A2: a key written past an untyped helper' => [
+        FallThroughJoinHelperThenKeyResource::class,
+        'n: number',
+        ['{"a":1,"n":1}', '{"b":2,"n":1}', '{"n":1}'],
+    ],
+    'an untyped helper spread' => [
+        FallThroughJoinHelperSpreadResource::class,
+        'id: number',
+        ['throws: Only arrays and Traversables can be unpacked, null given', '{"id":0,"a":1}', '{"id":0,"b":2}'],
+    ],
+    'a typed helper spread' => [
+        ThrowingJoinHelperResource::class,
+        'id: number; a?: number; b?: number',
+        ['throws: Not a flagged line.', '{"id":0,"a":1}', '{"id":0,"b":2}'],
+    ],
+]);
+
+// §14.4 R4, part 2 (re-check C-1): a join an arm of which calls a helper that can end without a value takes that arm's
+// keys as optional and pays nothing, so the subject reads again with joins refused, as at develop; PHP sends `[]`.
+it('reads as develop a join an arm of which is a helper that can end without a value', function (string $resource, array $sent) {
+    expect(joinFloorReading($resource))->toBe(['', ['subject' => 1], ['subject' => 1], $sent]);
+})->with([
+    'QH11: a returned ternary' => [FallThroughArmTernaryResource::class, ['[]', '{"a":1}', '{"b":2}']],
+    'QH12: a returned local' => [FallThroughArmLocalResource::class, ['[]', '{"a":1}', '{"b":2}']],
+    'QA11: a returned copy of a local' => [FallThroughArmCopiedLocalResource::class, ['[]', '{"a":1}', '{"b":2}']],
+    'QA4: a local arm' => [FallThroughLocalArmResource::class, ['[]', '{"a":1}', '{"b":2}']],
+    'QA3: a match' => [FallThroughArmMatchResource::class, ['[]', '{"a":1}', '{"b":2}']],
+    'QB4: the else arm' => [FallThroughElseArmResource::class, ['[]', '{"a":1}', '{"b":2}']],
+    'QA8: a helper with a docblock' => [FallThroughDocblockArmResource::class, ['[]', '{"a":1}', '{"b":2}']],
+    'QH1: a helper returning the ternary' => [FallThroughNestedJoinResource::class, ['[]', '{"a":1}', '{"b":2}']],
+    'QA7: both arms holding a key' => [FallThroughArmSharedKeyResource::class, ['[]', '{"a":1,"k":"v"}', '{"b":2,"k":"w"}']],
+    'QB7: a literal of two keys' => [FallThroughArmBesideSharedKeyResource::class, ['[]', '{"a":1}', '{"b":2,"k":1}']],
+    'QA18: two such helpers' => [FallThroughArmBesideHelperResource::class, ['[]', '{"a":1,"k":"v"}', '{"a":1}']],
+    'QB9: two such helpers, one with a docblock' => [
+        FallThroughDocblockBesideHelperResource::class,
+        ['[]', '{"a":1,"k":"v"}', '{"a":1}'],
+    ],
+    'QA10: a ternary of literals beside it' => [FallThroughArmBesideTernaryResource::class, ['[]', '{"a":1}', '{"b":2}', '{"c":3}']],
+    'QA12: a helper whose ternary holds one' => [FallThroughNestedArmResource::class, ['[]', '{"a":1}', '{"c":3}']],
+    'QA16: a helper joining literals beside it' => [FallThroughArmBesideJoinHelperResource::class, ['[]', '{"a":1}', '{"b":"x"}']],
+    'QA1: a helper returning null' => [NullReturningArmResource::class, ['[]', '{"a":1}', '{"b":2}']],
+    'QA2: a helper with a bare return' => [VoidReturningArmResource::class, ['[]', '{"a":1}', '{"b":2}']],
+    'QA15: an elvis' => [FallThroughElvisResource::class, ['{"a":1}', '{"b":2}']],
+]);
+
+// §14.4 R4, part 2: a join is itself sure, so a required key written past it pays its owe, though one arm's keys are
+// optional (QH13); a helper read alone, spread or held by a local keeps its own rows, as at develop.
+it('keeps a key written past such a join, and the rows of such a helper read alone', function (string $resource, string $members, array $sent) {
+    expect(joinFloorReading($resource))->toBe([$members, [], [], $sent]);
+})->with([
+    'QH13: a key written past the join' => [
+        FallThroughArmThenKeyResource::class,
+        'a?: number; b?: number; n: number',
+        ['{"a":1,"n":1}', '{"b":2,"n":1}', '{"n":1}'],
+    ],
+    'the helper returned' => [FallThroughReturnResource::class, 'a: number', ['[]', '{"a":1}']],
+    'the helper spread' => [
+        FallThroughSpreadResource::class,
+        'a: number; n: number',
+        ['throws: Only arrays and Traversables can be unpacked, null given', '{"a":1,"n":1}'],
+    ],
+    'the helper held by a local' => [FallThroughLocalResource::class, 'a: number', ['[]', '{"a":1}']],
 ]);

@@ -223,7 +223,7 @@ describe('a join', function () {
 });
 
 /**
- * An analysis of one row `a` with the presence given, stamped complete with the owes given.
+ * An analysis of one row `a` with the presence given, stamped complete and sure with the owes given.
  *
  * @param  array{optional: bool, absent?: true, removed?: true}  $presence
  * @param  list<int>  $owes
@@ -232,20 +232,20 @@ function keyMarksOwing(array $presence, array $owes = [9]): MethodAnalysis
 {
     $analysis = new MethodAnalysis;
     $analysis->properties = [['name' => 'a', 'type' => 'number', 'description' => '', ...$presence]];
-    KeyMarks::onAnalysis($analysis, true, [], owes: $owes);
+    KeyMarks::onAnalysis($analysis, true, [], owes: $owes, unsure: false);
 
     return $analysis;
 }
 
 /**
- * A value of a type, stamped complete with the owes given.
+ * A value of a type, stamped complete and sure with the owes given.
  *
  * @param  list<int>  $owes
  * @return array{type: string, optional: bool}
  */
 function keyMarksOwingValue(string $type, array $owes = [9]): array
 {
-    return KeyMarks::onValue(['type' => $type, 'optional' => false], true, [], owes: $owes);
+    return KeyMarks::onValue(['type' => $type, 'optional' => false], true, [], owes: $owes, unsure: false);
 }
 
 describe('an owe', function () {
@@ -262,7 +262,7 @@ describe('an owe', function () {
     it('is paid only by a named key, and never on a mark that holds no owe', function () {
         $signature = new MethodAnalysis;
         $signature->properties = [['name' => '[key: string]', 'type' => 'number', 'optional' => false, 'description' => '']];
-        KeyMarks::onAnalysis($signature, true, [], owes: [9]);
+        KeyMarks::onAnalysis($signature, true, [], owes: [9], unsure: false);
 
         expect(KeyMarks::ofAnalysis($signature)?->paid)->toBeFalse()
             ->and(KeyMarks::ofAnalysis(keyMarksOwing(['optional' => false], []))?->paid)->toBeFalse()
@@ -274,7 +274,7 @@ describe('an owe', function () {
         $paid = KeyMarks::ofAnalysis($analysis)?->paid;
         $analysis->properties[0]['optional'] = true;
         $analysis->properties[0]['removed'] = true;
-        KeyMarks::onAnalysis($analysis, true, [], owes: [9]);
+        KeyMarks::onAnalysis($analysis, true, [], owes: [9], unsure: false);
 
         expect($paid)->toBeTrue()
             ->and(KeyMarks::ofAnalysis($analysis)?->paid)->toBeFalse()
@@ -284,7 +284,7 @@ describe('an owe', function () {
     // KeyPresence::written() can leave a key `removed` and not optional, so a rewrite may change its presence alone.
     it('is never delivered paid past a rewrite of the paying key\'s presence alone', function (string $fact) {
         $analysis = keyMarksOwing(['optional' => false]);
-        KeyMarks::onAnalysis($analysis, true, [4], owes: [9]);
+        KeyMarks::onAnalysis($analysis, true, [4], owes: [9], unsure: false);
         $delivered = KeyMarks::deliveredIn($analysis);
         $analysis->properties[0][$fact] = true;
 
@@ -309,8 +309,14 @@ describe('an owe', function () {
 
     it('is never among a read\'s seals; the delivery reader holds it only while paid, the others always', function (bool $paid) {
         $analysis = keyMarksOwing($paid ? ['optional' => false] : ['optional' => true, 'absent' => true], [9]);
-        KeyMarks::onAnalysis($analysis, true, [4], owes: [9]);
-        $value = KeyMarks::onValue(['type' => $paid ? '{ a: number }' : '{ a?: number }', 'optional' => false], true, [5], owes: [8]);
+        KeyMarks::onAnalysis($analysis, true, [4], owes: [9], unsure: false);
+        $value = KeyMarks::onValue(
+            ['type' => $paid ? '{ a: number }' : '{ a?: number }', 'optional' => false],
+            true,
+            [5],
+            owes: [8],
+            unsure: false,
+        );
 
         expect(KeyMarks::seals($analysis))->toBe([4])
             ->and(KeyMarks::owes($analysis))->toBe([9])
@@ -353,10 +359,10 @@ describe('an owe', function () {
         $object = ['type' => '{ a: number }', 'optional' => false];
         $owing = ['type' => '{ a?: number }', 'optional' => false];
 
-        expect(KeyMarks::fingerprint(KeyMarks::onValue($object, true, [4])))->toBe('cs')
-            ->and(KeyMarks::fingerprint(KeyMarks::onValue($object, true, [4], owes: [5])))->toBe('csp')
-            ->and(KeyMarks::fingerprint(KeyMarks::onValue($owing, true, [4], owes: [5])))->toBe('cso')
-            ->and(KeyMarks::fingerprint(KeyMarks::onValue($owing, true, [], owes: [6])))->toBe('co');
+        expect(KeyMarks::fingerprint(KeyMarks::onValue($object, true, [4], unsure: false)))->toBe('csr')
+            ->and(KeyMarks::fingerprint(KeyMarks::onValue($object, true, [4], owes: [5], unsure: false)))->toBe('cspr')
+            ->and(KeyMarks::fingerprint(KeyMarks::onValue($owing, true, [4], owes: [5], unsure: false)))->toBe('csor')
+            ->and(KeyMarks::fingerprint(KeyMarks::onValue($owing, true, [], owes: [6], unsure: false)))->toBe('cor');
     });
 
     it('makes a mark that holds only an owe one that claims something', function () {
@@ -370,7 +376,7 @@ describe('a join\'s owes', function () {
         $left = keyMarksOwing(['optional' => false], [1]);
         $other = new MethodAnalysis;
         $other->properties = $right;
-        KeyMarks::onAnalysis($other, true, [], owes: [2]);
+        KeyMarks::onAnalysis($other, true, [], owes: [2], unsure: false);
         $join = new MethodAnalysis;
         $join->properties = [
             ['name' => 'a', 'type' => 'number', 'optional' => true, 'description' => '', 'absent' => true],
@@ -472,13 +478,135 @@ describe('the may-lift bit', function () {
     })->with(['beside a seal' => [[6]], 'with no seal' => [[]]]);
 });
 
+// R4: a read that may be `null` in place of its keys is unsure, so it pays no owe and is never "never empty"; only a
+// stamp that knows the read is an array sending each sure key, a literal's or a join's, says it is sure.
+describe('the unsure bit', function () {
+    it('is true unless a mark says otherwise, a sure mark is one of its own, and the fingerprint spells it r', function () {
+        $object = ['type' => '{ a: number }', 'optional' => false];
+
+        expect(KeyMarks::mark('t', true)->unsure)->toBeTrue()
+            ->and(KeyMarks::mark('t', true, [1], unsure: false)->unsure)->toBeFalse()
+            ->and(KeyMarks::mark('t', true, [1], unsure: false))->toBe(KeyMarks::mark('t', true, [1], unsure: false))
+            ->and(KeyMarks::mark('t', true, [1], unsure: false))->not->toBe(KeyMarks::mark('t', true, [1]))
+            ->and(KeyMarks::fingerprint(KeyMarks::onValue($object, true, [4], mayLift: false, unsure: false)))->toBe('csnr')
+            ->and(KeyMarks::fingerprint(KeyMarks::onValue($object, true, [4], mayLift: false)))->toBe('csn');
+    });
+
+    it('says a read is unsure where it has no valid mark', function () {
+        $object = ['type' => '{ a: number }', 'optional' => false];
+        $sure = KeyMarks::onValue($object, true, [], unsure: false);
+        $analysis = keyMarksAnalysis(['a' => 'number']);
+        KeyMarks::onAnalysis($analysis, true, [], unsure: false);
+
+        expect(KeyMarks::unsure($object))->toBeTrue()
+            ->and(KeyMarks::unsure($sure))->toBeFalse()
+            ->and(KeyMarks::unsure([...$sure, 'type' => '{ a: string }']))->toBeTrue()
+            ->and(KeyMarks::unsure($analysis))->toBeFalse()
+            ->and(KeyMarks::unsure(keyMarksAnalysis(['a' => 'number'])))->toBeTrue();
+    });
+
+    it('pays no owe on an unsure mark, though the read holds a key it always sends', function () {
+        $analysis = keyMarksAnalysis(['a' => 'number']);
+        KeyMarks::onAnalysis($analysis, true, [], owes: [9]);
+        $value = KeyMarks::onValue(['type' => '{ a: number }', 'optional' => false], true, [], owes: [8]);
+
+        expect(KeyMarks::ofAnalysis($analysis)?->paid)->toBeFalse()
+            ->and(KeyMarks::ofValue($value)?->paid)->toBeFalse()
+            ->and(KeyMarks::deliveredIn($analysis))->toBe([])
+            ->and(KeyMarks::ofAnalysis(keyMarksOwing(['optional' => false]))?->paid)->toBeTrue();
+    });
+
+    it('is never empty only on a valid sure mark that is paid or holds a key it always sends', function (Closure $read, bool $neverEmpty) {
+        expect(KeyMarks::neverEmpty($read()))->toBe($neverEmpty);
+    })->with([
+        'sure, holding a required key' => [fn (): MethodAnalysis => keyMarksOwing(['optional' => false], []), true],
+        'sure and paid' => [fn (): MethodAnalysis => keyMarksOwing(['optional' => false]), true],
+        'sure, its key optional' => [fn (): MethodAnalysis => keyMarksOwing(['optional' => true, 'absent' => true], []), false],
+        'unsure, holding a required key' => [function (): MethodAnalysis {
+            $analysis = keyMarksAnalysis(['a' => 'number']);
+            KeyMarks::onAnalysis($analysis, true, []);
+
+            return $analysis;
+        }, false],
+        'unmarked, holding a required key' => [fn (): MethodAnalysis => keyMarksAnalysis(['a' => 'number']), false],
+        'a sure value holding a required key' => [fn (): array => KeyMarks::onValue(
+            ['type' => '{ a: number }', 'optional' => false],
+            true,
+            [],
+            unsure: false,
+        ), true],
+        'an unsure value holding a required key' => [fn (): array => KeyMarks::onValue(
+            ['type' => '{ a: number }', 'optional' => false],
+            true,
+            [],
+        ), false],
+    ]);
+
+    it('is made unsure and unpaid by unsured(), its rows and other claims kept; an unsure or missing mark stays', function () {
+        $sure = keyMarksOwing(['optional' => false]);
+        $before = KeyMarks::ofAnalysis($sure);
+        $rows = $sure->properties;
+        KeyMarks::unsured($sure);
+        $unsure = keyMarksAnalysis(['a' => 'number']);
+        KeyMarks::onAnalysis($unsure, true, [3], owes: [4]);
+        $kept = KeyMarks::ofAnalysis($unsure);
+        KeyMarks::unsured($unsure);
+        $unmarked = keyMarksAnalysis(['a' => 'number']);
+        KeyMarks::unsured($unmarked);
+
+        expect($before?->paid)->toBeTrue()
+            ->and(KeyMarks::ofAnalysis($sure))->toBe(KeyMarks::mark($before->of ?? '', true, [], owes: [9]))
+            ->and($sure->properties)->toBe($rows)
+            ->and(KeyMarks::ofAnalysis($unsure))->toBe($kept)
+            ->and(KeyMarks::ofAnalysis($unmarked))->toBeNull();
+    });
+
+    it('is unsure in a join where any branch or returned value is', function (bool $left, bool $right, bool $unsure) {
+        $first = keyMarksAnalysis(['a' => 'number']);
+        $second = keyMarksAnalysis(['a' => 'string']);
+        $join = keyMarksAnalysis(['a' => 'number | string']);
+        KeyMarks::onAnalysis($first, true, [1], owes: [3], unsure: $left);
+        KeyMarks::onAnalysis($second, true, [2], owes: [4], unsure: $right);
+        KeyMarks::joined([$first, $second], $join, true);
+        $union = ['type' => '{ a: number } | { a: string }', 'optional' => false];
+        $values = [
+            KeyMarks::onValue(['type' => '{ a: number }', 'optional' => false], true, [1], owes: [3], unsure: $left),
+            KeyMarks::onValue(['type' => '{ a: string }', 'optional' => false], true, [2], owes: [4], unsure: $right),
+        ];
+        $joined = KeyMarks::ofValue(KeyMarks::joinedValues($values, $union, true));
+
+        expect([KeyMarks::ofAnalysis($join)?->unsure, KeyMarks::ofAnalysis($join)?->paid])->toBe([$unsure, ! $unsure])
+            ->and([$joined?->unsure, $joined?->paid])->toBe([$unsure, ! $unsure]);
+    })->with([
+        'neither' => [false, false, false],
+        'the first' => [true, false, true],
+        'the second' => [false, true, true],
+    ]);
+
+    it('stays on a value stamped as another read, unpaid where that read is unsure, and on each re-mint', function () {
+        $from = KeyMarks::mark('rows', true, [1], owes: [3], paid: true);
+        $value = KeyMarks::ofValue(KeyMarks::onValueAs(['type' => '{ a: number }', 'optional' => false], $from, true));
+        $template = KeyMarks::mark('{ a: number }', true, [6], unsure: false);
+        $read = SealLedger::publishing(fn () => SealLedger::unit(
+            'test',
+            static fn (): array => KeyMarks::reminted(['type' => '{ a: number }', 'optional' => false], $template),
+            static fn (): array => range(1, 10),
+            static fn (): array => [],
+        ));
+
+        expect([$value?->unsure, $value?->paid])->toBe([true, false])
+            ->and(KeyMarks::ofValue($read)?->unsure)->toBeFalse()
+            ->and(KeyMarks::ofValue($read)?->seals)->toBe([1]);
+    });
+});
+
 // G2 and G4: a value stamped from one analysis's mark takes its claims, and the paid bit that analysis's rows decided.
 describe('a value stamped as another read', function () {
-    it('takes the read\'s completeness, seals, plain seals, owes and bit, and the paid bit as given', function (string $type, bool $paid) {
-        $from = KeyMarks::mark('rows', true, [1, 2], ['string'], [1], [3], true, false);
+    it('takes the read\'s completeness, seals, plain seals, owes and bits, and the paid bit as given', function (string $type, bool $paid) {
+        $from = KeyMarks::mark('rows', true, [1, 2], ['string'], [1], [3], true, false, false);
         $mark = KeyMarks::ofValue(KeyMarks::onValueAs(['type' => $type, 'optional' => false], $from, $paid));
 
-        expect($mark)->toBe(KeyMarks::mark($type, true, [1, 2], [], [1], [3], $paid, false));
+        expect($mark)->toBe(KeyMarks::mark($type, true, [1, 2], [], [1], [3], $paid, false, false));
     })->with([
         'paid, though its type prints no required key' => ['{ a?: number }', true],
         'unpaid, though its type prints one' => ['{ a: number }', false],

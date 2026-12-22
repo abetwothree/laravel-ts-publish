@@ -10,6 +10,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\ArmJoin;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\BaseForm;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyMark;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\AstParser;
 use AbeTwoThree\LaravelTsPublish\Support\AnalysisWarnings;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinedWhenLooseDefaultResource;
@@ -121,11 +122,12 @@ function armJoinForm(string $source, ?string $kind = 'subject', array $underWay 
 }
 
 /**
- * An analysis holding a row of each name and type given, `?` before a name marking it optional, read whole.
+ * An analysis holding a row of each name and type given, `?` before a name marking it optional, read whole: sure, as
+ * an array literal is, unless $unsure says it may be `null` in place of its keys.
  *
  * @param  array<string, string>  $rows
  */
-function armJoinArm(array $rows, bool $mayLift = false): ResourceAnalysis
+function armJoinArm(array $rows, bool $mayLift = false, bool $unsure = false): ResourceAnalysis
 {
     $analysis = new ResourceAnalysis;
 
@@ -133,7 +135,7 @@ function armJoinArm(array $rows, bool $mayLift = false): ResourceAnalysis
         $analysis->addProperty(ltrim($name, '?'), ['type' => $type, 'optional' => false], str_starts_with($name, '?'));
     }
 
-    KeyMarks::onAnalysis($analysis, true, [], mayLift: $mayLift);
+    KeyMarks::onAnalysis($analysis, true, [], mayLift: $mayLift, unsure: $unsure);
 
     return $analysis;
 }
@@ -155,9 +157,10 @@ function armJoinMembers(MethodAnalysis $analysis): string
  *
  * @param  array<string, Closure(): MethodAnalysis>  $arms  each arm's read, by its variable's name
  * @param  list<string>  $underWay  the locals a key walk has under way once the gate has passed
+ * @param  KeyMark|null  $joinMark  set to the join's whole mark
  * @return array{string|null, array{list<int>, list<int>, bool, bool, list<int>}|null, array<string, int>}
  */
-function armJoinRead(string $source, array $arms, array $underWay = []): array
+function armJoinRead(string $source, array $arms, array $underWay = [], ?KeyMark &$joinMark = null): array
 {
     $expr = armJoinExpr($source);
     $scope = armJoinScope();
@@ -184,6 +187,7 @@ function armJoinRead(string $source, array $arms, array $underWay = []): array
     SealLedger::publishing(static fn (): ResourceAnalysis => SealLedger::unit('subject', $read, KeyMarks::deliveredIn(...), $read));
     $joined = $joins[0] ?? null;
     $mark = $joined === null ? null : KeyMarks::ofAnalysis($joined);
+    $joinMark = $mark;
 
     return [
         $joined === null ? null : armJoinMembers($joined),
@@ -336,7 +340,7 @@ describe('the join', function () {
             $analysis = armJoinArm(['?a' => 'number']);
             $owe = SealLedger::seal();
             SealLedger::register([$owe]);
-            KeyMarks::onAnalysis($analysis, true, [], owes: [$owe], armsPaid: true, mayLift: false);
+            KeyMarks::onAnalysis($analysis, true, [], owes: [$owe], armsPaid: true, mayLift: false, unsure: false);
 
             return $analysis;
         };
@@ -351,7 +355,7 @@ describe('the join', function () {
         $removed = static function (): MethodAnalysis {
             $analysis = new ResourceAnalysis;
             $analysis->properties[] = ['name' => 'b', 'type' => 'string', 'optional' => false, 'description' => '', 'removed' => true];
-            KeyMarks::onAnalysis($analysis, true, [], mayLift: false);
+            KeyMarks::onAnalysis($analysis, true, [], mayLift: false, unsure: false);
 
             return $analysis;
         };
@@ -406,10 +410,27 @@ describe('the join', function () {
         'an arm with an int key' => [static function (): MethodAnalysis {
             $analysis = new ResourceAnalysis;
             $analysis->addProperty('5', ['type' => 'number', 'optional' => false]);
-            KeyMarks::onAnalysis($analysis, true, [], mayLift: false);
+            KeyMarks::onAnalysis($analysis, true, [], mayLift: false, unsure: false);
 
             return $analysis;
         }],
+    ]);
+
+    // §14.4 R4: an arm that may be `null` in place of its keys, as a call to a helper that can end without a value,
+    // joins with every key optional in both forms, and pays nothing; the join's own mark is sure.
+    it('joins an unsure arm with its rows optional, in both forms, its own mark sure', function (string $source, bool $unsure, string $members, bool $paid, array $fallbacks) {
+        $joinMark = null;
+        $read = armJoinRead($source, [
+            'a' => static fn (): MethodAnalysis => armJoinArm(['k' => 'number']),
+            'b' => static fn (): MethodAnalysis => armJoinArm(['k' => 'string'], unsure: $unsure),
+        ], joinMark: $joinMark);
+
+        expect([$read[0], $read[1][2] ?? null, $read[2], $joinMark?->unsure])->toBe([$members, $paid, $fallbacks, false]);
+    })->with([
+        'a branched base, both arms sure' => ['$c ? $a : $b', false, 'k: number | string', true, []],
+        'a branched base, an arm unsure' => ['$c ? $a : $b', true, 'k?: number | string', false, ['subject' => 1]],
+        'a closed merge, both arms sure' => ['array_merge($a, $b)', false, 'k: string', true, []],
+        'a closed merge, an arm unsure' => ['array_merge($a, $b)', true, 'k: number | string', true, []],
     ]);
 
     // §2.4: the join carries its arms' seals and plain seals; its own seal is never plain.
@@ -418,7 +439,7 @@ describe('the join', function () {
             $seal = SealLedger::seal();
             SealLedger::register([$seal]);
             $analysis = armJoinArm(['a' => 'number']);
-            KeyMarks::onAnalysis($analysis, true, [$seal], plain: [$seal], mayLift: false);
+            KeyMarks::onAnalysis($analysis, true, [$seal], plain: [$seal], mayLift: false, unsure: false);
 
             return $analysis;
         };

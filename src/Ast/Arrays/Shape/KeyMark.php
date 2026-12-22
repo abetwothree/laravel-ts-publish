@@ -6,8 +6,8 @@ namespace AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape;
 
 /**
  * A value's or analysis's provenance as a reader downstream sees it, valid only while its text is $of: whether every
- * key it may hold was read, the claims that rest on that, the owes that say it may be empty, and whether it may hold a
- * merge() item a resource's filter() lifts out of it.
+ * key it may hold was read, the claims that rest on that, the owes that say it may be empty, whether it may hold a
+ * merge() item a resource's filter() lifts out of it, and whether a key it calls sure may still be missing.
  *
  * Instances are interned (KeyMarks::mark()), so two marks that say the same are the same object.
  *
@@ -16,8 +16,8 @@ namespace AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape;
 final readonly class KeyMark
 {
     /**
-     * Hold the text a mark is bound to, whether every key was read, its seals, what any unnamed key may hold, its owes
-     * and whether it may lift a merge.
+     * Hold the text a mark is bound to, whether every key was read, its seals, what any unnamed key may hold, its owes,
+     * whether it may lift a merge and whether its sure keys may be missing.
      *
      * @param  list<int>  $seals
      * @param  list<string>  $openTo  types any unnamed key may hold, where typed stores are its only openness
@@ -26,6 +26,8 @@ final readonly class KeyMark
      * @param  bool  $paid  whether the stamp that made it found the read never empty; false where it holds no owe
      * @param  bool  $mayLift  whether the read may hold a merge() item at an int key, which a spread of it lifts over
      *                         the keys before that spread; true unless a stamp knows it holds none
+     * @param  bool  $unsure  whether a key its rows call sure may still be missing, as where the read may be `null`;
+     *                        true unless a stamp knows the read is an array that sends each such key
      */
     public function __construct(
         public string $of,
@@ -36,5 +38,6 @@ final readonly class KeyMark
         public array $owes = [],
         public bool $paid = false,
         public bool $mayLift = true,
+        public bool $unsure = true,
     ) {}
 }

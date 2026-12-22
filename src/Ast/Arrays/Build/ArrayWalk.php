@@ -229,6 +229,15 @@ final class ArrayWalk
     }
 
     /**
+     * Whether a key the walk's result calls sure may still be missing: its start or a value it took in whole may be
+     * `null`, or was read by no stamp that knows it is not, and a key written past it leaves its keys as they were.
+     */
+    public function unsure(): bool
+    {
+        return $this->provenance->valueUnsure;
+    }
+
+    /**
      * Record a write the walk could not fully read.
      */
     public function doubt(WalkDoubt $doubt): void
@@ -1177,14 +1186,14 @@ final class ArrayWalk
      * Merge a whole-array write into the keys the walk holds, noting what each written key holds on each path: a new
      * key or signature entry is appended, and a key set again keeps its first position and takes the last value, each
      * optional where its value can vanish or a conditional write leaves it, or an old optional one, unset. The value
-     * brings its may-lift bit.
+     * brings its may-lift and unsure bits.
      *
-     * @param  KeyMark|null  $mark  the value's valid mark; none may lift
+     * @param  KeyMark|null  $mark  the value's valid mark; none may lift and be unsure
      */
     private function merge(ArrayShape $write, bool $conditional, Expr $value, ?KeyMark $mark): void
     {
         // What a value brings is lifted into its named keys, so only its mark can say it holds no merge() item.
-        $this->provenance = $this->provenance->lifting($mark->mayLift ?? true);
+        $this->provenance = $this->provenance->lifting($mark->mayLift ?? true)->unsuring($mark->unsure ?? true);
         $this->noteVanishing($write);
         $unset = $this->keysLeftUnset($value, $write);
 

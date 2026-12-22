@@ -366,10 +366,16 @@ final class SealLedger
      * @param  Closure(): T  $read
      * @param  Closure(T): SealIds  $sealsOf  the ids a result carries on its marks
      * @param  Closure(): T  $unsealedRead
+     * @param  bool  $refusesJoins  whether the unit refuses joins from its first read, as one whose kind does
      * @return T
      */
-    public static function unit(string $kind, Closure $read, Closure $sealsOf, Closure $unsealedRead): mixed
-    {
+    public static function unit(
+        string $kind,
+        Closure $read,
+        Closure $sealsOf,
+        Closure $unsealedRead,
+        bool $refusesJoins = false,
+    ): mixed {
         if (self::$publishing === 0) {
             return $read();
         }
@@ -378,7 +384,7 @@ final class SealLedger
             return $unsealedRead();
         }
 
-        return self::sealedUnit($kind, $read, $sealsOf, $unsealedRead, false, false);
+        return self::sealedUnit($kind, $read, $sealsOf, $unsealedRead, $refusesJoins, false);
     }
 
     /**

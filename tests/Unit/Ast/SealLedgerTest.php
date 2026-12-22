@@ -45,11 +45,17 @@ use Workbench\App\Packages\Ui\Spark;
  * @param  Closure(): T  $read
  * @param  (Closure(T): list<int>)|null  $sealsOf  each id the result carries; the result read as a list if null
  * @param  (Closure(): T)|null  $unsealedRead  the read again, by default
+ * @param  bool  $refusesJoins  whether the caller has the unit refuse joins from its first read
  * @return T
  */
-function sealUnit(Closure $read, ?Closure $sealsOf = null, ?Closure $unsealedRead = null, string $kind = 'test'): mixed
-{
-    return SealLedger::unit($kind, $read, $sealsOf ?? sealsListed(...), $unsealedRead ?? $read);
+function sealUnit(
+    Closure $read,
+    ?Closure $sealsOf = null,
+    ?Closure $unsealedRead = null,
+    string $kind = 'test',
+    bool $refusesJoins = false,
+): mixed {
+    return SealLedger::unit($kind, $read, $sealsOf ?? sealsListed(...), $unsealedRead ?? $read, $refusesJoins);
 }
 
 /**
@@ -357,34 +363,47 @@ describe('the floor (§14.1)', function () {
             ]);
     });
 
-    it('reads unsealed at once in a unit that already refuses joins', function (array $kinds) {
+    // §14.4 R4: a caller has a spread or subject unit refuse joins where its body can end without a value.
+    it('reads unsealed at once in a unit that already refuses joins', function (array $kinds, bool $refuses = false) {
         $reads = 0;
-        $read = function () use (&$reads): array {
+        $refused = [];
+        $read = function () use (&$reads, &$refused): array {
             $reads++;
+            $refused[] = SealLedger::joinsRefused();
             registeredSeal();
 
             return [];
         };
         $kind = array_pop($kinds);
+        $outermost = $kinds === [];
         $nested = array_reduce(
-            array_reverse($kinds),
-            static fn (Closure $inner, string $outer): Closure => static fn (): mixed => sealUnit(
+            array_reverse(array_keys($kinds)),
+            static fn (Closure $inner, int $at): Closure => static fn (): mixed => sealUnit(
                 $inner,
                 static fn (): array => [],
-                kind: $outer,
+                kind: $kinds[$at],
+                refusesJoins: $refuses && $at === 0,
             ),
-            static fn (): string => sealUnit($read, unsealedRead: static fn (): string => 'develop', kind: $kind),
+            static fn (): string => sealUnit(
+                $read,
+                unsealedRead: static fn (): string => 'develop',
+                kind: $kind,
+                refusesJoins: $refuses && $outermost,
+            ),
         );
 
         $result = SealLedger::publishing($nested);
 
-        expect([$result, $reads])->toBe(['develop', 1])
+        expect([$result, $reads, $refused])->toBe(['develop', 1, [true]])
             ->and(SealLedger::stats())->toMatchArray(['fallbacks' => [$kind => 1], 'joinless' => []]);
     })->with([
         'value' => [['value']],
         'method-value' => [['method-value']],
         'closure' => [['closure']],
         'a subject below a value' => [['value', 'subject']],
+        'a subject its caller has refuse joins' => [['subject'], true],
+        'a spread its caller has refuse joins' => [['spread'], true],
+        'a spread below a subject its caller has refuse joins' => [['subject', 'spread'], true],
     ]);
 
     // A memo replay registers a join's ids in a unit that never ran ArmJoin::form(), so no "saw a join" flag gates it.
