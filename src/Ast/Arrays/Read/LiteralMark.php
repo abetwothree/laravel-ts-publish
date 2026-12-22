@@ -5,11 +5,8 @@ declare(strict_types=1);
 namespace AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read;
 
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\MethodAnalysis;
-use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\HeldMerges;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyPresence;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionHandler;
-use AbeTwoThree\LaravelTsPublish\Ast\Values\ObjectMembers;
-use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\IndexSignatureKey;
 
 /**
  * The mark an array literal's items give it, item by item in order: complete where every key is spelled and every
@@ -28,7 +25,6 @@ use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\IndexSignatureKey;
  *
  * @phpstan-import-type ValueExpressionResult from ExpressionHandler
  * @phpstan-import-type SealIds from KeyMarks
- * @phpstan-import-type KeysBefore from HeldMerges
  *
  * @internal
  */
@@ -79,26 +75,10 @@ final class LiteralMark
     /** @var array<string, true>|null the keys of the never-empty spreads so far, null once an item may unsend one */
     private ?array $nonEmpty = null;
 
-    /** @var KeysBefore each key the items so far lay, beside the merges, and whether every path lays it */
-    private array $laid = [];
-
-    /** Whether an item so far, no merge, may lay a key no read of it names. */
-    private bool $laysAny = false;
-
-    /** What the literal's own merge() items so far do to a key a later statement writes. */
-    private HeldMerges $merges;
-
-    /** What those its spreads hold do, by the keys no later item writes, as the literal reads a later item's value. */
-    private HeldMerges $spreadMerges;
-
     /**
      * Start a literal's mark, where $liftsMerges says a resource's filter() lifts the merge() items its array holds.
      */
-    public function __construct(private readonly bool $liftsMerges)
-    {
-        $this->merges = new HeldMerges;
-        $this->spreadMerges = new HeldMerges;
-    }
+    public function __construct(private readonly bool $liftsMerges) {}
 
     /**
      * Whether an item came before that may hold any value under a key no name spells, so no claim a later merge makes
@@ -139,8 +119,6 @@ final class LiteralMark
     public function keyed(string $name, array|MethodAnalysis $value): void
     {
         $this->names[$name] = true;
-        $this->laid[$name] = true;
-        $this->spreadMerges = $this->spreadMerges->without($name);
 
         if (is_numeric($name) || (is_array($value) && $value['optional'] && $this->proves($name))) {
             $this->nonEmpty = null;
@@ -189,22 +167,12 @@ final class LiteralMark
      * @param  list<string>|null  $openTo  the types it may hold under a key it does not name, [] for none;
      *                                     null where it may hold any value
      * @param  list<string>|null  $appends  the types it may append under int keys, null where one is unknown
-     * @param  bool  $mayBeEmpty  whether a join of branches read an array it merges that may be empty
      */
-    public function merged(
-        array|MethodAnalysis|null $read,
-        ?array $openTo = null,
-        ?array $appends = [],
-        bool $mayBeEmpty = false,
-    ): void {
+    public function merged(array|MethodAnalysis|null $read, ?array $openTo = null, ?array $appends = []): void
+    {
         $this->nonEmpty = null;
         $complete = $read !== null && KeyMarks::complete($read);
         $this->mayLift = true;
-
-        if ($read instanceof MethodAnalysis && $this->liftsMerges) {
-            $merges = HeldMerges::laid($read, $mayBeEmpty);
-            $this->merges = $this->merges->with($merges->past($this->laid, $this->laysAny));
-        }
 
         if ($read !== null && $openTo !== null && ! $complete) {
             $this->complete = false;
@@ -258,7 +226,6 @@ final class LiteralMark
         $this->dropsSpreads();
         $this->keyed = [];
         $this->unnamed = true;
-        $this->laysAny = true;
         $this->mergeBeats = true;
         $this->mayLift = true;
     }
@@ -278,7 +245,6 @@ final class LiteralMark
             armsPaid: $this->nonEmpty !== null,
             mayLift: $this->mayLift,
             unsure: false,
-            merges: $this->merges->with($this->spreadMerges),
         );
     }
 
@@ -310,13 +276,6 @@ final class LiteralMark
         $named = $shown === null ? $this->names !== [] : array_intersect_key(array_flip($shown), $this->names) !== [];
         $beaten = $lifts && ($this->unnamed || $named);
 
-        if ($mayMerge && $read !== null) {
-            $merges = KeyMarks::merges($read)->past($this->laid, $this->laysAny);
-            $this->spreadMerges = $this->spreadMerges->with($merges);
-        }
-
-        $this->lays($read);
-
         if ($read === null || ! KeyMarks::complete($read)) {
             $this->writesAnyKey();
         } elseif ($shown === null) {
@@ -345,38 +304,6 @@ final class LiteralMark
         ] : $kept;
         // Not narrowed by the bit: that could change how a later merge() publishes.
         $this->mergeBeats = $this->mergeBeats || $mayMerge;
-    }
-
-    /**
-     * Note the keys a spread lays, which stand before a later merge()'s.
-     *
-     * @param  ValueExpressionResult|MethodAnalysis|null  $read
-     */
-    private function lays(array|MethodAnalysis|null $read): void
-    {
-        if ($read instanceof MethodAnalysis) {
-            foreach ($read->writtenProperties() as $row) {
-                $this->laysKey((string) $row['name'], KeyPresence::ofRow($row));
-            }
-
-            return;
-        }
-
-        $members = $read === null ? null : ObjectMembers::writtenMembers($read);
-        $this->laysAny = $this->laysAny || $members === null;
-
-        foreach ($members ?? [] as [$name, $value]) {
-            $this->laysKey((string) $name, KeyPresence::fromValue($value));
-        }
-    }
-
-    /**
-     * Note one key a spread lays: a removed value still holds its place, and a signature stands for any key.
-     */
-    private function laysKey(string $name, KeyPresence $presence): void
-    {
-        $this->laid[$name] = ($this->laid[$name] ?? false) || ! $presence->mayBeUnset();
-        $this->laysAny = $this->laysAny || IndexSignatureKey::is($name);
     }
 
     /**

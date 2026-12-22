@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace AbeTwoThree\LaravelTsPublish\Ast\Arrays\Build;
 
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ArrayShape;
-use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\HeldMerges;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeKey;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeSignature;
 use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\IndexSignatureKey;
@@ -44,8 +43,6 @@ final readonly class WalkProvenance
      *                              doubts or claims alone, which the bit reads apart
      * @param  bool  $valueUnsure  whether its start or a value it took in whole may miss a key its rows call sure, as a
      *                             read that may be `null` does (KeyMarks::unsure())
-     * @param  HeldMerges|null  $merges  what the merge() items the path holds do to a key written after them; null for
-     *                                   a record of facts alone, which says nothing of what a path holds
      */
     public function __construct(
         public array $doubts = [],
@@ -58,7 +55,6 @@ final readonly class WalkProvenance
         public array $inheritedPlain = [],
         public bool $valueMayLift = false,
         public bool $valueUnsure = false,
-        public ?HeldMerges $merges = null,
     ) {}
 
     /**
@@ -101,16 +97,14 @@ final readonly class WalkProvenance
     }
 
     /**
-     * Joined paths: every doubt of each, sparing what each path that holds it spares, the claims any path holds, the
-     * merges each path that says so holds, and the union of the rest.
+     * Joined paths: every doubt of each, sparing what each path that holds it spares, the claims any path holds, and
+     * the union of the rest.
      */
     public static function joined(self ...$records): self
     {
-        $merges = array_filter(array_map(static fn (self $record): ?HeldMerges => $record->merges, array_values($records)));
         $first = array_shift($records) ?? new self;
-        $joined = array_reduce($records, static fn (self $joined, self $record): self => $joined->with($record), $first);
 
-        return $merges === [] ? $joined : $joined->holding(HeldMerges::joined(...$merges));
+        return array_reduce($records, static fn (self $joined, self $record): self => $joined->with($record), $first);
     }
 
     /**
@@ -172,24 +166,7 @@ final readonly class WalkProvenance
             [],
             $readsVar && $this->mayLift(),
             $readsVar && $this->valueUnsure,
-        )->holding(new HeldMerges);
-    }
-
-    /**
-     * The record of a path that holds these merges and no other.
-     */
-    public function holding(HeldMerges $merges): self
-    {
-        return $merges === $this->merges ? $this : $this->copy(merges: $merges);
-    }
-
-    /**
-     * The record with every claim given up, each carried to be registered and never delivered, so the unit that holds
-     * the walk reads again with joins refused.
-     */
-    public function refused(): self
-    {
-        return $this->copy(claims: [], carried: [...$this->carried, ...array_keys($this->claims)]);
+        );
     }
 
     /**
@@ -442,7 +419,6 @@ final readonly class WalkProvenance
         ?array $open = null,
         ?bool $valueMayLift = null,
         ?bool $valueUnsure = null,
-        ?HeldMerges $merges = null,
     ): self {
         return new self(
             doubts: $doubts ?? $this->doubts,
@@ -455,7 +431,6 @@ final readonly class WalkProvenance
             inheritedPlain: $this->inheritedPlain,
             valueMayLift: $valueMayLift ?? $this->valueMayLift,
             valueUnsure: $valueUnsure ?? $this->valueUnsure,
-            merges: $merges ?? $this->merges,
         );
     }
 
@@ -499,7 +474,6 @@ final readonly class WalkProvenance
             inheritedPlain: array_values(array_unique([...$this->inheritedPlain, ...$other->inheritedPlain])),
             valueMayLift: $this->valueMayLift || $other->valueMayLift,
             valueUnsure: $this->valueUnsure || $other->valueUnsure,
-            merges: $this->merges ?? $other->merges,
         );
     }
 }

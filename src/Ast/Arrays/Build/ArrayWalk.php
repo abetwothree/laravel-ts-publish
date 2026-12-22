@@ -14,8 +14,6 @@ use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Print\ShapeLowering;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\ArrayShapes;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ArrayShape;
-use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\Certainty;
-use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\HeldMerges;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyMark;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyPresence;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\OpaqueKind;
@@ -80,9 +78,6 @@ final class ArrayWalk
     /** The keys the walk holds and what it holds beside them; its opaque parts are kept apart, in $opaque. */
     private ArrayShape $held;
 
-    /** The keys written where a held merge() sends its own value, as PHP holds them: with the value written. */
-    private ArrayShape $overlaid;
-
     /**
      * Hold a walk's reads beside the host's. Every branch of the walk shares $vanishing: a mark any path makes stays
      * for the rest of the walk.
@@ -101,7 +96,6 @@ final class ArrayWalk
         private WalkProvenance $provenance,
     ) {
         $this->held = new ArrayShape;
-        $this->overlaid = new ArrayShape;
     }
 
     /**
@@ -171,20 +165,6 @@ final class ArrayWalk
     public function state(): MethodAnalysis
     {
         return $this->lowered($this->shape());
-    }
-
-    /**
-     * The keys the walk holds as the body reads one back, lowered as state() lowers them: a key written where a merge()
-     * sends its own value still holds the value written.
-     *
-     * @return TAnalysis
-     */
-    public function readBack(): MethodAnalysis
-    {
-        $read = clone $this;
-        $read->held = $this->withOverlaid($this->held);
-
-        return $read->state();
     }
 
     /**
@@ -396,11 +376,6 @@ final class ArrayWalk
 
         $this->noteUntypedItems($value, $whole);
         $this->merge($whole, $conditional, $value, $mark);
-        $merges = $mark->merges ?? new HeldMerges;
-        $this->provenance = $this->provenance->holding(
-            $conditional ? HeldMerges::joined($this->merges(), $merges) : $merges,
-        );
-        $this->overlaid = $conditional ? $this->overlaid : new ArrayShape;
 
         if ($conditional) {
             $ran = ShapeWrites::merged($kept, $whole, false);
@@ -424,6 +399,7 @@ final class ArrayWalk
         ?Closure $leftOut = null,
         ?KeyMark $mark = null,
     ): void {
+        $this->refuseJoinedMerge($mark);
         $complete = $mark !== null && $mark->complete;
 
         if ($complete) {
@@ -437,25 +413,10 @@ final class ArrayWalk
             $this->openValues($added);
         }
 
-        $before = [];
-
-        foreach ($this->held->entries as $entry) {
-            $before[$entry->writtenName()] = ! ShapeWrites::presenceOf($entry)->mayBeUnset();
-        }
-
         $this->layOnUnset($added, $conditional, $value, $leftOut);
         $write = ShapeWrites::withoutKeys($added, array_map(static fn (ShapeKey|ShapeSignature $entry): string => $entry->writtenName(), $this->held->entries));
-
-        if ($write->entries !== []) {
-            $this->laysPastMerges();
-        }
-
         $this->noteUntypedItems($value, $write);
         $this->merge($write, $conditional, $value, $mark);
-        $merges = $this->merges()->with(($mark->merges ?? new HeldMerges)->past($before, ! $this->held->isSealed()));
-        $this->provenance = $this->provenance->holding(
-            $conditional ? HeldMerges::joined($this->merges(), $merges) : $merges,
-        );
     }
 
     /**
@@ -475,10 +436,9 @@ final class ArrayWalk
     ): void {
         if (! IndexSignatureKey::is($key)) {
             [$skipped, $paths] = [$this->held, $this->paths];
-            $merged = $this->mergedOver($key);
 
             // Spared first, so the value written is what decides whether the key stays open.
-            if ($readsVar !== null && ! $conditional && $merged->no()) {
+            if ($readsVar !== null && ! $conditional) {
                 $this->provenance = $this->provenance->sparing($key, $readsVar);
             }
 
@@ -499,38 +459,15 @@ final class ArrayWalk
 
     /**
      * Land a write of the key PHP stores under this very name, as an appended attribute name is, whatever text it
-     * spells: written again, it keeps its first position and takes the last value. A merge() held on every path sends
-     * its own value over the write, and one held on some leaves the key holding either.
+     * spells: written again, it keeps its first position and takes the last value.
      *
      * @param  ValueExpressionResult  $result
      */
     public function writeName(string $key, array $result, bool $conditional, ?Expr $written = null): void
     {
-        if (is_numeric($key)) {
-            $this->mayLoseMerges();
-        }
-
-        $merged = $this->mergedOver($key);
-
-        if (! $merged->no()) {
-            $value = ($this->arrayValue)($result);
-            $optional = $conditional || $result['optional'];
-            $presence = new KeyPresence($optional, $conditional, $result['optional']);
-            $this->overlaid = ShapeWrites::keyWritten($this->overlaid, $key, $value, $optional, $presence);
-        }
-
-        if ($merged->yes()) {
-            return;
-        }
-
-        if ($merged->maybe() || ! $this->holds($key)) {
-            $this->laysPastMerges();
-        }
-
+        $this->refuseJoinedMerge();
         $this->noteUntyped($key, $result, $written);
-        $this->held = $merged->maybe()
-            ? $this->writtenPastMerge($key, $result, $conditional)
-            : $this->written($this->held, $key, $result, $conditional);
+        $this->held = $this->written($this->held, $key, $result, $conditional);
 
         if (! KeyMarks::complete($result)) {
             $this->provenance = $this->provenance->opened($key);
@@ -555,17 +492,11 @@ final class ArrayWalk
         ?Expr $written = null,
         bool $pastReturn = true,
     ): bool {
+        $this->refuseJoinedMerge();
         $at = ShapeWrites::firstOf($this->held->entries, $key);
 
         if ($at === null) {
             return $this->fillLacking($key, $default, $conditional, $written, $pastReturn);
-        }
-
-        // PHP holds the merge()'s value under an int key, so the key itself is unset and the default is written.
-        if (! $this->mergedOver($key)->no()) {
-            $this->writeName($key, $default($this->readBack()), $conditional, $written);
-
-            return true;
         }
 
         $heldType = $this->held->entries[$at]->value->type();
@@ -581,7 +512,7 @@ final class ArrayWalk
             return true;
         }
 
-        $filling = $default($this->readBack());
+        $filling = $default($this->state());
 
         // A signature stands for many runtime keys, so the default is one more it may cover.
         if ($signature) {
@@ -740,31 +671,17 @@ final class ArrayWalk
      */
     public function unset(?string $key, bool $conditional, ?Node $site = null): void
     {
+        $this->refuseJoinedMerge();
         $this->nonEmptyProof = false;
 
         if ($key === null) {
             $this->doubtRemoval($site);
             $this->held = ShapeWrites::withFlags($this->held, readsCompletely: false);
-            $this->mayLoseMerges();
 
             return;
         }
 
-        if (is_numeric($key)) {
-            $this->mayLoseMerges();
-        }
-
-        $this->overlaid = $conditional
-            ? ShapeWrites::mapped($this->overlaid, $key, self::mayLose(...))
-            : ShapeWrites::without($this->overlaid, $key);
-        $merged = $this->mergedOver($key);
-
-        // The unset() finds no key where a merge() lays it, as PHP holds the merge()'s value under an int key.
-        if ($merged->yes()) {
-            return;
-        }
-
-        if (! $conditional && $merged->no()) {
+        if (! $conditional) {
             $this->held = ShapeWrites::without($this->held, $key);
 
             return;
@@ -788,7 +705,6 @@ final class ArrayWalk
     public function loosen(?OpaquePart $brought, ?Node $site = null, DoubtEffect $effect = DoubtEffect::Whole): void
     {
         $this->nonEmptyProof = false;
-        $this->mayLoseMerges();
         $this->held = ShapeWrites::mapped($this->held, null, self::mayLose(...));
 
         foreach ($this->held->entries as $entry) {
@@ -855,10 +771,6 @@ final class ArrayWalk
         $this->paths = $paths;
         $this->opaque = $opaque;
         $this->nonEmptyProof = $proven;
-        $overlaid = array_map(static fn (self $walk): ArrayShape => $walk->overlaid, $walks);
-        $this->overlaid = array_all($overlaid, static fn (ArrayShape $keys): bool => $keys->entries === [])
-            ? new ArrayShape
-            : $this->joined($overlaid);
         $this->joinRecords($bodies, $mayRunNone, $repeats);
     }
 
@@ -979,116 +891,6 @@ final class ArrayWalk
     }
 
     /**
-     * What the merge() items the walk holds do to a key written after them.
-     */
-    private function merges(): HeldMerges
-    {
-        return $this->provenance->merges ?? new HeldMerges;
-    }
-
-    /**
-     * Whether a merge() the walk holds sends its value over a write of a key. A value no rule types says nothing to
-     * keep, so the write stands for it.
-     */
-    private function mergedOver(string $key): Certainty
-    {
-        $at = ShapeWrites::firstOf($this->held->entries, $key);
-
-        return $at === null || $this->held->entries[$at]->value->type() === 'unknown'
-            ? Certainty::No
-            : $this->merges()->over($key);
-    }
-
-    /**
-     * A shape with each key written where a merge() sends its own value holding the value written.
-     */
-    private function withOverlaid(ArrayShape $held): ArrayShape
-    {
-        $overlaid = [];
-
-        foreach ($this->overlaid->entries as $entry) {
-            $overlaid[$entry->writtenName()] = $entry;
-        }
-
-        return $overlaid === [] ? $held : ShapeWrites::mapped(
-            $held,
-            null,
-            static fn (ShapeKey|ShapeSignature $entry): ShapeKey|ShapeSignature => $overlaid[$entry->writtenName()] ?? $entry,
-        );
-    }
-
-    /**
-     * Take in the path where a write took the merge() items from the array, as one at an int key may: each key one
-     * lays holds the value written there, or none.
-     */
-    private function mayLoseMerges(): void
-    {
-        $merges = $this->merges();
-
-        if ($merges->keys === []) {
-            return;
-        }
-
-        $gone = $this->withOverlaid($this->held);
-        $written = ShapeWrites::typesOf($this->overlaid);
-
-        foreach (array_keys($merges->keys) as $key) {
-            if (! isset($written[$key])) {
-                $gone = ShapeWrites::without($gone, (string) $key);
-            }
-        }
-
-        $this->paths = $this->pathsPast([$this->held, $gone], [$this->paths, $this->paths]);
-        $this->held = $this->joined([$this->held, $gone]);
-        $this->provenance = $this->provenance->holding($merges->mayBeGone());
-    }
-
-    /**
-     * Give the walk's claims up where a key lands past a merge() a join read that may be empty: Laravel then renames
-     * the key to a number, which no type of the join says.
-     */
-    private function laysPastMerges(): void
-    {
-        if ($this->merges()->mayBeEmpty) {
-            $this->provenance = $this->provenance->refused();
-        }
-    }
-
-    /**
-     * The keys held past a write of one a merge() lays on some path: its value there, and the one written elsewhere. A
-     * value the engine cannot type leaves the key untyped, as a write past no merge() does.
-     *
-     * @param  ValueExpressionResult  $result
-     */
-    private function writtenPastMerge(string $key, array $result, bool $conditional): ArrayShape
-    {
-        $held = $this->held;
-        $paths = WalkKeyState::in($this->paths, $key, ShapeWrites::typesOf($held)[$key]);
-        $merged = ShapeWrites::mapped(
-            $held,
-            $key,
-            static fn (ShapeKey|ShapeSignature $entry): ShapeKey|ShapeSignature => ShapeWrites::withValue($entry, $entry->value, new KeyPresence),
-        );
-        $written = $this->written($held, $key, $result, false);
-        $joined = $this->joined($conditional ? [$held, $merged, $written] : [$merged, $written]);
-        $this->paths[$key] = $this->paths[$key]->either($conditional ? $paths : $paths->withoutUnset());
-
-        if ($result['type'] !== 'unknown') {
-            return $joined;
-        }
-
-        return ShapeWrites::mapped(
-            ShapeWrites::withoutChannels($joined, $key),
-            $key,
-            static fn (ShapeKey|ShapeSignature $entry): ShapeKey|ShapeSignature => ShapeWrites::withValue(
-                $entry,
-                ShapeWrites::retyped($entry->value, 'unknown'),
-                ShapeWrites::presenceOf($entry),
-            ),
-        );
-    }
-
-    /**
      * Whether the walk proves the variable lacks a key: it holds every key it may by name, with no part, signature,
      * list or spread arm that brings one no name names, and not this one. An int key a keyless item may number never.
      */
@@ -1120,7 +922,7 @@ final class ArrayWalk
             return false;
         }
 
-        $filling = SealLedger::attempt(fn (): array => $default($this->readBack()), KeyMarks::complete(...));
+        $filling = SealLedger::attempt(fn (): array => $default($this->state()), KeyMarks::complete(...));
 
         if ($filling === null) {
             return false;
@@ -1130,6 +932,23 @@ final class ArrayWalk
         $this->provenance = $this->provenance->sealed(SealLedger::seal(), $key, false);
 
         return true;
+    }
+
+    /**
+     * Refuse the join a merge() the walk holds was read through, before a statement touches a key: filter() sends the
+     * merged value over a key written past it, and renumbers that key where the merge is empty. A statement the walk
+     * cannot read needs no refusal, as its doubt leaves the join's owe undelivered.
+     *
+     * @param  KeyMark|null  $added  the mark of a value the statement adds, which may bring the merge() itself
+     */
+    private function refuseJoinedMerge(?KeyMark $added = null): void
+    {
+        $mayLift = $this->provenance->valueMayLift || ($added !== null && $added->mayLift);
+
+        // Only a join mints an owe, so a merge() read through none keeps the reading it has with joins refused.
+        if ($mayLift && ($this->provenance->heldOwes() !== [] || ($added !== null && $added->owes !== []))) {
+            SealLedger::refuse();
+        }
     }
 
     /**

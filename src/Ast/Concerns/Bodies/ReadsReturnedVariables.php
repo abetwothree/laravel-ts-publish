@@ -22,7 +22,6 @@ use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\ArrayShapes;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ArrayShape;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\Certainty;
-use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\HeldMerges;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyPresence;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyValue;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\OpaqueKind;
@@ -890,7 +889,6 @@ trait ReadsReturnedVariables
                 owes: $owes,
                 mayLift: KeyMarks::mayLift($bound),
                 unsure: KeyMarks::unsure($bound),
-                merges: KeyMarks::merges($bound),
             );
         }
 
@@ -1124,7 +1122,6 @@ trait ReadsReturnedVariables
                 $mark->owes,
                 mayLift: $mark->mayLift,
                 unsure: $mark->unsure,
-                merges: $mark->merges,
             );
         }
 
@@ -1365,7 +1362,6 @@ trait ReadsReturnedVariables
         $owes = $claim['complete'] ? KeyMarks::owes($read) : [];
         $mayLift = KeyMarks::mayLift($read);
         $unsure = KeyMarks::unsure($read);
-        $merges = KeyMarks::merges($read);
         self::takenOptional($read, $claim['optional']);
         $seal = SealLedger::sealing() ? SealLedger::seal() : null;
         $stored = array_map(static fn (array $store): string => (string) $store[0]->stored, $claim['stores']);
@@ -1378,7 +1374,6 @@ trait ReadsReturnedVariables
             $owes,
             mayLift: $mayLift,
             unsure: $unsure,
-            merges: $merges,
         );
         $this->returnedReads ??= new WeakMap;
         $this->returnedReads[$read] = [
@@ -1886,7 +1881,6 @@ trait ReadsReturnedVariables
             armsPaid: $walk->shape()->nonEmpty()->yes(),
             mayLift: $walk->mayLift(),
             unsure: $walk->unsure(),
-            merges: $record->merges ?? new HeldMerges,
         );
 
         return $analysis;
@@ -1899,8 +1893,8 @@ trait ReadsReturnedVariables
      *
      * A seed whose every key was read gives a known start, and one read from a template holding seals or owes brings
      * fresh ids of them tied to the whole value, the owes unpaid, as each read of the template does
-     * (KeyMarks::reminted()), none of them plain, and the template's may-lift and unsure bits and merges; with no unit
-     * open to register them in, the start is unknown.
+     * (KeyMarks::reminted()), none of them plain, and the template's may-lift and unsure bits; with no unit open to
+     * register them in, the start is unknown.
      *
      * @param  array<Node\Stmt>  $stmts
      * @param  UnreadWrites  $unread
@@ -1918,7 +1912,6 @@ trait ReadsReturnedVariables
             : $record->inheriting($seals, $owes, ['*'])
                 ->lifting($mark->mayLift ?? true)
                 ->unsuring($mark->unsure ?? true);
-        $record = $record->holding($mark->merges ?? new HeldMerges);
 
         $writes = [
             ...$unread['references'],
@@ -2346,7 +2339,7 @@ trait ReadsReturnedVariables
             $written = $stmt->expr->expr;
             $result = $this->analysisScope()->readingKey(
                 $keyName,
-                fn (): array => $this->readAgainstWalk($written, $varName, $walk->readBack(...), $this->analyzeValueExpression(...)),
+                fn (): array => $this->readAgainstWalk($written, $varName, $walk->state(...), $this->analyzeValueExpression(...)),
             );
             $readsVar = $isConditional || $this->readsVariableIn($written, $varName)
                 || $this->readsVariableIn($stmt->expr->var->dim, $varName);
@@ -3354,7 +3347,7 @@ trait ReadsReturnedVariables
         ArrayWalk $walk,
         bool $flat,
     ): ?array {
-        $state = $walk->readBack();
+        $state = $walk->state();
         $row = array_find($state->properties, static fn (array $property): bool => $property['name'] === $keyName);
 
         if ($row === null) {

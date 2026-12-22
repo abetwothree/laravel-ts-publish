@@ -680,79 +680,65 @@ it('lands a helper\'s default on a key the array passed to it may lack', functio
     ],
 ]);
 
-// PR #192 T4: filter() sends a merge()'s value over a key written after it, so a write past one leaves the merged
-// value, and joins it where the merge may not lay the key. An empty one renames the keys after it to numbers.
-it('keeps a merged value under a key written past a local\'s merge()', function (string $key, string $type, array $sent) {
+// PR #192 T4: filter() sends a merged value over a key written past the merge(), and renumbers that key where the merge
+// is empty, so a statement that touches a key refuses the join and the row reads as develop. A spread touches no key.
+it('refuses the join of a merge() a local holds where a statement touches a key', function (string $key, string $type, array $sent) {
     expect(joinFloorKey(WritePastMergeResource::class, $key))->toBe([$type, $sent]);
 })->with([
-    'C1: a ternary, under a key' => [
-        'ternary',
-        '{ row: { b: string; a: number | string } }',
-        ['{"row":{"b":"s","a":"x"}}', '{"row":{"b":"s","a":1}}'],
-    ],
-    'C2: a literal, under a key' => ['plain', '{ row: { b: string; a: number } }', ['{"row":{"b":"s","a":1}}']],
-    'C3: a ternary, returned whole' => [
-        'whole',
-        '{ b: string; a: number | string }',
-        ['{"b":"s","a":"x"}', '{"b":"s","a":1}'],
-    ],
-    'a key held before the merge()' => ['before', '{ row: { a: boolean } }', ['{"row":{"a":true}}']],
-    'a mergeWhen()' => [
-        'mergeWhen',
-        '{ row: { b: string; a: number | string | boolean } }',
-        ['{"row":{"b":"s","a":"x"}}', '{"row":{"b":"s","a":1}}', '{"row":{"b":"s","a":true}}'],
-    ],
-    'a mergeWhen(), written past twice' => [
-        'twice',
-        '{ row: { b: string; a: number | string | boolean | null } }',
-        ['{"row":{"b":"s","a":"x"}}', '{"row":{"b":"s","a":1}}', '{"row":{"b":"s","a":null}}'],
-    ],
-    'a ??= past a merged null' => [
-        'nullable',
-        '{ row: { b: string; a: number | null } }',
-        ['{"row":{"b":"s","a":1}}', '{"row":{"b":"s","a":null}}'],
-    ],
-    'an unset() first' => [
-        'unsetFirst',
-        '{ row: { b: string; a: number | string } }',
-        ['{"row":{"b":"s","a":"x"}}', '{"row":{"b":"s","a":1}}'],
-    ],
-    'a merge() one branch holds' => [
-        'oneBranch',
-        '{ row: { b: string; a: number | string | boolean } }',
-        ['{"row":{"b":"s","a":"x"}}', '{"row":{"b":"s","a":1}}', '{"row":{"b":"t","a":true}}'],
-    ],
-    'a copied local' => [
-        'copied',
-        '{ row: { b: string; a: number | string } }',
-        ['{"row":{"b":"s","a":"x"}}', '{"row":{"b":"s","a":1}}'],
-    ],
-    'a helper\'s array' => [
-        'helper',
-        '{ row: { b: string; a: number | string; k: number } }',
-        ['{"row":{"b":"s","a":"x","k":2}}', '{"row":{"b":"s","a":1,"k":2}}'],
-    ],
-    'an array passed to a helper' => ['passed', '{ b: string; a: number }', ['{"b":"s","a":1}']],
-    'a spread of a helper\'s array' => [
-        'spread',
-        '{ row: { b: string; a: number | string; k: number } }',
-        ['{"row":{"b":"s","a":"x","k":2}}', '{"row":{"b":"s","a":1,"k":2}}'],
-    ],
-    'the written value, read back' => [
-        'readBack',
-        '{ row: { b: string; a: number | string; c: boolean } }',
-        ['{"row":{"b":"s","a":"x","c":true}}', '{"row":{"b":"s","a":1,"c":true}}'],
-    ],
-    'an unset() that may take the merge()' => [
-        'overIndex',
-        '{ row: { b: string; a: number | string | boolean } }',
-        ['{"row":{"b":"s","a":true}}'],
-    ],
-    // Develop's reading: no type says the renamed key.
-    'a merge() that may be empty' => [
-        'mayBeEmpty',
+    'C1: the merged key written' => ['overwritten', '{ row: unknown }', ['{"row":{"b":"s","a":"x"}}', '{"row":{"b":"s","a":1}}']],
+    'plainGuard: past a guard in its closure' => [
+        'guarded',
         '{ row: unknown }',
-        ['{"row":{"b":"s","0":1}}', '{"row":{"b":"s","a":1,"z":1}}'],
+        ['{"row":{"id":1,"0":2}}', '{"row":{"id":1,"a":"x","q":2}}', '{"row":{"id":1,"a":1,"q":2}}'],
+    ],
+    'xHoldLateRow: a ??= of a key a branch wrote' => [
+        'heldLate',
+        '{ row: unknown }',
+        [
+            '{"row":{"b":"s","0":"z"}}',
+            '{"row":{"b":"s","0":5}}',
+            '{"row":{"b":"s","a":1,"q":"z"}}',
+            '{"row":{"b":"s","a":1,"q":5}}',
+        ],
+    ],
+    'emptyUnsetIfRow: a key a branch unset' => [
+        'unsetFirst',
+        '{ row: unknown }',
+        [
+            '{"row":{"b":"s","0":"z"}}',
+            '{"row":{"b":"s","a":1,"q":"z"}}',
+            '{"row":{"b":"s","q":"z","a":1}}',
+            '{"row":{"b":"s","q":"z"}}',
+        ],
+    ],
+    'xLitThenRow: a key the literal holds past it' => [
+        'heldAfter',
+        '{ row: unknown }',
+        ['{"row":{"b":"s","0":"z"}}', '{"row":{"b":"s","a":1,"w":"z"}}'],
+    ],
+    'a mergeWhen() default' => [
+        'defaulted',
+        '{ row: unknown }',
+        ['{"row":{"b":"s","0":"z"}}', '{"row":{"b":"s","a":"x","q":"z"}}', '{"row":{"b":"s","a":1,"q":"z"}}'],
+    ],
+    'a +=' => ['added', '{ row: unknown }', ['{"row":{"b":"s","0":"z"}}', '{"row":{"b":"s","a":1,"q":"z"}}']],
+    'an append' => ['appended', '{ row: unknown }', ['{"row":{"b":"s","0":5}}', '{"row":{"b":"s","a":1,"0":5}}']],
+    'an unset()' => ['unsetOnly', '{ row: unknown }', ['{"row":{"b":"s","a":"x"}}', '{"row":{"b":"s","a":1}}']],
+    'an array a helper returns' => [
+        'helper',
+        '{ row: unknown }',
+        ['{"row":{"b":"s","0":"z"}}', '{"row":{"b":"s","a":1,"q":"z"}}'],
+    ],
+    'an array passed as a parameter' => [
+        'parameter',
+        '{ b: string; q: string }',
+        ['{"b":"s","0":"z"}', '{"b":"s","a":1,"q":"z"}'],
+    ],
+    'a copy' => ['copied', '{ row: unknown }', ['{"row":{"b":"s","0":"z"}}', '{"row":{"b":"s","a":1,"q":"z"}}']],
+    'a spread, which keeps the join' => [
+        'spread',
+        '{ row: { b: string; a: number | string; c: number } }',
+        ['{"row":{"b":"s","a":"x","c":1}}', '{"row":{"b":"s","a":1,"c":1}}'],
     ],
 ]);
 

@@ -17,7 +17,7 @@ final readonly class KeyMark
 {
     /**
      * Hold the text a mark is bound to, whether every key was read, its seals, what any unnamed key may hold, its owes,
-     * whether it may lift a merge, whether its sure keys may be missing, and the merges it holds.
+     * whether it may lift a merge and whether its sure keys may be missing.
      *
      * @param  list<int>  $seals
      * @param  list<string>  $openTo  types any unnamed key may hold, where typed stores are its only openness
@@ -28,7 +28,6 @@ final readonly class KeyMark
      *                         the keys before that spread; true unless a stamp knows it holds none
      * @param  bool  $unsure  whether a key its rows call sure may still be missing, as where the read may be `null`;
      *                        true unless a stamp knows the read is an array that sends each such key
-     * @param  HeldMerges  $merges  what the merge() items it is known to hold do to a key written after them
      */
     public function __construct(
         public string $of,
@@ -40,6 +39,5 @@ final readonly class KeyMark
         public bool $paid = false,
         public bool $mayLift = true,
         public bool $unsure = true,
-        public HeldMerges $merges = new HeldMerges,
     ) {}
 }

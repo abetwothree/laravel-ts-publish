@@ -9,8 +9,8 @@ use Illuminate\Http\Resources\Json\JsonResource;
 use Workbench\App\ValueObjects\CreditLine;
 
 /**
- * A test-only resource writing a key past a local's `merge()`, whose value Laravel's `filter()` sends over the write,
- * one form to a key, each a helper spread alone so its unit reads apart (GH-161 PR #192 T4).
+ * A test-only resource writing keys of a local that holds a `merge()` read through a join, one form to a key, each a
+ * helper spread alone so its unit reads apart (GH-161 PR #192 T4).
  *
  * @property-read CreditLine $resource
  */
@@ -20,27 +20,24 @@ class WritePastMergeResource extends JsonResource
     public function toArray(Request $request): array
     {
         return [
-            'ternary' => [...$this->ternary()],
-            'plain' => [...$this->plain()],
-            'whole' => [...$this->whole()],
-            'before' => [...$this->before()],
-            'mergeWhen' => [...$this->whenMerged($request)],
-            'twice' => [...$this->twice($request)],
-            'nullable' => [...$this->nullable()],
+            'overwritten' => [...$this->overwritten()],
+            'guarded' => [...$this->guarded()],
+            'heldLate' => [...$this->heldLate()],
             'unsetFirst' => [...$this->unsetFirst()],
-            'oneBranch' => [...$this->oneBranch()],
-            'copied' => [...$this->copied()],
+            'heldAfter' => [...$this->heldAfter()],
+            'defaulted' => [...$this->defaulted()],
+            'added' => [...$this->added()],
+            'appended' => [...$this->appended()],
+            'unsetOnly' => [...$this->unsetOnly()],
             'helper' => [...$this->helper()],
-            'passed' => [...$this->passed()],
+            'parameter' => [...$this->parameter($this->merged())],
+            'copied' => [...$this->copied()],
             'spread' => [...$this->spread()],
-            'readBack' => [...$this->readBack()],
-            'overIndex' => [...$this->overIndex()],
-            'mayBeEmpty' => [...$this->mayBeEmpty()],
         ];
     }
 
     /** @return array<string, mixed> */
-    private function ternary(): array
+    private function overwritten(): array
     {
         $row = ['b' => 's', $this->merge($this->resource->flag ? ['a' => 1] : ['a' => 'x'])];
         $row['a'] = true;
@@ -49,56 +46,30 @@ class WritePastMergeResource extends JsonResource
     }
 
     /** @return array<string, mixed> */
-    private function plain(): array
+    private function guarded(): array
     {
-        $row = ['b' => 's', $this->merge(['a' => 1])];
-        $row['a'] = true;
+        $row = ['id' => 1, $this->merge(function () {
+            if ($this->resource->pick === 'x') {
+                return [];
+            }
+
+            return $this->resource->flag ? ['a' => 1] : ['a' => 'x'];
+        })];
+        $row['q'] = 2;
 
         return ['row' => $row];
     }
 
     /** @return array<string, mixed> */
-    private function whole(): array
+    private function heldLate(): array
     {
-        $row = ['b' => 's', $this->merge($this->resource->flag ? ['a' => 1] : ['a' => 'x'])];
-        $row['a'] = true;
+        $row = $this->merged();
 
-        return $row;
-    }
+        if ($this->resource->pick === 'x') {
+            $row['q'] = 5;
+        }
 
-    /** @return array<string, mixed> */
-    private function before(): array
-    {
-        $row = ['a' => null, $this->merge($this->resource->flag ? ['a' => 1] : ['a' => 'x'])];
-        $row['a'] = true;
-
-        return ['row' => $row];
-    }
-
-    /** @return array<string, mixed> */
-    private function whenMerged(Request $request): array
-    {
-        $row = ['b' => 's', $this->mergeWhen($request->has('c'), $this->resource->flag ? ['a' => 1] : ['a' => 'x'])];
-        $row['a'] = true;
-
-        return ['row' => $row];
-    }
-
-    /** @return array<string, mixed> */
-    private function twice(Request $request): array
-    {
-        $row = ['b' => 's', $this->mergeWhen($request->has('c'), $this->resource->flag ? ['a' => 1] : ['a' => 'x'])];
-        $row['a'] = true;
-        $row['a'] = null;
-
-        return ['row' => $row];
-    }
-
-    /** @return array<string, mixed> */
-    private function nullable(): array
-    {
-        $row = ['b' => 's', $this->merge($this->resource->flag ? ['a' => 1] : ['a' => null])];
-        $row['a'] ??= true;
+        $row['q'] ??= 'z';
 
         return ['row' => $row];
     }
@@ -106,33 +77,59 @@ class WritePastMergeResource extends JsonResource
     /** @return array<string, mixed> */
     private function unsetFirst(): array
     {
-        $row = ['b' => 's', $this->merge($this->resource->flag ? ['a' => 1] : ['a' => 'x'])];
-        unset($row['a']);
-        $row['a'] = true;
+        $row = ['b' => 's', 'q' => 5, $this->merge($this->resource->flag ? ['a' => 1] : [])];
 
-        return ['row' => $row];
-    }
-
-    /** @return array<string, mixed> */
-    private function oneBranch(): array
-    {
         if ($this->resource->pick === 'x') {
-            $row = ['b' => 's', $this->merge($this->resource->flag ? ['a' => 1] : ['a' => 'x'])];
-        } else {
-            $row = ['b' => 't'];
+            unset($row['q']);
         }
 
-        $row['a'] = true;
+        $row['q'] = 'z';
 
         return ['row' => $row];
     }
 
     /** @return array<string, mixed> */
-    private function copied(): array
+    private function heldAfter(): array
     {
-        $built = ['b' => 's', $this->merge($this->resource->flag ? ['a' => 1] : ['a' => 'x'])];
-        $row = $built;
-        $row['a'] = true;
+        $row = ['b' => 's', $this->merge($this->resource->flag ? ['a' => 1] : []), 'w' => 1];
+        $row['w'] = 'z';
+
+        return ['row' => $row];
+    }
+
+    /** @return array<string, mixed> */
+    private function defaulted(): array
+    {
+        $arm = $this->resource->pick === 'x' ? ['a' => 1] : ['a' => 'x'];
+        $row = ['b' => 's', $this->mergeWhen($this->resource->flag, $arm, [])];
+        $row['q'] = 'z';
+
+        return ['row' => $row];
+    }
+
+    /** @return array<string, mixed> */
+    private function added(): array
+    {
+        $row = ['b' => 's', $this->merge($this->resource->flag ? ['a' => 1] : [])];
+        $row += ['q' => 'z'];
+
+        return ['row' => $row];
+    }
+
+    /** @return array<string, mixed> */
+    private function appended(): array
+    {
+        $row = ['b' => 's', $this->merge($this->resource->flag ? ['a' => 1] : [])];
+        $row[] = 5;
+
+        return ['row' => $row];
+    }
+
+    /** @return array<string, mixed> */
+    private function unsetOnly(): array
+    {
+        $row = ['b' => 's', $this->merge($this->resource->flag ? ['a' => 1] : ['a' => 'x'])];
+        unset($row['a']);
 
         return ['row' => $row];
     }
@@ -140,79 +137,44 @@ class WritePastMergeResource extends JsonResource
     /** @return array<string, mixed> */
     private function helper(): array
     {
-        $row = $this->withMerge();
-        $row['a'] = true;
+        $row = $this->merged();
+        $row['q'] = 'z';
 
         return ['row' => $row];
     }
 
-    /** @return array<string, mixed> */
-    private function passed(): array
+    /**
+     * @param  array<array-key, mixed>  $row
+     * @return array<array-key, mixed>
+     */
+    private function parameter(array $row): array
     {
-        return $this->overwritten(['b' => 's', $this->merge(['a' => 1])]);
+        $row['q'] = 'z';
+
+        return $row;
+    }
+
+    /** @return array<string, mixed> */
+    private function copied(): array
+    {
+        $first = ['b' => 's', $this->merge($this->resource->flag ? ['a' => 1] : [])];
+        $row = $first;
+        $row['q'] = 'z';
+
+        return ['row' => $row];
     }
 
     /** @return array<string, mixed> */
     private function spread(): array
     {
-        $row = [...$this->withMerge()];
-        $row['a'] = true;
-
-        return ['row' => $row];
-    }
-
-    /** @return array<string, mixed> */
-    private function readBack(): array
-    {
         $row = ['b' => 's', $this->merge($this->resource->flag ? ['a' => 1] : ['a' => 'x'])];
-        $row['a'] = true;
-        $row['c'] = $row['a'];
 
-        return ['row' => $row];
+        return ['row' => [...$row, 'c' => 1]];
     }
 
-    /** @return array<string, mixed> */
-    private function overIndex(): array
+    /** @return array<array-key, mixed> */
+    private function merged(): array
     {
-        $row = ['b' => 's', $this->merge($this->resource->flag ? ['a' => 1] : ['a' => 'x'])];
-        $row['a'] = true;
-        unset($row[0]);
-
-        return ['row' => $row];
-    }
-
-    /** @return array<string, mixed> */
-    private function mayBeEmpty(): array
-    {
-        $row = ['b' => 's', $this->merge($this->resource->flag ? ['a' => 1] : [])];
-        $row['z'] = 1;
-
-        return ['row' => $row];
-    }
-
-    /**
-     * An array holding a `merge()`, for a caller to write past.
-     *
-     * @return array<string, mixed>
-     */
-    private function withMerge(): array
-    {
-        $built = ['b' => 's', $this->merge($this->resource->flag ? ['a' => 1] : ['a' => 'x'])];
-        $built['k'] = 2;
-
-        return $built;
-    }
-
-    /**
-     * The row given, with its `a` written over.
-     *
-     * @param  array<array-key, mixed>  $row
-     * @return array<string, mixed>
-     */
-    private function overwritten(array $row): array
-    {
-        $row['a'] = true;
-
-        return $row;
+        return ['b' => 's', $this->merge($this->resource->flag ? ['a' => 1] : [])];
     }
 }
