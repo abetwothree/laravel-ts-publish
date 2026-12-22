@@ -200,10 +200,10 @@ A method that builds an array in a variable and returns it publishes the keys it
   a key re-set there publishes only its last write's type. A compound write or an increment there, or past an early
   `return $data;`, publishes the operator's result beside the value held before it.
 - A `??=` or `+=` of a key held optionally by the shape a docblock declares for a parameter or for the argument passed
-  to it, or by the array another key holds, keeps the key's type, as over a `when()` value, though the key may be unset
-  there and the default sent: with `@param array{k?: int} $d`, `$d['k'] ??= 'x';` publishes `k?: number`, and so does
-  `$d['in']['k'] ??= 'x';` where `$d['in']` took a local whose `k` a branch set. Where the branch writes
-  `$d['in']['k'] = 5;` in place, no `k` publishes.
+  to it, by an argument that may hold a `merge()`, or by the array another key holds, keeps the key's type, as over a
+  `when()` value, though the key may be unset there and the default sent: with `@param array{k?: int} $d`,
+  `$d['k'] ??= 'x';` publishes `k?: number`, and so does `$d['in']['k'] ??= 'x';` where `$d['in']` took a local whose
+  `k` a branch set. Where the branch writes `$d['in']['k'] = 5;` in place, no `k` publishes.
 - A `??=` of a key the walk proves the variable lacks publishes its default only where every later write, spread,
   `merge()`, join, helper call and closure on its way keeps the variable's keys. Elsewhere it reads as before: past a
   key written through a private class constant, a render's or stored response's `with()`, a closure capturing the

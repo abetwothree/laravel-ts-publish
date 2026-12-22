@@ -678,6 +678,17 @@ it('lands a helper\'s default on a key the array passed to it may lack', functio
             '{"n":1,"k":1}',
         ],
     ],
+    // filter() renumbers a default laid past an empty merge(), so the array passed says nothing of why a key is optional.
+    'a ??= past a merge() that may be empty' => [
+        'pastMerge',
+        '{ b: string; a?: number }',
+        ['{"b":"s","0":"none"}', '{"b":"s","a":1}'],
+    ],
+    'a += past a merge() that may be empty' => [
+        'addedPastMerge',
+        '{ b: string; a?: number }',
+        ['{"b":"s","0":"none"}', '{"b":"s","a":1}'],
+    ],
 ]);
 
 // PR #192 T4: filter() sends a merged value over a key written past the merge(), and renumbers that key where the merge

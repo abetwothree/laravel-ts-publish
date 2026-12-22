@@ -763,7 +763,7 @@ final class ValueResult
 
     /**
      * A union's mark from its arms': arms of one text keep their seals, complete only where every arm is marked
-     * complete; arms of different texts, or an arm left out, give none.
+     * complete, lifting a merge() where any may; arms of different texts, or an arm left out, give none.
      *
      * @param  ValueExpressionResult  $union
      * @param  list<ValueExpressionResult>  $arms
@@ -785,6 +785,7 @@ final class ValueResult
             $union,
             count($marked) === count($marks) && array_all($marked, static fn (KeyMark $mark): bool => $mark->complete),
             array_merge(...array_map(static fn (KeyMark $mark): array => $mark->seals, array_values($marked))),
+            mayLift: array_any($arms, KeyMarks::mayLift(...)),
         );
     }
 

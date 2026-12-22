@@ -52,6 +52,8 @@ class HelperDefaultedJoinResource extends JsonResource
             'whenInOneArm' => [...$this->filled($whenInOneArm)],
             'eitherArm' => [...$this->filled($this->resource->pick === 'x' ? $eitherWay : $built)],
             'spreadArm' => ['a' => 5, ...($this->resource->pick === 'x' ? $eitherWay : $built)],
+            'pastMerge' => [...$this->filled(['b' => 's', $this->merge($this->extras())])],
+            'addedPastMerge' => [...$this->summed(['b' => 's', $this->merge($this->extras())])],
         ];
     }
 
@@ -79,5 +81,21 @@ class HelperDefaultedJoinResource extends JsonResource
         $row += ['a' => 'none'];
 
         return $row;
+    }
+
+    /**
+     * An array `merge()` lays under `a`, and nothing where the flag is off.
+     *
+     * @return array<string, mixed>
+     */
+    private function extras(): array
+    {
+        $extras = [];
+
+        if ($this->resource->flag) {
+            $extras['a'] = 1;
+        }
+
+        return $extras;
     }
 }

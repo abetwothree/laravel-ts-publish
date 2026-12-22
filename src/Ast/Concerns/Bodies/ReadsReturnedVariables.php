@@ -875,7 +875,9 @@ trait ReadsReturnedVariables
         }
 
         $complete = KeyMarks::complete($bound);
-        $seed = ObjectMembers::seed($bound, $scope->carriesImports, readWhole: $complete);
+        // Past an empty merge(), filter() renumbers a default laid on a missing key, so why it is missing is not said.
+        $recordsWhy = $complete && ! KeyMarks::mayLift($bound);
+        $seed = ObjectMembers::seed($bound, $scope->carriesImports, readWhole: $recordsWhy);
         $seals = KeyMarks::seals($bound);
         $owes = KeyMarks::owes($bound);
 
