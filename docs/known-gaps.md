@@ -321,9 +321,7 @@ it reads as before:
 - An arm with an int key or a spread, or one read only in part or with a key it cannot type, such as a helper
   returning `array<string, string>`, leaves the whole ternary unread: its helper is one the engine
   [cannot read](#a-spread-whose-helper-the-engine-cannot-read-whole-can-mistype-the-keys-it-writes), and `toArray()`
-  returning it publishes none of its keys. Where `toArray()` itself reads it, the `??=` defaults and key reads above
-  read as before in that whole method: beside `$x = $c ? ['b' => 1] : $this->opaque(); $x['n'] = 1;`,
-  `$m = ['a' => 1]; $m['k'] ??= 'z';` publishes `m: unknown`.
+  returning it publishes none of its keys. The rest of that method publishes as it would without the ternary.
 - A `toArray()` with another `return`, one inside a `try`, `switch` or `declare`, or an untyped one that can end
   without a value publishes none of the ternary's keys.
 - A ternary read as a value, as `'row' => $this->h()`, keeps the union of its arms, `{ a: number } | { b: string }`,

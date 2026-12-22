@@ -773,19 +773,21 @@ it('reads a captured template not complete with a fresh id per read, and retires
     $retired = null;
     $result = SealLedger::publishing(function () use ($scope, $closure, $engine, &$retired): array|string {
         return SealLedger::unit('test', function () use ($scope, $closure, $engine, &$retired): array {
+            $before = SealLedger::stats()['retired'];
             $seal = SealLedger::seal();
             SealLedger::register([$seal]);
             $scope->bindValue('m', KeyMarks::onValue(['type' => '{ a: number }', 'optional' => false], true, [$seal]), template: true);
             $values = [(new ClosureHandler)->resolve($closure, $scope, $engine), (new ClosureHandler)->resolve($closure, $scope, $engine)];
-            $retired = SealLedger::stats()['retired'];
+            $retired = SealLedger::stats()['retired'] - $before;
 
             return $values;
         }, KeyMarks::sealsIn(...), static fn (): string => 'develop');
     });
 
-    expect(array_map(KeyMarks::sealsIn(...), $engine->reads))->toBe([[2], [3]])
-        ->and(array_map(KeyMarks::complete(...), $engine->reads))->toBe([false, false])
+    // The unit reads twice sealed, the second time with joins refused, before it reads unsealed.
+    expect(array_map(KeyMarks::sealsIn(...), $engine->reads))->toBe([[2], [3], [5], [6]])
+        ->and(array_map(KeyMarks::complete(...), $engine->reads))->toBe([false, false, false, false])
         ->and($retired)->toBe(0)
-        ->and(SealLedger::stats())->toMatchArray(['passes' => ['closure' => 2], 'fallbacks' => ['test' => 1]])
+        ->and(SealLedger::stats())->toMatchArray(['passes' => ['closure' => 4], 'fallbacks' => ['test' => 1], 'joinless' => []])
         ->and($result)->toBe('develop');
 });

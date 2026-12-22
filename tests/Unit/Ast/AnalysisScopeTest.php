@@ -1184,6 +1184,7 @@ it('re-mints a written name\'s template as it strips the mark, so the unit aroun
         return [$scope->boundValue('row')];
     }, KeyMarks::sealsIn(...), static fn (): string => 'develop'));
 
+    // Each of the two sealed reads, the second with joins refused, registers its own re-mint.
     expect($result)->toBe('develop')
-        ->and(SealLedger::stats())->toMatchArray(['registered' => 1, 'fallbacks' => ['test' => 1]]);
+        ->and(SealLedger::stats())->toMatchArray(['registered' => 2, 'fallbacks' => ['test' => 1], 'joinless' => []]);
 });

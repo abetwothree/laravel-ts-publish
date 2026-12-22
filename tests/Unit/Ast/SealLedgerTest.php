@@ -213,7 +213,9 @@ describe('a unit', function () {
                 ['subject' => 'S', 'message' => 'before'],
                 ['subject' => 'S', 'message' => 'develop'],
             ])
-            ->and(SealLedger::stats())->toMatchArray(['registered' => 1, 'retired' => 1, 'fallbacks' => ['test' => 1], 'passes' => []]);
+            ->and(SealLedger::stats())->toMatchArray([
+                'registered' => 2, 'retired' => 2, 'fallbacks' => ['test' => 1], 'joinless' => [], 'passes' => [],
+            ]);
     });
 
     it('discards the drops its attempt counted where it reads again', function () {
@@ -238,7 +240,8 @@ describe('a unit', function () {
         }, unsealedRead: static fn (): string => 'develop', kind: 'outer'));
 
         expect($result)->toBe($outerCarries ? [1] : 'develop')
-            ->and(SealLedger::stats()['passes'])->toBe($outerCarries ? ['test' => 1, 'outer' => 1] : ['test' => 1])
+            // The outer unit's re-read with joins refused reads the inner unit again.
+            ->and(SealLedger::stats()['passes'])->toBe($outerCarries ? ['test' => 1, 'outer' => 1] : ['test' => 2])
             ->and(SealLedger::stats()['delivered'])->toBe($outerCarries ? 1 : 0);
     })->with(['carried' => [true], 'dropped' => [false]]);
 
@@ -311,6 +314,105 @@ describe('a unit', function () {
     })->with(['kept' => [true], 'thrown away' => [false]]);
 });
 
+// §14.1: a failed sealed read re-reads with joins refused, whose reading is B3r's, before it reads unsealed.
+describe('the floor (§14.1)', function () {
+    it('re-reads a failed unit with joins refused, and publishes that read where it delivers', function () {
+        $refused = [];
+        $read = function () use (&$refused): array {
+            $refused[] = SealLedger::joinsRefused();
+
+            if (SealLedger::joining()) {
+                SealLedger::refuse();
+
+                return [];
+            }
+
+            return [registeredSeal()];
+        };
+
+        $result = SealLedger::publishing(fn () => sealUnit($read, unsealedRead: static fn (): string => 'develop'));
+
+        expect($result)->toBe([2])
+            ->and($refused)->toBe([false, true])
+            ->and(SealLedger::stats())->toMatchArray([
+                'registered' => 2, 'retired' => 1, 'delivered' => 1,
+                'fallbacks' => ['test' => 1], 'joinless' => ['test' => 1], 'passes' => ['test' => 1],
+            ]);
+    });
+
+    it('reads unsealed where the read with joins refused fails too, counting one fallback', function () {
+        $reads = 0;
+        $read = function () use (&$reads): array {
+            $reads++;
+            registeredSeal();
+
+            return [];
+        };
+
+        $result = SealLedger::publishing(fn () => sealUnit($read, unsealedRead: static fn (): string => 'develop'));
+
+        expect([$result, $reads])->toBe(['develop', 2])
+            ->and(SealLedger::stats())->toMatchArray([
+                'registered' => 2, 'retired' => 2, 'fallbacks' => ['test' => 1], 'joinless' => [], 'passes' => [],
+            ]);
+    });
+
+    it('reads unsealed at once in a unit that already refuses joins', function (array $kinds) {
+        $reads = 0;
+        $read = function () use (&$reads): array {
+            $reads++;
+            registeredSeal();
+
+            return [];
+        };
+        $kind = array_pop($kinds);
+        $nested = array_reduce(
+            array_reverse($kinds),
+            static fn (Closure $inner, string $outer): Closure => static fn (): mixed => sealUnit(
+                $inner,
+                static fn (): array => [],
+                kind: $outer,
+            ),
+            static fn (): string => sealUnit($read, unsealedRead: static fn (): string => 'develop', kind: $kind),
+        );
+
+        $result = SealLedger::publishing($nested);
+
+        expect([$result, $reads])->toBe(['develop', 1])
+            ->and(SealLedger::stats())->toMatchArray(['fallbacks' => [$kind => 1], 'joinless' => []]);
+    })->with([
+        'value' => [['value']],
+        'method-value' => [['method-value']],
+        'closure' => [['closure']],
+        'a subject below a value' => [['value', 'subject']],
+    ]);
+
+    // A memo replay registers a join's ids in a unit that never ran ArmJoin::form(), so no "saw a join" flag gates it.
+    it('re-reads with joins refused a unit whose ids came from a memo answer another root stored', function () {
+        $computed = [];
+        $remembered = function () use (&$computed): mixed {
+            return resolve(AnalysisMemo::class)->remember('joined', function () use (&$computed): int|string {
+                $computed[] = SealLedger::joining();
+
+                return SealLedger::joining() ? registeredSeal() : 'unjoined';
+            });
+        };
+
+        $first = SealLedger::publishing(fn () => sealUnit(static fn (): array => [$remembered()]));
+        $second = SealLedger::publishing(fn () => sealUnit(function () use ($remembered): array {
+            $remembered();
+
+            return [];
+        }, unsealedRead: static fn (): string => 'develop'));
+
+        expect([$first, $second])->toBe([[1], []])
+            ->and($computed)->toBe([true, false])
+            ->and(SealLedger::stats())->toMatchArray([
+                'fallbacks' => ['test' => 1], 'joinless' => ['test' => 1], 'passes' => ['test' => 2],
+            ]);
+    });
+});
+
 describe('one carrier per registration', function () {
     // C7a and C7b: the binding takes the argument's claim over, and each read of the parameter carries a fresh id.
     it('gives each read of a templated parameter its own id, so a result missing one read fails', function (bool $both) {
@@ -326,7 +428,8 @@ describe('one carrier per registration', function () {
             }, unsealedRead: static fn (): string => 'develop');
         });
 
-        expect($seen)->toBe([1, [2], [3]])
+        // A failed read's re-read with joins refused binds and reads afresh, so it holds the next ids.
+        expect($seen)->toBe($both ? [1, [2], [3]] : [4, [5], [6]])
             ->and($result === 'develop')->toBe(! $both);
     })->with(['both reads carried' => [true], 'one read dropped' => [false]]);
 
@@ -345,7 +448,7 @@ describe('one carrier per registration', function () {
             }, unsealedRead: static fn (): string => 'develop');
         });
 
-        expect($seen)->toBe([[2], [3]])
+        expect($seen)->toBe($both ? [[2], [3]] : [[5], [6]])
             ->and($result === 'develop')->toBe(! $both);
     })->with(['both lookups carried' => [true], 'one lookup dropped' => [false]]);
 
@@ -407,7 +510,7 @@ describe('re-mints (NH2)', function () {
         }, unsealedRead: static fn (): string => 'develop'));
 
         expect($result)->toBe('develop')
-            ->and(SealLedger::stats()['minted'])->toBe(2);
+            ->and(SealLedger::stats()['minted'])->toBe(4);
     });
 
     it('registers a re-read\'s re-mints in the failed unit\'s parent, which must deliver them', function (bool $parentCarries) {
@@ -430,7 +533,8 @@ describe('re-mints (NH2)', function () {
         });
 
         expect($result === 'develop')->toBe(! $parentCarries)
-            ->and(SealLedger::stats()['fallbacks'])->toBe($parentCarries ? ['inner' => 1] : ['inner' => 1, 'outer' => 1]);
+            // A parent that drops them re-reads with joins refused, where the inner unit falls back again.
+            ->and(SealLedger::stats()['fallbacks'])->toBe($parentCarries ? ['inner' => 1] : ['inner' => 2, 'outer' => 1]);
     })->with(['the parent carries them' => [true], 'the parent drops them' => [false]]);
 
     it('retires nothing where a closure captures a template, so the claim it captured stands', function (bool $bindsPassed) {
@@ -476,7 +580,7 @@ describe('a failed unit\'s memo answers (NM1)', function () {
             return [];
         }, unsealedRead: $read));
 
-        expect($runs)->toBe(2)
+        expect($runs)->toBe(3)
             ->and(AnalysisWarnings::all())->toBe([['subject' => 'S', 'message' => 'from the answer']]);
     });
 });
@@ -567,7 +671,7 @@ describe('a refusal (J4, J5)', function () {
         ));
 
         expect($result)->toBe('develop')
-            ->and(SealLedger::stats())->toMatchArray(['minted' => 1, 'registered' => 1, 'fallbacks' => ['test' => 1]]);
+            ->and(SealLedger::stats())->toMatchArray(['minted' => 2, 'registered' => 2, 'fallbacks' => ['test' => 1]]);
     });
 
     it('stands past every site that discards a read', function (Closure $discard) {
@@ -582,7 +686,8 @@ describe('a refusal (J4, J5)', function () {
             }, unsealedRead: static fn (): string => 'develop');
         });
 
-        expect($standing)->toBe([1])
+        // The re-read with joins refused raises the refusal again, as id 2.
+        expect($standing)->toBe([2])
             ->and($result)->toBe('develop');
     })->with([
         'retire()' => [function (int $mark): void {
@@ -671,8 +776,8 @@ describe('a refusal (J4, J5)', function () {
             }, unsealedRead: static fn (): array => []);
         });
 
-        expect($standing)->toBe([2])
-            ->and(SealLedger::stats()['retired'])->toBe(2);
+        expect($standing)->toBe([4])
+            ->and(SealLedger::stats()['retired'])->toBe(4);
     });
 });
 
@@ -703,9 +808,9 @@ describe('a walk\'s export (C1)', function () {
     it('registers a held seal but exports none on an incomplete mark, so the unit falls back', function () {
         [$result, $host] = sealExported('$m = ["a" => 1]; $m["k"] = 2; $m[$this->kind] = 3; return $m;');
 
-        expect($host->minted)->toBe([1])
+        expect($host->minted)->toBe([1, 2])
             ->and($result)->toBe('develop')
-            ->and(SealLedger::stats())->toMatchArray(['registered' => 1, 'fallbacks' => ['test' => 1]]);
+            ->and(SealLedger::stats())->toMatchArray(['registered' => 2, 'fallbacks' => ['test' => 1], 'joinless' => []]);
     });
 
     it('never registers a seal a later write drops without naming the variable', function () {
@@ -719,14 +824,14 @@ describe('a walk\'s export (C1)', function () {
         [$result] = sealExported('$m = ["a" => 1]; $m["k"] = 2; $m["k"] = $m["k"] + 1; return $m;');
 
         expect($result)->toBe('develop')
-            ->and(SealLedger::stats()['registered'])->toBe(2);
+            ->and(SealLedger::stats()['registered'])->toBe(4);
     });
 
     // The walk keeps what a path holds where it leaves early, so a seal only a `break` path holds still stands.
     it('registers a seal only a path that leaves a switch early holds', function () {
         [$result] = sealExported('$m = ["a" => 1]; $m["k"] = 2; switch ($this->kind) { case "x": break; default: $m = ["x" => 1]; } return $m;');
 
-        expect(SealLedger::stats()['registered'])->toBe(1)
+        expect(SealLedger::stats()['registered'])->toBe(2)
             ->and($result)->toBe('develop');
     });
 });
@@ -933,7 +1038,7 @@ describe('the page unit (C-B)', function () {
             ->and(AnalysisWarnings::all())->toBe([]);
     })->with([
         'through the parent' => [false, ['fallbacks' => [], 'passes' => ['page' => 1], 'delivered' => 1], 1],
-        'without the parent' => [true, ['fallbacks' => ['page' => 1], 'passes' => []], 2],
+        'without the parent' => [true, ['fallbacks' => ['page' => 1], 'joinless' => [], 'passes' => []], 3],
     ]);
 
     // An override that collects without the parent proves nothing, whatever an earlier read of the analyzer proved.

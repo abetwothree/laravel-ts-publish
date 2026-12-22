@@ -771,8 +771,9 @@ a method, value or closure read, a resource subject, spread or merge, an Inertia
 render join and the rewrites after it) passes only where its result carries every id its reads registered. Otherwise it
 settles its drops as `DroppedUnionArms::unitRead()` does, retires its ids, rolls `AnalysisWarnings` back to its mark (a
 `durable()` entry, which a cache outside the memo will not replay, stays, moved by `AnalysisWarnings::reorder()` to
-follow the warning the re-read raises again), evicts the memo answers it stored (`AnalysisMemo::evictSince()`), and
-returns its read with sealing off. A unit holds only a gap's warnings and raises the rest where the unsealed read does,
+follow the warning the re-read raises again), and evicts the memo answers it stored (`AnalysisMemo::evictSince()`).
+It then reads again with joins refused, and only where that fails too, or its frame refused joins already, with
+sealing off; the `joinless` stat counts the units the second read passes. A unit holds only a gap's warnings and raises the rest where the unsealed read does,
 so a unit that passes prints its warnings in the same order. While sealing, the memo keeps a sealed answer in a second
 slot, so a sealed read never replays an unsealed one. A walk's start re-mints a passed template's seals, and
 `ParameterBinder` retires the argument's. A `??=` fill mints; a merge closure's body reads its captures as a closure
@@ -789,7 +790,7 @@ does, incomplete.
   `joining()`, and only from arms its allowlist admits: by syntax at the gate (`ArmJoin::form()`), where no arm reads a
   variable under way, then read whole and typed with nothing dropped or warned. Outside a joining frame the gate notes
   the read would have sealed (`noteSealable()`). An arm that fails at read time calls `SealLedger::refuse()`, an id no
-  carrier holds, so its unit falls back to the unsealed read, which reads no join. A join mints one seal, ORs its arms'
+  carrier holds, so its unit falls back to the read with joins refused. A join mints one seal, ORs its arms'
   may-lift bits, is never plain, and owes where it may be empty. `ResourceAstAnalyzer` reads a `toArray()` whose
   returns the sweep cannot read sealed only where its lone own return is the one value the body can end with.
 

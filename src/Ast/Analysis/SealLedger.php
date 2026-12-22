@@ -11,16 +11,17 @@ use Throwable;
 
 /**
  * The ledger of seals: run-unique ids of claims the unsealed read never makes. A read unit registers each claim it
- * brings and publishes only where every one it registered arrives on its result; otherwise it reads again unsealed.
+ * brings and publishes only where every one it registered arrives on its result; otherwise it reads again with joins
+ * refused, and then unsealed.
  *
  * Seals are minted only while sealing() holds: inside publishing(), with a unit open, and outside unsealed() and
  * suspended(). A re-mint of an existing claim, and a walk's export of one, register in any mode while a unit is open.
- * A read that cannot join its arms refuses (refuse()): an id no carrier holds, so its unit reads again unsealed.
+ * A read that cannot join its arms refuses (refuse()): an id no carrier holds, so its unit reads again.
  *
  * @phpstan-type SealIds = list<int>
  * @phpstan-type SealStats = array{minted: int, registered: int, delivered: int, retired: int,
- *     fallbacks: array<string, int>, passes: array<string, int>, recomputed: array<string, int>, capped: int,
- *     orphans: int}
+ *     fallbacks: array<string, int>, joinless: array<string, int>, passes: array<string, int>,
+ *     recomputed: array<string, int>, capped: int, orphans: int}
  * @phpstan-type UnitFrame = array{kind: string, registered: array<int, true>, refusesJoins: bool}
  * @phpstan-type RootState = array{frames: list<UnitFrame>, root: int, inRoot: array<int, true>,
  *     recomputes: array<string, int>, memo: AnalysisMemo|null, refused: array<int, true>}
@@ -42,6 +43,7 @@ final class SealLedger
         'delivered' => 0,
         'retired' => 0,
         'fallbacks' => [],
+        'joinless' => [],
         'passes' => [],
         'recomputed' => [],
         'capped' => 0,
@@ -355,9 +357,9 @@ final class SealLedger
     }
 
     /**
-     * Run a read unit: it publishes its read only where every id registered in it arrives on the result, and reads
-     * again unsealed otherwise, with the attempt's warnings, drops and memo answers gone. Outside publishing() it is
-     * the read; inside unsealed() it is the unsealed read, and opens no frame.
+     * Run a read unit: it publishes its read only where every id registered in it arrives on the result. Otherwise it
+     * reads again with joins refused, then unsealed, each attempt's warnings, drops and memo answers gone. Outside
+     * publishing() it is the read; inside unsealed() it is the unsealed read, and opens no frame.
      *
      * @template T
      *
@@ -376,70 +378,7 @@ final class SealLedger
             return $unsealedRead();
         }
 
-        $depth = count(self::$frames);
-        self::$frames[] = [
-            'kind' => $kind,
-            'registered' => [],
-            'refusesJoins' => isset(self::REFUSES_JOINS[$kind]) || self::joinsRefused(),
-        ];
-        $warnings = AnalysisWarnings::mark();
-        $memo = self::$memo ?? resolve(AnalysisMemo::class);
-        $generation = $memo->generation();
-        $mark = self::mark();
-        /** @var Throwable|null $thrown */
-        $thrown = null;
-        /** @var bool|null $delivers */
-        $delivers = null;
-
-        try {
-            $result = DroppedUnionArms::unitRead(
-                static function () use ($read, &$thrown): mixed {
-                    try {
-                        return $read();
-                    } catch (Throwable $caught) {
-                        $thrown = $caught;
-
-                        return null;
-                    }
-                },
-                // A read that throws keeps its warnings, as it would outside a unit; with no id to find, the result is
-                // never read, as reading an analysis's seals hashes its rows.
-                static function (mixed $result) use ($sealsOf, $depth, &$thrown, &$delivers): bool {
-                    $registered = self::$frames[$depth]['registered'];
-
-                    /** @var T $result */
-                    return $thrown !== null || ($delivers ??= ($registered === [] && self::$bound === [])
-                        || self::delivers($registered, $sealsOf($result)));
-                },
-            );
-        } finally {
-            $frame = self::$frames[$depth];
-            self::$frames = array_slice(self::$frames, 0, $depth);
-        }
-
-        if ($thrown !== null || $delivers === true) {
-            self::handOn($frame);
-
-            if ($thrown !== null) {
-                throw $thrown;
-            }
-
-            self::$stats['passes'][$kind] = (self::$stats['passes'][$kind] ?? 0) + 1;
-
-            /** @var T $result */
-            return $result;
-        }
-
-        self::clearRefusalsSince($mark);
-        self::retireSince($mark);
-        $anchors = AnalysisWarnings::durableAnchors($warnings);
-        AnalysisWarnings::rollBackTo($warnings);
-        $memo->evictSince($generation);
-        self::$stats['fallbacks'][$kind] = (self::$stats['fallbacks'][$kind] ?? 0) + 1;
-        $reread = self::unsealed($unsealedRead);
-        AnalysisWarnings::reorder($warnings, $anchors);
-
-        return $reread;
+        return self::sealedUnit($kind, $read, $sealsOf, $unsealedRead, false, false);
     }
 
     /**
@@ -516,7 +455,8 @@ final class SealLedger
     }
 
     /**
-     * What the run minted, registered, delivered and retired, and each unit kind's passes and fallbacks.
+     * What the run minted, registered, delivered and retired, and each unit kind's passes and fallbacks; joinless
+     * counts the fallbacks that passed with joins refused, the rest read unsealed.
      *
      * @return SealStats
      */
@@ -554,6 +494,103 @@ final class SealLedger
         self::$sealables = 0;
         self::$stats = self::NO_STATS;
         self::$memo = null;
+    }
+
+    /**
+     * One sealed attempt at a unit. Where it fails, a unit that may join reads again with joins refused, keeping every
+     * other claim; one that already refuses joins, or fails that too, reads unsealed.
+     *
+     * @template T
+     *
+     * @param  Closure(): T  $read
+     * @param  Closure(T): SealIds  $sealsOf
+     * @param  Closure(): T  $unsealedRead
+     * @param  bool  $joinless  whether this is the re-read with joins refused, whose pass the joinless stat counts
+     * @return T
+     */
+    private static function sealedUnit(
+        string $kind,
+        Closure $read,
+        Closure $sealsOf,
+        Closure $unsealedRead,
+        bool $refusesJoins,
+        bool $joinless,
+    ): mixed {
+        $depth = count(self::$frames);
+        self::$frames[] = [
+            'kind' => $kind,
+            'registered' => [],
+            'refusesJoins' => $refusesJoins || isset(self::REFUSES_JOINS[$kind]) || self::joinsRefused(),
+        ];
+        $warnings = AnalysisWarnings::mark();
+        $memo = self::$memo ?? resolve(AnalysisMemo::class);
+        $generation = $memo->generation();
+        $mark = self::mark();
+        /** @var Throwable|null $thrown */
+        $thrown = null;
+        /** @var bool|null $delivers */
+        $delivers = null;
+
+        try {
+            $result = DroppedUnionArms::unitRead(
+                static function () use ($read, &$thrown): mixed {
+                    try {
+                        return $read();
+                    } catch (Throwable $caught) {
+                        $thrown = $caught;
+
+                        return null;
+                    }
+                },
+                // A read that throws keeps its warnings, as it would outside a unit; with no id to find, the result is
+                // never read, as reading an analysis's seals hashes its rows.
+                static function (mixed $result) use ($sealsOf, $depth, &$thrown, &$delivers): bool {
+                    $registered = self::$frames[$depth]['registered'];
+
+                    /** @var T $result */
+                    return $thrown !== null || ($delivers ??= ($registered === [] && self::$bound === [])
+                        || self::delivers($registered, $sealsOf($result)));
+                },
+            );
+        } finally {
+            $frame = self::$frames[$depth];
+            self::$frames = array_slice(self::$frames, 0, $depth);
+        }
+
+        if ($thrown !== null || $delivers === true) {
+            self::handOn($frame);
+
+            if ($thrown !== null) {
+                throw $thrown;
+            }
+
+            self::$stats['passes'][$kind] = (self::$stats['passes'][$kind] ?? 0) + 1;
+
+            if ($joinless) {
+                self::$stats['joinless'][$kind] = (self::$stats['joinless'][$kind] ?? 0) + 1;
+            }
+
+            /** @var T $result */
+            return $result;
+        }
+
+        self::clearRefusalsSince($mark);
+        self::retireSince($mark);
+        $anchors = AnalysisWarnings::durableAnchors($warnings);
+        AnalysisWarnings::rollBackTo($warnings);
+        $memo->evictSince($generation);
+
+        if (! $joinless) {
+            self::$stats['fallbacks'][$kind] = (self::$stats['fallbacks'][$kind] ?? 0) + 1;
+        }
+
+        // The floor: a failed join drops the unit to its sealed reading without joins, not to the unsealed one.
+        $reread = $frame['refusesJoins']
+            ? self::unsealed($unsealedRead)
+            : self::sealedUnit($kind, $read, $sealsOf, $unsealedRead, true, true);
+        AnalysisWarnings::reorder($warnings, $anchors);
+
+        return $reread;
     }
 
     /**

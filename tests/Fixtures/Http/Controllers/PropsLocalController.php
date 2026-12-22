@@ -19,6 +19,9 @@ class PropsLocalController
     /** @var array{a: int} */
     private array $defaults = ['a' => 1, 'k' => 5];
 
+    /** @var array<string, string> a string map no join reads whole */
+    private array $presets = ['o' => 'v'];
+
     /** Renders a literal local grown by a key write. */
     public function grown(): Response
     {
@@ -761,6 +764,17 @@ class PropsLocalController
         return Inertia::render('PropsLocal/TernaryThenKey', $props);
     }
 
+    /** Renders a `??=` fill beside a ternary one arm of which no join reads (GH-161 B2r §14 pgK1). */
+    public function refusedJoinBesideFill(Request $request): Response
+    {
+        $m = ['a' => 1];
+        $m['k'] ??= 'z';
+        $x = $request->boolean('x') ? ['b' => 1] : $this->opaque();
+        $x['n'] = 1;
+
+        return Inertia::render('PropsLocal/RefusedJoinBesideFill', ['m' => $m, 'x' => $x]);
+    }
+
     /** Renders a local a loop writes twice, the first write kept by a `continue`. */
     public function continued(Request $request): Response
     {
@@ -908,6 +922,16 @@ class PropsLocalController
     private function fillA(array &$props): void
     {
         $props['a'] = 'x';
+    }
+
+    /**
+     * The string map no join reads whole.
+     *
+     * @return array<string, string>
+     */
+    private function opaque(): array
+    {
+        return $this->presets;
     }
 
     /** A label that may be missing, which one action passes as a callable and another wraps in an always prop. */
