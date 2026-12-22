@@ -6,6 +6,10 @@ use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\FillBesideRefusedJoinResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\FillBesideUntypedJoinResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\FilledHelperBesideRefusedJoinResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\IntKeyArmJoinResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\MergeArmThenKeyResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\MergedIntKeyHelperResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\MergedMergeHelperResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\ObjectArmJoinResource;
 use AbeTwoThree\LaravelTsPublish\Transformers\ResourceTransformer;
 use Illuminate\Http\Request;
@@ -73,3 +77,33 @@ it('joins arms that type one key as an object and as a string', function () {
         ['{"a":"x"}', '{"a":{"name":"Ada","email":"a@x"}}'],
     ]);
 });
+
+// §14.2 R1: an arm that may lift a merge() or holds an int key refuses the join, so each reads as develop does.
+it('reads no join of an arm that may lift a merge or holds an int key', function (string $resource, string $members, array $fallbacks, array $sent) {
+    expect(joinFloorReading($resource))->toBe([$members, $fallbacks, $fallbacks, $sent]);
+})->with([
+    'B1: a closed merge of a helper holding a merge()' => [
+        MergedMergeHelperResource::class,
+        '',
+        ['subject' => 1],
+        ['{"n":1,"by":5}'],
+    ],
+    'B10: a closed merge of a helper holding an int key' => [
+        MergedIntKeyHelperResource::class,
+        '',
+        ['subject' => 1],
+        ['{"a":1,"0":"x","b":2}'],
+    ],
+    'B11: a spread ternary of a helper holding an int key' => [
+        IntKeyArmJoinResource::class,
+        'id: number',
+        ['spread' => 1],
+        ['{"id":0,"a":1,"0":"x"}', '{"id":0,"b":2}'],
+    ],
+    'X2: a key written past a ternary of a helper holding a merge()' => [
+        MergeArmThenKeyResource::class,
+        'row: unknown',
+        ['subject' => 1],
+        ['{"row":{"n":0,"by":"x"}}', '{"row":{"n":1,"by":5}}'],
+    ],
+]);

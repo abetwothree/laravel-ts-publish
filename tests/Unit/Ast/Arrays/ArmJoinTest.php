@@ -13,6 +13,9 @@ use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\AstParser;
 use AbeTwoThree\LaravelTsPublish\Support\AnalysisWarnings;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinedWhenLooseDefaultResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\ReturnedMergeTernaryArmResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\ReturnedMergeWhenHelperResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\ReturnedMergeWhenLocalResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\ValueObjects\GapFillBox;
 use AbeTwoThree\LaravelTsPublish\Transformers\ResourceTransformer;
 use Illuminate\Http\Request;
@@ -354,8 +357,8 @@ describe('the join', function () {
         'nothing always sent' => [['?k' => 'number'], [], 'k?: number', [[1], [2], false, false, []]],
     ]);
 
-    // §2.7: the join may lift a merge where any arm may.
-    it('may lift a merge where any arm may', function (bool $a, bool $b, bool $lifts) {
+    // §2.7, §14.2: an arm that may lift a merge refuses the join (null), so a join that seals lifts none.
+    it('may lift no merge, refusing an arm that may', function (bool $a, bool $b, ?bool $lifts) {
         $mark = armJoinRead('$c ? $a : $b', [
             'a' => static fn (): MethodAnalysis => armJoinArm(['a' => 'number'], $a),
             'b' => static fn (): MethodAnalysis => armJoinArm(['b' => 'number'], $b),
@@ -364,8 +367,33 @@ describe('the join', function () {
         expect($mark[3] ?? null)->toBe($lifts);
     })->with([
         'neither arm' => [false, false, false],
-        'one arm' => [false, true, true],
-        'both arms' => [true, true, true],
+        'one arm' => [false, true, null],
+        'both arms' => [true, true, null],
+    ]);
+
+    // §14.2 R1: Laravel lifts a merge() over the keys before its spread, and array_merge() renumbers an int key;
+    // neither the fold nor a later write reads that, so such an arm refuses the join in both forms.
+    it('refuses a join an arm of which may lift a merge or holds an int key, in both forms', function (string $source, Closure $b) {
+        expect(armJoinRead($source, ['a' => static fn (): MethodAnalysis => armJoinArm(['a' => 'number']), 'b' => $b]))
+            ->toBe([null, null, ['subject' => 1]]);
+    })->with([
+        'a branched base' => ['$c ? $a : $b'],
+        'a closed merge' => ['array_merge($a, $b)'],
+    ])->with([
+        'an arm that may lift' => [static fn (): MethodAnalysis => armJoinArm(['b' => 'number'], true)],
+        'an arm with no mark to say it lifts none' => [static function (): MethodAnalysis {
+            $analysis = new ResourceAnalysis;
+            $analysis->addProperty('b', ['type' => 'number', 'optional' => false]);
+
+            return $analysis;
+        }],
+        'an arm with an int key' => [static function (): MethodAnalysis {
+            $analysis = new ResourceAnalysis;
+            $analysis->addProperty('5', ['type' => 'number', 'optional' => false]);
+            KeyMarks::onAnalysis($analysis, true, [], mayLift: false);
+
+            return $analysis;
+        }],
     ]);
 
     // §2.4: the join carries its arms' seals and plain seals; its own seal is never plain.
@@ -384,7 +412,7 @@ describe('the join', function () {
     });
 
     // J4: an arm A1 admits but whose read is not whole (A2), typed at every depth (A3), or free of drops and warnings
-    // (A4) refuses the join, so its unit reads again unsealed.
+    // (A4) refuses the join, so its unit reads again with joins refused.
     it('refuses a join an arm of which fails A2 to A4 at read time, so its unit falls back', function (Closure $b) {
         expect(armJoinRead('$c ? $a : $b', ['a' => static fn (): MethodAnalysis => armJoinArm(['a' => 'number']), 'b' => $b]))
             ->toBe([null, null, ['subject' => 1]]);
@@ -464,8 +492,25 @@ it('folds a walked closed merge by each later key\'s presence', function (string
     ],
 ]);
 
+// T3 review minor 6: the same merges returned whole from `toArray()` (§6.4).
+it('folds a returned closed merge by each later key\'s presence', function (string $resource, string $members) {
+    SealLedger::reset();
+    $published = collect((new ResourceTransformer($resource))->properties)
+        ->map(fn (array $p, string $name): string => $name.($p['optional'] ? '?' : '').': '.$p['type'])
+        ->implode('; ');
+
+    expect([$published, SealLedger::stats()['fallbacks']])->toBe([$members, []]);
+})->with([
+    'M1: a helper\'s when() value replaces the key, optional' => [ReturnedMergeWhenHelperResource::class, 'id: number; by?: string'],
+    'M2: a local\'s when() value replaces the key, optional' => [ReturnedMergeWhenLocalResource::class, 'id: number; by?: string'],
+    'M3: a ternary arm that may lack the key unions it' => [
+        ReturnedMergeTernaryArmResource::class,
+        'id: number; k?: number | string; z?: number',
+    ],
+]);
+
 // §13 G7, the owner's D1 rule: the untypable `when()` default is left out beside the typed join and warned of; the
-// join is not refused for it. The gap mode keeps the default as a gap instead, so there the unit reads unsealed.
+// join is not refused for it. The gap mode keeps the default as a gap, which refuses the join: `row` reads develop's.
 it('publishes a joined walked local beside a when() default it cannot type, leaving out and warning of the default', function () {
     $sent = static function (array $query): array {
         $box = new GapFillBox;

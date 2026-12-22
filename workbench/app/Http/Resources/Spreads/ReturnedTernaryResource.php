@@ -9,7 +9,7 @@ use Illuminate\Http\Resources\Json\JsonResource;
 use Workbench\App\ValueObjects\CreditLine;
 
 /**
- * A ternary of two literals `toArray()` returns whole, which publishes neither literal's keys (GH-161 B2a).
+ * A ternary of two literals `toArray()` returns whole, which publishes each literal's keys optional (GH-161 B2r).
  *
  * @property-read CreditLine $resource
  */

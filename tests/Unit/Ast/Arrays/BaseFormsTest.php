@@ -25,8 +25,9 @@ it('classifies a literal and a + itself, and any other form as the host reads it
         default => null,
     };
 
-    expect(BaseForms::classify($expr, new AnalysisScope(new ReflectionClass(PostResource::class)), $host))
-        ->toBe($form);
+    $scope = new AnalysisScope(new ReflectionClass(PostResource::class));
+
+    expect(BaseForms::classify($expr, $scope, $host, static fn (): bool => false))->toBe($form);
 })->with([
     'a literal' => ['["a" => 1]', BaseForm::Literal],
     'a local' => ['$d', BaseForm::Local],
@@ -42,7 +43,12 @@ it('reads a local whose read is under way as no base', function () {
 
     $form = $scope->readingLocal(
         'd',
-        fn (): ?BaseForm => BaseForms::classify(new Variable('d'), $scope, static fn (): BaseForm => BaseForm::Local),
+        fn (): ?BaseForm => BaseForms::classify(
+            new Variable('d'),
+            $scope,
+            static fn (): BaseForm => BaseForm::Local,
+            static fn (): bool => true,
+        ),
     );
 
     expect($form)->toBeNull();
@@ -101,10 +107,14 @@ it('classifies a branched or closed-merge base as a join only where a read may j
     'a merge the host reads itself' => ['merged(["a" => 1])', 'subject', [], BaseForm::Merge, 0],
 ]);
 
-it('classifies a branched base with no answer for its arms as no base, as before', function () {
+it('classifies a branched base whose arms the host reads as no base outside a unit, as before', function () {
     $statement = resolve(AstParser::class)->parseSource('<?php $c ? ["a" => 1] : [];')[0];
     $expr = $statement instanceof Expression ? $statement->expr : throw new LogicException('An expression statement.');
 
-    expect(BaseForms::classify($expr, new AnalysisScope(new ReflectionClass(PostResource::class)), static fn (): ?BaseForm => null))
-        ->toBeNull();
+    expect(BaseForms::classify(
+        $expr,
+        new AnalysisScope(new ReflectionClass(PostResource::class)),
+        static fn (): ?BaseForm => null,
+        static fn (): bool => true,
+    ))->toBeNull();
 });

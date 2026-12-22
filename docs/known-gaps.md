@@ -315,11 +315,11 @@ a helper read for a nested value, which the package leaves unread: the keys writ
 `{ by?: …; id?: number }`, as does a helper returning it that a literal spreads, or a local built on it; an
 `array_merge()` of such arrays publishes their keys as the later ones replace the earlier. That holds only where every
 arm is a literal keyed by names, another such ternary, `match` or `array_merge()`, a local, or a `$this->`, `self::`,
-`static::` or `parent::` helper, each read in full with every key typed and nothing left out or warned of. Elsewhere
-it reads as before:
+`static::` or `parent::` helper, each read in full with every key a name, every key typed, no `merge()` or
+`mergeWhen()` item, and nothing left out or warned of. Elsewhere it reads as before:
 
-- An arm with an int key or a spread, or one read only in part or with a key it cannot type, such as a helper
-  returning `array<string, string>`, leaves the whole ternary unread: its helper is one the engine
+- An arm with an int key, a spread or a `merge()` item, or one read only in part or with a key it cannot type, such as
+  a helper returning `array<string, string>`, leaves the whole ternary unread: its helper is one the engine
   [cannot read](#a-spread-whose-helper-the-engine-cannot-read-whole-can-mistype-the-keys-it-writes), and `toArray()`
   returning it publishes none of its keys. The rest of that method publishes as it would without the ternary.
 - A `toArray()` with another `return`, one inside a `try`, `switch` or `declare`, or an untyped one that can end

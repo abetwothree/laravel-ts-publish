@@ -819,11 +819,12 @@ it('publishes a spread of a join a merge() may lift through, or around, as its o
         '{ id: number; by: { name: string | null; email: string | null } | string; row?: { q: number } }',
         [],
     ],
+    // §14.2 R1: an arm that may lift refuses the join, so this reads as develop does.
     'a join of merges alone under its key' => [
         JoinedFromMergeWholeResource::class,
         'joined_from_merge_whole',
-        '{ n?: number; by: string; m?: number }',
-        [],
+        'Record<string, unknown>',
+        ['spread' => 1],
     ],
     'a join with no merge()' => [MergeFreeJoinResource::class, 'merge_free_join', '{ id: number; by: string }', []],
     'a joined local a merge() is appended to' => [

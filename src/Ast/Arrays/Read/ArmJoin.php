@@ -35,8 +35,9 @@ use PhpParser\NodeFinder;
  * the fold of its arguments in order, only while SealLedger::joining() and only from arms an allowlist admits.
  *
  * The gate admits a form by its arms' syntax (A1) where no arm reads a variable under way (A5). The read then reads
- * every arm and refuses the join (SealLedger::refuse()) where one is not read whole and typed, or drops or warns (A2 to
- * A4), so its unit reads again unsealed, which reads no join. A join mints a seal, and an owe where it may be empty.
+ * every arm and refuses the join (SealLedger::refuse()) where one is not read whole, typed and keyed by names that lift
+ * no merge, or drops or warns (A2 to A4), so its unit reads again with joins refused. A join mints a seal, and an owe
+ * where it may be empty.
  *
  * @internal
  */
@@ -95,7 +96,7 @@ final class ArmJoin
         $arms = self::armsOf($expr) ?? [];
         $reads = [];
 
-        // A `match` whose every arm throws gives no value to join.
+        // A guard for a direct caller: form() admits no `match` whose every arm throws, which gives no value to join.
         if ($arms === []) {
             SealLedger::refuse();
 
@@ -139,8 +140,8 @@ final class ArmJoin
     }
 
     /**
-     * An arm read whole and typed, with nothing dropped or warned on its way; null where any of A2 to A4 fails, or
-     * where it reads a variable that went under way since the gate (A5).
+     * An arm read whole, typed and keyed by names that lifts no merge, with nothing dropped or warned on its way; null
+     * where any of A2 to A4 fails, or where it reads a variable that went under way since the gate (A5).
      *
      * @template TAnalysis of MethodAnalysis
      *
@@ -161,7 +162,8 @@ final class ArmJoin
         $unchanged = DroppedUnionArms::dropped() === $dropped && DroppedUnionArms::warningMark() === $dropWarnings
             && AnalysisWarnings::mark() === $warnings;
 
-        return $unchanged && $read !== null && self::readWhole($read) && self::typed($read) ? $read : null;
+        return $unchanged && $read !== null && self::readWhole($read) && self::typed($read) && self::keyedByNames($read)
+            ? $read : null;
     }
 
     /**
@@ -306,6 +308,16 @@ final class ArmJoin
         return $read->readsCompletely && ! $read->holdsUnreadKeys && ! $read->holdsUnnamedKeys
             && $read->flatTypeAlias === null && $read->spreadArms() === []
             && array_all($read->properties, static fn (array $row): bool => ! IndexSignatureKey::is($row['name']));
+    }
+
+    /**
+     * What A1 asks of a literal arm, asked of any arm's read: no key an int stands for, and no `merge()` Laravel's
+     * `filter()` lifts, as neither the fold nor a later write of a key reads a renumbered key or a lift.
+     */
+    private static function keyedByNames(MethodAnalysis $read): bool
+    {
+        return ! KeyMarks::mayLift($read)
+            && array_all($read->properties, static fn (array $row): bool => ! is_numeric((string) $row['name']));
     }
 
     /**

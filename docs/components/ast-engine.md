@@ -788,11 +788,12 @@ does, incomplete.
   and `AnalysisMemo` keys an answer read in one apart. `SealLedger::joining()` holds in the other sealing frames.
 - **Refusals.** `ArmJoin` reads a ternary, `?:`, `match` or closed `array_merge()` base as one join only while
   `joining()`, and only from arms its allowlist admits: by syntax at the gate (`ArmJoin::form()`), where no arm reads a
-  variable under way, then read whole and typed with nothing dropped or warned. Outside a joining frame the gate notes
-  the read would have sealed (`noteSealable()`). An arm that fails at read time calls `SealLedger::refuse()`, an id no
-  carrier holds, so its unit falls back to the read with joins refused. A join mints one seal, ORs its arms'
-  may-lift bits, is never plain, and owes where it may be empty. `ResourceAstAnalyzer` reads a `toArray()` whose
-  returns the sweep cannot read sealed only where its lone own return is the one value the body can end with.
+  variable under way, then read whole, typed and keyed by names with no `merge()` it may lift, nothing dropped or
+  warned. Outside a joining frame the gate notes the read would have sealed (`noteSealable()`). An arm that fails at
+  read time calls `SealLedger::refuse()`, an id no carrier holds, so its unit falls back to the read with joins
+  refused. A join mints one seal, ORs its arms' may-lift bits, is never plain, and owes where it may be empty.
+  `ResourceAstAnalyzer` reads a `toArray()` whose returns the sweep cannot read sealed only where its lone own return
+  is the one value the body can end with.
 
 `InlineArrayHandler::planArms()` reads each spread to classify it, and that read registers claims of its own.
 `LiteralArms::$values` hands it to `ResourceAstAnalyzer`'s item loop, so a spread written in place carries both reads'

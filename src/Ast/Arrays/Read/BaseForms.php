@@ -28,21 +28,16 @@ final class BaseForms
      * other form as the host reads it.
      *
      * @param  Closure(Expr): ?BaseForm  $host  the forms only the host classifies: a local, a merge, a host base
-     * @param  (Closure(Expr): bool)|null  $readsBase  whether the host reads a local or own helper arm as a base; null
-     *                                                 where no arms join
+     * @param  Closure(Expr): bool  $readsBase  whether the host reads a local or own helper arm as a base
      */
-    public static function classify(Expr $expr, AnalysisScope $scope, Closure $host, ?Closure $readsBase = null): ?BaseForm
+    public static function classify(Expr $expr, AnalysisScope $scope, Closure $host, Closure $readsBase): ?BaseForm
     {
         return match (true) {
             $expr instanceof Array_ => BaseForm::Literal,
             $expr instanceof Plus => BaseForm::Plus,
             $expr instanceof Variable && (! is_string($expr->name) || isset($scope->readingLocals[$expr->name])) => null,
-            $expr instanceof Ternary, $expr instanceof Match_ => $readsBase === null
-                ? null
-                : ArmJoin::form($expr, $scope, $readsBase),
-            default => $host($expr) ?? ($readsBase === null || ! $expr instanceof FuncCall
-                ? null
-                : ArmJoin::form($expr, $scope, $readsBase)),
+            $expr instanceof Ternary, $expr instanceof Match_ => ArmJoin::form($expr, $scope, $readsBase),
+            default => $host($expr) ?? ($expr instanceof FuncCall ? ArmJoin::form($expr, $scope, $readsBase) : null),
         };
     }
 }
