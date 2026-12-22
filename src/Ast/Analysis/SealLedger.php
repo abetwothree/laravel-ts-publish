@@ -298,6 +298,14 @@ final class SealLedger
     }
 
     /**
+     * How many refusals stand, so a remembered read can tell it refused.
+     */
+    public static function refusals(): int
+    {
+        return count(self::$refused);
+    }
+
+    /**
      * How often a read noted it would have sealed, or minted a seal; a memo frame compares two readings.
      */
     public static function sealables(): int

@@ -66,8 +66,14 @@ final class ArmJoin
             default => null,
         };
 
+        if ($form === null) {
+            return null;
+        }
+
         // A5 at the gate: an arm reading a variable under way would read itself, so the form is no join to refuse.
-        if ($form === null || self::readsUnderWay($expr, $scope) || ! self::admits($expr, $scope, $readsBase)) {
+        $admits = static fn (): bool => ! self::readsUnderWay($expr, $scope) && self::admits($expr, $scope, $readsBase);
+
+        if (! self::admitted('form', [$expr], $scope, $admits)) {
             return null;
         }
 
@@ -89,9 +95,16 @@ final class ArmJoin
      */
     public static function localForm(?array $writes, AnalysisScope $scope, Closure $readsBase): ?BaseForm
     {
-        if ($writes === null || count($writes) < 2
-            || array_any($writes, static fn (Expr $write): bool => self::readsUnderWay($write, $scope))
-            || ! array_all($writes, static fn (Expr $write): bool => self::admitsArm($write, $scope, $readsBase))) {
+        if ($writes === null || count($writes) < 2) {
+            return null;
+        }
+
+        $admits = static fn (): bool => ! array_any(
+            $writes,
+            static fn (Expr $write): bool => self::readsUnderWay($write, $scope),
+        ) && array_all($writes, static fn (Expr $write): bool => self::admitsArm($write, $scope, $readsBase));
+
+        if (! self::admitted('local form', $writes, $scope, $admits)) {
             return null;
         }
 
@@ -248,6 +261,18 @@ final class ArmJoin
     }
 
     /**
+     * Whether a gate admits its nodes, as the base read under way remembers it (BaseReadMemo): a chain of locals whose
+     * writes read earlier ones would otherwise gate each once for each path through the chain.
+     *
+     * @param  list<Expr>  $nodes  the nodes the gate reads
+     * @param  Closure(): bool  $admits
+     */
+    private static function admitted(string $key, array $nodes, AnalysisScope $scope, Closure $admits): bool
+    {
+        return $scope->baseReads()->remembered($key, $nodes, $scope->readingLocals, $admits);
+    }
+
+    /**
      * Whether every arm of a branched or closed-merge base passes A1, and there is one at least.
      *
      * @param  Closure(Expr): bool  $readsBase
@@ -336,7 +361,7 @@ final class ArmJoin
     private static function underWay(Variable $variable, AnalysisScope $scope): bool
     {
         return AnalysisScope::isWalkAlias($variable) || (is_string($variable->name)
-            && (isset($scope->readingLocals[$variable->name]) || isset($scope->resolvingLocalVars[$variable->name])));
+            && ($scope->readsLocal($variable->name) || isset($scope->resolvingLocalVars[$variable->name])));
     }
 
     /**

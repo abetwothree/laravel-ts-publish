@@ -118,18 +118,16 @@ trait ReadsArrayBases
         $form = $walked === null ? $this->baseForm($expr, $local, $writes) : null;
 
         return $walked ?? match ($form) {
-            BaseForm::Literal => $expr instanceof Array_ ? $this->arrayLiteralAnalysis($expr, $topLevel) : null,
+            BaseForm::Literal => $expr instanceof Array_
+                ? $this->apart(fn (): MethodAnalysis => $this->arrayLiteralAnalysis($expr, $topLevel))
+                : null,
             BaseForm::Local => $local === null ? null : $this->localBase($expr, $local, $topLevel),
             BaseForm::JoinedLocal => $writes === null ? null : $this->joinedLocal($expr, $writes, $topLevel),
             BaseForm::Plus => $expr instanceof Plus ? $this->plusBase($expr, $topLevel) : null,
-            BaseForm::Merge, BaseForm::Host => $this->hostArrayBase($expr, $topLevel),
-            BaseForm::Branches, BaseForm::ClosedMerge => ArmJoin::read(
-                $expr,
-                $form,
-                $this->analysisScope(),
-                fn (Expr $arm): ?MethodAnalysis => $this->analyzeArrayExpression($arm, $topLevel),
-                $this->newVariableAnalysis(),
+            BaseForm::Merge, BaseForm::Host => $this->apart(
+                fn (): ?MethodAnalysis => $this->hostArrayBase($expr, $topLevel),
             ),
+            BaseForm::Branches, BaseForm::ClosedMerge => $this->joinedArms($expr, $form, $topLevel),
             null => null,
         };
     }
@@ -229,7 +227,7 @@ trait ReadsArrayBases
     {
         $scope = $this->analysisScope();
 
-        return $expr instanceof Variable && is_string($expr->name) && ! isset($scope->readingLocals[$expr->name])
+        return $expr instanceof Variable && is_string($expr->name) && ! $scope->readsLocal($expr->name)
             && $scope->walksFirst($expr) && isset($scope->keyBuiltLocals[$expr->name]);
     }
 
@@ -297,7 +295,10 @@ trait ReadsArrayBases
 
         $stmts = $scope->keyBuiltLocals[$expr->name];
 
-        return $scope->readingLocal($expr->name, fn (): ?MethodAnalysis => $this->walkedAnalysis($expr, $stmts));
+        return $scope->readingLocal(
+            $expr->name,
+            fn (): ?MethodAnalysis => $this->apart(fn (): ?MethodAnalysis => $this->walkedAnalysis($expr, $stmts)),
+        );
     }
 
     /**
@@ -335,6 +336,22 @@ trait ReadsArrayBases
     }
 
     /**
+     * A branched base read as the exclusive join of its arms, or a closed merge as the fold of its arguments.
+     *
+     * @return TAnalysis|null
+     */
+    private function joinedArms(Expr $expr, BaseForm $form, bool $topLevel): ?MethodAnalysis
+    {
+        return $this->remembered('arms'.(int) $topLevel, [$expr], fn () => ArmJoin::read(
+            $expr,
+            $form,
+            $this->analysisScope(),
+            fn (Expr $arm): ?MethodAnalysis => $this->analyzeArrayExpression($arm, $topLevel),
+            $this->newVariableAnalysis(),
+        ));
+    }
+
+    /**
      * A local read as the exclusive join of the writes its read sees, with no claim where a write no scan records may
      * run before the read (clearedPastUnreadWrite()).
      *
@@ -348,13 +365,17 @@ trait ReadsArrayBases
         }
 
         $scope = $this->analysisScope();
-        $base = $scope->readingLocal($read->name, fn (): ?MethodAnalysis => ArmJoin::read(
-            $read,
-            BaseForm::JoinedLocal,
-            $scope,
-            fn (Expr $write): ?MethodAnalysis => $this->analyzeArrayExpression($write, $topLevel),
-            $this->newVariableAnalysis(),
+        $base = $scope->readingLocal($read->name, fn (): ?MethodAnalysis => $this->remembered(
+            'writes'.(int) $topLevel,
             $writes,
+            fn () => ArmJoin::read(
+                $read,
+                BaseForm::JoinedLocal,
+                $scope,
+                fn (Expr $write): ?MethodAnalysis => $this->analyzeArrayExpression($write, $topLevel),
+                $this->newVariableAnalysis(),
+                $writes,
+            ),
         ));
 
         return $this->clearedPastUnreadWrite($base, $read, $read->name);
@@ -418,6 +439,34 @@ trait ReadsArrayBases
                 return $writes;
             },
         );
+    }
+
+    /**
+     * A join's read the base read under way remembers (BaseReadMemo), so a chain of locals each of whose writes reads
+     * the one before reads each join once.
+     *
+     * @param  list<Expr>  $nodes  the nodes the join reads
+     * @param  Closure(): (TAnalysis|null)  $read
+     * @return TAnalysis|null
+     */
+    private function remembered(string $key, array $nodes, Closure $read): ?MethodAnalysis
+    {
+        $scope = $this->analysisScope();
+
+        return $scope->baseReads()->remembered($key, $nodes, $scope->readingLocals, $read);
+    }
+
+    /**
+     * A call out of the base read under way into the host's readers, whose answers the read does not remember.
+     *
+     * @template T
+     *
+     * @param  Closure(): T  $read
+     * @return T
+     */
+    private function apart(Closure $read): mixed
+    {
+        return $this->analysisScope()->baseReads()->barrier($read);
     }
 
     /**

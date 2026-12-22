@@ -801,6 +801,12 @@ captures as a closure does, incomplete.
   unit whose body can end without a value refuses joins from its first read (`SealLedger::unit()`'s `$refusesJoins`).
   `ResourceAstAnalyzer` reads a `toArray()` whose returns the sweep cannot read sealed only where its lone own return
   is the one value the body can end with.
+- **Remembered base reads.** [`BaseReadMemo`], one per scope, keeps the gates and joins of one base read, so a chain of
+  locals whose writes read earlier ones reads each link once, not once a path. A session lasts the outermost remembered
+  read; a call into the host's readers (a literal, a host base, a walk) is a barrier. An answer is reused only while
+  each local it asked about (`AnalysisScope::readsLocal()`) is under way as it was, and only where its read left
+  nothing behind but dependencies and ids; a reused analysis is a copy, its ids re-minted one per group
+  (`KeyMarks::rereadInto()`).
 
 `InlineArrayHandler::planArms()` reads each spread to classify it, and that read registers claims of its own.
 `LiteralArms::$values` hands it to `ResourceAstAnalyzer`'s item loop, so a spread written in place carries both reads'
@@ -1371,6 +1377,7 @@ These pages cover the engine's neighbors:
 [`AnalysisComposer`]: ../../src/Ast/Composition/AnalysisComposer.php
 [`AnalysisImports`]: ../../src/Ast/Composition/AnalysisImports.php
 [`AnalysisMemo`]: ../../src/Ast/Analysis/AnalysisMemo.php
+[`BaseReadMemo`]: ../../src/Ast/Analysis/BaseReadMemo.php
 [`AnalysisResult`]: ../../src/Ast/AnalysisResult.php
 [`AnalysisScope`]: ../../src/Ast/Analysis/AnalysisScope.php
 [`ArrayArm`]: ../../src/Ast/Members/ArrayArm.php

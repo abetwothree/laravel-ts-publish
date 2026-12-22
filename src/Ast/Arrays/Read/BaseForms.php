@@ -42,7 +42,7 @@ final class BaseForms
         return match (true) {
             $expr instanceof Array_ => BaseForm::Literal,
             $expr instanceof Plus => BaseForm::Plus,
-            $expr instanceof Variable && (! is_string($expr->name) || isset($scope->readingLocals[$expr->name])) => null,
+            $expr instanceof Variable && (! is_string($expr->name) || $scope->readsLocal($expr->name)) => null,
             $expr instanceof Ternary, $expr instanceof Match_ => ArmJoin::form($expr, $scope, $readsBase),
             $expr instanceof Variable => $host($expr) ?? ArmJoin::localForm($writesOf($expr), $scope, $readsBase),
             default => $host($expr) ?? ($expr instanceof FuncCall ? ArmJoin::form($expr, $scope, $readsBase) : null),

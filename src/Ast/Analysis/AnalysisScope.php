@@ -594,6 +594,9 @@ final class AnalysisScope
      */
     public bool $trustsThis = false;
 
+    /** What the base read under way remembers (BaseReadMemo), made at the first base read in the scope. */
+    private ?BaseReadMemo $baseReads = null;
+
     /**
      * The bodies seeded around the read under way, outermost first: a method's, then each closure's read inside it.
      *
@@ -1484,6 +1487,25 @@ final class AnalysisScope
         } finally {
             unset($this->readingLocals[$name]);
         }
+    }
+
+    /**
+     * Whether a base read is reading a local's written value (readingLocal()), noted for the answer it is part of.
+     */
+    public function readsLocal(string $name): bool
+    {
+        $underWay = isset($this->readingLocals[$name]);
+        $this->baseReads?->asked($name, $underWay);
+
+        return $underWay;
+    }
+
+    /**
+     * What the scope's base reads remember while one is under way.
+     */
+    public function baseReads(): BaseReadMemo
+    {
+        return $this->baseReads ??= new BaseReadMemo;
     }
 
     /**

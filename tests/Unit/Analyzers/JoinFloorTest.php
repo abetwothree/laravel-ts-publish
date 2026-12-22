@@ -3,6 +3,11 @@
 declare(strict_types=1);
 
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\ChainedCrossedLinksResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\ChainedMergeLinksResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\ChainedRefusedLinkResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\ChainedSameArmLinksResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\ChainedUnderWayLinkResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\FallThroughArmBesideHelperResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\FallThroughArmBesideJoinHelperResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\FallThroughArmBesideSharedKeyResource;
@@ -403,5 +408,54 @@ it('reads as develop a joined local a rule refuses, or one no join may read', fu
         'c: number',
         [],
         ['throws: Undefined variable $b', '{"a":1,"c":1}'],
+    ],
+]);
+
+// PR #192 F1: a chain of branched locals reads each link once a base read, not once for each path through the chain,
+// which doubled with each link; 30 links read in about the time of a few, and mint ids in proportion.
+it('reads a chain of branched locals once a link', function (string $resource, string $members, array $sent) {
+    expect(joinFloorReading($resource))->toBe([$members, [], [], $sent])
+        ->and(SealLedger::stats()['minted'])->toBeLessThan(1000);
+})->with([
+    'E: each link a ternary of the one before and a merge onto it' => [
+        ChainedMergeLinksResource::class,
+        'x: { k0: number; '.implode('; ', array_map(fn (int $at): string => "k{$at}?: number", range(1, 30))).'; z: number }',
+        [
+            '{"x":{"k0":0,'.implode(',', array_map(fn (int $at): string => "\"k{$at}\":{$at}", range(1, 30))).',"z":1}}',
+            '{"x":{"k0":0,"z":1}}',
+        ],
+    ],
+    'G: two locals, each link picking one or the other' => [
+        ChainedCrossedLinksResource::class,
+        'x: { k0?: number; j0?: string; z: number }',
+        ['{"x":{"j0":"x","z":1}}', '{"x":{"k0":0,"z":1}}'],
+    ],
+    'H: each link a ternary of the one before in both arms' => [
+        ChainedSameArmLinksResource::class,
+        'x: { k0: number; z: number }',
+        ['{"x":{"k0":0,"z":1}}'],
+    ],
+]);
+
+// What a base read remembers keeps head's reading of a chain one link of which refuses the join, read again with joins
+// refused, and of one whose link reads a local under way (A5), which a remembered gate must not admit.
+it('reads as head a chain a link of which refuses the join or reads a local under way', function (string $resource, string $members, array $fallbacks, array $sent) {
+    expect(joinFloorReading($resource))->toBe([$members, $fallbacks, $fallbacks, $sent]);
+})->with([
+    'a link merging a helper no join reads whole' => [
+        ChainedRefusedLinkResource::class,
+        'x: Record<string, unknown>',
+        ['subject' => 1],
+        [
+            '{"x":{"k0":0,"k1":1,"k2":2,"k3":3,"tone":"warm","k5":5,"k6":6,"k7":7,"k8":8,"z":1}}',
+            '{"x":{"k0":0,"z":1}}',
+        ],
+    ],
+    // A gate remembered from before `$base` went under way would read `y: { k0: number; k1?: number; ... }`.
+    'a local rewritten from a link over its earlier write' => [
+        ChainedUnderWayLinkResource::class,
+        'y: Record<string, unknown>',
+        [],
+        ['{"y":{"k0":0,"k1":1,"k2":2,"z":1}}', '{"y":{"k0":0,"k1":1,"z":1}}', '{"y":{"k0":0,"z":1}}'],
     ],
 ]);

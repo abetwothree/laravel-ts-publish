@@ -230,6 +230,47 @@ final class KeyMarks
     }
 
     /**
+     * Give a copy of an analysis its original's mark as a read again carries it: the ids its read registered, each
+     * group that travels together as one fresh id (its plain seals, its other seals, its owes, and those it does not
+     * carry), registered in the innermost unit; the ids it carries from before, and every flag, stay. False, and no
+     * mark, where an id is due and no unit is open.
+     *
+     * @param  SealIds  $registered  the ids the original's read registered
+     */
+    public static function rereadInto(MethodAnalysis $from, MethodAnalysis $to, array $registered): bool
+    {
+        $mark = self::ofAnalysis($from);
+        $seals = $mark->seals ?? [];
+        $plain = $mark->plain ?? [];
+        $owes = $mark->owes ?? [];
+        $plainIds = self::freshFor(array_intersect($plain, $registered));
+        $sealIds = self::freshFor(array_intersect(array_diff($seals, $plain), $registered));
+        $oweIds = self::freshFor(array_intersect($owes, $registered));
+        $uncarried = self::freshFor(array_diff($registered, $seals, $owes));
+
+        if ($plainIds === null || $sealIds === null || $oweIds === null || $uncarried === null) {
+            return false;
+        }
+
+        if ($mark !== null) {
+            self::$analyses ??= new WeakMap;
+            self::$analyses[$to] = self::mark(
+                $mark->of,
+                $mark->complete,
+                [...array_values(array_diff($seals, $registered)), ...$plainIds, ...$sealIds],
+                $mark->openTo,
+                [...array_values(array_diff($plain, $registered)), ...$plainIds],
+                [...array_values(array_diff($owes, $registered)), ...$oweIds],
+                $mark->paid,
+                $mark->mayLift,
+                $mark->unsure,
+            );
+        }
+
+        return true;
+    }
+
+    /**
      * The value with a template's mark, its seals re-minted as one fresh id and each owe as a fresh unpaid one, all
      * registered in the innermost open unit, as each read of a templated or captured claim is a carrier of its own
      * whatever sealing() says. The template's may-lift and unsure bits stay.
@@ -580,6 +621,18 @@ final class KeyMarks
         $mark = $arm instanceof MethodAnalysis ? self::ofAnalysis($arm) : self::ofValue($arm);
 
         return $mark !== null && ! $mark->unsure && ($mark->paid || self::holdsRequiredKey($arm));
+    }
+
+    /**
+     * One fresh id, registered in the innermost unit, for a group of ids a reread carries as one; none for an empty
+     * group, and null where no unit is open.
+     *
+     * @param  array<int, int>  $group
+     * @return SealIds|null
+     */
+    private static function freshFor(array $group): ?array
+    {
+        return SealLedger::remintMany($group === [] ? 0 : 1);
     }
 
     /**
