@@ -405,6 +405,7 @@
     "app\/Http\/Resources\/Spreads\/ArmBesideMapResource.php",
     "app\/Http\/Resources\/Spreads\/BaseFormsSpreadResource.php",
     "app\/Http\/Resources\/Spreads\/BlockReadSpreadResource.php",
+    "app\/Http\/Resources\/Spreads\/BranchedBaseFallbackResource.php",
     "app\/Http\/Resources\/Spreads\/BranchedLocalSpreadResource.php",
     "app\/Http\/Resources\/Spreads\/ClosureCollectReadsResource.php",
     "app\/Http\/Resources\/Spreads\/CoalescedHelperSpreadResource.php",

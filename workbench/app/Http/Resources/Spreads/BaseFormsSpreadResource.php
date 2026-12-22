@@ -6,6 +6,7 @@ namespace Workbench\App\Http\Resources\Spreads;
 
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
+use LogicException;
 use Workbench\App\Http\Resources\MailRecipientResource;
 use Workbench\App\Http\Resources\UserResource;
 use Workbench\App\Models\User;
@@ -97,6 +98,8 @@ class BaseFormsSpreadResource extends JsonResource
                 ...$this->helperUnheldCoalesced(),
             ],
             'unheld_coalesce' => [...$this->unheldCoalesced()],
+            'match_throw_arm_helper' => ['id' => 0, 'by' => $this->resource->author, ...$this->matchThrowArm()],
+            'elvis_when_only_under_id' => ['id' => 0, ...$this->whenOnlyElvis()],
             $this->merge([...$credited, ...CreditArmResource::make($this->resource)->resolve($request)]),
             $this->merge(['name' => 1, ...MailRecipientResource::make($this->resource->author)->resolve($request)]),
             'closure_merged' => [
@@ -357,5 +360,33 @@ class BaseFormsSpreadResource extends JsonResource
         $d['b'] ??= 'z';
 
         return $d;
+    }
+
+    /**
+     * A `match` base whose unreached arm throws.
+     */
+    private function matchThrowArm(): array
+    {
+        return match ($this->resource->pick) {
+            'x' => ['by' => $this->resource->title],
+            'z' => throw new LogicException('Unknown pick.'),
+            default => [],
+        };
+    }
+
+    /**
+     * A `?:` base over a helper that holds `by` only through `when()`.
+     */
+    private function whenOnlyElvis(): array
+    {
+        return $this->titledWhen() ?: ['by' => 'z'];
+    }
+
+    /**
+     * A key written only through `when()`.
+     */
+    private function titledWhen(): array
+    {
+        return ['by' => $this->when($this->resource->flag, $this->resource->title)];
     }
 }

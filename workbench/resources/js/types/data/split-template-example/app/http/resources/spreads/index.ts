@@ -1,6 +1,7 @@
 export * from './arm-beside-map-resource';
 export * from './base-forms-spread-resource';
 export * from './block-read-spread-resource';
+export * from './branched-base-fallback-resource';
 export * from './branched-local-spread-resource';
 export * from './closure-collect-reads-resource';
 export * from './coalesced-helper-spread-resource';
