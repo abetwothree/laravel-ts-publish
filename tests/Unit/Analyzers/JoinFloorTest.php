@@ -34,6 +34,7 @@ use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\HelperJ
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\HelperJoinThenWhenResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\IntKeyArmJoinResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\JoinedLocalByReferenceResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\JoinedLocalClosureResetResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\JoinedLocalExtractedResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\JoinedLocalIfNoPriorWriteResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\JoinedLocalIntKeyHelperResource;
@@ -43,6 +44,7 @@ use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\JoinedL
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\JoinedLocalMergeHelperResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\JoinedLocalOpaqueArmResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\JoinedLocalPastIfResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\JoinedLocalSortedResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\JoinedLocalSpreadOverKeysResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\JoinedLocalThenKeyResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\JoinedLocalUnderKeyResource;
@@ -329,7 +331,7 @@ it('reads a local written in branches as the join of its writes', function (stri
 ]);
 
 // §15.1: each rule a branched base's arms keep holds for a local's writes, so one a rule refuses re-reads with joins
-// refused, as develop; one whose writes no join may read (G8, G9) keeps develop's reading with no re-read.
+// refused, as develop; one whose writes no join may read (G8, G8b, G9) keeps develop's reading with no re-read.
 it('reads as develop a joined local a rule refuses, or one no join may read', function (string $resource, string $members, array $fallbacks, array $sent) {
     expect(joinFloorReading($resource))->toBe([$members, $fallbacks, $fallbacks, $sent]);
 })->with([
@@ -376,11 +378,25 @@ it('reads as develop a joined local a rule refuses, or one no join may read', fu
         ['subject' => 1],
         ['{"z":9,"c":1}'],
     ],
+    // The one guard against a by-reference call no scan resolves: removing the clear pays `a?: number; b?: number`.
+    'G7b: a by-reference closure that may empty it' => [
+        JoinedLocalClosureResetResource::class,
+        '',
+        ['subject' => 1],
+        ['[]', '{"a":1}', '{"b":2}'],
+    ],
     'G8: a by-reference reshaping' => [
         JoinedLocalByReferenceResource::class,
         'n: number',
         [],
         ['{"n":0}'],
+    ],
+    // spelledWrites() declines a local a built-in reshapes by reference; writesSeenBy() alone reads `a` past sort().
+    'G8b: a sort() that renumbers it' => [
+        JoinedLocalSortedResource::class,
+        'c: number',
+        [],
+        ['{"0":"x","c":1}', '{"0":1,"c":1}'],
     ],
     'G9: an if without else and no write before it' => [
         JoinedLocalIfNoPriorWriteResource::class,

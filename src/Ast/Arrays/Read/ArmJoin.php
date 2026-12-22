@@ -46,6 +46,12 @@ final class ArmJoin
     private const array OWN_CLASSES = ['self' => true, 'static' => true, 'parent' => true];
 
     /**
+     * The forms whose join holds one arm's keys at a time, so it is paid where every arm is never empty; any other form
+     * pays nothing by its arms.
+     */
+    private const array EXCLUSIVE = [BaseForm::Branches, BaseForm::JoinedLocal];
+
+    /**
      * The form a branched or closed-merge base reads as while a join may be read, where every arm passes A1 and none
      * reads a variable under way; outside one, null and a note that the read would have sealed. Null for any other
      * expression, and for one an arm of which reads a variable under way, with no note.
@@ -208,7 +214,7 @@ final class ArmJoin
         $own = [SealLedger::seal()];
         SealLedger::register($own);
         $owes = [...$own, ...array_merge(...array_map(KeyMarks::owes(...), $reads))];
-        $armsPaid = $form !== BaseForm::ClosedMerge && array_all($reads, KeyMarks::neverEmpty(...));
+        $armsPaid = in_array($form, self::EXCLUSIVE, true) && array_all($reads, KeyMarks::neverEmpty(...));
 
         KeyMarks::onAnalysis(
             $join,
