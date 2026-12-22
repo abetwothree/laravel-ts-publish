@@ -753,6 +753,23 @@ it('refuses the join of a merge() a local holds where a statement touches a key'
     ],
 ]);
 
+// PR #192 T2: filter() renumbers a key filled past a merge() that a `return [];` guard empties, so no `??=` fills one.
+it('fills no key past a merge() of a method whose guard returns an empty array', function (string $key, string $type, array $sent) {
+    expect(joinFloorKey(WritePastMergeResource::class, $key))->toBe([$type, $sent]);
+})->with([
+    'a ??= past it' => ['guardFilled', '{ row: unknown }', ['{"row":{"b":"s","0":2}}', '{"row":{"b":"s","a":1,"q":2}}']],
+    'beside another read of the method' => [
+        'guardReadTwice',
+        '{ extras: { a?: number }; row: unknown }',
+        ['{"extras":[],"row":{"b":"s","0":2}}', '{"extras":{"a":1},"row":{"b":"s","a":1,"q":2}}'],
+    ],
+    'a ??= past a merge() read whole' => [
+        'wholeFilled',
+        '{ row: { b: string; w: number; q: number } }',
+        ['{"row":{"b":"s","w":1,"q":2}}'],
+    ],
+]);
+
 // PR #192 T7: a class constant holding a name keys an arm as a literal name does. One holding an int, or the text of an
 // index signature, refuses the join at the gate, not at read time, so the join beside it in the same method stays.
 it('joins arms keyed by a class constant that holds a name', function (string $key, string $type, array $sent) {

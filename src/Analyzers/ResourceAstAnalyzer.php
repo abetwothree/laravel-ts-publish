@@ -1466,11 +1466,15 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
 
     /**
      * The branch a `return [];` is: read whole, holding no key and no merge(), so it voids no claim a sibling makes.
+     * A merge() read with joins refused leaves it unread, so nothing fills a key past that merge(), which it may empty.
      */
     private function emptyBranch(): ResourceAnalysis
     {
         $empty = new ResourceAnalysis;
-        KeyMarks::onAnalysis($empty, true, [], mayLift: false, unsure: false);
+
+        if (! SealLedger::mergesJoinless()) {
+            KeyMarks::onAnalysis($empty, true, [], mayLift: false, unsure: false);
+        }
 
         return $empty;
     }

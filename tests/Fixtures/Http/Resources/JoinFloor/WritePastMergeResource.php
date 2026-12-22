@@ -33,6 +33,9 @@ class WritePastMergeResource extends JsonResource
             'parameter' => [...$this->parameter($this->merged())],
             'copied' => [...$this->copied()],
             'spread' => [...$this->spread()],
+            'guardFilled' => [...$this->guardFilled()],
+            'guardReadTwice' => [...$this->guardReadTwice()],
+            'wholeFilled' => [...$this->wholeFilled()],
         ];
     }
 
@@ -170,6 +173,44 @@ class WritePastMergeResource extends JsonResource
         $row = ['b' => 's', $this->merge($this->resource->flag ? ['a' => 1] : ['a' => 'x'])];
 
         return ['row' => [...$row, 'c' => 1]];
+    }
+
+    /** @return array<string, mixed> */
+    private function guardFilled(): array
+    {
+        $row = ['b' => 's', $this->merge($this->extras())];
+        $row['q'] ??= 2;
+
+        return ['row' => $row];
+    }
+
+    /** @return array<string, mixed> */
+    private function guardReadTwice(): array
+    {
+        $extras = (new GuardedJoinResource($this->resource))->guardedKey();
+        $row = ['b' => 's', $this->merge([...(new GuardedJoinResource($this->resource))->guardedKey()])];
+        $row['q'] ??= 2;
+
+        return ['extras' => $extras, 'row' => $row];
+    }
+
+    /** @return array<string, mixed> */
+    private function wholeFilled(): array
+    {
+        $row = ['b' => 's', $this->merge(['w' => 1])];
+        $row['q'] ??= 2;
+
+        return ['row' => $row];
+    }
+
+    /** @return array<string, mixed> */
+    private function extras(): array
+    {
+        if ($this->resource->flag) {
+            return ['a' => 1];
+        }
+
+        return [];
     }
 
     /** @return array<array-key, mixed> */

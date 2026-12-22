@@ -30,6 +30,16 @@ class GuardedJoinResource extends JsonResource
     }
 
     /** @return array<string, mixed> */
+    public function guardedKey(): array
+    {
+        if ($this->resource->pick === 'x') {
+            return [];
+        }
+
+        return ['a' => 1];
+    }
+
+    /** @return array<string, mixed> */
     private function guardedReturn(): array
     {
         if ($this->resource->pick === 'x') {
@@ -72,16 +82,6 @@ class GuardedJoinResource extends JsonResource
         $row['z'] = 1;
 
         return $row;
-    }
-
-    /** @return array<string, mixed> */
-    private function guardedKey(): array
-    {
-        if ($this->resource->pick === 'x') {
-            return [];
-        }
-
-        return ['a' => 1];
     }
 
     /** @return array<string, mixed> */

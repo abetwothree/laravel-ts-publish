@@ -163,6 +163,15 @@ final class SealLedger
     }
 
     /**
+     * Whether the argument of a merge() is read while sealing(), with joins refused.
+     */
+    public static function mergesJoinless(): bool
+    {
+        return self::sealing() && self::joinsRefused()
+            && array_any(self::$frames, static fn (array $frame): bool => $frame['kind'] === 'merge');
+    }
+
+    /**
      * A fresh id for a claim; a misuse outside a unit.
      */
     public static function seal(): int

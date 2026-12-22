@@ -929,6 +929,12 @@ final class ArrayWalk
             return false;
         }
 
+        // filter() renumbers a key filled past an empty merge(), and only the read with joins refused leaves unread a
+        // merge() that a `return [];` guard may empty (SealLedger::mergesJoinless()).
+        if ($this->provenance->valueMayLift && SealLedger::joining()) {
+            SealLedger::refuse();
+        }
+
         $this->writeName($key, $filling, $conditional, $written);
         $this->provenance = $this->provenance->sealed(SealLedger::seal(), $key, false);
 
