@@ -2915,8 +2915,9 @@ function sealedWalk(string $body, Closure $analyzer): array
 
 /**
  * The sealed walk of `$d` with `$this->basics()` standing for a join that may be empty: it reads `{ a?: number }` whole
- * and, while the read seals, owes an id, as a join with an arm that has no required key does. With $row, the read is
- * instead of the body's first returned literal, which reads `$d` as a value.
+ * and, while the read seals, owes an id, as a join with an arm that has no required key does. `$this->paidBasics()`
+ * reads the same, its owe paid, as a join of arms that are never empty. With $row, the read is instead of the body's
+ * first returned literal, which reads `$d` as a value.
  *
  * @return array{string, list<array{list<int>, list<int>, bool}>, array<string, int>}
  */
@@ -2955,7 +2956,8 @@ function owedWalk(string $body, bool $row = false): array
         }
 
         /**
-         * Read `basics()` as an owing join, and any other method as the resource does.
+         * Read `basics()` as an owing join and `paidBasics()` as one its stamp found never empty, and any other method
+         * as the resource does.
          *
          * @param  ReflectionClass<object>|null  $on
          */
@@ -2965,7 +2967,7 @@ function owedWalk(string $body, bool $row = false): array
             ?Node\Expr $call = null,
             ?ReflectionClass $on = null,
         ): ?ResourceAnalysis {
-            if ($methodName !== 'basics') {
+            if ($methodName !== 'basics' && $methodName !== 'paidBasics') {
                 return parent::analyzeThisMethodSpread($methodName, $topLevel, $call, $on);
             }
 
@@ -2973,7 +2975,7 @@ function owedWalk(string $body, bool $row = false): array
             $analysis->addProperty('a', ['type' => 'number', 'optional' => true]);
             $owes = SealLedger::sealing() ? [SealLedger::seal()] : [];
             SealLedger::register($owes);
-            KeyMarks::onAnalysis($analysis, true, [], owes: $owes);
+            KeyMarks::onAnalysis($analysis, true, [], owes: $owes, armsPaid: $methodName === 'paidBasics');
 
             return $analysis;
         }
@@ -3103,6 +3105,39 @@ test('a sealed walk pays an owe it carries only where its result holds a require
         'a?: number; n: number',
         [[[], [], false], [[], [], false], [[], [], false]],
         ['subject' => 1],
+    ],
+]);
+
+// §14.3 R2: a whole paid value starts the walk's proof, which its last stamp reads, so the owe is paid; a write that may
+// leave the value's key unsent, or a branch that lacks the proof, ends it, and the subject falls back.
+test('a sealed walk pays a whole paid value\'s owe while the walk keeps its proof', function (string $body, string $members, array $marks, array $fallbacks) {
+    expect(owedWalk($body))->toBe([$members, $marks, $fallbacks]);
+})->with([
+    'the value alone' => ['$d = $this->paidBasics();', 'a?: number', [[[], [1], true]], []],
+    'an optional key past it' => ['$d = $this->paidBasics(); $d["b"] = $this->when($x, 1);', 'a?: number; b?: number', [[[], [1], true]], []],
+    'an unset() past it' => [
+        '$d = $this->paidBasics(); unset($d["a"]);',
+        '',
+        [[[], [1], false], [[], [2], false], [[], [], false]],
+        ['subject' => 1],
+    ],
+    'its key overwritten by when()' => [
+        '$d = $this->paidBasics(); $d["a"] = $this->when($x, 3);',
+        'a?: number',
+        [[[], [1], false], [[], [2], false], [[], [], false]],
+        ['subject' => 1],
+    ],
+    'a branch that lacks it' => [
+        'if ($x) { $d = $this->paidBasics(); } else { $d = $this->basics(); }',
+        'a?: number',
+        [[[], [1, 2], false], [[], [3, 4], false], [[], [], false]],
+        ['subject' => 1],
+    ],
+    'branches that each hold it' => [
+        'if ($x) { $d = $this->paidBasics(); } else { $d = ["n" => 1]; }',
+        'a?: number; n?: number',
+        [[[], [1], true]],
+        [],
     ],
 ]);
 

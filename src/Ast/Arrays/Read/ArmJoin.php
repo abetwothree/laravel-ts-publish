@@ -9,7 +9,6 @@ use AbeTwoThree\LaravelTsPublish\Ast\Analysis\DroppedUnionArms;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\Fold\LiteralWrites;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\MethodAnalysis;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
-use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyPresence;
 use AbeTwoThree\LaravelTsPublish\Ast\Composition\BranchJoin;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\BranchArms;
 use AbeTwoThree\LaravelTsPublish\Support\AnalysisWarnings;
@@ -36,8 +35,7 @@ use PhpParser\NodeFinder;
  *
  * The gate admits a form by its arms' syntax (A1) where no arm reads a variable under way (A5). The read then reads
  * every arm and refuses the join (SealLedger::refuse()) where one is not read whole, typed and keyed by names that lift
- * no merge, or drops or warns (A2 to A4), so its unit reads again with joins refused. A join mints a seal, and an owe
- * where it may be empty.
+ * no merge, or drops or warns (A2 to A4), so its unit reads again with joins refused. A join mints a seal and an owe.
  *
  * @internal
  */
@@ -167,8 +165,9 @@ final class ArmJoin
     }
 
     /**
-     * Mark a join with a fresh seal beside its arms' claims, and an owe where it may be empty: a branched base with an
-     * arm that may hold no key, or a closed merge whose fold holds none it always sends. Each arm's owe passes unpaid.
+     * Mark a join with a fresh seal beside its arms' claims, and an owe of its own, paid at its stamp where every arm
+     * of a branched base is never empty, or a closed merge's fold holds a key it always sends. Each arm's owe passes
+     * unpaid.
      *
      * @param  list<MethodAnalysis>  $reads
      */
@@ -176,15 +175,11 @@ final class ArmJoin
     {
         $seal = SealLedger::seal();
         SealLedger::register([$seal]);
-        $armsPaid = $form === BaseForm::Branches && array_all($reads, self::neverEmpty(...));
-        $own = [];
-
-        if (! ($form === BaseForm::Branches ? $armsPaid : self::holdsRequiredKey($join))) {
-            $own[] = SealLedger::seal();
-            SealLedger::register($own);
-        }
-
+        // Every join owes, as a later write may empty it, so each stamp past it decides afresh whether it may be `[]`.
+        $own = [SealLedger::seal()];
+        SealLedger::register($own);
         $owes = [...$own, ...array_merge(...array_map(KeyMarks::owes(...), $reads))];
+        $armsPaid = $form === BaseForm::Branches && array_all($reads, KeyMarks::neverEmpty(...));
 
         KeyMarks::onAnalysis(
             $join,
@@ -329,25 +324,6 @@ final class ArmJoin
             $read->properties,
             static fn (array $row): bool => ! VisibleGaps::holdsUntyped($row['type'])
                 && preg_match('/\bunknown\b/', TypeScanner::maskLiterals($row['type'])) !== 1,
-        );
-    }
-
-    /**
-     * Whether an arm is never empty: its mark is paid, or it holds a key it always sends.
-     */
-    private static function neverEmpty(MethodAnalysis $read): bool
-    {
-        return (KeyMarks::ofAnalysis($read)->paid ?? false) || self::holdsRequiredKey($read);
-    }
-
-    /**
-     * Whether a read holds a named key no path leaves unset or removes.
-     */
-    private static function holdsRequiredKey(MethodAnalysis $read): bool
-    {
-        return array_any(
-            $read->properties,
-            static fn (array $row): bool => KeyPresence::ofRow($row)->isSure() && ! IndexSignatureKey::is($row['name']),
         );
     }
 }

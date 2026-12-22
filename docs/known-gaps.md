@@ -322,6 +322,8 @@ arm is a literal keyed by names, another such ternary, `match` or `array_merge()
   a helper returning `array<string, string>`, leaves the whole ternary unread: its helper is one the engine
   [cannot read](#a-spread-whose-helper-the-engine-cannot-read-whole-can-mistype-the-keys-it-writes), and `toArray()`
   returning it publishes none of its keys. The rest of that method publishes as it would without the ternary.
+- A joined array that a later `unset()`, or a `when()` value written over one of its keys, may leave empty publishes
+  as before.
 - A `toArray()` with another `return`, one inside a `try`, `switch` or `declare`, or an untyped one that can end
   without a value publishes none of the ternary's keys.
 - A ternary read as a value, as `'row' => $this->h()`, keeps the union of its arms, `{ a: number } | { b: string }`,

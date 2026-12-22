@@ -6,11 +6,19 @@ use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\FillBesideRefusedJoinResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\FillBesideUntypedJoinResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\FilledHelperBesideRefusedJoinResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\HelperJoinThenUnsetResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\HelperJoinThenWhenResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\IntKeyArmJoinResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\JoinSpreadThenWhenResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\JoinThenUnsetResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\JoinThenUnsetSpreadResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\JoinThenWhenOverwriteResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\MergeArmThenKeyResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\MergedIntKeyHelperResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\MergedMergeHelperResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\NestedJoinSpreadResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\ObjectArmJoinResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\ReturnedJoinedLocalResource;
 use AbeTwoThree\LaravelTsPublish\Transformers\ResourceTransformer;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -105,5 +113,60 @@ it('reads no join of an arm that may lift a merge or holds an int key', function
         'row: unknown',
         ['subject' => 1],
         ['{"row":{"n":0,"by":"x"}}', '{"row":{"n":1,"by":5}}'],
+    ],
+]);
+
+// §14.3 R2: every join owes, so a join a later unset() or when() overwrite may leave empty falls back to develop's
+// reading; a join nothing empties, read whole or spread, keeps head's.
+it('reads as develop a join a later write may leave empty, and keeps a join nothing empties', function (string $resource, string $members, array $fallbacks, array $sent) {
+    expect(joinFloorReading($resource))->toBe([$members, $fallbacks, $fallbacks, $sent]);
+})->with([
+    'D1: a joined local\'s shared key unset' => [
+        JoinThenUnsetResource::class,
+        'row: unknown',
+        ['subject' => 1],
+        ['{"row":[]}', '{"row":{"a":1}}'],
+    ],
+    'D4: a when() value over a joined local\'s key' => [
+        JoinThenWhenOverwriteResource::class,
+        'row: unknown',
+        ['subject' => 1],
+        ['{"row":[]}', '{"row":{"a":1,"b":3}}', '{"row":{"a":1}}', '{"row":{"b":3}}'],
+    ],
+    'L6: a helper join\'s shared key unset' => [
+        HelperJoinThenUnsetResource::class,
+        'row: unknown',
+        ['subject' => 1],
+        ['{"row":[]}', '{"row":{"a":1}}'],
+    ],
+    'O15: a when() item past a spread of a helper\'s join' => [
+        JoinSpreadThenWhenResource::class,
+        'a?: number',
+        ['subject' => 1],
+        ['[]', '{"a":5}', '{"b":"x","a":5}', '{"b":"x"}'],
+    ],
+    'O18: a when() value over a helper join\'s key' => [
+        HelperJoinThenWhenResource::class,
+        'row: unknown',
+        ['subject' => 1],
+        ['{"row":[]}', '{"row":{"a":5}}', '{"row":{"b":"x","a":5}}', '{"row":{"b":"x"}}'],
+    ],
+    'D2: a joined local, its shared key unset, spread beside a key' => [
+        JoinThenUnsetSpreadResource::class,
+        'id: number; a?: number',
+        [],
+        ['{"id":0,"a":1}', '{"id":0}'],
+    ],
+    'O2: a joined local returned whole' => [
+        ReturnedJoinedLocalResource::class,
+        'a?: number; b?: number',
+        [],
+        ['{"a":1}', '{"b":2}'],
+    ],
+    'O20: a helper\'s join spread alone under a key' => [
+        NestedJoinSpreadResource::class,
+        'row: { a?: number; b?: string }',
+        [],
+        ['{"row":{"a":1}}', '{"row":{"b":"x"}}'],
     ],
 ]);

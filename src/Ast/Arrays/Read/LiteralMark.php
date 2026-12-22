@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read;
 
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\MethodAnalysis;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyPresence;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionHandler;
 
 /**
@@ -15,8 +16,9 @@ use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionHandler;
  * keys before it and wins over the keys after it, as its filter() unions them. That filter() lifts a merge() item a
  * spread holds too, though the spread's read shows its keys as the spread's own.
  *
- * A spread's or a merge's owes pass on unpaid, as only the literal's own keys say whether it may be empty; a keyed
- * value's owes are delivered as seals while that value is paid, and dropped where it is not, so its unit falls back.
+ * A spread's or a merge's owes pass on unpaid, as only the literal's own keys, or a never-empty spread no later item
+ * may unsend a key of, say whether it may be empty; a keyed value's owes are delivered as seals while that value is
+ * paid, and dropped where it is not, so its unit falls back.
  *
  * Only an item at an int key can be a merge() a filter() around a spread of the literal lifts, so the literal's
  * may-lift bit is set by an item that may lay one, never by a value under a name, which lifts a merge inside it only.
@@ -28,6 +30,9 @@ use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionHandler;
  */
 final class LiteralMark
 {
+    /** Stands for every key a never-empty spread whose keys were not all read may hold. */
+    private const string ANY_KEY = "\0*";
+
     /** Whether every key so far is spelled and every item complete. */
     private bool $complete = true;
 
@@ -66,6 +71,9 @@ final class LiteralMark
 
     /** Whether an item so far may be a merge() item at an int key, which a filter() around a spread of it lifts. */
     private bool $mayLift = false;
+
+    /** @var array<string, true>|null the keys of the never-empty spreads so far, null once an item may unsend one */
+    private ?array $nonEmpty = null;
 
     /**
      * Start a literal's mark, where $liftsMerges says a resource's filter() lifts the merge() items its array holds.
@@ -111,6 +119,10 @@ final class LiteralMark
     public function keyed(string $name, array|MethodAnalysis $value): void
     {
         $this->names[$name] = true;
+
+        if (is_numeric($name) || (is_array($value) && $value['optional'] && $this->proves($name))) {
+            $this->nonEmpty = null;
+        }
         $this->complete = $this->complete && KeyMarks::complete($value);
         $this->mayLift = $this->mayLift || is_numeric($name);
 
@@ -158,6 +170,7 @@ final class LiteralMark
      */
     public function merged(array|MethodAnalysis|null $read, ?array $openTo = null, ?array $appends = []): void
     {
+        $this->nonEmpty = null;
         $complete = $read !== null && KeyMarks::complete($read);
         $this->mayLift = true;
 
@@ -196,6 +209,7 @@ final class LiteralMark
      */
     public function unread(): void
     {
+        $this->nonEmpty = null;
         $this->dropsSpreads();
         $this->mayLift = true;
         $this->mergedUnread = $this->mergedUnread || $this->liftsMerges;
@@ -208,6 +222,7 @@ final class LiteralMark
      */
     public function writesAnyKey(): void
     {
+        $this->nonEmpty = null;
         $this->dropsSpreads();
         $this->keyed = [];
         $this->unnamed = true;
@@ -226,6 +241,7 @@ final class LiteralMark
             [...$this->keyed, ...$this->spread],
             plain: $this->plain,
             owes: $this->owes,
+            armsPaid: $this->nonEmpty !== null,
             mayLift: $this->mayLift,
         );
     }
@@ -245,6 +261,13 @@ final class LiteralMark
     ): void {
         $readLifts = KeyMarks::mayLift($read) || ($classified !== null && KeyMarks::mayLift($classified));
         $lifts = $mayMerge && $readLifts;
+        $keysRead = $read instanceof MethodAnalysis && KeyMarks::complete($read) ? $read : null;
+        // A spread not read whole, one that may lift, or one that may leave a proven key unsent ends the proof.
+        $kept = $keysRead === null || $readLifts || array_any(
+            $keysRead->properties,
+            fn (array $row): bool => $this->proves((string) $row['name']) && ! KeyPresence::ofRow($row)->isSure(),
+        ) ? null : $this->nonEmpty;
+        $proves = $read !== null && ! $readLifts && KeyMarks::neverEmpty($read);
         $this->mayLift = $this->mayLift || ($holdsMerges && $readLifts);
         // A value's read names no keys here, so any key before it may be one a merge() it holds loses to.
         $shown = $read instanceof MethodAnalysis ? array_column($read->properties, 'name') : null;
@@ -271,8 +294,22 @@ final class LiteralMark
         array_push($this->owes, ...array_merge([], ...array_map(KeyMarks::owes(...), $reads)));
 
         $this->mergedUnread = $this->mergedUnread || $lifts;
+        $this->nonEmpty = $proves ? [
+            ...($kept ?? []),
+            ...($keysRead === null
+                ? [self::ANY_KEY => true]
+                : array_fill_keys(array_map(strval(...), array_column($keysRead->properties, 'name')), true)),
+        ] : $kept;
         // Not narrowed by the bit: that could change how a later merge() publishes.
         $this->mergeBeats = $this->mergeBeats || $mayMerge;
+    }
+
+    /**
+     * Whether a never-empty spread before may hold a key under this name.
+     */
+    private function proves(string $name): bool
+    {
+        return isset($this->nonEmpty[$name]) || isset($this->nonEmpty[self::ANY_KEY]);
     }
 
     /**

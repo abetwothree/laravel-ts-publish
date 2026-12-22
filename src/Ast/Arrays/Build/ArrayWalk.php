@@ -63,7 +63,10 @@ final class ArrayWalk
     /** @var list<OpaquePart> each part that brings keys the walk holds unread, in the order the walk met them */
     private array $opaque = [];
 
-    /** Whether a join of bodies that each held a key proves the walk holds one, until a write may leave one unsent. */
+    /**
+     * Whether a join of bodies that each held a key, or a whole value whose mark is paid, proves the walk holds one,
+     * until a write may leave one unsent.
+     */
     private bool $nonEmptyProof = false;
 
     /** @var array<int, true> each write an arm read, by node id, which the default doubt skips */
@@ -328,7 +331,8 @@ final class ArrayWalk
         ?KeyMark $mark = null,
     ): void {
         $complete = $mark !== null && $mark->complete;
-        $this->nonEmptyProof = false;
+        // A whole value its mark proves never empty starts a proof, which every write that may unsend a key ends.
+        $this->nonEmptyProof = ! $conditional && $complete && $mark->paid;
 
         if (! $conditional) {
             $this->replaced($readsVar);

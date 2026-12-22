@@ -297,3 +297,90 @@ test('a spread carries its classifying read\'s claims beside its own, complete a
     'the classifying read alone complete' => [false, true],
     'the item read alone complete' => [true, false],
 ]);
+
+/**
+ * A spread's read of the rows given, `?` before a name marking it optional, owing an id, lifting a merge only where told
+ * and read in part where $complete is false.
+ *
+ * @param  array<string, string>  $rows
+ */
+function literalSpreadRead(array $rows, bool $complete = true, bool $mayLift = false): ResourceAnalysis
+{
+    $read = new ResourceAnalysis;
+
+    foreach ($rows as $name => $type) {
+        $read->addProperty(ltrim($name, '?'), ['type' => $type, 'optional' => false], str_starts_with($name, '?'));
+    }
+
+    KeyMarks::onAnalysis($read, $complete, [], owes: [9], mayLift: $mayLift);
+
+    return $read;
+}
+
+// §14.3 R2: a spread whose read is never empty proves the literal never empty, so the owe it passes on is paid at the
+// stamp, until a later item may leave one of its keys unsent. A read whose keys were not all read stands for any key.
+test('a literal pays its owes past a never-empty spread until an item may unsend one of its keys', function (Closure $items, bool $paid) {
+    $mark = new LiteralMark(true);
+    $items($mark);
+
+    expect(KeyMarks::ofAnalysis(literalStamped($mark, false))?->paid)->toBe($paid);
+})->with([
+    'a never-empty spread' => [static fn (LiteralMark $mark) => $mark->spread(literalSpreadRead(['a' => 'number'])), true],
+    'a spread that may be empty' => [static fn (LiteralMark $mark) => $mark->spread(literalSpreadRead(['?a' => 'number'])), false],
+    'a never-empty spread that may lift' => [
+        static fn (LiteralMark $mark) => $mark->spread(literalSpreadRead(['a' => 'number'], mayLift: true)),
+        false,
+    ],
+    'a never-empty spread read in part' => [
+        static fn (LiteralMark $mark) => $mark->spread(literalSpreadRead(['a' => 'number'], complete: false)),
+        true,
+    ],
+    'then a required value under its key' => [static function (LiteralMark $mark): void {
+        $mark->spread(literalSpreadRead(['a' => 'number']));
+        $mark->keyed('a', ['type' => 'number', 'optional' => false]);
+    }, true],
+    'then an optional value under another key' => [static function (LiteralMark $mark): void {
+        $mark->spread(literalSpreadRead(['a' => 'number']));
+        $mark->keyed('b', ['type' => 'number', 'optional' => true]);
+    }, true],
+    'then an optional value under its key' => [static function (LiteralMark $mark): void {
+        $mark->spread(literalSpreadRead(['a' => 'number']));
+        $mark->keyed('a', ['type' => 'number', 'optional' => true]);
+    }, false],
+    'then an int-named item' => [static function (LiteralMark $mark): void {
+        $mark->spread(literalSpreadRead(['a' => 'number']));
+        $mark->keyed('0', ['type' => 'number', 'optional' => false]);
+    }, false],
+    'then a spread with an optional row under another key' => [static function (LiteralMark $mark): void {
+        $mark->spread(literalSpreadRead(['a' => 'number']));
+        $mark->spread(literalSpreadRead(['?b' => 'number']));
+    }, true],
+    'then a spread with an optional row under its key' => [static function (LiteralMark $mark): void {
+        $mark->spread(literalSpreadRead(['a' => 'number']));
+        $mark->spread(literalSpreadRead(['?a' => 'number']));
+    }, false],
+    'then a spread read in part' => [static function (LiteralMark $mark): void {
+        $mark->spread(literalSpreadRead(['a' => 'number']));
+        $mark->spread(literalSpreadRead(['?b' => 'number'], complete: false));
+    }, false],
+    'then a spread that may lift' => [static function (LiteralMark $mark): void {
+        $mark->spread(literalSpreadRead(['a' => 'number']));
+        $mark->spread(literalSpreadRead(['?b' => 'number'], mayLift: true));
+    }, false],
+    'then a merge' => [static function (LiteralMark $mark): void {
+        $mark->spread(literalSpreadRead(['a' => 'number']));
+        $mark->merged(literalSpreadRead(['b' => 'number']));
+    }, false],
+    'then a keyless item' => [static function (LiteralMark $mark): void {
+        $mark->spread(literalSpreadRead(['a' => 'number']));
+        $mark->unread();
+    }, false],
+    'then a key no name spells' => [static function (LiteralMark $mark): void {
+        $mark->spread(literalSpreadRead(['a' => 'number']));
+        $mark->writesAnyKey();
+    }, false],
+    'read in part, then an optional value under any key' => [static function (LiteralMark $mark): void {
+        $mark->spread(literalSpreadRead(['a' => 'number'], complete: false));
+        $mark->keyed('b', ['type' => 'number', 'optional' => true]);
+    }, false],
+]);

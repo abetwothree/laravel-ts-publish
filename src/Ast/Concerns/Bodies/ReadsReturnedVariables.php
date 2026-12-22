@@ -1883,13 +1883,14 @@ trait ReadsReturnedVariables
         }
 
         // A key the walk fills is one the variable spells itself, never one a merge() item it holds lays. Its owes go
-        // out unpaid, and this last stamp alone says whether its keys pay them.
+        // out unpaid, and this last stamp alone says whether its keys, or a proof the walk kept, pay them.
         KeyMarks::onAnalysis(
             $analysis,
             $complete,
             $complete ? $record->heldSeals() : [],
             plain: $record->plain(),
             owes: $complete ? $record->heldOwes() : [],
+            armsPaid: $walk->shape()->nonEmpty()->yes(),
             mayLift: $walk->mayLift(),
         );
 

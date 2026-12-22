@@ -515,6 +515,19 @@ final class KeyMarks
     }
 
     /**
+     * Whether a read is never empty, as a join's arm or a literal's spread: its valid mark is paid, or it holds a key
+     * it always sends.
+     *
+     * @param  ValueExpressionResult|MethodAnalysis  $arm
+     */
+    public static function neverEmpty(array|MethodAnalysis $arm): bool
+    {
+        $mark = $arm instanceof MethodAnalysis ? self::ofAnalysis($arm) : self::ofValue($arm);
+
+        return ($mark !== null && $mark->paid) || self::holdsRequiredKey($arm);
+    }
+
+    /**
      * As many fresh ids as asked, each registered in the innermost open unit; null where none is open.
      *
      * @return SealIds|null
@@ -580,18 +593,6 @@ final class KeyMarks
         }
 
         return $mark->owes === [] || ! ($everyOwe || $mark->paid) ? $mark->seals : [...$mark->seals, ...$mark->owes];
-    }
-
-    /**
-     * Whether a join's arm is never empty: its valid mark is paid, or it holds a key it always sends.
-     *
-     * @param  ValueExpressionResult|MethodAnalysis  $arm
-     */
-    private static function neverEmpty(array|MethodAnalysis $arm): bool
-    {
-        $mark = $arm instanceof MethodAnalysis ? self::ofAnalysis($arm) : self::ofValue($arm);
-
-        return ($mark !== null && $mark->paid) || self::holdsRequiredKey($arm);
     }
 
     /**

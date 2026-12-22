@@ -779,10 +779,12 @@ slot, so a sealed read never replays an unsealed one. A walk's start re-mints a 
 `ParameterBinder` retires the argument's. A `??=` fill mints; a merge closure's body reads its captures as a closure
 does, incomplete.
 
-- **Owes and `paid`.** A mark's owes say its read may be empty. Each stamp decides afresh whether they are paid: a row
-  the read always sends pays them, and a join is paid where every arm was. `sealsIn()` and `passedIn()` read every
-  owe, so a spread or merge unit passes one along; `deliveredIn()` and `LiteralMark::keyed()` read only paid ones, so
-  a subject, method, value, closure or page unit whose read may still be empty falls back.
+- **Owes and `paid`.** A mark's owes say its read may be empty, and every join owes. Each stamp decides afresh whether
+  they are paid: a row the read always sends pays them, a join is paid where every arm is never empty
+  (`KeyMarks::neverEmpty()`), and a walk's whole paid value or a literal's never-empty spread carries a proof that any
+  write which may leave one of its keys unsent ends. `sealsIn()` and `passedIn()` read every owe, so a spread or merge
+  unit passes one along; `deliveredIn()` and `LiteralMark::keyed()` read only paid ones, so a subject, method, value,
+  closure or page unit whose read may still be empty falls back.
 - **Refused frames.** A value, method-value or closure unit, and every unit below one, refuses joins
   (`SealLedger::joinsRefused()`): no branched or merged base reads as a join there, so a value keeps its union of arms,
   and `AnalysisMemo` keys an answer read in one apart. `SealLedger::joining()` holds in the other sealing frames.
@@ -791,7 +793,7 @@ does, incomplete.
   variable under way, then read whole, typed and keyed by names with no `merge()` it may lift, nothing dropped or
   warned. Outside a joining frame the gate notes the read would have sealed (`noteSealable()`). An arm that fails at
   read time calls `SealLedger::refuse()`, an id no carrier holds, so its unit falls back to the read with joins
-  refused. A join mints one seal, ORs its arms' may-lift bits, is never plain, and owes where it may be empty.
+  refused. A join mints one seal and one owe, ORs its arms' may-lift bits, and is never plain.
   `ResourceAstAnalyzer` reads a `toArray()` whose returns the sweep cannot read sealed only where its lone own return
   is the one value the body can end with.
 

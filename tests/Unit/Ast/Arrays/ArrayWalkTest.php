@@ -11,6 +11,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Print\ShapeLowering;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\ArrayShapes;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ArrayShape;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyMark;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyPresence;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyValue;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\OpaqueKind;
@@ -317,6 +318,28 @@ it('proves it holds a key past a join of bodies that each hold one, until an uns
     'an unset()' => [static fn (ArrayWalk $walk) => $walk->unset('z', true), false],
     'a whole write' => [static fn (ArrayWalk $walk) => $walk->assign(ArrayShapes::ofAnalysis(new MethodAnalysis), true, new Array_), false],
     'a loosening' => [static fn (ArrayWalk $walk) => $walk->loosen(null), false],
+]);
+
+// §14.3 R2: a whole value its mark proves never empty starts the proof only where it always lands, and the walk's
+// existing ends close it.
+it('proves it holds a key past a whole write of a complete, paid value, until a write may unsend one', function (bool $conditional, bool $paid, ?Closure $after, bool $proven) {
+    $walk = arrayWalk();
+    $value = new MethodAnalysis;
+    $value->addProperty('a', ['type' => 'number', 'optional' => false], true);
+    $mark = new KeyMark('{ a?: number }', true, owes: [1], paid: $paid, mayLift: false);
+    $walk->assign(ArrayShapes::ofAnalysis($value), $conditional, new Array_, false, $mark);
+    $after?->__invoke($walk);
+
+    expect($walk->shape()->nonEmpty()->yes())->toBe($proven);
+})->with([
+    'a paid value' => [false, true, null, true],
+    'an unpaid value' => [false, false, null, false],
+    'a paid value written on one path' => [true, true, null, false],
+    'a paid value, then a required key' => [false, true, static fn (ArrayWalk $walk) => $walk->write('b', ['type' => 'number', 'optional' => false], false), true],
+    'a paid value, then an optional value under a new key' => [false, true, static fn (ArrayWalk $walk) => $walk->write('b', ['type' => 'number', 'optional' => true], false), true],
+    'a paid value, then an optional value over its key' => [false, true, static fn (ArrayWalk $walk) => $walk->write('a', ['type' => 'number', 'optional' => true], false), false],
+    'a paid value, then an unset()' => [false, true, static fn (ArrayWalk $walk) => $walk->unset('a', false), false],
+    'a paid value, then a loosening' => [false, true, static fn (ArrayWalk $walk) => $walk->loosen(null), false],
 ]);
 
 it('proves no key past a join where a body may hold none', function () {

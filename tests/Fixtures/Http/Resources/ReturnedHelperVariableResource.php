@@ -29,4 +29,14 @@ class ReturnedHelperVariableResource extends JsonResource
     {
         return ['id' => $this->id, 'name' => $this->name];
     }
+
+    /**
+     * The same keys, for a test that reads this helper as a join its stamp found never empty.
+     *
+     * @return array<string, mixed>
+     */
+    protected function paidBasics(): array
+    {
+        return $this->basics();
+    }
 }

@@ -312,12 +312,12 @@ describe('the join', function () {
         expect(armJoinRead('$c ? $a : $b', [
             'a' => static fn (): MethodAnalysis => armJoinArm(['a' => 'number', 'k' => 'string']),
             'b' => static fn (): MethodAnalysis => armJoinArm(['b' => 'string', 'k' => 'string']),
-        ]))->toBe(['a?: number; k: string; b?: string', [[1], [], false, false, []], []]);
+        ]))->toBe(['a?: number; k: string; b?: string', [[1], [2], true, false, []], []]);
     });
 
-    // §2.5: an arm with no required key owes; the owe is a second id, unpaid while no key is always sent, so the unit
-    // that delivers it falls back.
-    it('owes for a branched join an arm of which may be empty', function (array $b, string $members, array $mark, array $fallbacks) {
+    // §2.5, §14.3 R2: every join owes a second id, as a later write may empty it; its stamp pays it where every arm is
+    // never empty, and leaves it unpaid where one may be empty, so the unit that delivers it falls back.
+    it('owes for every branched join, paid where no arm may be empty', function (array $b, string $members, array $mark, array $fallbacks) {
         expect(armJoinRead('$c ? $a : $b', [
             'a' => static fn (): MethodAnalysis => armJoinArm(['a' => 'number']),
             'b' => static fn (): MethodAnalysis => armJoinArm($b),
@@ -325,9 +325,25 @@ describe('the join', function () {
     })->with([
         'an empty arm' => [[], 'a?: number', [[1], [2], false, false, []], ['subject' => 1]],
         'an arm of optional keys alone' => [['?b' => 'string'], 'a?: number; b?: string', [[1], [2], false, false, []], ['subject' => 1]],
-        'an arm holding a key it always sends' => [['b' => 'string'], 'a?: number; b?: string', [[1], [], false, false, []], []],
-        'arms that both hold the key' => [['a' => 'string'], 'a: number | string', [[1], [], false, false, []], []],
+        'an arm holding a key it always sends' => [['b' => 'string'], 'a?: number; b?: string', [[1], [2], true, false, []], []],
+        'arms that both hold the key' => [['a' => 'string'], 'a: number | string', [[1], [2], true, false, []], []],
     ]);
+
+    // §14.3 R2: an arm whose own mark is paid is never empty, though every key it shows is optional, so the join's owe
+    // and the arms' are paid at the join's stamp.
+    it('pays a branched join where every arm is paid, though no key is always sent', function () {
+        $paid = static function (): MethodAnalysis {
+            $analysis = armJoinArm(['?a' => 'number']);
+            $owe = SealLedger::seal();
+            SealLedger::register([$owe]);
+            KeyMarks::onAnalysis($analysis, true, [], owes: [$owe], armsPaid: true, mayLift: false);
+
+            return $analysis;
+        };
+
+        expect(armJoinRead('$c ? $a : $b', ['a' => $paid, 'b' => $paid]))
+            ->toBe(['a?: number', [[3], [1, 2, 4], true, false, []], []]);
+    });
 
     // T1 review m3: a row a write removed may print without its `?`; it is no key the join always sends, so it pays
     // nothing.
@@ -344,16 +360,16 @@ describe('the join', function () {
             ->toBe(['b: string', [[1], [2], false, false, []], ['subject' => 1]]);
     });
 
-    // §2.3, review M-1: a closed merge folds its arguments in order as a spread does, and owes only where the fold may
-    // be empty.
-    it('folds a closed merge in order, owing only where the fold holds no key it always sends', function (array $a, array $b, string $members, array $mark) {
+    // §2.3, review M-1, §14.3 R2: a closed merge folds its arguments in order as a spread does, and owes as every join
+    // does, paid where the fold holds a key it always sends.
+    it('folds a closed merge in order, its owe paid only where the fold holds a key it always sends', function (array $a, array $b, string $members, array $mark) {
         expect(armJoinRead('array_merge($a, $b)', [
             'a' => static fn (): MethodAnalysis => armJoinArm($a),
             'b' => static fn (): MethodAnalysis => armJoinArm($b),
         ]))->toMatchArray([0 => $members, 1 => $mark]);
     })->with([
-        'a later required key overrides' => [['k' => 'number', 'n' => 'number'], ['k' => 'string'], 'k: string; n: number', [[1], [], false, false, []]],
-        'a later absent key unions' => [['k' => 'number'], ['?k' => 'string'], 'k: number | string', [[1], [], false, false, []]],
+        'a later required key overrides' => [['k' => 'number', 'n' => 'number'], ['k' => 'string'], 'k: string; n: number', [[1], [2], true, false, []]],
+        'a later absent key unions' => [['k' => 'number'], ['?k' => 'string'], 'k: number | string', [[1], [2], true, false, []]],
         'nothing always sent' => [['?k' => 'number'], [], 'k?: number', [[1], [2], false, false, []]],
     ]);
 
@@ -408,7 +424,7 @@ describe('the join', function () {
         };
 
         expect(armJoinRead('$c ? $a : $b', ['a' => $sealed, 'b' => static fn (): MethodAnalysis => armJoinArm(['a' => 'string'])]))
-            ->toBe(['a: number | string', [[1, 2], [], false, false, [1]], []]);
+            ->toBe(['a: number | string', [[1, 2], [3], true, false, [1]], []]);
     });
 
     // J4: an arm A1 admits but whose read is not whole (A2), typed at every depth (A3), or free of drops and warnings
