@@ -752,6 +752,15 @@ class PropsLocalController
         return Inertia::render('PropsLocal/PlusAssigned', $props);
     }
 
+    /** Renders a local a ternary with an empty arm sets, then a key every request sends (GH-161 B2r ip9). */
+    public function ternaryThenKey(Request $request): Response
+    {
+        $props = $request->boolean('x') ? ['a' => 1] : [];
+        $props['n'] = 1;
+
+        return Inertia::render('PropsLocal/TernaryThenKey', $props);
+    }
+
     /** Renders a local a loop writes twice, the first write kept by a `continue`. */
     public function continued(Request $request): Response
     {

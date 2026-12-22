@@ -10,6 +10,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Analysis\MethodAnalysis;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\VariableWrites;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Ops\ArrayUnion;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Ops\JoinOptions;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\ArmJoin;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\BaseForm;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\BaseForms;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
@@ -24,6 +25,8 @@ use PhpParser\Node\Expr\ArrowFunction;
 use PhpParser\Node\Expr\BinaryOp\Plus;
 use PhpParser\Node\Expr\Closure as ClosureExpr;
 use PhpParser\Node\Expr\FuncCall;
+use PhpParser\Node\Expr\Match_;
+use PhpParser\Node\Expr\Ternary;
 use PhpParser\Node\Expr\Variable;
 use PhpParser\Node\Stmt\ClassLike;
 
@@ -81,6 +84,13 @@ trait ReadsArrayBases
     ): ?MethodAnalysis;
 
     /**
+     * A new, empty analysis of the host's own type, for a join of arms to fill.
+     *
+     * @return TAnalysis
+     */
+    abstract protected function newVariableAnalysis(): MethodAnalysis;
+
+    /**
      * The body of the walk under way to one read inside a block, which only the walk may type, where it holds a node.
      *
      * @return array<Node\Stmt>|null
@@ -105,13 +115,32 @@ trait ReadsArrayBases
             return $walked;
         }
 
-        return $walked ?? match ($this->baseForm($expr, $local)) {
+        $form = $walked === null ? $this->baseForm($expr, $local) : null;
+
+        return $walked ?? match ($form) {
             BaseForm::Literal => $expr instanceof Array_ ? $this->arrayLiteralAnalysis($expr, $topLevel) : null,
             BaseForm::Local => $local === null ? null : $this->localBase($expr, $local, $topLevel),
             BaseForm::Plus => $expr instanceof Plus ? $this->plusBase($expr, $topLevel) : null,
             BaseForm::Merge, BaseForm::Host => $this->hostArrayBase($expr, $topLevel),
+            BaseForm::Branches, BaseForm::ClosedMerge => ArmJoin::read(
+                $expr,
+                $form,
+                $this->analysisScope(),
+                fn (Expr $arm): ?MethodAnalysis => $this->analyzeArrayExpression($arm, $topLevel),
+                $this->newVariableAnalysis(),
+            ),
             null => null,
         };
+    }
+
+    /**
+     * Whether analyzeArrayExpression() reads an expression as the join of its arms: a branched base or an
+     * `array_merge()` no host reads, while a join may be read.
+     */
+    protected function joinsArms(Expr $expr): bool
+    {
+        return ($expr instanceof Ternary || $expr instanceof Match_ || $expr instanceof FuncCall)
+            && in_array($this->baseForm($expr, $local), [BaseForm::Branches, BaseForm::ClosedMerge], true);
     }
 
     /**
@@ -124,7 +153,7 @@ trait ReadsArrayBases
             BaseForm::Plus => $expr instanceof Plus && $this->readsAsArray($expr->left) && $this->readsAsArray($expr->right),
             BaseForm::Local => $local !== null
                 && $this->analysisScope()->readingLocal($local[0], fn (): bool => $this->readsAsArray($local[1])),
-            BaseForm::Literal, BaseForm::Merge, BaseForm::Host => true,
+            BaseForm::Literal, BaseForm::Merge, BaseForm::Host, BaseForm::Branches, BaseForm::ClosedMerge => true,
             null => false,
         };
     }
@@ -328,15 +357,20 @@ trait ReadsArrayBases
     {
         $local = null;
 
-        return BaseForms::classify($expr, $this->analysisScope(), function (Expr $base) use (&$local): ?BaseForm {
-            $local = $this->writtenLocal($base);
+        return BaseForms::classify(
+            $expr,
+            $this->analysisScope(),
+            function (Expr $base) use (&$local): ?BaseForm {
+                $local = $this->writtenLocal($base);
 
-            return match (true) {
-                $local !== null => BaseForm::Local,
-                ! $this->hostReadsArrayBase($base) => null,
-                default => $base instanceof FuncCall ? BaseForm::Merge : BaseForm::Host,
-            };
-        });
+                return match (true) {
+                    $local !== null => BaseForm::Local,
+                    ! $this->hostReadsArrayBase($base) => null,
+                    default => $base instanceof FuncCall ? BaseForm::Merge : BaseForm::Host,
+                };
+            },
+            fn (Expr $arm): bool => $arm instanceof Variable ? $this->readsAsArray($arm) : $this->hostReadsArrayBase($arm),
+        );
     }
 
     /**

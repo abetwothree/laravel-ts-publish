@@ -7,5 +7,5 @@
 export interface CoalescedHelperSpreadResource
 {
     id: number;
-    by: { name: string | null; email: string | null };
+    by: string;
 }

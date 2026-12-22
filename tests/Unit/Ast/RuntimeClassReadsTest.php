@@ -5,6 +5,7 @@ declare(strict_types=1);
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisMemo;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\RuntimeClass;
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
 use AbeTwoThree\LaravelTsPublish\Ast\AstEngine;
 use AbeTwoThree\LaravelTsPublish\Ast\Members\SubjectPropertyTypeResolver;
 use AbeTwoThree\LaravelTsPublish\Ast\Receivers\ReceiverClassResolver;
@@ -1121,6 +1122,24 @@ it('reads no key from a parent:: spread whose read meets an own-method spread re
         ->and(json_encode(new OpaqueSpreadLiteral()->toArray()))->toBe('{"w":{"o":"x"}}')
         ->and(analyzedKeyTypes(OpaqueSpreadValue::class))->toBe([])
         ->and(json_encode(new OpaqueSpreadValue()->toArray()))->toBe('{"v":{"o":"x"}}');
+});
+
+// §5.2 (RQ, RP): where a read seals, as ts:publish reads, an own helper's ternary reads as the join of its arms, so the
+// nested literal it spreads into publishes what PHP sends; a helper read only partly still reads as the release did.
+it('reads an own helper\'s ternary a parent:: spread meets as the join of its arms where the read seals', function () {
+    $sealed = static function (string $class): array {
+        SealLedger::reset();
+
+        return [SealLedger::publishing(static fn (): array => analyzedKeyTypes($class)), SealLedger::stats()['fallbacks']];
+    };
+
+    expect($sealed(OpaqueSpreadLiteral::class))->toBe([['w' => '{ o: number | string }'], []])
+        ->and(json_encode(new OpaqueSpreadLiteral()->toArray()))->toBe('{"w":{"o":"x"}}')
+        ->and($sealed(OpaqueSpreadValue::class))->toBe([[], []])
+        ->and($sealed(PartlyReadSpreadPayload::class))->toBe([
+            ['merged' => '{ k: number }', 'picked' => '{ k: number }', 'first' => '{ k: number }'],
+            [],
+        ]);
 });
 
 // No `$with` default a method writes is read, nor an `only()` key list held in a variable, so both spreads are unread.

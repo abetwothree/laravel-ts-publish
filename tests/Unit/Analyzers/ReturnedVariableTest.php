@@ -38,6 +38,7 @@ use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CoalesceJoins\Coa
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CoalesceJoins\CoalesceSpreadRequestResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\EmptyBranchBlockReadResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ExitingBlockReadResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinedWhenLooseDefaultResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\KeyBuiltLocalBlockPathResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\KeyBuiltLocalGapResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\KeyBuiltLocalScopesResource;
@@ -174,6 +175,7 @@ use Workbench\App\Http\Resources\ReturnedParentVariableResource;
 use Workbench\App\Http\Resources\ReturnedVariableBranchesResource;
 use Workbench\App\Http\Resources\ReturnedVariableResource;
 use Workbench\App\Http\Resources\Spreads\BaseFormsSpreadResource;
+use Workbench\App\Http\Resources\Spreads\BranchedBaseFallbackResource;
 use Workbench\App\Http\Resources\Spreads\ClosureCollectReadsResource;
 use Workbench\App\Http\Resources\TagDefaultsResource;
 use Workbench\App\Http\Resources\TagParentDefaultsResource;
@@ -1398,7 +1400,7 @@ test('a helper\'s ??= default reaches a helper or closure the local is passed to
         .'transformed: { row: unknown }; unless_null: { row?: { a: number; k: string } }; '
         .'returned_and_passed: { row: { a: number; k: string }; m: { a: number; k: string } }; '
         .'stored_and_passed: { r: { a: number; k: string }; s: { a: number; k: string } }; '
-        .'key_rewritten: { data: unknown }; key_kept: { data: unknown }; '
+        .'key_rewritten: { data: unknown }; key_kept: { data: { a: number; k: string } }; '
         .'helper_twice: { row: { a: number; [key: string]: unknown }; u: unknown }; '
         .'captured_whole: { f?: { a: number; k: string } }; captured_body: { f?: { a: number; k: string } }; '
         .'captured_written: { label?: unknown }; captured_written_set: { label?: unknown }; '
@@ -3070,7 +3072,14 @@ test('a sealed walk pays an owe it carries only where its result holds a require
 })->with([
     'a whole write, then a key' => ['$d = $this->basics(); $d["n"] = 2;', 'a?: number; n: number', [[[], [1], true]], []],
     'a += onto a key' => ['$d = ["n" => 1]; $d += $this->basics();', 'n: number; a?: number', [[[], [1], true]], []],
-    'a += of keys it holds' => ['$d = ["a" => 1]; $d += $this->basics();', 'a: number', [[[], [], false]], []],
+    // T2 review m3: a += that lays no key ties its claims to the whole walk, so they stand only on a complete walk.
+    'a += of keys it holds' => ['$d = ["a" => 1]; $d += $this->basics();', 'a: number', [[[], [1], true]], []],
+    'a += of keys it holds, then a key it cannot name' => [
+        '$d = ["a" => 1]; $d += $this->basics(); $d[$q] = 1;',
+        'a: number',
+        [[[], [], false], [[], [], false]],
+        ['subject' => 1],
+    ],
     'the paying key unset (O1)' => [
         '$d = ["n" => 2, ...$this->basics()]; unset($d["n"]);',
         'a?: number',
@@ -3174,3 +3183,140 @@ test('a sealed walk from a templated seed of an owe alone owes afresh, and from 
     'an owe alone' => [false, true, [1], 'a?: number; n: number', [[[], [2], true]], []],
     'keys not all read' => [true, false, [1, 2], 'a?: number; n: number', [[[], [], false], [[], [], false]], ['subject' => 1]],
 ]);
+
+/**
+ * The sealed walk of `$d` over a body on a resource whose helpers join their arms as written, or with $row the read of
+ * the body's first returned literal, and the units that fell back.
+ *
+ * @param  class-string  $subject
+ * @param  class-string|null  $model
+ * @return array{string, array<string, int>}
+ */
+function joinedWalk(string $body, string $subject = BaseFormsSpreadResource::class, bool $row = false, ?string $model = null): array
+{
+    [$members, , $fallbacks] = sealedWalk($body, static fn (): ResourceAstAnalyzer => new class($row, new ReflectionClass($subject), $model) extends ResourceAstAnalyzer
+    {
+        /**
+         * Read a body's returned literal where $row says so, and walk `$d` otherwise.
+         *
+         * @param  ReflectionClass<object>  $class
+         * @param  class-string|null  $model
+         */
+        public function __construct(private bool $row, ReflectionClass $class, ?string $model)
+        {
+            parent::__construct($class, $model);
+        }
+
+        /**
+         * The walk of `$d` over a body, or the read of its first returned literal.
+         *
+         * @param  array<Node\Stmt>  $stmts
+         */
+        public function walkD(array $stmts): ResourceAnalysis
+        {
+            if (! $this->row) {
+                return $this->resolveVariableReturnAnalysis($stmts, 'd');
+            }
+
+            $this->seedVarBindings(null, $stmts);
+            $return = new NodeFinder()->findFirst($stmts, static fn (Node $node): bool => $node instanceof Node\Stmt\Return_
+                && $node->expr instanceof Node\Expr\Array_);
+            assert($return instanceof Node\Stmt\Return_ && $return->expr instanceof Node\Expr\Array_);
+
+            return $this->analyzeReturnArray($return->expr);
+        }
+    });
+
+    return [$members, $fallbacks];
+}
+
+// §6.4, T2 concern 3: review 1's cells through real joins. A join that may be empty owes; a key the walk takes away
+// or a when() overwrites pays nothing, and a keyed value drops an unpaid owe, so each reads as develop does.
+test('a join that may be empty reads as develop does where nothing that is always sent pays its owe', function (string $body, string $subject, bool $row, ?string $model, string $members, array $fallbacks) {
+    expect(joinedWalk($body, $subject, $row, $model))->toBe([$members, $fallbacks]);
+})->with([
+    'the paying key unset (O1)' => [
+        '$d = ["n" => 2, ...$this->returnedTernary()]; unset($d["n"]); return $d;',
+        BaseFormsSpreadResource::class, false, null, '', ['subject' => 1],
+    ],
+    'the paying key unset, read as a keyed value (O1c)' => [
+        '$d = ["n" => 2, ...$this->returnedTernary()]; unset($d["n"]); return ["k" => 1, "row" => $d];',
+        BaseFormsSpreadResource::class, true, null, 'k: number; row: unknown', ['subject' => 1],
+    ],
+    'the paying key unset after a self-spread (O1f)' => [
+        '$d = ["n" => 2]; $d = [...$d, ...$this->returnedTernary()]; unset($d["n"]); return $d;',
+        BaseFormsSpreadResource::class, false, null, '', ['subject' => 1],
+    ],
+    'the paying key unset on a path (O3b)' => [
+        '$d = ["n" => 2, ...$this->returnedTernary()]; if ($this->resource->pick === "x") { unset($d["n"]); } return ["k" => 1, "row" => $d];',
+        BaseFormsSpreadResource::class, true, null, 'k: number; row: unknown', ['subject' => 1],
+    ],
+    'a key always sent unset beside the join (O4h)' => [
+        '$d = ["secret" => $this->resource->title, ...$this->returnedTernary()]; unset($d["secret"]); return ["k" => 1, "row" => $d];',
+        BaseFormsSpreadResource::class, true, null, 'k: number; row: unknown', ['subject' => 1],
+    ],
+    'the paying key overwritten by when() (O5)' => [
+        '$d = ["n" => 2, ...$this->returnedTernary()]; $d["n"] = $this->when($this->resource->flag, 2); return $d;',
+        BaseFormsSpreadResource::class, false, null, 'n?: number', ['subject' => 1],
+    ],
+    'the same, read as a keyed value (O5b)' => [
+        '$d = ["n" => 2, ...$this->returnedTernary()]; $d["n"] = $this->when($this->resource->flag, 2); return ["k" => 1, "row" => $d];',
+        BaseFormsSpreadResource::class, true, null, 'k: number; row: unknown', ['subject' => 1],
+    ],
+    'a spread of a helper keying its argument (O6)' => [
+        'return ["k" => 1, ...$this->wrapRow([...$this->ternaryOnly()])];',
+        BranchedBaseFallbackResource::class, true, null, 'k: number; template_row: Record<string, unknown>', ['spread' => 1],
+    ],
+    'a helper passing its argument through, keyed (O6b)' => [
+        'return ["k" => 1, "row" => $this->same([...$this->maybeKeyed()])];',
+        JoinedWhenLooseDefaultResource::class, true, null, 'k: number; row: Record<string, unknown>', [],
+    ],
+    'the same, spread (O6c)' => [
+        'return [...$this->same([...$this->maybeKeyed()])];',
+        JoinedWhenLooseDefaultResource::class, true, null, '', ['spread' => 1],
+    ],
+    'a self-spread beside a key it cannot type (P2g)' => [
+        '$d = ["a" => $loose]; $d = [...$d, ...$this->wholeTernary()]; return $d;',
+        BaseFormsSpreadResource::class, false, null, 'a: unknown', ['subject' => 1],
+    ],
+]);
+
+// §6.4 R6 and §13 G4: a ternary local a later key pays for reads as the join of its arms, read as a keyed value too.
+test('a ternary local a later required key pays for reads as the join of its arms', function (string $body, string $members) {
+    expect(joinedWalk($body, row: true))->toBe([$members, []]);
+})->with([
+    'R6' => [
+        '$d = $this->resource->flag ? ["a" => 1] : ["b" => "x"]; $d["n"] = 1; return ["k" => 1, "row" => $d];',
+        'k: number; row: { a?: number; b?: string; n: number }',
+    ],
+    'G4, an empty arm' => [
+        '$d = $this->resource->flag ? ["a" => 1] : []; $d["b"] = 1; return ["row" => $d];',
+        'row: { a?: number; b: number }',
+    ],
+]);
+
+// T2 review m3: a join every key of which `$d` already holds lays no key, so its claims stand on the whole walk.
+test('a += of a join whose keys the walk holds keeps its claims only on a complete walk (XB2)', function (string $body, string $members, array $fallbacks) {
+    expect(joinedWalk($body))->toBe([$members, $fallbacks]);
+})->with([
+    'a complete walk' => [
+        '$d = ["by" => "q"]; $d += $this->resource->flag ? ["by" => $this->resource->title] : ["by" => "z"]; return $d;',
+        'by: string',
+        [],
+    ],
+    'then a key it cannot name' => [
+        '$d = ["by" => "q"]; $d += $this->resource->flag ? ["by" => $this->resource->title] : ["by" => "z"]; $d[$q] = 1; return $d;',
+        'by: string',
+        ['subject' => 1],
+    ],
+]);
+
+// §6.3: a join a helper's spread refuses falls back in that spread's unit alone, so a fill beside it keeps its claim.
+// The spread sits under a key of its own: at the top level, an unread spread may hold a merge() that beats every key.
+test('a refused join in a helper spread falls back alone, beside a fill that keeps its claim', function () {
+    expect(joinedWalk(
+        '$d = ["a" => 1]; $d["k"] ??= "z"; return ["row" => $d, "other" => [...$this->looseRow()]];',
+        JoinedWhenLooseDefaultResource::class,
+        true,
+    ))->toBe(['row: { a: number; k: string }; other: Record<string, unknown>', ['spread' => 1]]);
+});

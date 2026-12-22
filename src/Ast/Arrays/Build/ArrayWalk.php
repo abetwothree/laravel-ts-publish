@@ -943,7 +943,8 @@ final class ArrayWalk
     }
 
     /**
-     * The keys a `+=` value may lay: each it names that some path may lack, or `*` where it may hold one no name names.
+     * The keys a `+=` value's claims stand on: each it names that some path may lack, or `*` where it may hold one no
+     * name names, or where it lays none.
      *
      * @return list<string>
      */
@@ -954,9 +955,10 @@ final class ArrayWalk
         }
 
         $named = static fn (ShapeKey|ShapeSignature $entry): string => $entry->writtenName();
-        $names = array_map($named, $added->entries);
+        $laid = array_values(array_diff(array_map($named, $added->entries), $this->provenance->certainKeys($this->held)));
 
-        return array_values(array_diff($names, $this->provenance->certainKeys($this->held)));
+        // A value that lays no key still backs the reading of the walk as a whole, so its claims stay owed.
+        return $laid === [] ? ['*'] : $laid;
     }
 
     /**

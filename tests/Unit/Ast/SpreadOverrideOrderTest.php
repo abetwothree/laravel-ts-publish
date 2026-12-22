@@ -5,12 +5,21 @@ declare(strict_types=1);
 use AbeTwoThree\LaravelTsPublish\Analyzers\ResourceAnalysis;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\Fold\LiteralWrites;
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\UnreadSpreads;
 use AbeTwoThree\LaravelTsPublish\Ast\Handlers\Values\InlineArrayHandler;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\AstParser;
 use AbeTwoThree\LaravelTsPublish\EnumResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Events\SpreadFoldDeclaredEvent;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Controllers\SpreadFoldPropsController;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\MergeLift\AppendedMergeBeforeJoinResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\MergeLift\AppendedMergeWalkResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\MergeLift\JoinBothMergeResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\MergeLift\JoinedFromMergeWholeResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\MergeLift\JoinOneMergeResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\MergeLift\MergeFreeJoinResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\MergeLift\NestedMergeInArmResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\MergeLift\WalkedJoinWithMergeResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\SpreadClassMapsResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\SpreadFoldCertainResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\SpreadFoldDeclaredResource;
@@ -55,6 +64,8 @@ use PhpParser\Node\Scalar\String_;
 use PhpParser\Node\Stmt\Expression;
 use Workbench\App\Enums\Status;
 use Workbench\App\Http\Resources\Spreads\BaseFormsSpreadResource;
+use Workbench\App\Http\Resources\Spreads\CoalescedHelperSpreadResource;
+use Workbench\App\Http\Resources\Spreads\ReturnedTernaryResource;
 use Workbench\App\Models\Post;
 use Workbench\App\Models\User;
 use Workbench\App\ValueObjects\CreditLine;
@@ -702,4 +713,150 @@ it('reads a resource spread inside a literal a merge reaches by a closure, a loc
         ->and($props['user_merged'])->toStartWith('{ id: number; name: string; email: string; role: AsEnum<typeof Role> | null;')
         ->and($resolved['closure_merged'])->toBe(['name' => 'Ada', 'email' => 'a@x'])
         ->and($resolved['helper_merged'])->toBe(['name' => 'Ada', 'email' => 'a@x']);
+});
+
+/**
+ * What BaseFormsSpreadResource sends, as JSON decodes it, for a line by Ada titled `hi`, flagged or not, with a pick.
+ *
+ * @return array<array-key, mixed>
+ */
+function baseFormsSent(bool $flag, string $pick = 'x'): array
+{
+    $sent = (new BaseFormsSpreadResource(new CreditLine(new MailRecipient('Ada', 'a@x'), 'hi', $flag, $pick)))->resolve(request());
+
+    return (array) json_decode((string) json_encode($sent), true);
+}
+
+// §6.6: a branched or merged base joins its arms where it reads sealed. A key a later `??=` fills is the string it
+// writes; an arm that may lack it keeps the earlier value beside its own. Only plus_default_over_ternary (YD2) falls
+// back.
+it('publishes each key a branched or closed-merge base writes as the join of its arms', function () {
+    SealLedger::reset();
+    $props = resourceProps(BaseFormsSpreadResource::class);
+    $recipient = '{ name: string | null; email: string | null }';
+    $either = "{ id: number; by: {$recipient} | string }";
+
+    expect($props)->toMatchArray([
+        'ternary_local_coalesced' => '{ id: number; by: string }',
+        'ternary_local_given_key' => "{ id: number; by: {$recipient} | string; tone: string }",
+        'match_local_given_key' => "{ id: number; by: {$recipient} | string; tone: string }",
+        'elvis_local_given_key' => "{ id: number; by: {$recipient} | string; tone: string }",
+        'elvis_base_helper' => $either,
+        'plus_assigned_ternary_helper' => '{ id: number; by: string; n: number }',
+        'ternary_base_in_if_helper' => "{ id: number; by: {$recipient} | string; n?: number }",
+        'merged_ternary_helper' => '{ id: number; by: string; n: number }',
+        'copied_ternary_helper' => '{ id: number; by: string }',
+        'nested_coalesced_helper' => '{ row: { id: number; by: string } }',
+        'static_coalesced_helper' => '{ id: number; by: string }',
+        'flag_then_coalesced_helper' => '{ id: number; by: string }',
+        'coalesced_under_exact_return' => '{ id: number; by: string }',
+        'documented_coalesced_helper' => '{ id: number; by: string }',
+        'ternary_only_helper' => $either,
+        'match_base_helper' => $either,
+        'returned_ternary_helper' => $either,
+        'old_coalesce_idiom_helper' => '{ id: number; by: string }',
+        'plus_default_over_ternary' => '{ by: string }',
+        'joined_local_base' => '{ c: number }',
+        'returned_whole_ternary' => "{ by?: {$recipient}; id?: number }",
+        'ternary_base_unheld_coalesce' => '{ id: number; by: string; n?: number }',
+        'literal_base_unheld_coalesce' => '{ id: number; by: string; n: number }',
+        'helper_base_unheld_coalesce' => '{ id: number; by: string; n: number }',
+        'unheld_coalesce' => '{ a: number; b: string }',
+        'match_throw_arm_helper' => $either,
+        'elvis_when_only_under_id' => '{ id: number; by?: string }',
+    ])
+        ->and(SealLedger::stats()['fallbacks'])->toBe(['spread' => 1])
+        ->and(baseFormsSent(true))->toMatchArray([
+            'ternary_local_coalesced' => ['id' => 0, 'by' => 'hi'],
+            'merged_ternary_helper' => ['id' => 0, 'by' => 'hi', 'n' => 1],
+            'plus_assigned_ternary_helper' => ['id' => 0, 'by' => 'hi', 'n' => 1],
+            'flag_then_coalesced_helper' => ['id' => 0, 'by' => 'hi'],
+            'ternary_base_unheld_coalesce' => ['id' => 0, 'by' => 'z', 'n' => 1],
+            'returned_whole_ternary' => ['by' => ['name' => 'Ada', 'email' => 'a@x']],
+            'elvis_when_only_under_id' => ['id' => 0, 'by' => 'hi'],
+        ])
+        ->and(baseFormsSent(false, 'y'))->toMatchArray([
+            'ternary_local_coalesced' => ['id' => 0, 'by' => 'z'],
+            'ternary_only_helper' => ['id' => 0, 'by' => ['name' => 'Ada', 'email' => 'a@x']],
+            'merged_ternary_helper' => ['id' => 0, 'by' => 'z', 'n' => 1],
+            'plus_assigned_ternary_helper' => ['id' => 0, 'by' => 'z', 'n' => 1],
+            'flag_then_coalesced_helper' => ['id' => 0, 'by' => 'z'],
+            'ternary_base_unheld_coalesce' => ['id' => 0, 'by' => 'z'],
+            'returned_whole_ternary' => ['id' => 1],
+            'elvis_when_only_under_id' => ['id' => 0],
+        ])
+        ->and(baseFormsSent(true, 'q')['ternary_base_in_if_helper'])->toBe(['id' => 0, 'by' => ['name' => 'Ada', 'email' => 'a@x'], 'n' => 1]);
+});
+
+it('publishes a helper\'s coalesced ternary and a returned ternary as the join of their arms', function () {
+    SealLedger::reset();
+
+    expect(resourceProps(CoalescedHelperSpreadResource::class))->toBe(['id' => 'number', 'by' => 'string'])
+        ->and(resourceProps(ReturnedTernaryResource::class))->toBe([
+            'by?' => '{ name: string | null; email: string | null }',
+            'id?' => 'number',
+        ])
+        ->and(SealLedger::stats()['fallbacks'])->toBe([]);
+});
+
+// §6.7: a join holding a merge() a resource's filter() may lift passes no claim past its spread, so that spread falls
+// back; one with no merge(), or whose merge() sits inside a nested key, keeps its claims.
+it('publishes a spread of a join a merge() may lift through, or around, as its own reading', function (string $class, string $key, string $type, array $fallbacks) {
+    SealLedger::reset();
+
+    expect(resourceProps($class))->toBe([$key => $type])
+        ->and(SealLedger::stats()['fallbacks'])->toBe($fallbacks);
+})->with([
+    'both arms holding a merge()' => [
+        JoinBothMergeResource::class,
+        'join_both_merge',
+        '{ id: number; by: { name: string | null; email: string | null } }',
+        ['spread' => 1],
+    ],
+    'a merge() only inside a nested key' => [
+        NestedMergeInArmResource::class,
+        'nested_merge_in_arm',
+        '{ id: number; by: { name: string | null; email: string | null } | string; row?: { q: number } }',
+        [],
+    ],
+    'a join of merges alone under its key' => [
+        JoinedFromMergeWholeResource::class,
+        'joined_from_merge_whole',
+        '{ n?: number; by: string; m?: number }',
+        [],
+    ],
+    'a join with no merge()' => [MergeFreeJoinResource::class, 'merge_free_join', '{ id: number; by: string }', []],
+    'a joined local a merge() is appended to' => [
+        AppendedMergeWalkResource::class,
+        'appended_merge_walk',
+        '{ id: number; by: { name: string | null; email: string | null } }',
+        ['spread' => 1],
+    ],
+]);
+
+// develop's reading, a known gap (§13 M-3): run f sends a string `by`, the arm without a merge() writing it. See
+// docs/known-gaps.md, "A key an array writes twice follows PHP and `filter()`, except where the write is out of the
+// literal's sight".
+it('publishes develop\'s reading of a spread of a join only one arm of which holds a merge()', function (string $class, string $key) {
+    SealLedger::reset();
+
+    expect(resourceProps($class))->toBe([$key => '{ id: number; by: { name: string | null; email: string | null } }'])
+        ->and(SealLedger::stats()['fallbacks'])->toBe(['spread' => 1]);
+})->with([
+    'returned whole' => [JoinOneMergeResource::class, 'join_one_merge'],
+    'walked, then filled' => [WalkedJoinWithMergeResource::class, 'walked_join_with_merge'],
+]);
+
+// §13 C-1 (NHHA5): the appended merge() may lift a `by`, so the join after it is never delivered and the subject reads
+// as develop does; without that, `by: string; j?: number` published while every run sends `by: 5`.
+it('publishes develop\'s reading of a join spread after a local a merge() is appended to', function () {
+    SealLedger::reset();
+    $sent = static fn (bool $flag): array => (new AppendedMergeBeforeJoinResource(
+        new CreditLine(new MailRecipient('Ada', 'a@x'), 'hi', $flag),
+    ))->resolve(request());
+
+    expect(resourceProps(AppendedMergeBeforeJoinResource::class))->toBe(['id' => 'number', 'a' => 'number'])
+        ->and(SealLedger::stats()['fallbacks'])->toBe(['subject' => 1])
+        ->and($sent(true))->toBe(['id' => 0, 'a' => 1, 'by' => 5])
+        ->and($sent(false))->toBe(['id' => 0, 'a' => 1, 'by' => 5, 'j' => 1]);
 });

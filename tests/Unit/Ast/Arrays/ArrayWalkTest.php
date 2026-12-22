@@ -658,7 +658,8 @@ it('ties a += value\'s seals and owes to the keys it may lay, a key every path h
         ->and($record->toRetire())->toBe($retired);
 })->with([
     'a new key' => [['k' => 'string'], null, ['a' => 'number', 'k' => 'number'], [5 => ['k'], 7 => ['a'], 8 => ['a']], []],
-    'only keys it holds' => [['a' => 'number', 'k' => 'string'], null, ['a' => 'number', 'k' => 'number'], [5 => ['k']], [7, 8]],
+    // T2 review m3: a value that lays no key still backs the walk's reading of it as whole, so its claims stay owed.
+    'only keys it holds' => [['a' => 'number', 'k' => 'string'], null, ['a' => 'number', 'k' => 'number'], [5 => ['k'], 7 => ['*'], 8 => ['*']], []],
     'a key a write may have taken' => [
         ['a' => 'number', 'k' => 'string'],
         new WalkDoubt(new Variable('x'), DoubtEffect::Removes, 'a'),

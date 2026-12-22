@@ -309,13 +309,27 @@ a later return may send others.
 So can the spread of a collection, a ternary or a property's `toArray()` inside a merged array, or of a resource inside
 a helper read for a nested value, which the package leaves unread: the keys written before it keep their own types.
 
-### A ternary of literals returned whole publishes none of their keys
+### A ternary, `match` or `array_merge()` of arrays is joined only where every arm is read in full
 
-`return $c ? ['by' => $this->author] : ['id' => 1];` in `toArray()` publishes neither literal's keys: a ternary is not
-one of the returns the analyzer reads. A spread helper that returns one is a helper the engine
-[cannot read](#a-spread-whose-helper-the-engine-cannot-read-whole-can-mistype-the-keys-it-writes), even under its own
-`@return array{by?: int}`: `['by' => 'x', ...$this->maybe()]`, where `maybe()` returns `$c ? ['by' => 1] : []`,
-publishes `by: string`, though `1` arrives. Return each literal from its own branch of an `if`.
+`return $c ? ['by' => $this->author] : ['id' => 1];` in `toArray()` publishes each literal's keys optional,
+`{ by?: …; id?: number }`, as does a helper returning it that a literal spreads, or a local built on it; an
+`array_merge()` of such arrays publishes their keys as the later ones replace the earlier. That holds only where every
+arm is a literal keyed by names, another such ternary, `match` or `array_merge()`, a local, or a `$this->`, `self::`,
+`static::` or `parent::` helper, each read in full with every key typed and nothing left out or warned of. Elsewhere
+it reads as before:
+
+- An arm with an int key or a spread, or one read only in part or with a key it cannot type, such as a helper
+  returning `array<string, string>`, leaves the whole ternary unread: its helper is one the engine
+  [cannot read](#a-spread-whose-helper-the-engine-cannot-read-whole-can-mistype-the-keys-it-writes), and `toArray()`
+  returning it publishes none of its keys. Where `toArray()` itself reads it, the `??=` defaults and key reads above
+  read as before in that whole method: beside `$x = $c ? ['b' => 1] : $this->opaque(); $x['n'] = 1;`,
+  `$m = ['a' => 1]; $m['k'] ??= 'z';` publishes `m: unknown`.
+- A `toArray()` with another `return`, one inside a `try`, `switch` or `declare`, or an untyped one that can end
+  without a value publishes none of the ternary's keys.
+- A ternary read as a value, as `'row' => $this->h()`, keeps the union of its arms, `{ a: number } | { b: string }`,
+  on purpose: that says more than one object of optional keys.
+
+Return each literal from its own branch of an `if`.
 
 ### A key an array writes twice follows PHP and `filter()`, except where the write is out of the literal's sight
 

@@ -778,6 +778,21 @@ slot, so a sealed read never replays an unsealed one. A walk's start re-mints a 
 `ParameterBinder` retires the argument's. A `??=` fill mints; a merge closure's body reads its captures as a closure
 does, incomplete.
 
+- **Owes and `paid`.** A mark's owes say its read may be empty. Each stamp decides afresh whether they are paid: a row
+  the read always sends pays them, and a join is paid where every arm was. `sealsIn()` and `passedIn()` read every
+  owe, so a spread or merge unit passes one along; `deliveredIn()` and `LiteralMark::keyed()` read only paid ones, so
+  a subject, method, value, closure or page unit whose read may still be empty falls back.
+- **Refused frames.** A value, method-value or closure unit, and every unit below one, refuses joins
+  (`SealLedger::joinsRefused()`): no branched or merged base reads as a join there, so a value keeps its union of arms,
+  and `AnalysisMemo` keys an answer read in one apart. `SealLedger::joining()` holds in the other sealing frames.
+- **Refusals.** `ArmJoin` reads a ternary, `?:`, `match` or closed `array_merge()` base as one join only while
+  `joining()`, and only from arms its allowlist admits: by syntax at the gate (`ArmJoin::form()`), where no arm reads a
+  variable under way, then read whole and typed with nothing dropped or warned. Outside a joining frame the gate notes
+  the read would have sealed (`noteSealable()`). An arm that fails at read time calls `SealLedger::refuse()`, an id no
+  carrier holds, so its unit falls back to the unsealed read, which reads no join. A join mints one seal, ORs its arms'
+  may-lift bits, is never plain, and owes where it may be empty. `ResourceAstAnalyzer` reads a `toArray()` whose
+  returns the sweep cannot read sealed only where its lone own return is the one value the body can end with.
+
 `InlineArrayHandler::planArms()` reads each spread to classify it, and that read registers claims of its own.
 `LiteralArms::$values` hands it to `ResourceAstAnalyzer`'s item loop, so a spread written in place carries both reads'
 claims (`LiteralMark::spread()`); a spread the print keeps as an arm delivers neither, and its unit falls back.

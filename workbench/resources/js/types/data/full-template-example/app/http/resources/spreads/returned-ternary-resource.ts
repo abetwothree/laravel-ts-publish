@@ -5,4 +5,6 @@
  */
 export interface ReturnedTernaryResource
 {
+    by?: { name: string | null; email: string | null };
+    id?: number;
 }

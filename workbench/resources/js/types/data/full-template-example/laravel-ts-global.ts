@@ -6952,33 +6952,33 @@ declare global {
         }
         /** Walk bases over an earlier key, `??=` of a key the walk lacks, resource spreads in merges (GH-161 B2a, B2b, B3, B6). */
         export interface BaseFormsSpreadResource {
-            ternary_local_coalesced: { id: number; by: { name: string | null; email: string | null } };
-            ternary_local_given_key: { id: number; by: { name: string | null; email: string | null } };
-            match_local_given_key: { id: number; by: { name: string | null; email: string | null } };
-            elvis_local_given_key: { id: number; by: { name: string | null; email: string | null } };
-            elvis_base_helper: { id: number; by: { name: string | null; email: string | null } };
-            plus_assigned_ternary_helper: { id: number; by: { name: string | null; email: string | null }; n: number };
-            ternary_base_in_if_helper: { id: number; by: { name: string | null; email: string | null }; n?: number };
-            merged_ternary_helper: { id: number; by: { name: string | null; email: string | null } };
-            copied_ternary_helper: { id: number; by: { name: string | null; email: string | null } };
-            nested_coalesced_helper: { row: { id: number; by: { name: string | null; email: string | null } } };
-            static_coalesced_helper: { id: number; by: { name: string | null; email: string | null } };
-            flag_then_coalesced_helper: { id: number; by: boolean };
-            coalesced_under_exact_return: { id: number; by: { name: string | null; email: string | null } };
-            documented_coalesced_helper: { id: number; by: { name: string | null; email: string | null } };
-            ternary_only_helper: { id: number; by: { name: string | null; email: string | null } };
-            match_base_helper: { id: number; by: { name: string | null; email: string | null } };
-            returned_ternary_helper: { id: number; by: { name: string | null; email: string | null } };
+            ternary_local_coalesced: { id: number; by: string };
+            ternary_local_given_key: { id: number; by: { name: string | null; email: string | null } | string; tone: string };
+            match_local_given_key: { id: number; by: { name: string | null; email: string | null } | string; tone: string };
+            elvis_local_given_key: { id: number; by: { name: string | null; email: string | null } | string; tone: string };
+            elvis_base_helper: { id: number; by: { name: string | null; email: string | null } | string };
+            plus_assigned_ternary_helper: { id: number; by: string; n: number };
+            ternary_base_in_if_helper: { id: number; by: { name: string | null; email: string | null } | string; n?: number };
+            merged_ternary_helper: { id: number; by: string; n: number };
+            copied_ternary_helper: { id: number; by: string };
+            nested_coalesced_helper: { row: { id: number; by: string } };
+            static_coalesced_helper: { id: number; by: string };
+            flag_then_coalesced_helper: { id: number; by: string };
+            coalesced_under_exact_return: { id: number; by: string };
+            documented_coalesced_helper: { id: number; by: string };
+            ternary_only_helper: { id: number; by: { name: string | null; email: string | null } | string };
+            match_base_helper: { id: number; by: { name: string | null; email: string | null } | string };
+            returned_ternary_helper: { id: number; by: { name: string | null; email: string | null } | string };
             old_coalesce_idiom_helper: { id: number; by: string };
             plus_default_over_ternary: { by: string };
             joined_local_base: { c: number };
-            returned_whole_ternary: Record<string, unknown>;
-            ternary_base_unheld_coalesce: { id: number; by: { name: string | null; email: string | null } };
+            returned_whole_ternary: { by?: { name: string | null; email: string | null }; id?: number };
+            ternary_base_unheld_coalesce: { id: number; by: string; n?: number };
             literal_base_unheld_coalesce: { id: number; by: string; n: number };
             helper_base_unheld_coalesce: { id: number; by: string; n: number };
             unheld_coalesce: { a: number; b: string };
-            match_throw_arm_helper: { id: number; by: { name: string | null; email: string | null } };
-            elvis_when_only_under_id: { id: number };
+            match_throw_arm_helper: { id: number; by: { name: string | null; email: string | null } | string };
+            elvis_when_only_under_id: { id: number; by?: string };
             credited_title: string;
             credited_flag: boolean;
             name: string | null;
@@ -7061,7 +7061,7 @@ declare global {
          */
         export interface CoalescedHelperSpreadResource {
             id: number;
-            by: { name: string | null; email: string | null };
+            by: string;
         }
         /** An arm BaseFormsSpreadResource spreads inside a merge, over an earlier key of its own name (GH-121 B6). */
         export interface CreditArmResource {
@@ -7123,6 +7123,8 @@ declare global {
         }
         /** A ternary of two literals `toArray()` returns whole, which publishes neither literal's keys (GH-161 B2a). */
         export interface ReturnedTernaryResource {
+            by?: { name: string | null; email: string | null };
+            id?: number;
         }
         /** An arm holding a number key beside an enum wrap (GH-161 D3). */
         export interface StatusWrapArmResource {

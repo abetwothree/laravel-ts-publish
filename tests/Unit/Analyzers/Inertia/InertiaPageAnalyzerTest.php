@@ -300,6 +300,13 @@ it('reads a props local through its writes', function (string $action, string $t
         [['heading' => 'full', 'n' => 1], ['heading' => 'short']],
     ],
     'plus' => ['plus', '{ a: number, k: number }', [['x' => 1], []], [['a' => 1, 'k' => 1], ['a' => 2, 'k' => 1]]],
+    // ip9: the ternary's join owes for its empty arm, which the required `n` pays.
+    'a ternary with an empty arm, then a key' => [
+        'ternaryThenKey',
+        '{ a?: number, n: number }',
+        [['x' => 1], []],
+        [['a' => 1, 'n' => 1], ['n' => 1]],
+    ],
     'plus inside a prop' => [
         'plusProp',
         '{ merged: { a: number; k: number } }',

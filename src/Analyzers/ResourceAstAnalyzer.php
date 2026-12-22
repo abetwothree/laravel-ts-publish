@@ -99,6 +99,7 @@ use PhpParser\Node\Expr\Instanceof_;
 use PhpParser\Node\Expr\MethodCall;
 use PhpParser\Node\Expr\StaticCall;
 use PhpParser\Node\Expr\Variable;
+use PhpParser\Node\FunctionLike;
 use PhpParser\Node\Identifier;
 use PhpParser\Node\Name;
 use PhpParser\Node\Scalar;
@@ -1215,12 +1216,11 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
         $stmts = $toArrayMethod->stmts;
         $members = $this->ownReturnMembers();
 
-        return $this->inGapExtent(function () use ($members, $stmts, $passesKeys): ResourceAnalysis {
+        return $this->inGapExtent(function () use ($members, $stmts, $passesKeys, $toArrayMethod): ResourceAnalysis {
             // share() and provide() lay their own `@return` over every key, so no key of theirs reads in the gap mode.
             $typesKeys = $members !== null && ! $this->docblockOutranksBody();
-            // The fallback reads one return of several, so it claims nothing new.
             $read = fn (): ?ResourceAnalysis => $this->analyzeAllReturnBranches($stmts)
-                ?? SealLedger::suspended(fn (): ?ResourceAnalysis => $this->ownFirstReturnAnalysis($stmts));
+                ?? $this->loneReturnAnalysis($stmts, $toArrayMethod);
             $analysis = $this->scope->typingKeys(
                 $typesKeys ? $members->typedKeys() : [],
                 static fn (): ?ResourceAnalysis => SealLedger::unit('subject', $read, KeyMarks::deliveredIn(...), $read),
@@ -1469,6 +1469,28 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
     }
 
     /**
+     * The fallback when the branch sweep cannot read the method's returns: its lone own return read sealed, marked as
+     * a swept lone branch is, where it is the only value the body can end with; else its first return, which claims
+     * nothing new, as it reads one return of several or one the body may end without.
+     *
+     * @param  array<Node\Stmt>  $stmts
+     */
+    private function loneReturnAnalysis(array $stmts, FunctionLike $method): ?ResourceAnalysis
+    {
+        if (! OwnReturns::readEvery($stmts, 1) || $this->canEndWithoutValue($method)) {
+            return SealLedger::suspended(fn (): ?ResourceAnalysis => $this->ownFirstReturnAnalysis($stmts));
+        }
+
+        $first = $this->ownFirstReturnAnalysis($stmts);
+
+        if ($first !== null) {
+            $this->sweptJoin($stmts, [$first], $first, 1);
+        }
+
+        return $first;
+    }
+
+    /**
      * The fallback when the branch sweep cannot read the method's returns: its own first return, for non-array returns
      * such as parent::toArray() or $this->only(), never a closure's; null for a body with no return.
      *
@@ -1625,6 +1647,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
                     $returned instanceof Array_ && $returned->items === [] => new ResourceAnalysis,
                     $returned instanceof Array_ => $this->literalBranch($returned, $this->analyzeReturnArray($returned, $topLevel)),
                     $returned instanceof Variable && is_string($returned->name) => $this->resolveVariableReturnAnalysis($stmts, $returned->name, $topLevel),
+                    $this->joinsArms($returned) => $this->analyzeArrayExpression($returned, $topLevel),
                     default => null,
                 };
                 $branches[] = $branch === null ? null : $this->untypedKeysStripped($branch);
