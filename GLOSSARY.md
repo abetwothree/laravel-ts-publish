@@ -243,7 +243,7 @@ A run-unique id for a claim that rests on a complete key mark, which the unseale
 _Avoid_: claim id, token
 
 **Owe**:
-A run-unique id saying that a read may be empty, which every join carries. It reaches a seal unit's result only where a key that is always sent pays it.
+A run-unique id saying that a read may be empty, which every join carries. It reaches a seal unit's result only where it is paid: by a key that is always sent, or by a join whose every arm is never empty.
 _Avoid_: debt
 
 **Seal unit**:

@@ -97,7 +97,7 @@ answers; see [AST engine § Handler ordering](ast-engine.md#handler-ordering).
   value it held may be left out itself, as a `when*()` or `Inertia::optional()` value is. A default the join leaves out
   beside a typed value warns, as an untyped key write does. A `??=` of a key a complete walk proves the variable lacks
   writes its default (`ArrayWalk::fillLacking()`) and mints a seal; the joins (`KeyMarks::keptAlone()`/`joined()`) and
-  literals (`LiteralMark`) on its way carry it, and a unit it does not reach reads again with joins refused, then
+  literals (`LiteralMark`) on its way carry it, and a unit it does not reach reads again with joins refused, at worst
   unsealed, without the fill ([Seal units](ast-engine.md#seal-units)). A placeholder, a closure and an Inertia prop
   object (a result's `heldObject`, which `MethodAnalysis::$heldObjectKeys` keeps for a literal's key) are set and not
   null where `??=` runs, so it leaves them, and the `null` a closure or prop resolves to; a ternary, `??` or `match`
