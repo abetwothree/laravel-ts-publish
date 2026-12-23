@@ -20,10 +20,4 @@ it('reads the values a ternary or a match may give', function (string $source, ?
     'a ?: whose condition is its truthy arm' => ['$d ?: ["a" => 1]', ['$d', '["a" => 1]']],
     'a match with a default' => ['match ($k) { 1 => $a, default => $b }', ['$a', '$b']],
     'a plain call' => ['f()', null],
-    'a match arm that throws, which gives no value' => [
-        'match ($k) { 1 => $a, 2 => throw new LogicException(), default => $b }',
-        ['$a', '$b'],
-    ],
-    'a ternary arm that throws' => ['$c ? throw new LogicException() : $d', ['$d']],
-    'a match whose every arm throws' => ['match ($k) { default => throw new LogicException() }', []],
 ]);

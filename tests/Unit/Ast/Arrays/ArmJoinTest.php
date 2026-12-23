@@ -13,6 +13,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyMark;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\MergeHold;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\AstParser;
+use AbeTwoThree\LaravelTsPublish\Ast\Parsing\BranchArms;
 use AbeTwoThree\LaravelTsPublish\Support\AnalysisWarnings;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinedWhenLooseDefaultResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\JoinArmFormsResource;
@@ -30,6 +31,7 @@ use PhpParser\Node\Identifier;
 use PhpParser\Node\Stmt\Expression;
 use PhpParser\NodeTraverser;
 use PhpParser\NodeVisitorAbstract;
+use PhpParser\PrettyPrinter\Standard;
 use Workbench\App\Http\Resources\PostResource;
 use Workbench\App\Http\Resources\Spreads\BaseFormsSpreadResource;
 
@@ -225,6 +227,18 @@ function armJoinedWalk(string $body): array
 
     return [armJoinMembers($analysis), SealLedger::stats()['fallbacks']];
 }
+
+// An arm that throws gives no value, so an expression whose every arm throws leaves none to join.
+it('reads no arm that throws', function (string $source, array $printed) {
+    $arms = BranchArms::of(armJoinExpr($source)) ?? [null];
+
+    expect(array_map(static fn (?Expr $arm): ?string => $arm === null ? null : new Standard()->prettyPrintExpr($arm), $arms))
+        ->toBe($printed);
+})->with([
+    'a match arm' => ['match ($k) { 1 => $a, 2 => throw new LogicException(), default => $b }', ['$a', '$b']],
+    'a ternary arm' => ['$c ? throw new LogicException() : $d', ['$d']],
+    'every arm of a match' => ['match ($k) { default => throw new LogicException() }', []],
+]);
 
 describe('the gate', function () {
     // §5.2, A1: an arm the reader can read whole by its syntax alone; else the form is no join and reads as before.
