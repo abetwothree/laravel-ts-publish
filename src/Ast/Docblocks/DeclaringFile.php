@@ -6,12 +6,17 @@ namespace AbeTwoThree\LaravelTsPublish\Ast\Docblocks;
 
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\AstParser;
 use PhpParser\Node;
+use PhpParser\Node\Const_;
+use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\Variable;
 use PhpParser\Node\Param;
+use PhpParser\Node\Stmt\ClassConst;
 use PhpParser\Node\Stmt\ClassLike;
+use PhpParser\Node\Stmt\EnumCase;
 use PhpParser\Node\Stmt\Property;
 use PhpParser\NodeFinder;
 use ReflectionClass;
+use ReflectionClassConstant;
 use ReflectionMethod;
 use ReflectionProperty;
 
@@ -132,6 +137,35 @@ final class DeclaringFile
     }
 
     /**
+     * The expression a class constant or an enum case is set to, as the class or the trait that declares it writes it,
+     * or null for a case that holds none.
+     */
+    public static function constantValue(ReflectionClassConstant $constant): ?Expr
+    {
+        $class = $constant->getDeclaringClass();
+        $name = $constant->getName();
+
+        foreach ([$class, ...self::traits($class)] as $holder) {
+            foreach (self::classNode($holder)->stmts ?? [] as $stmt) {
+                if ($stmt instanceof EnumCase && $stmt->name->toString() === $name) {
+                    return $stmt->expr;
+                }
+
+                $const = array_find(
+                    $stmt instanceof ClassConst ? $stmt->consts : [],
+                    fn (Const_ $const): bool => $const->name->toString() === $name,
+                );
+
+                if ($const !== null) {
+                    return $const->value;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * Whether a class's or trait's own source declares a property, as a property statement or a promoted parameter.
      *
      * @param  ReflectionClass<object>  $class
@@ -148,19 +182,27 @@ final class DeclaringFile
      */
     private static function propertyNode(ReflectionClass $class, string $name): Property|Param|null
     {
+        $node = self::classNode($class);
+
+        return $node?->getProperty($name) ?? array_find(
+            $node?->getMethod('__construct')->params ?? [],
+            fn (Param $param): bool => $param->isPromoted() && $param->var instanceof Variable && $param->var->name === $name,
+        );
+    }
+
+    /**
+     * The statement that declares a class, trait, interface or enum, or null for one PHP itself declares.
+     *
+     * @param  ReflectionClass<object>  $class
+     */
+    private static function classNode(ReflectionClass $class): ?ClassLike
+    {
         $file = $class->getFileName();
         $node = $file === false ? null : new NodeFinder()->findFirst(
             resolve(AstParser::class)->parseFile($file),
             fn (Node $node): bool => $node instanceof ClassLike && $node->namespacedName?->toString() === $class->getName(),
         );
 
-        if (! $node instanceof ClassLike) {
-            return null; // @codeCoverageIgnore
-        }
-
-        return $node->getProperty($name) ?? array_find(
-            $node->getMethod('__construct')->params ?? [],
-            fn (Param $param): bool => $param->isPromoted() && $param->var instanceof Variable && $param->var->name === $name,
-        );
+        return $node instanceof ClassLike ? $node : null;
     }
 }

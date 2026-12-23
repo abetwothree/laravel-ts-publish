@@ -12,6 +12,7 @@ use AbeTwoThree\LaravelTsPublish\Cache\DependencyRecorder;
 use AbeTwoThree\LaravelTsPublish\Facades\LaravelTsPublish;
 use AbeTwoThree\LaravelTsPublish\ModelAttributeResolver;
 use AbeTwoThree\LaravelTsPublish\Support\StringSerialization;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\InterveningResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\JoinArmFormsResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JsonApi\ConstantResolverApiResource;
 use AbeTwoThree\LaravelTsPublish\Transformers\ModelTransformer;
@@ -19,6 +20,9 @@ use AbeTwoThree\LaravelTsPublish\Transformers\ResourceTransformer;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Support\Carbon;
+use PhpParser\Node\Expr\ClassConstFetch;
+use PhpParser\Node\Identifier;
+use PhpParser\Node\Name;
 use Workbench\App\Casts\CoordinateCast;
 use Workbench\App\Enums\Priority;
 use Workbench\App\Enums\Status;
@@ -101,6 +105,24 @@ it('records the class whose constant keys an array a resource returns', function
 
     expect($paths)->toContain(fileOf(ConstantResolverApiResource::class));
 });
+
+// PR #192 review round 3, CR1: the key changes with any constant its own is spelled from.
+it('records each class a constant key takes its value from', function (string $constant, ?string $key) {
+    $scope = new AnalysisScope(new ReflectionClass(RelayedKeys::class));
+    $fetch = new ClassConstFetch(new Name('self'), new Identifier($constant));
+
+    $paths = recordedWhile(fn () => expect($scope->constantKeyValue($fetch))->toBe($key));
+
+    expect($paths)->toContain(fileOf(RelayedKeys::class))
+        ->and($paths)->toContain(fileOf(InterveningResource::class));
+})->with([
+    'a private one' => ['RELAYED', 'writer'],
+    'a public one' => ['OPEN', 'writer'],
+    'a chain' => ['CHAINED', 'writer-key'],
+    'an enum case' => ['CASED', 'writer'],
+    'one a trait declares' => ['FROM_TRAIT', 'writer'],
+    'two that name each other, which PHP throws on' => ['LOOPED', null],
+]);
 
 it('records the models an instanceof narrowing reads members of', function () {
     $paths = recordedWhile(fn () => new ResourceTransformer(NarrowedImageableResource::class));
@@ -200,3 +222,30 @@ it('records a class again on every call, so a memo frame marked after the first 
         DependencyRecorder::stop();
     }
 });
+
+enum RelayedKeyCase: string
+{
+    case Writer = InterveningResource::WRITER;
+}
+
+trait RelaysKey
+{
+    private const string FROM_TRAIT = InterveningResource::WRITER;
+}
+
+class RelayedKeys
+{
+    use RelaysKey;
+
+    public const string OPEN = InterveningResource::WRITER;
+
+    public const string CHAINED = self::RELAYED.'-key';
+
+    public const string CASED = RelayedKeyCase::Writer->value;
+
+    private const string RELAYED = InterveningResource::WRITER;
+
+    private const string LOOPED = self::LOOPED_BACK.InterveningResource::WRITER;
+
+    private const string LOOPED_BACK = self::LOOPED;
+}

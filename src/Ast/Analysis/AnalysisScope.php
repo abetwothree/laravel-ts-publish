@@ -10,6 +10,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\MergeHold;
 use AbeTwoThree\LaravelTsPublish\Ast\Calls\ByReferenceEffect;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionEngine;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionHandler;
+use AbeTwoThree\LaravelTsPublish\Ast\Docblocks\DeclaringFile;
 use AbeTwoThree\LaravelTsPublish\Ast\Docblocks\PropertyDocblockTypeReader;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\ReadPath;
 use AbeTwoThree\LaravelTsPublish\Ast\Receivers\DeclaredClasses;
@@ -53,6 +54,7 @@ use PhpParser\Node\Scalar\MagicConst\Line;
 use PhpParser\Node\Scalar\String_;
 use PhpParser\NodeFinder;
 use ReflectionClass;
+use ReflectionClassConstant;
 use ReflectionMethod;
 use Throwable;
 
@@ -964,8 +966,8 @@ final class AnalysisScope
             return null;
         }
 
-        DependencyRecorder::recordClass($class);
         $constant = new ReflectionClass($class)->getReflectionConstant($key->name->toString());
+        self::recordConstant($class, $constant);
 
         if ($constant === false) {
             return null;
@@ -982,7 +984,8 @@ final class AnalysisScope
             return null;
         }
 
-        // PHP or Laravel may renumber a numeric key beside named ones, so one a private constant holds stays out.
+        // A numeric key beside named ones may be sent renumbered. A public constant's publishes all the same
+        // (docs/known-gaps.md); one constant() hides was never read, so it stays unread.
         return $constant->isPublic() || ! is_numeric($value) ? $value : null;
     }
 
@@ -2095,6 +2098,42 @@ final class AnalysisScope
     private static function resolvingKey(string $name, Expr $bound): string
     {
         return $name.'#'.spl_object_id($bound);
+    }
+
+    /**
+     * Record the class a constant is read off and, through each constant its initializer names, every class its value
+     * comes from, as a change to any of them changes the key the output holds.
+     *
+     * @param  array<string, true>  $seen  the constants recorded so far, since two may name each other
+     */
+    private static function recordConstant(string $class, ReflectionClassConstant|false $constant, array &$seen = []): void
+    {
+        DependencyRecorder::recordClass($class);
+
+        if ($constant === false || ! DependencyRecorder::isRecording()) {
+            return;
+        }
+
+        $declaring = $constant->getDeclaringClass();
+        $id = $declaring->getName().'::'.$constant->getName();
+
+        if (isset($seen[$id])) {
+            return;
+        }
+
+        $seen[$id] = true;
+        $value = DeclaringFile::constantValue($constant);
+
+        foreach ($value === null ? [] : new NodeFinder()->findInstanceOf($value, ClassConstFetch::class) as $named) {
+            $holder = $named->class instanceof Name
+                ? self::relativeClassOf($named->class, $declaring, $declaring)?->getName() ?? $named->class->toString()
+                : '';
+
+            if ($named->name instanceof Identifier && DeclaredClasses::isValueClass($holder)) {
+                $next = new ReflectionClass($holder)->getReflectionConstant($named->name->toString());
+                self::recordConstant($holder, $next, $seen);
+            }
+        }
     }
 
     /**
