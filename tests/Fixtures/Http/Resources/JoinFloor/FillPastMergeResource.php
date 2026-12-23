@@ -48,6 +48,8 @@ class FillPastMergeResource extends JsonResource
             'mergedKeyHeld' => [...$this->mergedKeyHeld()],
             'twoNamed' => [...$this->twoNamed()],
             'emptyDefault' => [...$this->emptyDefault()],
+            'filledBesideGuard' => [...$this->filledBesideGuard()],
+            'filledInMerge' => [...$this->filledInMerge()],
         ];
     }
 
@@ -319,6 +321,31 @@ class FillPastMergeResource extends JsonResource
         $row['q'] ??= 2;
 
         return ['row' => ['z' => 1, ...$row]];
+    }
+
+    /** @return array<string, mixed> */
+    private function filledBesideGuard(): array
+    {
+        $row = ['b' => 's', $this->merge(['c' => $this->when($this->resource->flag, 1)])];
+        $row['q'] ??= 2;
+
+        return ['row' => $row, $this->merge($this->guarded())];
+    }
+
+    /** @return array<string, mixed> */
+    private function filledInMerge(): array
+    {
+        return ['z' => 1, $this->merge($this->filledBesideGuard())];
+    }
+
+    /** @return array<string, mixed> */
+    private function guarded(): array
+    {
+        if ($this->resource->pick === 'x') {
+            return [];
+        }
+
+        return ['w' => 1];
     }
 
     /** @return array<array-key, mixed> */

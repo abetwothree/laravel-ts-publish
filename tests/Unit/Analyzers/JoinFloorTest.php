@@ -946,6 +946,33 @@ it('fills a key past a merge() that always holds a name, beside the joins of its
     ],
 ]);
 
+// PR #192 round 2, review: a read that holds both a fill past a merge() and a guard met the two where they stand, so a
+// spread or a merge() of it drops no fill of its own.
+it('keeps the fill of a spread or a merge() that holds a guard of its own', function (string $key, string $type, array $sent) {
+    expect(joinFloorKey(FillPastMergeResource::class, $key))->toBe([$type, $sent]);
+})->with([
+    'in a spread' => [
+        'filledBesideGuard',
+        '{ row: { b: string; c?: number; q: number }; w?: number }',
+        [
+            '{"row":{"b":"s","c":1,"q":2},"w":1}',
+            '{"row":{"b":"s","c":1,"q":2}}',
+            '{"row":{"b":"s","q":2},"w":1}',
+            '{"row":{"b":"s","q":2}}',
+        ],
+    ],
+    'in a merge()' => [
+        'filledInMerge',
+        '{ z: number; row: { b: string; c?: number; q: number }; w?: number }',
+        [
+            '{"z":1,"row":{"b":"s","c":1,"q":2},"w":1}',
+            '{"z":1,"row":{"b":"s","c":1,"q":2}}',
+            '{"z":1,"row":{"b":"s","q":2},"w":1}',
+            '{"z":1,"row":{"b":"s","q":2}}',
+        ],
+    ],
+]);
+
 // PR #192 round 2, T8: a key a named merge() lays, written past it, still refuses a claim the merged value brought.
 it('refuses the join of a named merge() where a merged key is written over', function () {
     expect(joinFloorKey(FillPastMergeResource::class, 'claimWrittenOver'))

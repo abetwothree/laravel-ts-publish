@@ -182,6 +182,8 @@ final class LiteralMark
         $this->nonEmpty = null;
         $complete = $read !== null && KeyMarks::complete($read);
         $this->holds($merge);
+        // Taken before what the read rests on, which its own fills met where it was read.
+        $seals = $read === null || $this->mergeBeats ? [] : $this->standing(KeyMarks::seals($read));
 
         if ($read !== null && KeyMarks::rests($read)) {
             $this->restsOn(keysToo: false, blocks: true);
@@ -194,11 +196,8 @@ final class LiteralMark
             $this->dropsSpreads();
         }
 
-        if ($read !== null && ! $this->mergeBeats) {
-            $seals = $this->standing(KeyMarks::seals($read));
-            array_push($this->spread, ...$seals);
-            array_push($this->mergeSeals, ...$seals);
-        }
+        array_push($this->spread, ...$seals);
+        array_push($this->mergeSeals, ...$seals);
 
         if ($read !== null) {
             array_push($this->owes, ...KeyMarks::owes($read));
@@ -317,17 +316,18 @@ final class LiteralMark
             $this->names += array_fill_keys($shown, true);
         }
 
+        // A fill a merge() may void stands for one read of the value, never for a second beside it.
+        $twice = $classified !== null && ! SealLedger::holdsUnproven(KeyMarks::seals($classified));
+        $reads = $read === null ? [] : ($twice ? [$read, $classified] : [$read]);
+        // Taken before what the read rests on, which its own fills met where it was read.
+        $seals = $this->standing(array_merge([], ...array_map(KeyMarks::seals(...), $reads)));
+        $plain = $lifts ? $this->standing(array_merge([], ...array_map(KeyMarks::plainSeals(...), $reads))) : $seals;
+
         if ($read !== null && KeyMarks::rests($read)) {
             $this->restsOn(keysToo: true, blocks: $mayMerge);
         }
 
-        // A fill a merge() may void stands for one read of the value, never for a second beside it.
-        $twice = $classified !== null && ! SealLedger::holdsUnproven(KeyMarks::seals($classified));
-        $reads = $read === null ? [] : ($twice ? [$read, $classified] : [$read]);
-
-        if ($reads !== [] && ! $this->mergedUnread) {
-            $seals = $this->standing(array_merge(...array_map(KeyMarks::seals(...), $reads)));
-            $plain = $lifts ? $this->standing(array_merge(...array_map(KeyMarks::plainSeals(...), $reads))) : $seals;
+        if (! $this->mergedUnread) {
             array_push($this->spread, ...($beaten ? $plain : $seals));
             array_push($this->plain, ...$plain);
         }
