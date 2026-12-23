@@ -21,7 +21,6 @@ use AbeTwoThree\LaravelTsPublish\Ast\Values\ValueResolver;
 use AbeTwoThree\LaravelTsPublish\Cache\DependencyRecorder;
 use AbeTwoThree\LaravelTsPublish\Facades\JsEmitter;
 use AbeTwoThree\LaravelTsPublish\Facades\LaravelTsPublish;
-use AbeTwoThree\LaravelTsPublish\Support\PhpArrayKey;
 use AbeTwoThree\LaravelTsPublish\Support\TsTypeString;
 use Closure;
 use Illuminate\Database\Eloquent\Model;
@@ -983,8 +982,8 @@ final class AnalysisScope
             return null;
         }
 
-        // A spread or merge() renumbers an int key beside named ones, so a private constant's stays out, as before.
-        return $constant->isPublic() || PhpArrayKey::storedInt((string) $value) === null ? $value : null;
+        // PHP or Laravel may renumber a numeric key beside named ones, so one a private constant holds stays out.
+        return $constant->isPublic() || ! is_numeric($value) ? $value : null;
     }
 
     /**

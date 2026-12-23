@@ -375,7 +375,7 @@ writes stay outside that reading:
 - An int key beside named ones, spelled or held by a public class constant, publishes under its number where a spread or
   a `merge()` lays it, though PHP or Laravel renumbers it: `['by' => 's', ...[5 => 1]]` publishes `"5": number` and
   sends `0`. A spread of an `array_merge()` that holds one publishes none of its keys. A private or protected constant
-  that holds an int gives no key.
+  that holds an int or a numeric string gives no key.
 - An `=` of a key past a `merge()` or `mergeWhen()` a local holds publishes the type it writes, though Laravel sends the
   merged value: `$r = ['b' => 's', $this->merge(['a' => 1])]; $r['a'] = true;` publishes `a: boolean`.
 - Where that merged array is a ternary, a `match`, or a helper's that a `??=` gave a key, a statement that writes or

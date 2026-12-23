@@ -32,6 +32,8 @@ class JoinArmFormsResource extends JsonResource
 
     private const string OWN_NUMERIC = '5';
 
+    private const string OWN_FLOAT = '1.5';
+
     /** @return array<string, mixed> */
     public function toArray(Request $request): array
     {
@@ -44,6 +46,7 @@ class JoinArmFormsResource extends JsonResource
             'publicInt' => $this->publicInt(),
             'privateInt' => ['by' => 's', ...$this->privateInt()],
             'privateNumeric' => [...array_merge(['by' => 's'], [self::OWN_NUMERIC => 1])],
+            'privateFloat' => [...$this->privateFloat()],
             'constantLocal' => [...$this->constantLocal()],
             'intConstant' => [...$this->intConstant()],
             'besideIntConstant' => [...$this->besideIntConstant()],
@@ -103,6 +106,15 @@ class JoinArmFormsResource extends JsonResource
     private function privateInt(): array
     {
         return [self::OWN_INT => 1];
+    }
+
+    /** @return array<string, mixed> */
+    private function privateFloat(): array
+    {
+        $row = ['a' => 1, $this->merge([self::OWN_FLOAT => 1])];
+        $row['q'] ??= 2;
+
+        return ['row' => $row];
     }
 
     /** @return array<string, mixed> */
