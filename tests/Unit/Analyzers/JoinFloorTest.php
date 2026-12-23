@@ -861,11 +861,6 @@ it('reads as develop a key filled past a merge() that may be empty or is written
         '{ row: { z: number } }',
         ['{"row":{"z":1,"b":"s","0":2}}', '{"row":{"z":1,"b":"s","c":1,"q":2}}'],
     ],
-    'a merge() of when() keys alone, past a guard' => [
-        'conditionalNames',
-        '{ row: unknown }',
-        ['{"row":{"id":1,"c":1,"q":2}}', '{"row":{"id":1,"q":2}}', '{"row":{"q":2}}'],
-    ],
     'a key of its own past a spread that holds a merge()' => [
         'ownKeyPastSpread',
         '{ row: { z: number } }',
@@ -885,28 +880,6 @@ it('reads as develop a key filled past a merge() that may be empty or is written
         'filledUnderKey',
         '{ row: { k: { b: string; c?: number; [key: string]: unknown }; w: number } }',
         ['{"row":{"k":{"b":"s","0":2},"w":1}}', '{"row":{"k":{"b":"s","c":1,"q":2},"w":1}}'],
-    ],
-]);
-
-// PR #192 round 2, T5: past a merge() that may be empty a ??= fills only what develop fills too, and one it leaves
-// unread costs no join beside it.
-it('fills past a merge() that may be empty only as develop does', function (string $key, string $type, array $sent) {
-    expect(joinFloorKey(FillPastMergeResource::class, $key))->toBe([$type, $sent]);
-})->with([
-    'a merge() of when() keys alone, as develop reads it' => [
-        'emptyUnguarded',
-        '{ row: { b: string; c?: number; q: number } }',
-        ['{"row":{"b":"s","c":1,"q":2}}', '{"row":{"b":"s","q":2}}'],
-    ],
-    'such a merge() past a guard, unfilled, with a join beside it' => [
-        'unfilledBesideJoin',
-        '{ data: { a: number | string; z: number }; row: unknown }',
-        [
-            '{"data":{"a":"x","z":1},"row":{"id":1,"q":2}}',
-            '{"data":{"a":"x","z":1},"row":{"q":2}}',
-            '{"data":{"a":1,"z":1},"row":{"id":1,"c":1,"q":2}}',
-            '{"data":{"a":1,"z":1},"row":{"q":2}}',
-        ],
     ],
 ]);
 
@@ -959,7 +932,96 @@ it('fills a key past a merge() that always holds a name, beside the joins of its
         '{ row: { z: number; b: string; c: number; d?: number; e?: number; q: number } }',
         ['{"row":{"z":1,"b":"s","c":1,"d":1,"q":2}}', '{"row":{"z":1,"b":"s","c":1,"e":1,"q":2}}'],
     ],
+    'a merge() of when() keys alone' => [
+        'emptyUnguarded',
+        '{ row: { b: string; c?: number; q: number } }',
+        ['{"row":{"b":"s","c":1,"q":2}}', '{"row":{"b":"s","q":2}}'],
+    ],
+    'W1: one past a guard' => [
+        'conditionalNames',
+        '{ row: { id?: number; c?: number; q: number } }',
+        ['{"row":{"id":1,"c":1,"q":2}}', '{"row":{"id":1,"q":2}}', '{"row":{"q":2}}'],
+    ],
+    'one past a guard, with a join beside it' => [
+        'unfilledBesideJoin',
+        '{ data: { a: number | string; z: number }; row: { id?: number; c?: number; q: number } }',
+        [
+            '{"data":{"a":"x","z":1},"row":{"id":1,"q":2}}',
+            '{"data":{"a":"x","z":1},"row":{"q":2}}',
+            '{"data":{"a":1,"z":1},"row":{"id":1,"c":1,"q":2}}',
+            '{"data":{"a":1,"z":1},"row":{"q":2}}',
+        ],
+    ],
+    'W2: one in a spread' => [
+        'conditionalSpread',
+        '{ row: { z: number; b: string; c?: number; q: number } }',
+        ['{"row":{"z":1,"b":"s","c":1,"q":2}}', '{"row":{"z":1,"b":"s","q":2}}'],
+    ],
+    'W6: a mergeWhen() of one' => [
+        'conditionalMergeWhen',
+        '{ row: { id: number; c?: number; q: number } }',
+        ['{"row":{"id":1,"c":1,"q":2}}', '{"row":{"id":1,"q":2}}'],
+    ],
 ]);
+
+// PR #192 round 3, T5: filter() renumbers the keys a spread brings past a merge() that may be empty, so a claim no read
+// on develop makes stands on none of them; a fill develop reads there stays.
+it('reads as develop a spread past a merge() that may be empty', function (string $key, string $type, array $sent) {
+    expect(joinFloorKey(FillPastMergeResource::class, $key))->toBe([$type, $sent]);
+})->with([
+    'N1: a fill past a merged local' => [
+        'localPastGuard',
+        '{ row: { id: number; w?: number; b: string; c: number } }',
+        ['{"row":{"id":1,"0":"s","c":1}}', '{"row":{"id":1,"w":1,"b":"s","c":1,"q":2}}'],
+    ],
+    'N4: a fill past when() keys, past a merged guard' => [
+        'conditionalPastGuard',
+        '{ row: { id: number; w?: number; e?: number } }',
+        [
+            '{"row":{"id":1,"0":2}}',
+            '{"row":{"id":1,"e":1,"0":2}}',
+            '{"row":{"id":1,"w":1,"e":1,"q":2}}',
+            '{"row":{"id":1,"w":1,"q":2}}',
+        ],
+    ],
+    'N5: a fill past a merged ternary' => [
+        'fillPastArm',
+        '{ row: { id: number; b: string; c: number } }',
+        ['{"row":{"id":1,"0":"s","c":1}}', '{"row":{"id":1,"c":1,"b":"s","q":2}}'],
+    ],
+    'N6: a fill past when() keys, past one' => [
+        'conditionalPastArm',
+        '{ row: { id: number; e?: number } }',
+        ['{"row":{"id":1,"0":2}}', '{"row":{"id":1,"c":1,"e":1,"q":2}}'],
+    ],
+    'Z6: a join past a merged guard' => [
+        'joinPastGuard',
+        '{ row: { id: number; w?: number } }',
+        ['{"row":{"id":1,"0":"x"}}', '{"row":{"id":1,"0":1}}', '{"row":{"id":1,"w":1,"e":"x"}}', '{"row":{"id":1,"w":1,"e":1}}'],
+    ],
+    'IfHelpJoin: a join past an array an if fills' => [
+        'joinPastBuilt',
+        '{ row: { id: number; c?: number } }',
+        ['{"row":{"id":1,"0":"x"}}', '{"row":{"id":1,"c":1,"e":1}}'],
+    ],
+    'EmptyFill: a fill develop reads too' => [
+        'ownFillPastEmpty',
+        '{ row: { id: number; b: string; c: number; q: number } }',
+        ['{"row":{"id":1,"0":"s","1":1,"2":2}}'],
+    ],
+]);
+
+it('keeps the fill and the join of a value under a key past a merge() that may be empty', function () {
+    expect(joinFloorKey(FillPastMergeResource::class, 'keyedPastGuard'))->toBe([
+        '{ row: { w?: number; fill: { b: string; c: number; q: number }; join: { e: number | string } } }',
+        [
+            '{"row":[{"b":"s","c":1,"q":2},{"e":"x"}]}',
+            '{"row":[{"b":"s","c":1,"q":2},{"e":1}]}',
+            '{"row":{"w":1,"fill":{"b":"s","c":1,"q":2},"join":{"e":"x"}}}',
+            '{"row":{"w":1,"fill":{"b":"s","c":1,"q":2},"join":{"e":1}}}',
+        ],
+    ]);
+});
 
 // PR #192 round 2, review: a read that holds both a fill past a merge() and a guard met the two where they stand, so a
 // spread or a merge() of it drops no fill of its own.

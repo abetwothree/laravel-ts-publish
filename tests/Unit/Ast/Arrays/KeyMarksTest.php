@@ -598,6 +598,20 @@ it('names a merge() only where each array it may merge always holds a key under 
     'a read with no mark' => [static fn (): array => [keyMarksAnalysis(['a' => 'number'])], MergeHold::Any],
 ]);
 
+// PR #192 round 3, T5: filter() tests a merged array before it removes a when() value, whose key still names it there.
+it('names a merge() by an optional key only where a when() value alone makes it optional', function (array $presence, MergeHold $merge) {
+    $merged = new MethodAnalysis;
+    $merged->properties = [['name' => 'a', 'type' => 'number', 'description' => '', 'optional' => true, ...$presence]];
+    KeyMarks::onAnalysis($merged, true, [], merges: MergeHold::None, unsure: false);
+
+    expect(KeyMarks::mergeOf([$merged]))->toBe($merge);
+})->with([
+    'a when() value' => [['removed' => true], MergeHold::Named],
+    'one on a path, no key on another' => [['removed' => true, 'absent' => true], MergeHold::Any],
+    'no key on a path' => [['absent' => true], MergeHold::Any],
+    'a key nothing says more of' => [[], MergeHold::Any],
+]);
+
 it('names a mergeWhen() only where its value and its default each do', function () {
     $named = [keyMarksMerged(['a' => 'number'])];
 

@@ -376,6 +376,37 @@ test('a literal drops a fill a merge() may void where an item that rests may wri
     }, [1, 2, 3]],
 ]);
 
+// PR #192 round 3, T5: filter() renumbers what a spread brings past a merge() that may be empty, and develop makes no
+// claim of such a spread where a guard or a join rests in it, or may win over it.
+test('a spread past a merge() that may be empty claims only what a read with no guard and no join would', function (Closure $items, array $seals) {
+    $rests = KeyMarks::onValue(['type' => '{ b: number }', 'optional' => false], true, [2], merges: MergeHold::None, rests: true);
+    $mark = new LiteralMark(true);
+    $items($mark, literalHolding(MergeHold::None, [1]), $rests);
+
+    expect(KeyMarks::seals(literalStamped($mark, false)))->toBe($seals);
+})->with([
+    'a spread that rests' => [static function (LiteralMark $mark, array $plain, array $rests): void {
+        $mark->merged(literalHolding(MergeHold::None));
+        $mark->spread($rests);
+    }, []],
+    'one with no guard and no join' => [static function (LiteralMark $mark, array $plain): void {
+        $mark->merged(literalHolding(MergeHold::None));
+        $mark->spread($plain);
+    }, [1]],
+    'such a one past a merge() that rests' => [static function (LiteralMark $mark, array $plain, array $rests): void {
+        $mark->merged($rests);
+        $mark->spread($plain);
+    }, [2]],
+    'a spread that rests past a named merge()' => [static function (LiteralMark $mark, array $plain, array $rests): void {
+        $mark->merged(literalHolding(MergeHold::None), merge: MergeHold::Named);
+        $mark->spread($rests);
+    }, [2]],
+    'a value under a key that rests' => [static function (LiteralMark $mark, array $plain, array $rests): void {
+        $mark->merged(literalHolding(MergeHold::None));
+        $mark->keyed('k', $rests);
+    }, [2]],
+]);
+
 test('a spread carries a fill a merge() may void once, never beside its classifying read\'s', function () {
     SealLedger::unproven([3]);
     $mark = new LiteralMark(true);

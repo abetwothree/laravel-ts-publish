@@ -10,7 +10,7 @@ use Workbench\App\ValueObjects\CreditLine;
 
 /**
  * A test-only resource filling a key of a local that holds a `merge()`, one form to a key, each a helper spread alone
- * so its unit reads apart (GH-161 PR #192, review round 2 T5, T7 and T8, round 3 T4).
+ * so its unit reads apart (GH-161 PR #192, review round 2 T5, T7 and T8, round 3 T4 and T5).
  *
  * @property-read CreditLine $resource
  */
@@ -67,6 +67,16 @@ class FillPastMergeResource extends JsonResource
             'spreadInPlace' => [...$this->spreadInPlace()],
             'guardUnset' => [...$this->guardUnset()],
             'guardBesideLocal' => [...$this->guardBesideLocal()],
+            'conditionalSpread' => [...$this->conditionalSpread()],
+            'conditionalMergeWhen' => [...$this->conditionalMergeWhen()],
+            'localPastGuard' => [...$this->localPastGuard()],
+            'conditionalPastGuard' => [...$this->conditionalPastGuard()],
+            'fillPastArm' => [...$this->fillPastArm()],
+            'conditionalPastArm' => [...$this->conditionalPastArm()],
+            'joinPastGuard' => [...$this->joinPastGuard()],
+            'joinPastBuilt' => [...$this->joinPastBuilt()],
+            'ownFillPastEmpty' => [...$this->ownFillPastEmpty()],
+            'keyedPastGuard' => [...$this->keyedPastGuard()],
         ];
     }
 
@@ -527,6 +537,80 @@ class FillPastMergeResource extends JsonResource
         ]];
     }
 
+    /** @return array<string, mixed> */
+    private function conditionalSpread(): array
+    {
+        $row = ['b' => 's', $this->merge(['c' => $this->when($this->resource->flag, 1)])];
+        $row['q'] ??= 2;
+
+        return ['row' => ['z' => 1, ...$row]];
+    }
+
+    /** @return array<string, mixed> */
+    private function conditionalMergeWhen(): array
+    {
+        $row = [$this->mergeWhen($this->resource->flag, ['c' => $this->when($this->resource->pick === 'x', 1)])];
+        $row['q'] ??= 2;
+
+        return ['row' => ['id' => 1, ...$row]];
+    }
+
+    /** @return array<string, mixed> */
+    private function localPastGuard(): array
+    {
+        return ['row' => [
+            'id' => 1,
+            $this->merge(function (): array {
+                $row = $this->guarded();
+
+                return $row;
+            }),
+            ...$this->filled(),
+        ]];
+    }
+
+    /** @return array<string, mixed> */
+    private function conditionalPastGuard(): array
+    {
+        return ['row' => ['id' => 1, $this->merge($this->guarded()), ...$this->conditionalFill()]];
+    }
+
+    /** @return array<string, mixed> */
+    private function fillPastArm(): array
+    {
+        return ['row' => ['id' => 1, $this->merge($this->resource->flag ? ['c' => 1] : []), ...$this->filled()]];
+    }
+
+    /** @return array<string, mixed> */
+    private function conditionalPastArm(): array
+    {
+        return ['row' => ['id' => 1, $this->merge($this->resource->flag ? ['c' => 1] : []), ...$this->conditionalFill()]];
+    }
+
+    /** @return array<string, mixed> */
+    private function joinPastGuard(): array
+    {
+        return ['row' => ['id' => 1, $this->merge($this->guarded()), ...$this->joined()]];
+    }
+
+    /** @return array<string, mixed> */
+    private function joinPastBuilt(): array
+    {
+        return ['row' => ['id' => 1, $this->merge($this->built()), ...$this->joined()]];
+    }
+
+    /** @return array<string, mixed> */
+    private function ownFillPastEmpty(): array
+    {
+        return ['row' => ['id' => 1, $this->merge([]), ...$this->ownFilled()]];
+    }
+
+    /** @return array<string, mixed> */
+    private function keyedPastGuard(): array
+    {
+        return ['row' => [$this->merge($this->guarded()), 'fill' => $this->ownFilled(), 'join' => [...$this->joined()]]];
+    }
+
     /**
      * @param  array<array-key, mixed>  $row
      * @return array<array-key, mixed>
@@ -622,6 +706,12 @@ class FillPastMergeResource extends JsonResource
         $row['q'] ??= 2;
 
         return $row;
+    }
+
+    /** @return array<string, mixed> */
+    private function joined(): array
+    {
+        return $this->resource->flag ? ['e' => 1] : ['e' => 'x'];
     }
 
     /** @return array<array-key, mixed> */

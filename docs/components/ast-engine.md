@@ -759,8 +759,9 @@ text that names every key it may hold (`KeyMarks::closedByText()`) is complete w
   literal lifts merges at all.
   - A literal holds any at an unread item, an item that writes any key and a key under a numeric name. A merge item is
     named only by proof (`KeyMarks::mergeOf()`): each array the call may merge is read whole, sure, holds no `merge()`
-    and has a sure key under a name. A spread holds what its read and classifying read do, a named one any where another
-    item lays a key it may lay. A value under a string name keeps its merge inside it.
+    and has a key under a name that is always set, a `when()` value's too, as Laravel tests the array before it removes
+    one. A spread holds what its read and classifying read do, a named one any where another item lays a key it may lay.
+    A value under a string name keeps its merge inside it.
   - A join (`KeyMarks::joined()`, `joinedValues()`) holds the most any branch does; a copy or re-mint keeps it.
   - The walk's (`ArrayWalk::merges()`) is never set by a write; it is read off what the walk ends with, so a write path
     it misses holds any. It is what the start and each value taken whole hold, by their marks (`ArrayWalk::assign()`,
@@ -779,7 +780,10 @@ text that names every key it may hold (`KeyMarks::closedByText()`) is complete w
   and so is a re-mint of an unproven one. An unproven seal stands only where the same read with no guard and no join
   passes it on: not in a join or a walk's result beside a read that rests (`voids()`), not where such an item of a
   literal may write over it (`LiteralMark::restsOn()`, which spares the item's own seals), not from a spread's
-  classifying read, and not past a whole write or a `+=` (`ArrayWalk::inherit()`).
+  classifying read, and not past a whole write or a `+=` (`ArrayWalk::inherit()`). In a literal, past a merge item that
+  may be empty, a spread passes on no claim at all where it rests or one that may win over it does
+  (`LiteralMark::unpacked()`), as `filter()` may renumber its keys; it renumbers none inside a value under a key or
+  inside a later merge, which keep theirs.
 
 ### Seal units
 

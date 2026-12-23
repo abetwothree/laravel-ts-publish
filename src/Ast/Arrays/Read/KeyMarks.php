@@ -767,7 +767,7 @@ final class KeyMarks
 
         return $mark !== null && $mark->complete && ! $mark->unsure && $mark->merges === MergeHold::None && array_any(
             $merged->properties,
-            static fn (array $row): bool => KeyPresence::ofRow($row)->isSure() && MergeHold::isName($row['name']),
+            static fn (array $row): bool => ! KeyPresence::ofRow($row)->mayBeUnset() && MergeHold::isName($row['name']),
         );
     }
 
