@@ -403,12 +403,15 @@ writes stay outside that reading:
   or one no name spells, drops the merged keys whatever is written, and every key of it past a statement that writes or
   removes one. With no `merge()`, `$extras = $this->extras(); $row = ['b' => 's', ...$extras]; $row['q'] = 2;` loses the
   keys of an `extras()` that has a `return [];` guard and a `??=`.
-- A `??=` of a missing key past a `merge()` that may be empty, such as one of an array an `if` fills, fills nothing where
-  the local's array, or a value it holds under a key, also has a `return [];` guard or a key a private or protected
-  constant spells, as in `[self::ID => 1]`, so the local read as a value is `unknown`. A spread of a local with such a
-  `??=` adds no key past either, nor, with neither, in a literal under a key: `'v' => ['id' => 1, ...$r]` publishes
-  `v: { id: number }`. With neither, `['id' => 1, ...$r]` returned keeps every key. A `merge()` of `when()` values alone
-  is never empty, so past it a `??=` fills in each of these.
+- A `??=` of a missing key past a `merge()` that may be empty, such as one of a helper's array an `if` fills, fills
+  nothing where the local's array, or a value it holds under a key, also has a `return [];` guard or a key a private or
+  protected constant spells, as in `[self::ID => 1]`, so the local read as a value is `unknown`. A spread of a local
+  with such a `??=` adds no key past either, nor, with neither, in a literal under a key: `'v' => ['id' => 1, ...$r]`
+  publishes `v: { id: number }`. With neither, `['id' => 1, ...$r]` returned keeps every key. A `merge()` of `when()`
+  values alone is never empty, so past it a `??=` fills in each of these.
+- A `merge()` of a local given a key after its first write, as in an `if`, publishes none of its keys. A `??=` past it
+  fills nothing, so the local that holds the `merge()` reads as `unknown` and its spread adds no key. Build that array
+  in a helper instead.
 - Past a `merge()` that may be empty, `...$this->row()`, or `+ $this->row()`, adds no key where `row()` returns a
   ternary or a `match`, and none a `??=` in it fills where it or the merged array has a `return [];` guard or such a
   constant's key, nor after the `+` with neither, as Laravel numbers those keys where the merge is empty. A local spread
