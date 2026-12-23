@@ -86,13 +86,13 @@ test('a sealed helper called past the cap in one root reads as before from the c
 });
 
 // Review M-3 as §13 G3 amends it: a join falls back only where its unit cannot deliver it. BaseFormsSpreadResource's
-// one is YD2's spread (plus_default_over_ternary); BranchedBaseFallbackResource's six each lose the key that paid.
+// one is YD2's local (plus_default_over_ternary); BranchedBaseFallbackResource's six each lose the key that paid.
 test('a resource whose bases join falls back only in the units that cannot deliver the join', function (string $class, array $fallbacks) {
     conservedTypes($class);
 
     expect(SealLedger::stats())->toMatchArray(['fallbacks' => $fallbacks, 'capped' => 0, 'orphans' => 0]);
 })->with([
-    'BaseFormsSpreadResource' => [BaseFormsSpreadResource::class, ['spread' => 1]],
+    'BaseFormsSpreadResource' => [BaseFormsSpreadResource::class, ['part' => 1]],
     'CoalescedHelperSpreadResource' => [CoalescedHelperSpreadResource::class, []],
     'ReturnedTernaryResource' => [ReturnedTernaryResource::class, []],
     'MergedPostResource' => [MergedPostResource::class, []],

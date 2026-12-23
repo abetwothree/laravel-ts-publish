@@ -155,7 +155,7 @@ function joinFloorPayloads(string $resource, ?string $key = null): array
 
 // §14.1: a unit whose join fails re-reads with joins refused, so the `??=` fill beside it keeps develop's reading.
 it('keeps the claims beside a join that fails, reading the unit again with joins refused', function (string $resource, string $members, array $sent) {
-    expect(joinFloorReading($resource))->toBe([$members, ['subject' => 1], ['subject' => 1], $sent]);
+    expect(joinFloorReading($resource))->toBe([$members, ['part' => 1], ['part' => 1], $sent]);
 })->with([
     'PdG2: a fill beside an arm no join reads' => [
         FillBesideRefusedJoinResource::class,
@@ -208,7 +208,7 @@ it('reads no join of an arm that may lift a merge or holds an int key', function
     'X2: a key written past a ternary of a helper holding a merge()' => [
         MergeArmThenKeyResource::class,
         'row: unknown',
-        ['subject' => 1],
+        ['part' => 1],
         ['{"row":{"n":0,"by":"x"}}', '{"row":{"n":1,"by":5}}'],
     ],
 ]);
@@ -386,7 +386,7 @@ it('reads as develop a joined local a rule refuses, or one no join may read', fu
     'G1: R1, a helper holding an int key' => [
         JoinedLocalIntKeyHelperResource::class,
         'c: number',
-        ['subject' => 1],
+        ['part' => 2],
         ['{"5":1,"a":2,"c":1}', '{"a":2,"c":1}'],
     ],
     'G2: R2, a key unset past it' => [
@@ -411,26 +411,26 @@ it('reads as develop a joined local a rule refuses, or one no join may read', fu
     'G5: may-lift, a helper\'s local holding a merge()' => [
         JoinedLocalMergeHelperResource::class,
         'by: string',
-        ['subject' => 1],
+        ['part' => 2],
         ['{"n":0,"by":"x"}', '{"n":1,"by":5}'],
     ],
     'G6: the ladder, a helper no join reads whole' => [
         JoinedLocalOpaqueArmResource::class,
         'c: number',
-        ['subject' => 1],
+        ['part' => 2],
         ['{"b":"x","c":1}', '{"tone":"warm","c":1}'],
     ],
     'G7: an extract() that may overwrite it' => [
         JoinedLocalExtractedResource::class,
         'c: number',
-        ['subject' => 1],
+        ['part' => 2],
         ['{"z":9,"c":1}'],
     ],
     // The one guard against a by-reference call no scan resolves: removing the clear pays `a?: number; b?: number`.
     'G7b: a by-reference closure that may empty it' => [
         JoinedLocalClosureResetResource::class,
         '',
-        ['subject' => 1],
+        ['part' => 2],
         ['[]', '{"a":1}', '{"b":2}'],
     ],
     'G8: a by-reference reshaping' => [
@@ -510,7 +510,7 @@ it('reads as head a chain a link of which refuses the join or reads a local unde
     'a link merging a helper no join reads whole' => [
         ChainedRefusedLinkResource::class,
         'x: Record<string, unknown>',
-        ['subject' => 1],
+        ['part' => 3],
         [
             '{"x":{"k0":0,"k1":1,"k2":2,"k3":3,"tone":"warm","k5":5,"k6":6,"k7":7,"k8":8,"z":1}}',
             '{"x":{"k0":0,"z":1}}',
@@ -554,13 +554,13 @@ it('joins an arm a helper fills from its argument, unless the argument may lift 
     'P2: an argument holding a merge()' => [
         HelperFilledMergeArmResource::class,
         'x: Record<string, unknown>',
-        ['subject' => 1],
+        ['part' => 3],
         ['{"x":{"a":1,"m":1,"k":1,"z":1}}', '{"x":{"b":"x","z":1}}'],
     ],
     'P5: an int-keyed argument' => [
         HelperFilledIntKeyArmResource::class,
         'x: Record<string, unknown>',
-        ['subject' => 1],
+        ['part' => 3],
         ['{"x":{"0":"hi","k":1,"z":1}}', '{"x":{"b":"x","z":1}}'],
     ],
     'P7: the ternary returned whole' => [
@@ -1620,6 +1620,248 @@ class NewLocalResource extends JsonResource
         }
 
         return $copy;
+    }
+}
+
+// PR #192 round 4, T1: a `+` whose join fails gives no keys, so beside another return the keys written past it, or
+// before it, would publish without the ones it sends.
+it('reads as develop a local that takes a + whose join fails, beside another return', function (string $resource, array $fallbacks, array $sent) {
+    expect(joinFloorReading($resource))->toBe(['id: number', $fallbacks, $fallbacks, $sent]);
+})->with([
+    'P1: a ternary on the right, added to' => [
+        SumOnRightResource::class,
+        ['part' => 1],
+        ['{"id":1,"a":"x"}', '{"id":1,"a":1}', '{"id":3}'],
+    ],
+    'P2: a ternary on the left, a key written past it' => [
+        SumOnLeftResource::class,
+        ['plus' => 1, 'part' => 1],
+        ['{"id":1,"a":"x","z":1}', '{"id":1,"a":1,"z":1}', '{"id":1,"z":1,"a":1}', '{"id":1,"z":1}', '{"id":3}'],
+    ],
+    'P3: written over an array' => [
+        SumOverArrayResource::class,
+        ['part' => 1],
+        ['{"id":1,"a":1}', '{"id":2,"a":"x"}', '{"id":2}', '{"id":3}'],
+    ],
+    'Q12: a null written over a relation it adds' => [
+        SumOfRelationResource::class,
+        ['part' => 1],
+        [
+            '{"id":1,"title":"hi","author":null}',
+            '{"id":1,"title":"hi","author":{"name":"Ada","email":"a@x"}}',
+            '{"id":1,"title":"hi"}',
+            '{"id":3}',
+        ],
+    ],
+    'held by another local' => [
+        SumThroughLocalResource::class,
+        ['part' => 1],
+        ['{"id":1,"a":"x"}', '{"id":1,"a":1}', '{"id":1}', '{"id":3}'],
+    ],
+    'written over an array, with no other return' => [
+        SumOverArrayAloneResource::class,
+        ['part' => 2],
+        ['{"id":2,"a":"x"}', '{"id":2}'],
+    ],
+]);
+
+it('refuses no join beside a local that takes a + whose join fails', function () {
+    expect(joinFloorReading(SumBesideJoinResource::class))->toBe([
+        'sum: unknown; row: { a: number | string; y: number }',
+        ['part' => 1],
+        ['part' => 1],
+        [
+            '{"sum":{"id":1,"e":"x","w":1},"row":{"a":"x","y":1}}',
+            '{"sum":{"id":1,"e":"x","w":1},"row":{"a":1,"y":1}}',
+            '{"sum":{"id":1,"e":1,"w":1},"row":{"a":"x","y":1}}',
+            '{"sum":{"id":1,"e":1,"w":1},"row":{"a":1,"y":1}}',
+        ],
+    ]);
+});
+
+it('refuses no join for a + that reads as nothing with joins refused too', function () {
+    expect(joinFloorReading(SumOfOwnHelperResource::class))
+        ->toBe(['r?: number', ['spread' => 1], ['spread' => 1], ['{"id":1,"r":1}']]);
+});
+
+/**
+ * Adds a key a `+`'s right may hold.
+ *
+ * @property-read CreditLine $resource
+ */
+class SumOnRightResource extends JsonResource
+{
+    /** @return array<string, mixed> */
+    public function toArray(Request $request): array
+    {
+        $row = ['id' => 1] + ($this->resource->pick === 'x' ? ['a' => 'x'] : []);
+        $row += ['a' => 1];
+
+        if ($this->resource->flag) {
+            return $row;
+        }
+
+        return ['id' => 3];
+    }
+}
+
+/**
+ * Writes a key a `+`'s left may hold.
+ *
+ * @property-read CreditLine $resource
+ */
+class SumOnLeftResource extends JsonResource
+{
+    /** @return array<string, mixed> */
+    public function toArray(Request $request): array
+    {
+        $row = ($this->resource->pick === 'x' ? ['id' => 1, 'a' => 'x'] : ['id' => 1]) + ['z' => 1];
+
+        if ($request->has('c')) {
+            $row['a'] = 1;
+        }
+
+        if ($this->resource->flag) {
+            return $row;
+        }
+
+        return ['id' => 3];
+    }
+}
+
+/**
+ * Writes a `+` over an array on one path.
+ *
+ * @property-read CreditLine $resource
+ */
+class SumOverArrayResource extends JsonResource
+{
+    /** @return array<string, mixed> */
+    public function toArray(Request $request): array
+    {
+        $row = ['id' => 1, 'a' => 1];
+
+        if ($request->has('c')) {
+            $row = ['id' => 2] + ($this->resource->pick === 'x' ? ['a' => 'x'] : []);
+        }
+
+        if ($this->resource->flag) {
+            return $row;
+        }
+
+        return ['id' => 3];
+    }
+}
+
+/**
+ * Writes null over a relation a `+` adds on one path.
+ *
+ * @property-read CreditLine $resource
+ */
+class SumOfRelationResource extends JsonResource
+{
+    /** @return array<string, mixed> */
+    public function toArray(Request $request): array
+    {
+        $row = ['id' => 1, 'title' => $this->resource->title]
+            + ($this->resource->pick === 'x' ? ['author' => $this->resource->author] : []);
+
+        if ($request->has('c')) {
+            $row['author'] = null;
+        }
+
+        if ($this->resource->flag) {
+            return $row;
+        }
+
+        return ['id' => 3];
+    }
+}
+
+/**
+ * Writes a key of a local that takes another local's `+`.
+ *
+ * @property-read CreditLine $resource
+ */
+class SumThroughLocalResource extends JsonResource
+{
+    /** @return array<string, mixed> */
+    public function toArray(Request $request): array
+    {
+        $line = ['id' => 1] + ($this->resource->pick === 'x' ? ['a' => 'x'] : []);
+        $row = $line;
+
+        if ($request->has('c')) {
+            $row['a'] = 1;
+        }
+
+        if ($this->resource->flag) {
+            return $row;
+        }
+
+        return ['id' => 3];
+    }
+}
+
+/**
+ * Writes a `+` over an array, and returns it alone.
+ *
+ * @property-read CreditLine $resource
+ */
+class SumOverArrayAloneResource extends JsonResource
+{
+    /** @return array<string, mixed> */
+    public function toArray(Request $request): array
+    {
+        $row = ['id' => 1];
+        $row = ['id' => 2] + ($this->resource->pick === 'x' ? ['a' => 'x'] : []);
+
+        return $row;
+    }
+}
+
+/**
+ * Holds a local that takes a `+`, and one that takes a ternary.
+ *
+ * @property-read CreditLine $resource
+ */
+class SumBesideJoinResource extends JsonResource
+{
+    /** @return array<string, mixed> */
+    public function toArray(Request $request): array
+    {
+        $row = $this->resource->flag ? ['a' => 1] : ['a' => 'x'];
+        $row['y'] = 1;
+        $sum = ['id' => 1] + ($this->resource->pick === 'x' ? ['e' => 1] : ['e' => 'x']);
+        $sum['w'] = 1;
+
+        return ['sum' => $sum, 'row' => $row];
+    }
+}
+
+/**
+ * Adds a helper's own answer inside that helper, which its read under way gives no keys for.
+ *
+ * @property-read CreditLine $resource
+ */
+class SumOfOwnHelperResource extends JsonResource
+{
+    /** @return array<string, mixed> */
+    public function toArray(Request $request): array
+    {
+        return $this->row(true);
+    }
+
+    /** @return array<string, mixed> */
+    private function row(bool $outer): array
+    {
+        if (! $outer) {
+            return ['r' => 1];
+        }
+
+        $row = ['id' => 1] + $this->row(false);
+
+        return $row;
     }
 }
 

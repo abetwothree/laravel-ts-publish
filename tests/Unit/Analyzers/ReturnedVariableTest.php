@@ -3388,7 +3388,7 @@ test('a += of a join whose keys the walk holds keeps its claims only on a comple
     'then a key it cannot name' => [
         '$d = ["by" => "q"]; $d += $this->resource->flag ? ["by" => $this->resource->title] : ["by" => "z"]; $d[$q] = 1; return $d;',
         'by: string',
-        ['subject' => 1],
+        ['part' => 1],
     ],
 ]);
 
@@ -3399,5 +3399,5 @@ test('a refused join in a helper spread falls back alone, beside a fill that kee
         '$d = ["a" => 1]; $d["k"] ??= "z"; return ["row" => $d, "other" => [...$this->looseRow()]];',
         JoinedWhenLooseDefaultResource::class,
         true,
-    ))->toBe(['row: { a: number; k: string }; other: Record<string, unknown>', ['spread' => 1]]);
+    ))->toBe(['row: { a: number; k: string }; other: Record<string, unknown>', ['part' => 1]]);
 });

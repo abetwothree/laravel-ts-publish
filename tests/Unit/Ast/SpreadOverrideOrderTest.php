@@ -765,7 +765,7 @@ it('publishes each key a branched or closed-merge base writes as the join of its
         'match_throw_arm_helper' => $either,
         'elvis_when_only_under_id' => '{ id: number; by?: string }',
     ])
-        ->and(SealLedger::stats()['fallbacks'])->toBe(['spread' => 1])
+        ->and(SealLedger::stats()['fallbacks'])->toBe(['part' => 1])
         ->and(baseFormsSent(true))->toMatchArray([
             'ternary_local_coalesced' => ['id' => 0, 'by' => 'hi'],
             'merged_ternary_helper' => ['id' => 0, 'by' => 'hi', 'n' => 1],
@@ -831,21 +831,21 @@ it('publishes a spread of a join a merge() may lift through, or around, as its o
         AppendedMergeWalkResource::class,
         'appended_merge_walk',
         '{ id: number; by: { name: string | null; email: string | null } }',
-        ['spread' => 1],
+        ['part' => 1],
     ],
 ]);
 
 // develop's reading, a known gap (§13 M-3): run f sends a string `by`, the arm without a merge() writing it. See
 // docs/known-gaps.md, "A key an array writes twice follows PHP and `filter()`, except where the write is out of the
 // literal's sight".
-it('publishes develop\'s reading of a spread of a join only one arm of which holds a merge()', function (string $class, string $key) {
+it('publishes develop\'s reading of a spread of a join only one arm of which holds a merge()', function (string $class, string $key, array $fallbacks) {
     SealLedger::reset();
 
     expect(resourceProps($class))->toBe([$key => '{ id: number; by: { name: string | null; email: string | null } }'])
-        ->and(SealLedger::stats()['fallbacks'])->toBe(['spread' => 1]);
+        ->and(SealLedger::stats()['fallbacks'])->toBe($fallbacks);
 })->with([
-    'returned whole' => [JoinOneMergeResource::class, 'join_one_merge'],
-    'walked, then filled' => [WalkedJoinWithMergeResource::class, 'walked_join_with_merge'],
+    'returned whole' => [JoinOneMergeResource::class, 'join_one_merge', ['spread' => 1]],
+    'walked, then filled' => [WalkedJoinWithMergeResource::class, 'walked_join_with_merge', ['part' => 1]],
 ]);
 
 // §13 C-1 (NHHA5): the appended merge() may lift a `by`, so the join after it claims nothing and the subject reads

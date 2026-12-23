@@ -837,9 +837,10 @@ its captures as a closure does, incomplete.
 - **Dropped reads.** A read whose value is thrown away, or kept without its mark, would leave a claim no result carries
   and fail the unit around it, so it makes none: the read that tells a `+` operand's kind or binds it, the arm
   `yieldToNamedArm()` reads for its keys, the right of a `+` an array base is (`plusBase()`). That `+` is a unit too, as
-  its sum carries the left's mark only where the right adds no key. The first two read through
-  `SealLedger::unclaimed()`, which within a floor lets them claim: the claim is lost, so the unit reads unsealed and
-  hands on none of its others.
+  its sum carries the left's mark only where the right adds no key. Where a join in it fails, it gives no keys though
+  the gate (`readsAsArray()`) said it reads, so it refuses for its caller, as a walk would else publish the keys of the
+  local's other writes without the sum's. The first two read through `SealLedger::unclaimed()`, which within a floor
+  lets them claim: the claim is lost, so the unit reads unsealed and hands on none of its others.
 - **Refused frames.** A value, method-value or closure unit, and every unit below one, refuses joins
   (`SealLedger::joinsRefused()`): no branched or merged base reads as a join there, so a value keeps its union of arms,
   and `AnalysisMemo` keys an answer read in one apart. `SealLedger::joining()` holds in the other sealing frames.
@@ -849,6 +850,8 @@ its captures as a closure does, incomplete.
   warned. `ArmJoin::localForm()` admits a local's spelled writes (`spelledWrites()`) as a join's arms under the same
   gate. Outside a joining frame either gate notes the read would have sealed (`noteSealable()`). An arm that fails at
   read time calls `SealLedger::refuse()`, an id no carrier holds, so its unit falls back to the read with joins refused.
+  The walk of a local whose gate takes a write only as a join is a unit of its own
+  (`ReadsReturnedVariables::pastGate()`), so a join that fails there costs that local its joins and nothing beside it.
   An arm the gate stops mints no id, so the unit's other joins pass unless beside its spread, or with it in a returned
   local. A whole write the walk lands nowhere, as in a condition, is admitted through no join
   (`ReadsReturnedVariables::readsWhole()`). A statement on a key a `merge()` may void, in a local that holds a claim a

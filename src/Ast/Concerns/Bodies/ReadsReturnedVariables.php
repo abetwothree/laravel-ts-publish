@@ -347,15 +347,18 @@ trait ReadsReturnedVariables
         bool $readsAfter = false,
     ): MethodAnalysis {
         $seed = $this->entrySeed($stmts, $varName, $this->parameterSeed($varName));
-        $reads = $this->readsVariableArray($stmts, $varName, $seed);
-        $analysis = $this->walkVariable($stmts, $varName, $topLevel, $seed, $readsAfter);
+        $walk = function (bool $reads) use ($stmts, $varName, $topLevel, $seed, $readsAfter): MethodAnalysis {
+            $analysis = $this->walkVariable($stmts, $varName, $topLevel, $seed, $readsAfter);
 
-        if (! $reads) {
-            $analysis->readsCompletely = false;
-            KeyMarks::onAnalysis($analysis, false, []);
-        }
+            if (! $reads) {
+                $analysis->readsCompletely = false;
+                KeyMarks::onAnalysis($analysis, false, []);
+            }
 
-        return $analysis;
+            return $analysis;
+        };
+
+        return $this->pastGate($stmts, $varName, $seed, $walk);
     }
 
     /**
@@ -1795,9 +1798,33 @@ trait ReadsReturnedVariables
     ): ?MethodAnalysis {
         $seed = $this->entrySeed($stmts, $varName, $bound);
 
-        return $this->readsVariableArray($stmts, $varName, $seed)
+        return $this->pastGate($stmts, $varName, $seed, fn (bool $reads): ?MethodAnalysis => $reads
             ? $this->walkVariable($stmts, $varName, $topLevel, $seed, $readsAfter)
-            : null;
+            : null);
+    }
+
+    /**
+     * What $walk gives, told whether the gate takes the variable's whole writes. Where it takes one only as a join, the
+     * walk is a unit of its own, so a join that fails has this variable read again and nothing beside it.
+     *
+     * @template TWalked of MethodAnalysis|null
+     *
+     * @param  array<Node\Stmt>  $stmts
+     * @param  Closure(bool): TWalked  $walk
+     * @return TWalked
+     */
+    private function pastGate(array $stmts, string $varName, ?MethodAnalysis $seed, Closure $walk): ?MethodAnalysis
+    {
+        $gate = fn (): bool => $this->readsVariableArray($stmts, $varName, $seed);
+        $reads = $gate();
+
+        if ($reads === SealLedger::suspended($gate)) {
+            return $walk($reads);
+        }
+
+        $read = static fn (): ?MethodAnalysis => $walk($gate());
+
+        return SealLedger::unit('part', $read, KeyMarks::passedIn(...), $read);
     }
 
     /**

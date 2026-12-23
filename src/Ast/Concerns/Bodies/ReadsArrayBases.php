@@ -472,7 +472,7 @@ trait ReadsArrayBases
 
     /**
      * `$a + $b`, which keeps every key $a sets and takes $b's where $a may lack it, joined as `+=` joins it; null
-     * unless both sides read.
+     * unless both sides read, after refusing the join the gate counted on.
      *
      * @return TAnalysis|null
      */
@@ -491,7 +491,14 @@ trait ReadsArrayBases
 
         // The left's mark ends once the right adds a key, so the sum carries none of the right's claims, and the left's
         // only where it adds none: where one is lost, this base alone reads again.
-        return SealLedger::unit('plus', $read, KeyMarks::passedIn(...), $read);
+        $sum = SealLedger::unit('plus', $read, KeyMarks::passedIn(...), $read);
+
+        // readsAsArray() told the caller's gate a join in it reads, so where that join failed, the caller's unit fails.
+        if ($sum === null && SealLedger::joining() && $this->readsAsArray($expr)) {
+            SealLedger::refuse();
+        }
+
+        return $sum;
     }
 
     /**
