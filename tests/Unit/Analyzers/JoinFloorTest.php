@@ -986,6 +986,14 @@ it('keeps the fill of a spread or a merge() that holds a guard of its own', func
             '{"z":1,"row":{"b":"s","q":2}}',
         ],
     ],
+    'merged in a literal spread in place, past another key' => [
+        'spreadInPlace',
+        '{ z: number; row: { b: string; c: number; q: number }; a: number; y: { w?: number } }',
+        [
+            '{"z":1,"row":{"b":"s","c":1,"q":2},"a":1,"y":[]}',
+            '{"z":1,"row":{"b":"s","c":1,"q":2},"a":1,"y":{"w":1}}',
+        ],
+    ],
 ]);
 
 // PR #192 round 2, review: a guard or a join that reads as whole may stand under a key, as a default or in a helper.

@@ -383,13 +383,13 @@ writes stay outside that reading:
   it always sends, as past a `[]` arm, arms that share no key or a `return [];` guard. The local read as a value is
   `unknown`, its spread adds no key, and returned whole it publishes only its other keys, without one a `??=` adds,
   where `+=` too publishes the type it writes: `$r += ['a' => true];` publishes `a: boolean`, as does
-  `$r['in'] += ['a' => true];` where `$r['in']` holds the merge. A spread of the local after another key drops the
-  merged keys whatever is written, and every key of it past a statement that writes or removes one. With no `merge()`,
-  `$extras = $this->extras(); $row = ['b' => 's', ...$extras]; $row['q'] = 2;` loses the keys of an `extras()` that has
-  a `return [];` guard and a `??=`.
+  `$r['in'] += ['a' => true];` where `$r['in']` holds the merge. A spread of the local after a key it holds too, or one
+  no name spells, drops the merged keys whatever is written, and every key of it past a statement that writes or removes
+  one. With no `merge()`, `$extras = $this->extras(); $row = ['b' => 's', ...$extras]; $row['q'] = 2;` loses the keys of
+  an `extras()` that has a `return [];` guard and a `??=`.
 - A `??=` of a missing key past a `merge()` that may be empty, such as one of `when()` values alone, fills nothing where
   the local's array, or a value it holds under a key, also has a `return [];` guard, so the local read as a value is
-  `unknown`.
+  `unknown`. A spread of a local with such a `??=` adds no key, guard or not.
 - A write to an inner array past its `mergeWhen()`, by `=`, `??=` or `+=`, keeps the merged type alone:
   `$r = ['in' => ['b' => 's', $this->mergeWhen($c, ['a' => 1])]]; $r['in']['a'] = true;` publishes `a?: number`, though
   `true` is sent where the merge does not run.

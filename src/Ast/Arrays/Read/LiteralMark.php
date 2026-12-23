@@ -57,7 +57,7 @@ final class LiteralMark
     /** @var SealIds each spread's or merge's owes, whatever later items write: only the stamp's own keys pay them */
     private array $owes = [];
 
-    /** @var array<string, true> the keys the items so far spell */
+    /** @var array<array-key, true> the keys the items so far spell */
     private array $names = [];
 
     /** Whether an item so far may write a key no name spells. */
@@ -269,13 +269,17 @@ final class LiteralMark
      */
     private static function shownBy(array|MethodAnalysis $read): ?array
     {
-        $names = $read instanceof MethodAnalysis ? array_column($read->properties, 'name') : array_map(
-            static fn (array $member): ?string => PrintedKey::decode($member[0]),
-            TsTypeShape::members($read['type']) ?? [],
-        );
-        $named = array_filter($names, is_string(...));
+        if ($read instanceof MethodAnalysis) {
+            return array_fill_keys(array_column($read->properties, 'name'), true);
+        }
 
-        return $named === [] || count($named) !== count($names) ? null : array_fill_keys($named, true);
+        $members = TsTypeShape::members($read['type']);
+        $names = array_filter(array_map(
+            static fn (array $member): ?string => PrintedKey::decode($member[0]),
+            $members ?? [],
+        ), is_string(...));
+
+        return $members === null || count($names) !== count($members) ? null : array_fill_keys($names, true);
     }
 
     /**
@@ -303,17 +307,19 @@ final class LiteralMark
         $proves = $read !== null && ! $readLifts && KeyMarks::neverEmpty($read);
         $this->holdsSpread($holdsMerges ? $merges : MergeHold::None, $read);
 
-        // A value's read names no keys here, so any key before it may be one a merge() it holds loses to.
-        $shown = $read instanceof MethodAnalysis ? array_column($read->properties, 'name') : null;
-        $named = $shown === null ? $this->names !== [] : array_intersect_key(array_flip($shown), $this->names) !== [];
+        // Where the read's text does not list its keys, any key before it may be one a merge() it holds loses to.
+        $shown = $read === null ? null : self::shownBy($read);
+        $past = $this->unnamed || $this->names !== [];
+        $named = $shown === null ? $past : array_intersect_key($shown, $this->names) !== [];
         $beaten = $lifts && ($this->unnamed || $named);
+        $valuePast = $lifts && $past && is_array($read);
 
         if ($read === null || ! KeyMarks::complete($read)) {
             $this->writesAnyKey();
         } elseif ($shown === null) {
             $this->unnamed = true;
         } else {
-            $this->names += array_fill_keys($shown, true);
+            $this->names += $shown;
         }
 
         // A fill a merge() may void stands for one read of the value, never for a second beside it.
@@ -328,7 +334,12 @@ final class LiteralMark
         }
 
         if (! $this->mergedUnread) {
-            array_push($this->spread, ...($beaten ? $plain : $seals));
+            array_push($this->spread, ...match (true) {
+                $beaten => $plain,
+                // A fill a merge() may void can name a key never sent, so a value passes no merged one past a key.
+                $valuePast => [...$plain, ...SealLedger::proven($seals)],
+                default => $seals,
+            });
             array_push($this->plain, ...$plain);
         }
 

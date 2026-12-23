@@ -754,7 +754,8 @@ text that names every key it may hold (`KeyMarks::closedByText()`) is complete w
   before a spread of it, sends its values over the keys after it, and renumbers those keys where the merged array is
   empty or a list, which a named one never is. A read with no mark, or a mark that does not say, may hold any
   (`KeyMarks::merges()`); `KeyMarks::mayLift()` is "not none". `LiteralMark::unpacked()` treats a spread over an earlier
-  name as beaten, passing only plain seals, only where that spread may lift; `mergeBeats` still follows whether the
+  name as beaten, passing only plain seals, only where that spread may lift; a value's text lists its names
+  (`shownBy()`), and past any key it passes no merged fill that is unproven; `mergeBeats` still follows whether the
   literal lifts merges at all.
   - A literal holds any at an unread item, an item that writes any key and a key under a numeric name. A merge item is
     named only by proof (`KeyMarks::mergeOf()`): each array the call may merge is read whole, sure, holds no `merge()`

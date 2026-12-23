@@ -69,11 +69,11 @@ test('a literal carries an item\'s seals only where no later item may write over
 
 // A resource's filter() lifts the merge() items a spread may hold: they lose to the keys before the spread and win over
 // those after it. A model's attributes hold none.
-test('where merges are lifted, a spread\'s seals stand only past no key before it, and no later item\'s do', function (array $items, bool $complete, array $seals) {
+test('where merges are lifted, a spread\'s seals stand only past no key it holds, and no later item\'s do', function (array $items, bool $complete, array $seals) {
     expect(literalMarkOf($items, liftsMerges: true))->toBe([$complete, $seals]);
 })->with([
     'a spread, then a keyed item it may win over' => [[['spread', true, [2]], ['keyed', true, [1]]], true, [2]],
-    'a keyed item, then a spread whose merge it may beat' => [[['keyed', true, [1]], ['spread', true, [2]]], true, [1]],
+    'a keyed item, then a spread of another key' => [[['keyed', true, [1]], ['spread', true, [2]]], true, [1, 2]],
     'a spread, then a spread' => [[['spread', true, [2]], ['spread', true, [3]]], true, [2]],
     'an attributes spread, then a keyed item' => [[['attributes', true, [2]], ['keyed', true, [1]]], true, [1, 2]],
     'a keyed item, then an attributes spread' => [[['keyed', true, [1]], ['attributes', true, [2]]], true, [1, 2]],
@@ -273,7 +273,7 @@ test('a literal may lift a merge only past an item that may lay one at an int ke
 // and only it may win over the keys after it.
 test('where merges are lifted, a spread that cannot lift passes every seal and leaves later items their claims', function (MergeHold $merges, array $seals) {
     $mark = new LiteralMark(true);
-    $mark->keyed('k', literalHolding(MergeHold::None, [1]));
+    $mark->keyed('a', literalHolding(MergeHold::None, [1]));
     $mark->spread(literalHolding($merges, [2, 4], [4]));
     $mark->keyed('j', literalHolding(MergeHold::None, [3]));
 
@@ -282,6 +282,29 @@ test('where merges are lifted, a spread that cannot lift passes every seal and l
     'a read that holds none' => [MergeHold::None, [1, 2, 3, 4]],
     'a read that may hold any: its plain seals alone, and no later item\'s' => [MergeHold::Any, [1, 4]],
     'a read that holds a named one, as any' => [MergeHold::Named, [1, 4]],
+]);
+
+// PR #192 round 2: a value's text lists the keys it holds, so only a key among them, or one no text names, may beat a
+// merge() in it. A fill a merge() may void can name a key never sent, so none of a merge() passes any key.
+test('where merges are lifted, a spread value is beaten only past a key it may hold', function (?Closure $before, string $type, array $seals, array $unproven = []) {
+    SealLedger::unproven($unproven);
+    $mark = new LiteralMark(true);
+    $before === null || $before($mark);
+    $mark->spread(KeyMarks::onValue(['type' => $type, 'optional' => false], true, [2, 4], [], [4], merges: MergeHold::Any));
+
+    expect(KeyMarks::seals(literalStamped($mark, false)))->toBe($seals);
+})->with([
+    'another key' => [static fn (LiteralMark $mark) => $mark->keyed('k', literalHolding(MergeHold::None)), '{ a: number }', [2, 4]],
+    'its own key' => [static fn (LiteralMark $mark) => $mark->keyed('a', literalHolding(MergeHold::None)), '{ a?: number }', [4]],
+    'its own quoted key' => [static fn (LiteralMark $mark) => $mark->keyed('a-b', literalHolding(MergeHold::None)), '{ "a-b": number }', [4]],
+    'a key, for a text that lists none' => [static fn (LiteralMark $mark) => $mark->keyed('k', literalHolding(MergeHold::None)), '{ a: number } | { b: number }', [4]],
+    'no key, for such a text' => [null, '{ a: number } | { b: number }', [2, 4]],
+    'a key no name spells' => [static fn (LiteralMark $mark) => $mark->writesAnyKey(), '{ a: number }', [4]],
+    'a spread value of another key' => [static fn (LiteralMark $mark) => $mark->spread(KeyMarks::onValue(['type' => '{ k: number }', 'optional' => false], true, [], merges: MergeHold::None)), '{ a: number }', [2, 4]],
+    'a spread value of its own key' => [static fn (LiteralMark $mark) => $mark->spread(literalHolding(MergeHold::None)), '{ a: number }', [4]],
+    'another key, with a merged fill a merge() may void' => [static fn (LiteralMark $mark) => $mark->keyed('k', literalHolding(MergeHold::None)), '{ a: number }', [4], [2]],
+    'another key, with a fill of its own a merge() may void' => [static fn (LiteralMark $mark) => $mark->keyed('k', literalHolding(MergeHold::None)), '{ a: number }', [2, 4], [4]],
+    'no key, with a merged fill a merge() may void' => [null, '{ a: number }', [2, 4], [2]],
 ]);
 
 // PR #192 round 2: filter() keeps the value that comes first where a named merge() and another item lay one key, while

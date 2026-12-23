@@ -64,6 +64,7 @@ class FillPastMergeResource extends JsonResource
             'guardPassedBeside' => [...$this->guardPassedBeside()],
             'guardsJoined' => [...$this->guardsJoined()],
             'guardWrittenOver' => [...$this->guardWrittenOver()],
+            'spreadInPlace' => [...$this->spreadInPlace()],
         ];
     }
 
@@ -484,6 +485,12 @@ class FillPastMergeResource extends JsonResource
         return ['row' => $row];
     }
 
+    /** @return array<array-key, mixed> */
+    private function spreadInPlace(): array
+    {
+        return ['z' => 1, ...['row' => $this->ownFilled(), $this->merge($this->guardFilled())]];
+    }
+
     /**
      * @param  array<array-key, mixed>  $row
      * @return array<array-key, mixed>
@@ -541,6 +548,24 @@ class FillPastMergeResource extends JsonResource
     private function keyedGuard(): array
     {
         $data = ['y' => $this->guarded()];
+
+        return $data;
+    }
+
+    /** @return array<string, mixed> */
+    private function ownFilled(): array
+    {
+        $row = ['b' => 's', 'c' => 1];
+        $row['q'] ??= 2;
+
+        return $row;
+    }
+
+    /** @return array<string, mixed> */
+    private function guardFilled(): array
+    {
+        $data = ['a' => 1];
+        $data['y'] ??= $this->guarded();
 
         return $data;
     }
