@@ -88,6 +88,10 @@ class FillPastMergeResource extends JsonResource
             'plusFillPastEmpty' => [...$this->plusFillPastEmpty()],
             'guardedFillPastSpread' => [...$this->guardedFillPastSpread()],
             'localGuardPastSpread' => [...$this->localGuardPastSpread()],
+            'plusGuardedFill' => [...$this->plusGuardedFill()],
+            'plusGuardedFillFirst' => [...$this->plusGuardedFillFirst()],
+            'plusDeclaredFill' => [...$this->plusDeclaredFill()],
+            'plusNullableFills' => [...$this->plusNullableFills()],
         ];
     }
 
@@ -708,6 +712,39 @@ class FillPastMergeResource extends JsonResource
         return ['row' => ['id' => 1, ...$this->heldBuilt(), ...$row], 'fill' => $fill];
     }
 
+    /** @return array<string, mixed> */
+    private function plusGuardedFill(): array
+    {
+        $fill = ['b' => 's'];
+        $fill['q'] ??= 2;
+
+        return ['row' => ['id' => 1] + $this->filledGuard(), 'fill' => $fill];
+    }
+
+    /** @return array<string, mixed> */
+    private function plusGuardedFillFirst(): array
+    {
+        $fill = ['b' => 's'];
+        $fill['q'] ??= 2;
+
+        return ['row' => $this->filledGuard() + ['id' => 1], 'fill' => $fill];
+    }
+
+    /** @return array<string, mixed> */
+    private function plusDeclaredFill(): array
+    {
+        $fill = ['b' => 's'];
+        $fill['q'] ??= 2;
+
+        return ['row' => ['id' => 1] + $this->declaredFill(), 'fill' => $fill];
+    }
+
+    /** @return array<string, mixed> */
+    private function plusNullableFills(): array
+    {
+        return ['row' => $this->nullableFill() + $this->nullableFill()];
+    }
+
     /**
      * @param  array<array-key, mixed>  $row
      * @return array<array-key, mixed>
@@ -824,6 +861,27 @@ class FillPastMergeResource extends JsonResource
     private function filledGuard(): array
     {
         $row = $this->guarded();
+        $row['q'] ??= 2;
+
+        return $row;
+    }
+
+    /** @return array{w?: int, q: int} */
+    private function declaredFill(): array
+    {
+        $row = $this->guarded();
+        $row['q'] ??= 2;
+
+        return $row;
+    }
+
+    private function nullableFill(): ?array
+    {
+        if ($this->resource->flag) {
+            return null;
+        }
+
+        $row = ['b' => 's'];
         $row['q'] ??= 2;
 
         return $row;

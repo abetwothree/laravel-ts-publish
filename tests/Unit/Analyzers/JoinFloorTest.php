@@ -1080,6 +1080,32 @@ it('keeps the claims beside a spread past a merge() that may be empty', function
     ],
 ]);
 
+// PR #192 round 3, fix round 1: a `+` reads a `$this->method()` once to tell its kind and spreads it by a second read.
+it('keeps the fill beside a + of a method that fills a key', function (string $key, string $type, array $sent) {
+    expect(joinFloorKey(FillPastMergeResource::class, $key))->toBe([$type, $sent]);
+})->with([
+    'past a guard, on the right' => [
+        'plusGuardedFill',
+        '{ row: { w?: number; q: number; id: number }; fill: { b: string; q: number } }',
+        ['{"row":{"id":1,"q":2},"fill":{"b":"s","q":2}}', '{"row":{"id":1,"w":1,"q":2},"fill":{"b":"s","q":2}}'],
+    ],
+    'past a guard, on the left' => [
+        'plusGuardedFillFirst',
+        '{ row: { id: number; w?: number; q: number }; fill: { b: string; q: number } }',
+        ['{"row":{"q":2,"id":1},"fill":{"b":"s","q":2}}', '{"row":{"w":1,"q":2,"id":1},"fill":{"b":"s","q":2}}'],
+    ],
+    'typed by its @return' => [
+        'plusDeclaredFill',
+        '{ row: { w?: number; q: number; id: number }; fill: { b: string; q: number } }',
+        ['{"row":{"id":1,"q":2},"fill":{"b":"s","q":2}}', '{"row":{"id":1,"w":1,"q":2},"fill":{"b":"s","q":2}}'],
+    ],
+    'that may give null, on both sides' => [
+        'plusNullableFills',
+        '{ row: Record<string, unknown> | number }',
+        ['{"row":0}', '{"row":{"b":"s","q":2}}'],
+    ],
+]);
+
 it('keeps the claims of a spread past a merge() that is never empty', function (string $key, string $type, array $sent) {
     expect(joinFloorKey(FillPastMergeResource::class, $key))->toBe([$type, $sent]);
 })->with([

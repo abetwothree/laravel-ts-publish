@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace AbeTwoThree\LaravelTsPublish\Ast\Handlers\Operators;
 
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\VariableWrites;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
 use AbeTwoThree\LaravelTsPublish\Ast\Concerns\InspectsAstNodes;
@@ -249,14 +250,13 @@ final class BinaryOpHandler implements ExpressionHandler
      */
     private function valueOperand(Expr $operand, AnalysisScope $scope, ExpressionEngine $engine): array
     {
-        $result = $engine->resolve($operand);
-        $kind = $this->operandKind($result);
-        $nullable = $kind === self::HIDDEN_KEYS && TsTypeString::hasNullArm($result['type']) && ArrayArms::holdsList($result['type']);
-
-        // The literal flattens a `$this->method()` spread from the method's own body, as a resource spread does.
-        if ($kind === self::HIDDEN_KEYS && ! $nullable && $operand instanceof MethodCall && $this->hasThisReceiver($operand)) {
+        if ($this->spreadsMethod($operand, $engine)) {
             return [self::ARRAY, [$operand], false];
         }
+
+        $result = $engine->resolve($operand);
+        $kind = $this->operandKind($result);
+        $nullable = $kind === self::HIDDEN_KEYS && $this->isNullableList($result);
 
         // No PHP variable can be named `+…`, so the binding shadows none.
         $name = '+'.spl_object_id($operand);
@@ -267,6 +267,32 @@ final class BinaryOpHandler implements ExpressionHandler
         });
 
         return [$kind, [new Variable($name)], $nullable];
+    }
+
+    /**
+     * Whether the union literal flattens an operand from the method's own body, as a resource spread does: a
+     * `$this->method()` that gives an array of unread keys, and no list that may be null.
+     */
+    private function spreadsMethod(Expr $operand, ExpressionEngine $engine): bool
+    {
+        if (! $operand instanceof MethodCall || ! $this->hasThisReceiver($operand)) {
+            return false;
+        }
+
+        // The spread reads the call again, so a claim made by this read would reach no result and fail the unit.
+        $result = SealLedger::unsealed(static fn (): array => $engine->resolve($operand));
+
+        return $this->operandKind($result) === self::HIDDEN_KEYS && ! $this->isNullableList($result);
+    }
+
+    /**
+     * Whether a resolved operand is a list that may be null.
+     *
+     * @param  ValueExpressionResult  $result
+     */
+    private function isNullableList(array $result): bool
+    {
+        return TsTypeString::hasNullArm($result['type']) && ArrayArms::holdsList($result['type']);
     }
 
     /**

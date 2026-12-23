@@ -404,8 +404,10 @@ writes stay outside that reading:
   numbers those keys where the merge is empty. A local spread there adds no key where it takes a ternary and then a
   write. Where a `??=` filled it, it adds none in a literal under a key, or as an argument the method spreads. Under a
   key of its own, as `'row' => $this->row()`, each publishes.
-- In a `+`, `$this->row()` whose `row()` fills a key by `??=` costs the literals around it their joined and filled keys:
-  `['r' => ['id' => 1] + $this->row(), 'x' => $this->filled()]` publishes `x` with an open index signature.
+- In a `+`, a call other than a plain `$this->row()`, such as `self::row()` or `$this->row() ?? []`, whose `row()` fills
+  a key by `??=` costs the literals around it their joined and filled keys: `x` in
+  `['r' => ['id' => 1] + self::row(), 'x' => $this->filled()]` publishes with an open index signature. So does any such
+  `row()` in a `+` beside a local that two literals are assigned to.
 - A `merge()` on the right of a `+` publishes its keys though a spread on the left holds a `merge()` under the same
   number, whose item PHP keeps: `['id' => 1, ...$this->row()] + [$this->merge(['z' => 1])]` publishes `z: number`.
 - A write to an inner array past its `mergeWhen()`, by `=`, `??=` or `+=`, keeps the merged type alone:
