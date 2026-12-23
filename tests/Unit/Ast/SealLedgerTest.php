@@ -9,7 +9,9 @@ use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisMemo;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\DroppedUnionArms;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\MethodAnalysis;
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\MissedSelfReads;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\UnreadSpreads;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\VariableWrites;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
 use AbeTwoThree\LaravelTsPublish\Ast\Calls\ParameterBinder;
@@ -237,6 +239,44 @@ describe('a unit', function () {
 
         expect(DroppedUnionArms::dropped())->toBe($dropped);
     });
+
+    it('leaves no count of what a read taken back met, whose reader compares what stands', function (Closure $read) {
+        $reader = new stdClass;
+        $missed = MissedSelfReads::mark();
+        $unread = UnreadSpreads::count();
+        $kept = SealLedger::publishing(fn () => sealUnit(function () use ($read, $reader): array {
+            UnreadSpreads::record();
+            MissedSelfReads::record($reader);
+
+            return $read(static function () use ($reader): array {
+                UnreadSpreads::replay(2);
+                MissedSelfReads::record($reader);
+
+                return [registeredSeal()];
+            });
+        }, kind: 'outer'));
+
+        // What the unit around it met before stands, as that read does.
+        expect($kept)->toBe([])
+            ->and(UnreadSpreads::count() - $unread)->toBe(1)
+            ->and(MissedSelfReads::mark() - $missed)->toBe(1)
+            ->and(MissedSelfReads::since($missed, $reader))->toBeTrue()
+            ->and(MissedSelfReads::since($missed + 1, $reader))->toBeFalse()
+            ->and(MissedSelfReads::since($missed, new stdClass))->toBeFalse();
+    })->with([
+        'a unit that falls back' => [
+            static fn (Closure $meets): array => sealUnit($meets, static fn (): array => [], static fn (): array => []),
+        ],
+        'an attempt() declined' => [
+            static fn (Closure $meets): array => SealLedger::attempt(function () use ($meets): array {
+                $mark = SealLedger::mark();
+                $read = $meets();
+                SealLedger::retireSince($mark);
+
+                return $read;
+            }, static fn (): bool => false) ?? [],
+        ],
+    ]);
 
     it('hands the ids an inner unit delivered to the unit around it, which must deliver them too', function (bool $outerCarries) {
         $result = SealLedger::publishing(fn () => sealUnit(function () use ($outerCarries): array {

@@ -44,8 +44,6 @@ use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\FillPas
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\GuardedJoinResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\HelperDefaultedJoinResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\HelperFilledArmResource;
-use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\HelperFilledIntKeyArmResource;
-use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\HelperFilledMergeArmResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\HelperJoinThenUnsetResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\HelperJoinThenWhenResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\HelperPassedMaybeEmptyArmResource;
@@ -544,23 +542,15 @@ it('reads as develop a chain of helpers past the budget, and joins one just unde
 it('joins an arm a helper fills from its argument, unless the argument may lift a merge or holds an int key', function (string $resource, string $members, array $fallbacks, array $sent) {
     expect(joinFloorReading($resource))->toBe([$members, $fallbacks, $fallbacks, $sent]);
 })->with([
-    'P1: a literal argument' => [
+    'P1, P2, P5: a literal argument, one holding a merge() and an int-keyed one' => [
         HelperFilledArmResource::class,
-        'x: { a?: number; k?: number; b?: string; z: number }',
-        [],
-        ['{"x":{"a":1,"k":1,"z":1}}', '{"x":{"b":"x","z":1}}'],
-    ],
-    'P2: an argument holding a merge()' => [
-        HelperFilledMergeArmResource::class,
-        'x: Record<string, unknown>',
-        ['part' => 3],
-        ['{"x":{"a":1,"m":1,"k":1,"z":1}}', '{"x":{"b":"x","z":1}}'],
-    ],
-    'P5: an int-keyed argument' => [
-        HelperFilledIntKeyArmResource::class,
-        'x: Record<string, unknown>',
-        ['part' => 3],
-        ['{"x":{"0":"hi","k":1,"z":1}}', '{"x":{"b":"x","z":1}}'],
+        'literal: { a?: number; k?: number; b?: string; z: number }; merged: Record<string, unknown>; '
+            .'intKeyed: Record<string, unknown>',
+        ['part' => 6],
+        [
+            '{"literal":{"a":1,"k":1,"z":1},"merged":{"a":1,"m":1,"k":1,"z":1},"intKeyed":{"0":"hi","k":1,"z":1}}',
+            '{"literal":{"b":"x","z":1},"merged":{"b":"x","z":1},"intKeyed":{"b":"x","z":1}}',
+        ],
     ],
     'P7: the ternary returned whole' => [
         ReturnedHelperFilledArmResource::class,
@@ -1861,6 +1851,64 @@ class SumOfOwnHelperResource extends JsonResource
         $row = ['id' => 1] + $this->row(false);
 
         return $row;
+    }
+}
+
+// PR #192 round 5, T1: the read that failed met the helper's unread spread, which counts against no read that stands: a
+// `parent::` spread whose read left one unread publishes none of its keys.
+it('keeps the keys of a parent:: spread that holds a local whose join fails', function (string $key, array $sent) {
+    expect(joinFloorKey(ParentRowSpreadResource::class, $key))->toBe(['{ id: number; meta: unknown; x: number }', $sent]);
+})->with([
+    'P1: a ternary with a helper arm' => [
+        'ternary',
+        ['{"id":1,"meta":{"b":2,"k":1},"x":1}', '{"id":1,"meta":{"kind":"a","k":1},"x":1}'],
+    ],
+    'P9: an array_merge() with that helper' => ['merged', ['{"id":1,"meta":{"kind":"a","b":2,"k":1},"x":1}']],
+]);
+
+/**
+ * Holds rows a child spreads, each with a local whose join a helper's unread spread fails.
+ *
+ * @property-read CreditLine $resource
+ */
+class ParentRowsResource extends JsonResource
+{
+    /** @return array<string, mixed> */
+    protected function ternary(): array
+    {
+        $meta = $this->resource->pick === 'x' ? ['kind' => 'a'] : $this->loose();
+        $meta['k'] = 1;
+
+        return ['id' => 1, 'meta' => $meta];
+    }
+
+    /** @return array<string, mixed> */
+    protected function merged(): array
+    {
+        $meta = array_merge(['kind' => 'a'], $this->loose());
+        $meta['k'] = 1;
+
+        return ['id' => 1, 'meta' => $meta];
+    }
+
+    /** @return array<string, mixed> */
+    private function loose(): array
+    {
+        return ['b' => 2, ...request()->all()];
+    }
+}
+
+/**
+ * Spreads its parent's rows.
+ *
+ * @property-read CreditLine $resource
+ */
+class ParentRowSpreadResource extends ParentRowsResource
+{
+    /** @return array<string, mixed> */
+    public function toArray(Request $request): array
+    {
+        return ['ternary' => [...parent::ternary(), 'x' => 1], 'merged' => [...parent::merged(), 'x' => 1]];
     }
 }
 

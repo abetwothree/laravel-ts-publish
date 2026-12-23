@@ -803,11 +803,14 @@ a method, value or closure read, a resource subject, spread or merge, an Inertia
 render join and the rewrites after it) passes only where its result carries every id its reads registered. Otherwise it
 settles its drops as `DroppedUnionArms::unitRead()` does, retires its ids, rolls `AnalysisWarnings` back to its mark (a
 `durable()` entry, which a cache outside the memo will not replay, stays, moved by `AnalysisWarnings::reorder()` to
-follow the warning the re-read raises again), and evicts the memo answers it stored (`AnalysisMemo::evictSince()`). It
-then reads again one step down: with joins refused, then at its floor, then with sealing off. A frame that refuses joins
-from its first read starts at the second step, and the `joinless` and `floored` stats count the units each re-read
-passes. A unit holds only a gap's warnings and raises the rest where the unsealed read does, so a unit that passes
-prints its warnings in the same order. While sealing, the memo keeps a sealed answer in a second slot, so a sealed read
+follow the warning the re-read raises again), evicts the memo answers it stored (`AnalysisMemo::evictSince()`), and puts
+back what readers compare a count of: the spreads left unread (`UnreadSpreads`) and the reads of a variable by its own
+write that missed (`MissedSelfReads`), as a `parent::` spread or a page's props would decline for a read that does not
+stand. `SealLedger::attempt()` puts the same back for a read it declines. A new count or flag a caller compares belongs
+there too. The unit then reads again one step down: with joins refused, then at its floor, then with sealing off. A
+frame that refuses joins from its first read starts at the second step, and the `joinless` and `floored` stats count the
+units each re-read passes. A unit holds only a gap's warnings and raises the rest where the unsealed read does, so a unit
+that passes prints its warnings in the same order. While sealing, the memo keeps a sealed answer in a second slot, so a sealed read
 never replays an unsealed one. A walk's start re-mints a passed template's seals and owes, tied to the whole value, none
 plain and no owe paid, and `ParameterBinder` retires the argument's. A `??=` fill mints; a merge closure's body reads
 its captures as a closure does, incomplete.

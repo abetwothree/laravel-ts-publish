@@ -790,6 +790,41 @@ class PropsLocalController
         return Inertia::render('PropsLocal/JoinedThenKey', $e);
     }
 
+    /** Renders a filter the session may hold, trimmed from itself, held by a props local (GH-161 PR #192 round 5). */
+    public function savedFilters(Request $request): Response
+    {
+        $filters = $request->boolean('saved') ? $this->saved() : ['search' => ' a '];
+        $filters['page'] = 1;
+        $filters['search'] = trim($filters['search'] ?? '');
+        $props = ['heading' => 'x', 'total' => 1];
+        $props['filters'] = $filters;
+
+        return Inertia::render('PropsLocal/SavedFilters', $props);
+    }
+
+    /** Renders such a filter merged over its defaults (GH-161 PR #192 round 5). */
+    public function mergedDefaults(): Response
+    {
+        $filters = array_merge(['search' => ' a '], $this->saved());
+        $filters['page'] = 1;
+        $filters['search'] = trim($filters['search'] ?? '');
+        $props = ['heading' => 'x', 'total' => 1];
+        $props['filters'] = $filters;
+
+        return Inertia::render('PropsLocal/MergedDefaults', $props);
+    }
+
+    /** Renders a `+` of props that hold a helper's unread spread (GH-161 PR #192 round 5). */
+    public function plusUnread(Request $request): Response
+    {
+        $filters = $request->boolean('saved') ? $this->loose() : ['search' => 'a'];
+        $filters['page'] = 1;
+        $props = ['heading' => 'x', 'total' => 1];
+        $props['filters'] = $filters;
+
+        return Inertia::render('PropsLocal/PlusUnread', $props + ['k' => 1]);
+    }
+
     /** Renders a local a loop writes twice, the first write kept by a `continue`. */
     public function continued(Request $request): Response
     {
@@ -947,6 +982,26 @@ class PropsLocalController
     private function opaque(): array
     {
         return $this->presets;
+    }
+
+    /**
+     * The filters the session holds, whose keys nothing names.
+     *
+     * @return array<string, mixed>
+     */
+    private function saved(): array
+    {
+        return session('filters', []);
+    }
+
+    /**
+     * Those filters spread past a key.
+     *
+     * @return array<string, mixed>
+     */
+    private function loose(): array
+    {
+        return ['b' => 2, ...$this->saved()];
     }
 
     /** A label that may be missing, which one action passes as a callable and another wraps in an always prop. */

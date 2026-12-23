@@ -482,8 +482,8 @@ final class SealLedger
 
     /**
      * Run a read unit: it publishes its read only where every id registered in it arrives on the result. Otherwise it
-     * reads again with joins refused, then at its floor, then unsealed, each attempt's warnings, drops and memo answers
-     * gone. Outside publishing() it is the read; inside unsealed() it is the unsealed read, and opens no frame.
+     * reads again with joins refused, then at its floor, then unsealed, each attempt's warnings, drops, counts and memo
+     * answers gone. Outside publishing() it is the read; inside unsealed() it is the unsealed read, and opens no frame.
      *
      * @template T
      *
@@ -566,7 +566,7 @@ final class SealLedger
 
     /**
      * Read what a new claim would publish, keeping the read only where $kept takes it: a declined read leaves no drop,
-     * warning, seal or memo entry behind, as the unsealed read never reads it. Null where declined.
+     * warning, count, seal or memo entry behind, as the unsealed read never reads it. Null where declined.
      *
      * @template T
      *
@@ -579,6 +579,8 @@ final class SealLedger
         $warnings = AnalysisWarnings::mark();
         $memo = self::$memo ?? resolve(AnalysisMemo::class);
         $generation = $memo->generation();
+        $unread = UnreadSpreads::count();
+        $missed = MissedSelfReads::mark();
         $dropped = DroppedUnionArms::dropped();
         $answer = null;
         $value = DroppedUnionArms::provisional(
@@ -591,6 +593,8 @@ final class SealLedger
         if ($answer === false) {
             AnalysisWarnings::rollBackTo($warnings);
             $memo->evictSince($generation);
+            UnreadSpreads::rollBackTo($unread);
+            MissedSelfReads::rollBackTo($missed);
 
             return null;
         }
@@ -678,6 +682,8 @@ final class SealLedger
         $memo = self::$memo ?? resolve(AnalysisMemo::class);
         $generation = $memo->generation();
         $mark = self::mark();
+        $unread = UnreadSpreads::count();
+        $missed = MissedSelfReads::mark();
         /** @var Throwable|null $thrown */
         $thrown = null;
         /** @var bool|null $delivers */
@@ -738,6 +744,9 @@ final class SealLedger
         $anchors = AnalysisWarnings::durableAnchors($warnings);
         AnalysisWarnings::rollBackTo($warnings);
         $memo->evictSince($generation);
+        // What the failed read met is not what the read that stands meets, and a page or a `parent::` spread compares.
+        UnreadSpreads::rollBackTo($unread);
+        MissedSelfReads::rollBackTo($missed);
 
         if ($step === null) {
             self::$stats['fallbacks'][$kind] = (self::$stats['fallbacks'][$kind] ?? 0) + 1;

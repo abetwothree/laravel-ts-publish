@@ -32,4 +32,10 @@ final class UnreadSpreads
     {
         self::$count += $count;
     }
+
+    /** Put the count back to what count() gave, as whoever takes back the read that met them does. */
+    public static function rollBackTo(int $count): void
+    {
+        self::$count = $count;
+    }
 }

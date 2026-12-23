@@ -9,6 +9,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\CarriedReads;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\DroppedUnionArms;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\MethodAnalysis;
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\MissedSelfReads;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\Reading;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\VariableWrites;
@@ -162,9 +163,6 @@ trait ReadsReturnedVariables
 
     /** @var WeakMap<MethodAnalysis, MergeOpenness>|null what a lone returned variable may hold under no named key */
     private ?WeakMap $loneOpenTo = null;
-
-    /** How many values written to a variable read it where the walk could not spell its keys, which a page declines. */
-    private int $selfReadsMissed = 0;
 
     /** @var list<WalkFrame> each walk under way, innermost last */
     private array $walkFrames = [];
@@ -389,10 +387,10 @@ trait ReadsReturnedVariables
             return null;
         }
 
-        $missed = $this->selfReadsMissed;
+        $missed = MissedSelfReads::mark();
         $walk = fn (): ?MethodAnalysis => $this->variableBranch($before, $name, readsAfter: true);
         // Such a value is read as the body's other reads read it, which can leave out the type of a key that is sent.
-        $stands = fn (?MethodAnalysis $branch): bool => $branch !== null && $this->selfReadsMissed === $missed;
+        $stands = fn (?MethodAnalysis $branch): bool => $branch !== null && ! MissedSelfReads::since($missed, $this);
         $keeps = null;
         $sealMark = SealLedger::mark();
         $branch = $plain !== null ? $walk() : DroppedUnionArms::provisional(
@@ -2558,7 +2556,7 @@ trait ReadsReturnedVariables
             return;
         }
 
-        $missed = $this->selfReadsMissed;
+        $missed = MissedSelfReads::mark();
         $frame = $this->frame();
         $outer = $frame->again;
         // A write of a loop in the body answers to each loop around it, as each claims what stands past its own end.
@@ -2582,7 +2580,7 @@ trait ReadsReturnedVariables
             } while ($walk->provenance() !== $known);
         }, static fn (): bool => false);
         $frame->again = $outer;
-        $this->selfReadsMissed = $missed;
+        MissedSelfReads::rollBackTo($missed);
     }
 
     /**
@@ -3005,7 +3003,7 @@ trait ReadsReturnedVariables
 
         // A partly read state may hold the key read unread.
         if (! $state->readsCompletely) {
-            $this->selfReadsMissed++;
+            MissedSelfReads::record($this);
 
             return $read($value);
         }
@@ -3061,7 +3059,7 @@ trait ReadsReturnedVariables
         }
 
         // A member the read cannot type, such as one naming a class, was left out, though it may be what is sent.
-        $this->selfReadsMissed++;
+        MissedSelfReads::record($this);
         SealLedger::retireSince($sealMark);
 
         return $read($value);
@@ -3086,7 +3084,7 @@ trait ReadsReturnedVariables
             return $this->keptKeysAnswers[$value];
         }
 
-        $missed = $this->selfReadsMissed;
+        $missed = MissedSelfReads::mark();
         $warnings = AnalysisWarnings::mark();
         $memo = resolve(AnalysisMemo::class);
         $generation = $memo->generation();
@@ -3103,7 +3101,7 @@ trait ReadsReturnedVariables
                 static fn (): bool => false,
             ));
         } finally {
-            $this->selfReadsMissed = $missed;
+            MissedSelfReads::rollBackTo($missed);
             AnalysisWarnings::rollBackTo($warnings);
             $memo->evictSince($generation);
         }

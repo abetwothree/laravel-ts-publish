@@ -321,6 +321,31 @@ it('reads a props local through its writes', function (string $action, string $t
         [['x' => 1], []],
         [['a' => 1, 'c' => 1], ['a' => 's', 'c' => 1]],
     ],
+    // PR #192 round 5: a filter's join fails, and what that read missed or left unread counts for no prop beside it.
+    'a prop that reads itself past a ternary one arm of which no join reads' => [
+        'savedFilters',
+        '{ heading: string, total: number, filters: unknown }',
+        [['saved' => 1], []],
+        [
+            ['heading' => 'x', 'total' => 1, 'filters' => (object) ['page' => 1, 'search' => '']],
+            ['heading' => 'x', 'total' => 1, 'filters' => (object) ['search' => 'a', 'page' => 1]],
+        ],
+    ],
+    'a prop that reads itself past an array_merge() no join reads' => [
+        'mergedDefaults',
+        '{ heading: string, total: number, filters: unknown }',
+        [[]],
+        [['heading' => 'x', 'total' => 1, 'filters' => (object) ['search' => 'a', 'page' => 1]]],
+    ],
+    'plus over a prop one arm of which holds an unread spread' => [
+        'plusUnread',
+        '{ heading: string, total: number, filters: unknown, k: number }',
+        [['saved' => 1], []],
+        [
+            ['heading' => 'x', 'total' => 1, 'filters' => (object) ['b' => 2, 'page' => 1], 'k' => 1],
+            ['heading' => 'x', 'total' => 1, 'filters' => (object) ['search' => 'a', 'page' => 1], 'k' => 1],
+        ],
+    ],
     'plus inside a prop' => [
         'plusProp',
         '{ merged: { a: number; k: number } }',
