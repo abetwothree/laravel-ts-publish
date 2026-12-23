@@ -3392,9 +3392,10 @@ test('a += of a join whose keys the walk holds keeps its claims only on a comple
     ],
 ]);
 
-// §6.3: a join a helper's spread refuses falls back in that spread's unit alone, so a fill beside it keeps its claim.
-// The spread sits under a key of its own: at the top level, an unread spread may hold a merge() that beats every key.
-test('a refused join in a helper spread falls back alone, beside a fill that keeps its claim', function () {
+// §6.3: a refused join in a helper's local falls back in that local's walk alone (`pastGate()`), so the helper's spread
+// passes and a fill beside it keeps its claim. The spread sits under a key of its own: at the top level, an unread
+// spread may hold a merge() that beats every key.
+test('a refused join in a spread helper\'s local falls back alone, beside a fill that keeps its claim', function () {
     expect(joinedWalk(
         '$d = ["a" => 1]; $d["k"] ??= "z"; return ["row" => $d, "other" => [...$this->looseRow()]];',
         JoinedWhenLooseDefaultResource::class,

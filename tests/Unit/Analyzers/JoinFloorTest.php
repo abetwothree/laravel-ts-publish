@@ -152,8 +152,9 @@ function joinFloorPayloads(string $resource, ?string $key = null): array
     return $sent;
 }
 
-// §14.1: a unit whose join fails re-reads with joins refused, so the `??=` fill beside it keeps develop's reading.
-it('keeps the claims beside a join that fails, reading the unit again with joins refused', function (string $resource, string $members, array $sent) {
+// §14.1: the walk of a local whose join fails is a unit of its own (`pastGate()`), so that local alone reads again with
+// joins refused. The resource's unit passes on its first read, which keeps the `??=` fill beside the local.
+it('keeps the claims beside a local whose join fails, reading that local alone again with joins refused', function (string $resource, string $members, array $sent) {
     expect(joinFloorReading($resource))->toBe([$members, ['part' => 1], ['part' => 1], $sent]);
 })->with([
     'PdG2: a fill beside an arm no join reads' => [
