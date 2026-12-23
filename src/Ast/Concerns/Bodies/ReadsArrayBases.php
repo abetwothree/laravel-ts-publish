@@ -150,7 +150,9 @@ trait ReadsArrayBases
     protected function readsAsArray(Expr $expr): bool
     {
         return match ($this->baseForm($expr, $local, $writes)) {
-            BaseForm::Plus => $expr instanceof Plus && $this->readsAsArray($expr->left) && $this->readsAsArray($expr->right),
+            // plusBase() reads the right with no join.
+            BaseForm::Plus => $expr instanceof Plus && $this->readsAsArray($expr->left)
+                && SealLedger::suspended(fn (): bool => $this->readsAsArray($expr->right)),
             BaseForm::Local => $local !== null
                 && $this->analysisScope()->readingLocal($local[0], fn (): bool => $this->readsAsArray($local[1])),
             BaseForm::Literal, BaseForm::Merge, BaseForm::Host, BaseForm::Branches, BaseForm::ClosedMerge,
@@ -472,7 +474,7 @@ trait ReadsArrayBases
 
     /**
      * `$a + $b`, which keeps every key $a sets and takes $b's where $a may lack it, joined as `+=` joins it; null
-     * unless both sides read, after refusing the join the gate counted on.
+     * unless both sides read, after refusing the join on the left the gate counted on.
      *
      * @return TAnalysis|null
      */
@@ -494,7 +496,7 @@ trait ReadsArrayBases
         // body it is in, as it does on develop.
         $sum = SealLedger::withinFloor() ? $read() : SealLedger::unit('plus', $read, KeyMarks::passedIn(...), $read);
 
-        // readsAsArray() told the caller's gate a join in it reads, so where that join failed, the caller's unit fails.
+        // readsAsArray() told the caller's gate a join on the left reads, so where that failed, the caller's unit fails.
         if ($sum === null && SealLedger::joining() && $this->readsAsArray($expr)) {
             SealLedger::refuse();
         }

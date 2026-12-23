@@ -848,8 +848,10 @@ mints; a merge closure's body reads its captures as a closure does, incomplete.
   and reads unsealed at once where a claim is left, as its floor would leave the same one. Within a floor it is no unit
   and may claim: the claim is lost, so the unit around it reads unsealed and hands on none of its others. An array
   base's `+` is a unit too, save within a floor, as its sum carries the left's mark only where the right adds no key.
-  Where a join in it fails, it gives no keys though the gate (`readsAsArray()`) said it reads, so it refuses for its
-  caller, as a walk would else publish the keys of the local's other writes without the sum's.
+  The gate (`readsAsArray()`) asks of each side what `plusBase()` reads of it, so of the right with no join: a gate
+  that admits more than its reader reads costs a second read. Where a join on the left fails, the sum gives no keys
+  though the gate said it reads, so it refuses for its caller, as a walk would else publish the keys of the local's
+  other writes without the sum's.
 - **Refused frames.** A value, method-value or closure unit, and every unit below one, refuses joins
   (`SealLedger::joinsRefused()`): no branched or merged base reads as a join there, so a value keeps its union of arms,
   and `AnalysisMemo` keys an answer read in one apart. `SealLedger::joining()` holds in the other sealing frames.

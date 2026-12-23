@@ -1613,13 +1613,13 @@ class NewLocalResource extends JsonResource
 }
 
 // PR #192 round 4, T1: a `+` whose join fails gives no keys, so beside another return the keys written past it, or
-// before it, would publish without the ones it sends.
-it('reads as develop a local that takes a + whose join fails, beside another return', function (string $resource, array $fallbacks, array $sent) {
+// before it, would publish without the ones it sends. The gate asks no join of its right, which is read with none.
+it('reads as develop a local that takes a + with a ternary on a side, beside another return', function (string $resource, array $fallbacks, array $sent) {
     expect(joinFloorReading($resource))->toBe(['id: number', $fallbacks, $fallbacks, $sent]);
 })->with([
     'P1: a ternary on the right, added to' => [
         SumOnRightResource::class,
-        ['part' => 1],
+        [],
         ['{"id":1,"a":"x"}', '{"id":1,"a":1}', '{"id":3}'],
     ],
     'P2: a ternary on the left, a key written past it' => [
@@ -1629,43 +1629,52 @@ it('reads as develop a local that takes a + whose join fails, beside another ret
     ],
     'P3: written over an array' => [
         SumOverArrayResource::class,
-        ['part' => 1],
-        ['{"id":1,"a":1}', '{"id":2,"a":"x"}', '{"id":2}', '{"id":3}'],
+        ['plus' => 1, 'part' => 1],
+        ['{"a":"x","id":2}', '{"id":1,"a":1}', '{"id":2}', '{"id":3}'],
     ],
     'Q12: a null written over a relation it adds' => [
         SumOfRelationResource::class,
-        ['part' => 1],
+        ['plus' => 1, 'part' => 1],
         [
+            '{"author":null,"id":1,"title":"hi"}',
+            '{"author":{"name":"Ada","email":"a@x"},"id":1,"title":"hi"}',
             '{"id":1,"title":"hi","author":null}',
-            '{"id":1,"title":"hi","author":{"name":"Ada","email":"a@x"}}',
             '{"id":1,"title":"hi"}',
             '{"id":3}',
         ],
     ],
     'held by another local' => [
         SumThroughLocalResource::class,
-        ['part' => 1],
-        ['{"id":1,"a":"x"}', '{"id":1,"a":1}', '{"id":1}', '{"id":3}'],
+        ['plus' => 1, 'part' => 1],
+        ['{"a":"x","id":1}', '{"a":1,"id":1}', '{"id":1,"a":1}', '{"id":1}', '{"id":3}'],
     ],
     'written over an array, with no other return' => [
         SumOverArrayAloneResource::class,
-        ['part' => 2],
-        ['{"id":2,"a":"x"}', '{"id":2}'],
+        ['plus' => 2, 'part' => 2],
+        ['{"a":"x","id":2}', '{"id":2}'],
     ],
 ]);
 
 it('refuses no join beside a local that takes a + whose join fails', function () {
     expect(joinFloorReading(SumBesideJoinResource::class))->toBe([
         'sum: unknown; row: { a: number | string; y: number }',
-        ['part' => 1],
-        ['part' => 1],
+        ['plus' => 1, 'part' => 1],
+        ['plus' => 1, 'part' => 1],
         [
-            '{"sum":{"id":1,"e":"x","w":1},"row":{"a":"x","y":1}}',
-            '{"sum":{"id":1,"e":"x","w":1},"row":{"a":1,"y":1}}',
-            '{"sum":{"id":1,"e":1,"w":1},"row":{"a":"x","y":1}}',
-            '{"sum":{"id":1,"e":1,"w":1},"row":{"a":1,"y":1}}',
+            '{"sum":{"e":"x","id":1,"w":1},"row":{"a":"x","y":1}}',
+            '{"sum":{"e":"x","id":1,"w":1},"row":{"a":1,"y":1}}',
+            '{"sum":{"e":1,"id":1,"w":1},"row":{"a":"x","y":1}}',
+            '{"sum":{"e":1,"id":1,"w":1},"row":{"a":1,"y":1}}',
         ],
     ]);
+});
+
+// PR #192 round 5, T6: a gate that asked a join of a `+`'s right admitted one no read makes, so each link of a chain
+// read again, with the links before it.
+it('reads no link of a chain again whose + has a ternary on its right', function () {
+    expect((new ResourceTransformer(ChainedSumsResource::class))->properties['row']['type'])->toBe('unknown')
+        ->and(SealLedger::stats()['fallbacks'])->toBe([])
+        ->and(SealLedger::stats()['minted'])->toBeLessThan(100);
 });
 
 it('refuses no join for a + that reads as nothing with joins refused too', function () {
@@ -1731,7 +1740,7 @@ class SumOverArrayResource extends JsonResource
         $row = ['id' => 1, 'a' => 1];
 
         if ($request->has('c')) {
-            $row = ['id' => 2] + ($this->resource->pick === 'x' ? ['a' => 'x'] : []);
+            $row = ($this->resource->pick === 'x' ? ['a' => 'x'] : []) + ['id' => 2];
         }
 
         if ($this->resource->flag) {
@@ -1752,8 +1761,8 @@ class SumOfRelationResource extends JsonResource
     /** @return array<string, mixed> */
     public function toArray(Request $request): array
     {
-        $row = ['id' => 1, 'title' => $this->resource->title]
-            + ($this->resource->pick === 'x' ? ['author' => $this->resource->author] : []);
+        $row = ($this->resource->pick === 'x' ? ['author' => $this->resource->author] : [])
+            + ['id' => 1, 'title' => $this->resource->title];
 
         if ($request->has('c')) {
             $row['author'] = null;
@@ -1777,7 +1786,7 @@ class SumThroughLocalResource extends JsonResource
     /** @return array<string, mixed> */
     public function toArray(Request $request): array
     {
-        $line = ['id' => 1] + ($this->resource->pick === 'x' ? ['a' => 'x'] : []);
+        $line = ($this->resource->pick === 'x' ? ['a' => 'x'] : []) + ['id' => 1];
         $row = $line;
 
         if ($request->has('c')) {
@@ -1803,7 +1812,7 @@ class SumOverArrayAloneResource extends JsonResource
     public function toArray(Request $request): array
     {
         $row = ['id' => 1];
-        $row = ['id' => 2] + ($this->resource->pick === 'x' ? ['a' => 'x'] : []);
+        $row = ($this->resource->pick === 'x' ? ['a' => 'x'] : []) + ['id' => 2];
 
         return $row;
     }
@@ -1821,10 +1830,32 @@ class SumBesideJoinResource extends JsonResource
     {
         $row = $this->resource->flag ? ['a' => 1] : ['a' => 'x'];
         $row['y'] = 1;
-        $sum = ['id' => 1] + ($this->resource->pick === 'x' ? ['e' => 1] : ['e' => 'x']);
+        $sum = ($this->resource->pick === 'x' ? ['e' => 1] : ['e' => 'x']) + ['id' => 1];
         $sum['w'] = 1;
 
         return ['sum' => $sum, 'row' => $row];
+    }
+}
+
+/**
+ * Holds a chain of locals, each a `+` that spreads the one before twice.
+ *
+ * @property-read CreditLine $resource
+ */
+class ChainedSumsResource extends JsonResource
+{
+    /** @return array<string, mixed> */
+    public function toArray(Request $request): array
+    {
+        $first = ['k' => 1];
+        $second = ['x' => [...$first], 'y' => [...$first]] + ($this->resource->flag ? ['b' => 1] : []);
+        $second['z'] ??= 1;
+        $third = ['x' => [...$second], 'y' => [...$second]] + ($this->resource->flag ? ['b' => 1] : []);
+        $third['z'] ??= 1;
+        $fourth = ['x' => [...$third], 'y' => [...$third]] + ($this->resource->flag ? ['b' => 1] : []);
+        $fourth['z'] ??= 1;
+
+        return ['row' => $fourth];
     }
 }
 
