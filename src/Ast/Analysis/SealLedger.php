@@ -192,6 +192,19 @@ final class SealLedger
     }
 
     /**
+     * Which of a unit's reads is under way (unit()), for a key that keeps an answer one gives apart from the others'.
+     */
+    public static function step(): string
+    {
+        return match (true) {
+            self::joining() => '+',
+            self::withinFloor() => '.',
+            self::atFloor() => '_',
+            default => '-',
+        };
+    }
+
+    /**
      * A fresh id for a claim; a misuse outside a unit.
      */
     public static function seal(): int

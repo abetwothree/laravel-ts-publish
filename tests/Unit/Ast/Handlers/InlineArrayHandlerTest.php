@@ -147,14 +147,20 @@ it('resolves an inline array with a nested key and a model spread arm to an Omit
 
 /**
  * An engine that types `$arm` as a resource, `$obj` and any literal as `{ a: number }`, `$map` as a string map, and
- * `$maybe` and `$maybeObj` as a number map or `{ a: number }` beside `[]`.
+ * `$maybe` and `$maybeObj` as a number map or `{ a: number }` beside `[]`; where it $claims, each read mints a claim.
  */
-function inlineArrayHandlerArmEngine(): ExpressionEngine
+function inlineArrayHandlerArmEngine(bool $claims = false): ExpressionEngine
 {
-    return new class implements ExpressionEngine
+    return new class($claims) implements ExpressionEngine
     {
+        public function __construct(private readonly bool $claims) {}
+
         public function resolve(Expr $expr): array
         {
+            if ($this->claims) {
+                SealLedger::register([SealLedger::seal()]);
+            }
+
             return match (true) {
                 $expr instanceof Variable && $expr->name === 'arm' => ['type' => 'UserResource', 'optional' => false, 'resourceFqcn' => UserResource::class],
                 $expr instanceof Variable && $expr->name === 'map' => ['type' => 'Record<string, string>', 'optional' => false],
@@ -683,6 +689,27 @@ it('says what a spread on the right of a + may claim past the items of the left'
     'one that rests beside it' => [['a' => SpreadClaims::None, 'b' => SpreadClaims::Unrested], SpreadClaims::None],
 ]);
 
+// An item of a `+`'s left stands after the right's spreads in the literal and before the left's own; and a unit that
+// fails asks again with joins refused, where the item may let a spread claim more.
+it('keeps what an item lets a spread claim apart by the side it stands on and by the step', function (Closure $limits, SpreadClaims $onRight) {
+    $item = new ArrayItem(new Variable('item'));
+    $left = new ArrayItem(new Variable('obj'), unpack: true);
+    $right = LiteralArms::lay(new ArrayItem(new Variable('obj'), unpack: true), [$item, $left]);
+    $read = static fn (): LiteralArms => (new InlineArrayHandler)->planArms(
+        [$right, $item, $left],
+        new AnalysisScope(new ReflectionClass(NestedResourceSpreadResource::class)),
+        inlineArrayHandlerArmEngine(claims: true),
+        static fn (ArrayItem $past, bool $stands): SpreadClaims => $past === $item && $limits($stands) ? SpreadClaims::None : SpreadClaims::All,
+    );
+    $plan = SealLedger::publishing(static fn (): LiteralArms => SealLedger::unit('subject', $read, static fn (): array => SealLedger::since(0), $read));
+
+    expect($plan->claims($right))->toBe($onRight)
+        ->and($plan->claims($left))->toBe(SpreadClaims::All);
+})->with([
+    'the side' => [static fn (bool $stands): bool => ! $stands, SpreadClaims::None],
+    'the step' => [static fn (bool $stands): bool => $stands && SealLedger::joining(), SpreadClaims::All],
+]);
+
 /**
  * A literal a body returns as a sealed subject unit reads it on a resource over Post: what it publishes, one
  * `name: type` per key, and the units that fell back.
@@ -726,11 +753,33 @@ it('delivers the plan\'s claims on a spread the item loop writes in place, and n
         'k: { id: number; a: number; by: string }',
         [],
     ],
+    'written in place past another spread, beside an arm no read types' => [
+        '$c = ["c" => 1]; $d = ["a" => 1]; $d["by"] ??= "z"; return ["k" => [...$c, ...["w" => $this->resource->flag ? 1 : $this->resource->nope, ...$d]]];',
+        'k: { c: number; w: number; a: number; by: string }',
+        [],
+    ],
     'printed as an arm, a resource\'s arm after it' => [
         '$d = ["a" => 1]; $d["by"] ??= "z"; return ["k" => ["id" => 0, ...$d, ...\\Workbench\\App\\Http\\Resources\\UserResource::make($this->resource->author)->resolve()]];',
         'k: UserResource',
         ['subject' => 1],
     ],
+]);
+
+// PR #192 T7: the plan asks of each item what a later spread may claim. Each spread past it asked again, at each step
+// of its own unit, which cost about seven times as many reads a level; each read of a filled local mints one claim.
+it('reads each item of nested literals ahead once for the spreads past it', function (string $innermost, string $members) {
+    $literal = array_reduce(
+        range(1, 3),
+        static fn (string $items): string => "...(\$this->resource->flag ? [{$items}, ...\$a, ...\$b] : []), ...\$a, ...\$b",
+        $innermost,
+    );
+
+    expect(sealedReturnedLiteral("\$a = ['a' => 1]; \$a['x'] ??= 1; \$b = ['b' => 1]; \$b['y'] ??= 1; return ['k' => [{$literal}]];")[0])
+        ->toBe($members)
+        ->and(SealLedger::stats()['minted'])->toBeLessThan(2500);
+})->with([
+    'where each spread may claim' => ["'q' => 1", 'k: { q?: number }'],
+    'where a merge() stops each claim' => ["'q' => 1, \$this->merge(\$this->resource->flag ? ['m' => 1] : [])", 'k: { q?: number }'],
 ]);
 
 // N1: head fell back at `subject` and published `k: { id: number }`, as the plan's claim on `$d` was never delivered.

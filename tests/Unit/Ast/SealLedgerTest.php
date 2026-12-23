@@ -397,6 +397,21 @@ describe('the floor (§14.1)', function () {
         'a kind that refuses joins, whose floor fails too' => ['value', false, [[true, false], [true, true]], 'develop'],
     ]);
 
+    it('names each read of a unit apart', function () {
+        $steps = [];
+        $read = static function () use (&$steps): array {
+            $steps[] = SealLedger::step();
+            SealLedger::unproven([registeredSeal()]);
+
+            return SealLedger::since(0);
+        };
+        $lost = static fn (array $seals): array => SealLedger::atFloor() ? $seals : [];
+
+        SealLedger::publishing(static fn (): array => sealUnit($read, $lost));
+
+        expect($steps)->toBe(['+', '-', '_', '.']);
+    });
+
     // A claim a helper hands on may be dropped outside it, so inside such a unit each read claims what develop's does.
     it('is within a floor inside a unit a unit at its floor reads, but not in a part of its own body', function (string $kind, bool $within) {
         $seen = [];

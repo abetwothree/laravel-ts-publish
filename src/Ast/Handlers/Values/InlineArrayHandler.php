@@ -266,6 +266,7 @@ final class InlineArrayHandler implements ExpressionHandler
         ExpressionEngine $engine,
         ?Closure $past = null,
     ): LiteralArms {
+        $past = $past === null ? null : self::askedOnce($past);
         $read = [];
 
         // A literal naming every key is inlined, or stays a spread only where a later arm follows it too.
@@ -547,6 +548,21 @@ final class InlineArrayHandler implements ExpressionHandler
             static fn (array $sealed): array => $sealed[1],
             static fn (): array => [[...$read(), 'claims' => SpreadClaims::None], []],
         )[0];
+    }
+
+    /**
+     * What $past says of each item, asked once at each step of a unit, as every spread past an item asks at each.
+     *
+     * @param  Closure(ArrayItem, bool): SpreadClaims  $past
+     * @return Closure(ArrayItem, bool): SpreadClaims
+     */
+    private static function askedOnce(Closure $past): Closure
+    {
+        $asked = [];
+
+        return static function (ArrayItem $item, bool $stands) use ($past, &$asked): SpreadClaims {
+            return $asked[spl_object_id($item)][(int) $stands][SealLedger::step()] ??= $past($item, $stands);
+        };
     }
 
     /**

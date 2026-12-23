@@ -788,11 +788,12 @@ text that names every key it may hold (`KeyMarks::closedByText()`) is complete w
   `ResourceAstAnalyzer::spreadRead()` reads it as a unit of its own, so a claim it may not make costs no sibling its
   own. It claims nothing past an item that rests or a spread that holds a merge, nor where
   it is a value bound before the body or one `InlineArrayHandler::planArms()` classified. The plan reads before the item
-  loop does, so it reads the keyless items before such a spread ahead (`ResourceAstAnalyzer::claimsPast()`), once the
-  spread claims or where it stands on a `+`'s right: the literal a `+` equals puts the right's spreads first, each with
-  the left's items PHP lays before it (`LiteralArms::laidBefore()`). As the item loop reads those later, one read whole
-  leaves the spread what develop claims, a spread that holds a merge too. A value under a key and a later merge keep
-  their claims. At a unit's floor no unproven fill stands past a spread, whatever that holds, as on develop.
+  loop does, so it reads the keyless items before such a spread ahead (`ResourceAstAnalyzer::claimsPast()`), where
+  the spread claims or stands on a `+`'s right, and keeps the answer for its later spreads
+  (`InlineArrayHandler::askedOnce()`). The literal a `+` equals puts the right's spreads first, each with the left's
+  items PHP lays before it (`LiteralArms::laidBefore()`). As the item loop reads those later, one read whole leaves the
+  spread what develop claims, a spread that holds a merge too. A value under a key and a later merge keep their claims.
+  At a unit's floor no unproven fill stands past a spread, whatever that holds, as on develop.
 
 ### Seal units
 
