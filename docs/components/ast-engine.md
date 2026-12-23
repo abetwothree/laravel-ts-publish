@@ -768,15 +768,17 @@ text that names every key it may hold (`KeyMarks::closedByText()`) is complete w
     list in `WalkProvenance`. A whole write that never reads the variable drops the start's
     (`WalkProvenance::replaced()`).
 - **Rests.** `KeyMark::$rests` says a read is complete only as a `return [];` guard (`emptyBranch()`) or a join in it
-  reads as whole.
+  reads as whole. A literal or a walk rests where a value under a key it holds does; the walk's record marks that key in
+  `$open`, until a write that always runs replaces the value (`WalkProvenance::restsIn()`).
 - **Past a merge.** `WalkProvenance::mayVoid()` says a `merge()` the walk holds may void a write of a key: any may, a
   named one only at a key it may lay (`$mergedKeys`). There `ArrayWalk::touched()` refuses the claims a value brought,
-  and a `??=` fill (`fillLacking()`) is unproven (`SealLedger::unproven()`), and not made at all where the walk rests. A
-  write or `unset()` of a key a named one may lay makes the walk's fills unproven too, and what it holds any. An
-  unproven seal stands only where the same read with no guard and no join passes it on: not in a join or a walk's
-  result beside a read that rests (`voids()`), not where such an item of a literal may write over it
-  (`LiteralMark::restsOn()`), not from a spread's classifying read, and not past a whole write or a `+=`
-  (`ArrayWalk::inherit()`).
+  and a `??=` fill (`fillLacking()`) is unproven (`SealLedger::unproven()`), and not made at all where a whole value the
+  walk took in, or the default, rests. A write or `unset()` of a key a named one may lay makes the walk's fills unproven
+  too, and what it holds any. The claims a walk starts with are unproven past any `merge()`, unless that start rests,
+  and so is a re-mint of an unproven one. An unproven seal stands only where the same read with no guard and no join
+  passes it on: not in a join or a walk's result beside a read that rests (`voids()`), not where such an item of a
+  literal may write over it (`LiteralMark::restsOn()`, which spares the item's own seals), not from a spread's
+  classifying read, and not past a whole write or a `+=` (`ArrayWalk::inherit()`).
 
 ### Seal units
 

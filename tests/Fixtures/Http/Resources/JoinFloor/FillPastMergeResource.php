@@ -54,6 +54,9 @@ class FillPastMergeResource extends JsonResource
             'helperFillsHeld' => [...$this->helperFillsHeld()],
             'helperAddsHeld' => [...$this->helperAddsHeld()],
             'helperFillsBranched' => [...$this->helperFillsBranched()],
+            'guardUnderKey' => [...$this->guardUnderKey()],
+            'guardCoalesced' => [...$this->guardCoalesced()],
+            'guardInHelper' => [...$this->guardInHelper()],
         ];
     }
 
@@ -374,6 +377,37 @@ class FillPastMergeResource extends JsonResource
         return ['row' => $this->fillsLacking($row)];
     }
 
+    /** @return array<string, mixed> */
+    private function guardUnderKey(): array
+    {
+        $row = ['b' => 's', $this->merge($this->built())];
+        $row['y'] = $this->guarded();
+        $row['q'] ??= 2;
+
+        return ['row' => $row];
+    }
+
+    /** @return array<string, mixed> */
+    private function guardCoalesced(): array
+    {
+        $row = ['b' => 's', $this->merge($this->built())];
+
+        if ($this->resource->flag) {
+            $row['y'] = 1;
+        }
+
+        $row['y'] ??= $this->guarded();
+        $row['q'] ??= 2;
+
+        return ['row' => $row];
+    }
+
+    /** @return array<string, mixed> */
+    private function guardInHelper(): array
+    {
+        return [$this->merge($this->keyedGuard()), 'row' => $this->filledPastBuilt()];
+    }
+
     /**
      * @param  array<array-key, mixed>  $row
      * @return array<array-key, mixed>
@@ -418,10 +452,27 @@ class FillPastMergeResource extends JsonResource
         return $row;
     }
 
+    /** @return array<string, mixed> */
+    private function keyedGuard(): array
+    {
+        $data = ['y' => $this->guarded()];
+
+        return $data;
+    }
+
     /** @return array<array-key, mixed> */
     private function filled(): array
     {
         $row = ['b' => 's', $this->merge(['c' => 1])];
+        $row['q'] ??= 2;
+
+        return $row;
+    }
+
+    /** @return array<array-key, mixed> */
+    private function filledPastBuilt(): array
+    {
+        $row = ['b' => 's', $this->merge($this->built())];
         $row['q'] ??= 2;
 
         return $row;

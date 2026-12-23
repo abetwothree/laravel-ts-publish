@@ -19,7 +19,7 @@ use PhpParser\Node;
  *
  * @phpstan-type DoubtList = list<WalkDoubt>
  * @phpstan-type ClaimKeys = array<int, list<string>>
- * @phpstan-type OpenKeys = array<array-key, true>
+ * @phpstan-type OpenKeys = array<array-key, bool>
  * @phpstan-type MergedKeys = array<array-key, true>
  *
  * @internal
@@ -35,7 +35,8 @@ final readonly class WalkProvenance
      * @param  list<int>  $minted  every id this walk minted, held or dropped
      * @param  list<int>  $inherited  every id that entered from a value the walk consumed, held or dropped
      * @param  list<int>  $carried  dropped ids a dropping statement may have read on, as it names the variable
-     * @param  OpenKeys  $open  each key some path wrote a value to whose keys were not all read (KeyMarks::complete())
+     * @param  OpenKeys  $open  each key some path wrote a value to whose keys were not all read (KeyMarks::complete()),
+     *                          false where every such value only rests on a guard or a join (KeyMarks::rests())
      * @param  list<int>  $owes  the inherited ids that say a value may be empty, held or dropped
      * @param  list<int>  $inheritedPlain  the inherited seals the value that brought them spells under a key of its own
      * @param  MergeHold  $valueMerges  what its start, a value it took in whole, or any path it took may hold of
@@ -131,12 +132,20 @@ final readonly class WalkProvenance
     }
 
     /**
+     * Whether a shape it describes rests on a guard or a join: its start, a value it took in or one under a key does.
+     */
+    public function restsIn(ArrayShape $held): bool
+    {
+        return $this->rests || $this->opensAny($held, unread: false);
+    }
+
+    /**
      * Whether it holds a fill a merge() may void beside a value that rests on a guard or a join, where it may not
      * stand (KeyMarks::voids()).
      */
-    public function voids(): bool
+    public function voids(ArrayShape $held): bool
     {
-        return $this->rests && SealLedger::holdsUnproven(array_keys($this->claims));
+        return $this->restsIn($held) && SealLedger::holdsUnproven(array_keys($this->claims));
     }
 
     /**
@@ -225,18 +234,15 @@ final readonly class WalkProvenance
     }
 
     /**
-     * The record with a key some path wrote a value to whose keys were not all read.
+     * The record with a key some path wrote a value to whose keys were not all read, or, where not $unread, a value
+     * that rests on a guard or a join.
      */
-    public function opened(string $key): self
+    public function opened(string $key, bool $unread = true): self
     {
-        if (isset($this->open[$key])) {
-            return $this;
-        }
-
         $open = $this->open;
-        $open[$key] = true;
+        $open[$key] = $unread || ($open[$key] ?? false);
 
-        return $this->copy(open: $open);
+        return $open === $this->open ? $this : $this->copy(open: $open);
     }
 
     /**
@@ -416,13 +422,13 @@ final readonly class WalkProvenance
     }
 
     /**
-     * Whether a key a shape holds is open: some path wrote it a value whose keys were not all read.
+     * Whether a key a shape holds is open, as opened() is told: unread, or resting where not $unread.
      */
-    public function opensAny(ArrayShape $held): bool
+    public function opensAny(ArrayShape $held, bool $unread = true): bool
     {
         return $this->open !== [] && array_any(
             $held->entries,
-            fn (ShapeKey|ShapeSignature $entry): bool => isset($this->open[$entry->writtenName()]),
+            fn (ShapeKey|ShapeSignature $entry): bool => ($this->open[$entry->writtenName()] ?? null) === $unread,
         );
     }
 
@@ -533,7 +539,7 @@ final readonly class WalkProvenance
             minted: array_values(array_unique([...$this->minted, ...$other->minted])),
             inherited: array_values(array_unique([...$this->inherited, ...$other->inherited])),
             carried: array_values(array_unique([...$this->carried, ...$other->carried])),
-            open: $this->open + $other->open,
+            open: array_filter($other->open) + $this->open + $other->open,
             owes: array_values(array_unique([...$this->owes, ...$other->owes])),
             inheritedPlain: array_values(array_unique([...$this->inheritedPlain, ...$other->inheritedPlain])),
             valueMerges: MergeHold::most($this->valueMerges, $other->valueMerges),

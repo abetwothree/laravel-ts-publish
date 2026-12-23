@@ -130,6 +130,20 @@ it('writes a key in its first position, optional where the write may not run, an
         ->and($walk->holds('z'))->toBeFalse();
 });
 
+it('opens a key a later pass of a loop writes unread, where the first wrote it a value that rests on a guard', function () {
+    $walk = arrayWalk();
+    $start = clone $walk;
+    $value = ['type' => '{ w?: number }', 'optional' => false];
+    $walk->write('y', KeyMarks::onValue($value, true, [], rests: true), false);
+    $before = clone $walk;
+    $past = clone $walk;
+    $past->write('y', $value, false);
+    $first = $walk->readsEveryKey();
+    $walk->reread($before, $past, $start, new Variable('d'));
+
+    expect([$first, $walk->readsEveryKey()])->toBe([true, false]);
+});
+
 it('writes a name shaped like a signature as the one key PHP stores under it, as an append names one', function () {
     $walk = arrayWalk();
     $value = new Variable('x');

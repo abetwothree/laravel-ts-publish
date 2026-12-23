@@ -49,7 +49,8 @@ classes, the read flags, the flat type alias, variants and each channel map's or
   keys. An in-block read prints them required beside the `| never[]`, as PHPStan reads `array{}|array{k: 1}`.
 - **The walk's provenance.** [`WalkProvenance`](../../src/Ast/Arrays/Build/WalkProvenance.php), from
   `ArrayWalk::provenance()`, records what the walk could not read: a `WalkDoubt` per cause, with its site, its
-  `DoubtEffect`, the key it may touch and the keys it spares, and each key whose value was not read whole (`$open`).
+  `DoubtEffect`, the key it may touch and the keys it spares, and each key whose value was not read whole, or was only
+  as a guard or a join reads as whole (`$open`).
   It also holds the seals and owes of each value the walk took, and what their marks say of a `merge()` and of a key
   that may be missing. The walk's [key mark](ast-engine.md#key-marks), its `??=` fill and its refusals past a `merge()`
   read it, and only that fill mints a seal into it. A walk starts with a `Whole` doubt, which the first unconditional

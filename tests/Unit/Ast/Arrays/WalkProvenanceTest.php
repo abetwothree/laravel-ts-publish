@@ -372,14 +372,30 @@ describe('the record', function () {
         SealLedger::unproven([1]);
         $filled = new WalkProvenance()->sealed(1, 'k', false);
         $proven = new WalkProvenance()->sealed(2, 'k', false);
+        $held = numberKeys(['k', 'y']);
 
-        expect($filled->voids())->toBeFalse()
-            ->and($filled->resting(true)->voids())->toBeTrue()
-            ->and($proven->resting(true)->voids())->toBeFalse()
-            ->and(WalkProvenance::joined($filled, new WalkProvenance()->resting(true))->voids())->toBeTrue()
+        expect($filled->voids($held))->toBeFalse()
+            ->and($filled->resting(true)->voids($held))->toBeTrue()
+            ->and($filled->opened('y', false)->voids($held))->toBeTrue()
+            ->and($proven->resting(true)->voids($held))->toBeFalse()
+            ->and(WalkProvenance::joined($filled, new WalkProvenance()->resting(true))->voids($held))->toBeTrue()
             ->and($filled->resting(true)->replaced(false)->rests)->toBeFalse()
-            ->and($filled->resting(true)->sparing('k', false)->voids())->toBeFalse()
+            ->and($filled->resting(true)->sparing('k', false)->voids($held))->toBeFalse()
             ->and([$filled->heldFills(), $filled->inherits()])->toBe([[1], false]);
+    });
+
+    it('keeps a key open where one path wrote it an unread value and another one that rests', function () {
+        $held = numberKeys(['y']);
+        $unread = new WalkProvenance()->opened('y');
+        $resting = new WalkProvenance()->opened('y', false);
+
+        expect([$unread->opensAny($held), $unread->restsIn($held)])->toBe([true, false])
+            ->and([$resting->opensAny($held), $resting->restsIn($held)])->toBe([false, true])
+            ->and($unread->opened('y', false))->toBe($unread)
+            ->and($resting->opened('y')->opensAny($held))->toBeTrue()
+            ->and(WalkProvenance::joined($unread, $resting)->opensAny($held))->toBeTrue()
+            ->and(WalkProvenance::joined($resting, $unread)->opensAny($held))->toBeTrue()
+            ->and($resting->sparing('y', false)->restsIn($held))->toBeFalse();
     });
 
     it('inherits a claim a value brought, save a fill a merge() may void', function () {

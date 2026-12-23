@@ -973,6 +973,42 @@ it('keeps the fill of a spread or a merge() that holds a guard of its own', func
     ],
 ]);
 
+// PR #192 round 2, review: a guard or a join that reads as whole may stand under a key, as a default or in a helper.
+// Beside each, a fill past a merge() that may be empty reads as on develop.
+it('reads as develop a fill past a merge() that may be empty, beside a guard', function (string $key, string $type, array $sent) {
+    expect(joinFloorKey(FillPastMergeResource::class, $key))->toBe([$type, $sent]);
+})->with([
+    'under a key of the filled array' => [
+        'guardUnderKey',
+        '{ row: unknown }',
+        [
+            '{"row":{"b":"s","0":[],"1":2}}',
+            '{"row":{"b":"s","0":{"w":1},"1":2}}',
+            '{"row":{"b":"s","c":1,"y":[],"q":2}}',
+            '{"row":{"b":"s","c":1,"y":{"w":1},"q":2}}',
+        ],
+    ],
+    'by ??= under a key it may hold' => [
+        'guardCoalesced',
+        '{ row: unknown }',
+        [
+            '{"row":{"b":"s","0":[],"1":2}}',
+            '{"row":{"b":"s","0":{"w":1},"1":2}}',
+            '{"row":{"b":"s","c":1,"y":1,"q":2}}',
+        ],
+    ],
+    'under a key a merged helper returns' => [
+        'guardInHelper',
+        '{ y: { w?: number }; row: { b: string; c?: number; [key: string]: unknown } }',
+        [
+            '{"y":[],"row":{"b":"s","0":2}}',
+            '{"y":[],"row":{"b":"s","c":1,"q":2}}',
+            '{"y":{"w":1},"row":{"b":"s","0":2}}',
+            '{"y":{"w":1},"row":{"b":"s","c":1,"q":2}}',
+        ],
+    ],
+]);
+
 // PR #192 round 2, review: a helper that writes a key its array holds reads as on develop, whatever the merge().
 it('reads as develop a filled array past a merge() a helper writes a held key of', function (string $key, string $type, array $sent) {
     expect(joinFloorKey(FillPastMergeResource::class, $key))->toBe([$type, $sent]);

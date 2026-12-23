@@ -388,7 +388,8 @@ writes stay outside that reading:
   `$extras = $this->extras(); $row = ['b' => 's', ...$extras]; $row['q'] = 2;` loses the keys of an `extras()` that has
   a `return [];` guard and a `??=`.
 - A `??=` of a missing key past a `merge()` that may be empty, such as one of `when()` values alone, fills nothing where
-  the local's array also has a `return [];` guard, so the local read as a value is `unknown`.
+  the local's array, or a value it holds under a key, also has a `return [];` guard, so the local read as a value is
+  `unknown`.
 - A write to an inner array past its `mergeWhen()`, by `=`, `??=` or `+=`, keeps the merged type alone:
   `$r = ['in' => ['b' => 's', $this->mergeWhen($c, ['a' => 1])]]; $r['in']['a'] = true;` publishes `a?: number`, though
   `true` is sent where the merge does not run.

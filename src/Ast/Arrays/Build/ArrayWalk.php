@@ -369,8 +369,8 @@ final class ArrayWalk
         $this->provenance = $this->provenance->resting($complete && ! $named)
             ->merging($merges, $merges === MergeHold::Named ? $this->mergedKeys($whole, $value) : []);
 
-        if (! $complete) {
-            $this->openValues($whole);
+        if (! $complete || ($named && $mark->rests)) {
+            $this->openValues($whole, ! $complete);
         }
 
         $skipped = $this->held;
@@ -420,7 +420,7 @@ final class ArrayWalk
             ->merging($merges, $merges === MergeHold::Named ? array_keys(ShapeWrites::typesOf($added)) : []);
 
         if (! $complete) {
-            $this->openValues($added);
+            $this->openValues($added, true);
         }
 
         $this->layOnUnset($added, $conditional, $value, $leftOut);
@@ -480,10 +480,7 @@ final class ArrayWalk
         $this->touched([$key], replaces: true);
         $this->noteUntyped($key, $result, $written);
         $this->held = $this->written($this->held, $key, $result, $conditional);
-
-        if (! KeyMarks::complete($result)) {
-            $this->provenance = $this->provenance->opened($key);
-        }
+        $this->openValue($key, $result);
     }
 
     /**
@@ -540,10 +537,7 @@ final class ArrayWalk
 
         // A join that leaves the default out beside a typed value warns of it, as of any untyped write.
         $this->noteUntyped($key, $filling, $written);
-
-        if (! KeyMarks::complete($filling)) {
-            $this->provenance = $this->provenance->opened($key);
-        }
+        $this->openValue($key, $filling);
 
         $kept = ShapeWrites::mapped(
             $this->held,
@@ -644,7 +638,7 @@ final class ArrayWalk
             static fn (WalkDoubt $doubt): bool => ($doubt->effect !== DoubtEffect::Removes || $doubt->key === null
                     || isset($held[$doubt->key]))
                 && ! array_any($known, $doubt->repeats(...)),
-        )), open: array_diff_key($opened, $this->provenance->open));
+        )), open: array_diff_assoc($opened, $this->provenance->open));
 
         if ($more->complete() && $more->open === []) {
             return;
@@ -1077,13 +1071,27 @@ final class ArrayWalk
     }
 
     /**
+     * Open the key a value lands on, as opened() is told, where its keys were not all read or it rests.
+     *
+     * @param  ValueExpressionResult  $value
+     */
+    private function openValue(string $key, array $value): void
+    {
+        $unread = ! KeyMarks::complete($value);
+
+        if ($unread || KeyMarks::rests($value)) {
+            $this->provenance = $this->provenance->opened($key, $unread);
+        }
+    }
+
+    /**
      * Open each key a whole write lays a value on whose text does not name every key it may hold.
      */
-    private function openValues(ArrayShape $write): void
+    private function openValues(ArrayShape $write, bool $unread): void
     {
         foreach ($write->entries as $entry) {
             if ($entry instanceof ShapeKey && ! KeyMarks::closedByText($entry->value->type())) {
-                $this->provenance = $this->provenance->opened($entry->name);
+                $this->provenance = $this->provenance->opened($entry->name, $unread);
             }
         }
     }
