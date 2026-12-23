@@ -377,7 +377,9 @@ writes stay outside that reading:
   sends `0`. A spread of an `array_merge()` that holds one publishes none of its keys. A private or protected constant
   that holds an int or a numeric string gives no key.
 - An `=` of a key past a `merge()` or `mergeWhen()` a local holds publishes the type it writes, though Laravel sends the
-  merged value: `$r = ['b' => 's', $this->merge(['a' => 1])]; $r['a'] = true;` publishes `a: boolean`.
+  merged value: `$r = ['b' => 's', $this->merge(['a' => 1])]; $r['a'] = true;` publishes `a: boolean`. A `??=` there
+  drops a merged `null` Laravel still sends: with `$this->merge(['a' => $c ? null : 1])`, `$r['a'] ??= 'n';` publishes
+  `a: number | string`.
 - Where that merged array is a ternary, a `match`, or a helper's that a `??=` gave a key, a statement that writes or
   removes a merged key of the local loses the merged keys, and so does one on any key where the merged array has no key
   it always sends, as past a `[]` arm, arms that share no key or a `return [];` guard. The local read as a value is
