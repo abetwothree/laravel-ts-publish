@@ -31,10 +31,13 @@ final class SealLedger
     public const int RECOMPUTE_CAP = 16;
 
     /** The unit kinds that read a part of the body the unit around them reads, so they are within what it is. */
-    private const array PARTS = ['plus' => true, 'part' => true];
+    private const array PARTS = ['plus' => true, 'part' => true, self::UNCLAIMED => true];
 
-    /** The unit kinds that read a value, which develop types as its arms' union: closer than a join of them. */
-    private const array REFUSES_JOINS = ['value' => true, 'method-value' => true, 'closure' => true];
+    /** The unit kind of a read whose claims reach no result (unclaimed()). */
+    private const string UNCLAIMED = 'unclaimed';
+
+    /** The unit kinds that read a value, whose arms' union is closer than a join of them, or that keep no claim. */
+    private const array REFUSES_JOINS = ['value' => true, 'method-value' => true, 'closure' => true, self::UNCLAIMED => true];
 
     /** @var SealStats the counts a run starts from */
     private const array NO_STATS = [
@@ -531,8 +534,9 @@ final class SealLedger
     }
 
     /**
-     * Run a read whose claims reach no result: unsealed, so none fails the unit under way, save within a unit at its
-     * floor (withinFloor()), where they do.
+     * Run a read whose claims reach no result: a unit that stands where a later write took each claim over, and reads
+     * unsealed where one is left, so none fails the unit under way, save within a unit at its floor (withinFloor()),
+     * where they do.
      *
      * @template T
      *
@@ -541,7 +545,7 @@ final class SealLedger
      */
     public static function unclaimed(Closure $read): mixed
     {
-        return self::withinFloor() ? $read() : self::unsealed($read);
+        return self::withinFloor() ? $read() : self::unit(self::UNCLAIMED, $read, static fn (): array => [], $read);
     }
 
     /**
@@ -648,8 +652,8 @@ final class SealLedger
 
     /**
      * One sealed attempt at a unit. Where it fails, a unit that may join reads again with joins refused, keeping every
-     * other claim, one that refuses them already at its floor, and one at its floor unsealed. A fill a merge() may void
-     * stands at a floor only where the whole unit is read as one within it.
+     * other claim, one that refuses them already at its floor, and one at its floor, or whose claims reach no result,
+     * unsealed. A fill a merge() may void stands at a floor only where the whole unit is read as one within it.
      *
      * @template T
      *
@@ -753,6 +757,7 @@ final class SealLedger
         }
 
         $reread = match (true) {
+            $kind === self::UNCLAIMED => self::unsealed($unsealedRead),
             ! $frame['refusesJoins'] => self::sealedUnit($kind, $read, $sealsOf, $unsealedRead, true, 'joinless'),
             ! $frame['floor'], $unproven => self::sealedUnit($kind, $read, $sealsOf, $unsealedRead, true, 'floored', $unproven),
             default => self::unsealed($unsealedRead),

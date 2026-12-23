@@ -2041,7 +2041,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
     /**
      * Read a spread's value, whose keys land at this level. Past a merge() that may be empty it is a unit of its own,
      * read with no join and claiming nothing where it rests on a guard, so the literal's unit never owes a claim that
-     * filter() voids; where none may stand, it reads unsealed.
+     * filter() voids; where none may stand, its claims reach no result (SealLedger::unclaimed()).
      *
      * @template T
      *
@@ -2055,7 +2055,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
         return match (SealLedger::withinFloor() ? SpreadClaims::All : $mark->spreadClaims()) {
             SpreadClaims::All => $reads(),
             SpreadClaims::Unrested => SealLedger::unit('part', $reads, KeyMarks::passedUnrested(...), $reads, refusesJoins: true),
-            SpreadClaims::None => SealLedger::unsealed($reads),
+            SpreadClaims::None => SealLedger::unclaimed($reads),
         };
     }
 

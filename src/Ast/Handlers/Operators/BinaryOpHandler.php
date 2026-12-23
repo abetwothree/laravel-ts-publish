@@ -149,7 +149,7 @@ final class BinaryOpHandler implements ExpressionHandler
                 $unions,
             );
             // A union of several results holds no mark, so none of them may claim.
-            $results = count($unions) === 1 ? $read() : SealLedger::unsealed($read);
+            $results = count($unions) === 1 ? $read() : SealLedger::unclaimed($read);
 
             // PHP adds null to null as 0.
             if ($bothNullable) {

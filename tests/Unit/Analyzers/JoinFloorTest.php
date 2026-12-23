@@ -1912,6 +1912,102 @@ class ParentRowSpreadResource extends ParentRowsResource
     }
 }
 
+// PR #192 round 5, T5: a write that lands past a `??=` takes its claim over, so a read whose claims reach no result keeps
+// the local's keys where none is left, as develop reads them. Past an empty merge() Laravel renumbers, as it does there.
+it('keeps the keys of a local whose default a later write replaces, where no claim may stand', function (string $key, string $type, array $sent) {
+    expect(joinFloorKey(ReplacedDefaultResource::class, $key))->toBe([$type, $sent]);
+})->with([
+    'A1: both sides of a +' => [
+        'sum',
+        '{ b: string; c: number; tone: string; id: string; a: number }',
+        ['{"id":"s","a":1,"tone":"warm","b":"s","c":2}'],
+    ],
+    'a + of a local two literals write, each spreading it' => [
+        'unions',
+        '{ z: number; u: number; id: string; a: number; tone: string } | { z: number; t: number; id: string; a: number; tone: string }',
+        ['{"t":1,"id":"s","a":1,"tone":"warm","z":1}', '{"u":1,"id":"s","a":1,"tone":"warm","z":1}'],
+    ],
+    'A4: a spread past a merge() that may be empty' => [
+        'pastMerge',
+        '{ id: string; g?: number; a: number; tone: string }',
+        ['{"id":"s","0":1,"1":"warm"}', '{"id":"s","g":1,"a":1,"tone":"warm"}'],
+    ],
+    'A5: a spread past a ternary of literals' => [
+        'pastTernary',
+        '{ t?: number; id: string; a: number; tone: string }',
+        ['{"id":"s","a":1,"tone":"warm"}', '{"t":1,"id":"s","a":1,"tone":"warm"}'],
+    ],
+    'B1: a helper on the right of a local\'s +' => [
+        'helperOnRight',
+        '{ d: boolean; a: number; c: string; q: number }',
+        ['{"d":false,"a":1,"c":"a","q":5}', '{"d":false,"a":1,"c":"b","q":5}'],
+    ],
+]);
+
+/**
+ * Reads, where no claim may stand, a local whose `??=` default a later write replaces.
+ *
+ * @property-read CreditLine $resource
+ */
+class ReplacedDefaultResource extends JsonResource
+{
+    /** @return array<string, mixed> */
+    public function toArray(Request $request): array
+    {
+        $left = ['id' => 's', 'a' => 1];
+        $left['tone'] ??= 'p';
+        $left['tone'] = 'warm';
+        $right = ['b' => 's', 'c' => 2];
+        $right['tone'] ??= 'p';
+        $right['tone'] = 'warm';
+        $either = ['u' => 1, ...$left];
+
+        if ($this->resource->flag) {
+            $either = ['t' => 1, ...$left];
+        }
+
+        $sum = ['d' => false] + $this->withState(['a' => 1]);
+        $sum['q'] = 5;
+
+        return [
+            'sum' => $left + $right,
+            'unions' => $either + ['z' => 1],
+            'pastMerge' => ['id' => 1, $this->merge($this->maybeGiven()), ...$left],
+            'pastTernary' => [...$this->resource->flag ? ['t' => 1] : [], ...$left],
+            'helperOnRight' => $sum,
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    private function maybeGiven(): array
+    {
+        if ($this->resource->flag) {
+            return [];
+        }
+
+        return ['g' => 1];
+    }
+
+    /**
+     * The row given, with a state both paths set.
+     *
+     * @param  array<string, mixed>  $row
+     * @return array<string, mixed>
+     */
+    private function withState(array $row): array
+    {
+        $row['c'] ??= null;
+
+        if ($this->resource->pick === 'x') {
+            $row['c'] = 'a';
+        } else {
+            $row['c'] = 'b';
+        }
+
+        return $row;
+    }
+}
+
 // PR #192 round 3, fix round 2: develop fills no key past a guard, so a unit that loses such a fill, wherever it is
 // lost, reads again at its floor, which makes none and keeps the fill beside it.
 it('keeps the fill beside a value that loses one filled past a guard', function (string $key, string $type, array $sent) {
@@ -2106,6 +2202,12 @@ it('keeps the fill beside a dropped value of a method that hands on more than de
             '{"id":1}',
         ],
     ],
+    // PR #192 round 5: where the right of the helper's `+` loses its fill, the helper hands on none of its own.
+    'a + whose right loses a fill, beside a filled local' => [
+        'plusBeside',
+        '{ id: number; o?: unknown; p?: unknown }',
+        ['{"id":1,"o":{"m":1,"b7":1,"q":2,"n":5},"p":{"e":1,"f":"s"}}'],
+    ],
     'a spread of a resource past a key it sets' => [
         'resourceSpread',
         "{ id: number; s?: { b5: number; [key: string]: unknown }; k?: Omit<FilledLineResource, 'n'> & { n: number } }",
@@ -2159,6 +2261,7 @@ class DroppedClaimsResource extends JsonResource
             'spreadPastMerge' => [...$this->spreadPastMerge()],
             'plusOperand' => [...$this->plusOperand()],
             'plusUnion' => [...$this->plusUnion()],
+            'plusBeside' => [...$this->plusBeside()],
             'resourceSpread' => [...$this->resourceSpread()],
             'heldMergeWrite' => [...$this->heldMergeWrite()],
             'voidedFill' => [...$this->voidedFill()],
@@ -2270,6 +2373,12 @@ class DroppedClaimsResource extends JsonResource
     }
 
     /** @return array<string, mixed> */
+    private function plusBeside(): array
+    {
+        return ['row' => ['id' => 1, ...($this->sumBeside() ?: [])], 'fill' => $this->fill(['plusBeside' => 1])];
+    }
+
+    /** @return array<string, mixed> */
     private function resourceSpread(): array
     {
         return ['row' => ['id' => 1, ...($this->pastResource() ?: [])], 'fill' => $this->fill(['resourceSpread' => 1])];
@@ -2325,6 +2434,17 @@ class DroppedClaimsResource extends JsonResource
         $row += $this->fill(['a2' => 1]);
 
         return $row;
+    }
+
+    /** @return array<string, mixed> */
+    private function sumBeside(): array
+    {
+        $sum = ['m' => 1] + $this->fill(['b7' => 1]);
+        $sum['n'] = 5;
+        $filled = ['e' => 1];
+        $filled['f'] ??= 's';
+
+        return ['o' => $sum, 'p' => $filled];
     }
 
     /** @return array<string, mixed> */

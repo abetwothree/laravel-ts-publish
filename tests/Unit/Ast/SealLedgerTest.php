@@ -478,10 +478,16 @@ describe('the floor (§14.1)', function () {
         'the right of a +' => ['plus', false],
     ]);
 
-    it('reads what reaches no result unsealed, but as any other read within a floor', function () {
+    it('reads what reaches no result unsealed where it leaves a claim, but as any other read within a floor', function () {
         $seen = [];
         $part = static function () use (&$seen): bool {
-            $seen[] = [SealLedger::atFloor(), SealLedger::unclaimed(static fn (): bool => SealLedger::sealing())];
+            $seen[] = [SealLedger::atFloor(), SealLedger::unclaimed(static function (): bool {
+                if (SealLedger::sealing()) {
+                    registeredSeal();
+                }
+
+                return SealLedger::sealing();
+            })];
 
             return true;
         };
@@ -495,7 +501,27 @@ describe('the floor (§14.1)', function () {
 
         SealLedger::publishing(static fn (): array => sealUnit($outer, kind: 'value'));
 
-        expect($seen)->toBe([[false, false], [false, false], [true, false], [true, true]]);
+        expect($seen)->toBe([[false, false], [false, false], [true, false], [true, true], [false, false]])
+            ->and(SealLedger::stats()['fallbacks'])->toBe(['unclaimed' => 3, 'value' => 1, 'method' => 1]);
+    });
+
+    it('keeps what reaches no result, read once with no join, where a later write took each claim over', function () {
+        $reads = 0;
+        $read = static function () use (&$reads): array {
+            $reads++;
+            SealLedger::retire([registeredSeal()], bound: true);
+
+            return [SealLedger::sealing(), SealLedger::joining()];
+        };
+
+        // The unit under way delivers its own claim, and owes none of that read's.
+        $result = SealLedger::publishing(static fn (): array => sealUnit(
+            static fn (): array => [registeredSeal(), SealLedger::unclaimed($read)],
+            static fn (array $result): array => [$result[0]],
+        ));
+
+        expect([$result, $reads])->toBe([[1, [true, false]], 1])
+            ->and(SealLedger::stats()['fallbacks'])->toBe([]);
     });
 
     // Develop, whose unit loses a claim there, publishes no fill a merge() may void, whatever the floor kept instead.

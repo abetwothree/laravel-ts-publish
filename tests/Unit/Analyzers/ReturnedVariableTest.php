@@ -3045,11 +3045,12 @@ test('a sealed walk keeps the claims of a whole write or a += read whole', funct
     'a += of new keys' => ['$d = ["x" => 0]; $d += $this->filled();', 'x: number; a: number; k: string', []],
     'a += of a key it holds and one it lays' => ['$d = ["a" => 0]; $d += $this->filled();', 'a: number; k: string', []],
     'a += of keys it holds' => ['$d = ["a" => 0, "k" => "q"]; $d += $this->filled();', 'a: number; k: string', []],
-    // P2g: the spread of `$d` reads a value no mark covers, so the spread after it claims nothing.
+    // P2g: the spread of `$d` reads a value no mark covers, so the spread after it claims nothing: its fill is lost, and
+    // it alone reads again unsealed.
     'a whole write spreading itself beside a key it cannot type' => [
         '$d = ["a" => $this->resource->loose]; $d = [...$d, ...$this->filled()];',
         'a: number',
-        [],
+        ['unclaimed' => 1],
     ],
 ]);
 
@@ -3210,18 +3211,18 @@ test('a walked local read as a keyed value carries its owe, delivered only where
     ],
 ]);
 
-// §6.7 TA1: the appended merge() may lift a `b`, so the spread after it claims no `b` it fills; without that,
-// `b: string` published while every run sends `b: 5`.
+// §6.7 TA1: the appended merge() may lift a `b`, so the spread after it claims no `b` it fills, and alone reads again
+// unsealed; without that, `b: string` published while every run sends `b: 5`.
 it('passes no claim past a spread a merge() is appended to, so a later fill of its key claims nothing', function () {
     expect(returnedVariableMembers(AppendedMergeBeforeFillResource::class))->toBe('id: number; a: number')
-        ->and(SealLedger::stats()['fallbacks'])->toBe([]);
+        ->and(SealLedger::stats()['fallbacks'])->toBe(['unclaimed' => 1]);
 });
 
 // §13 C-1, fix round 1: an append the walk cannot read is a doubt, which may lift, so the later fill claims nothing and
 // the subject reads as develop does; every run where the line is flagged sends `b: 5`.
 it('passes no claim past a spread a merge() may be appended to inside an expression, so a later fill claims nothing', function () {
     expect(returnedVariableMembers(ShortCircuitAppendedMergeResource::class))->toBe('id: number; a: number')
-        ->and(SealLedger::stats()['fallbacks'])->toBe([]);
+        ->and(SealLedger::stats()['fallbacks'])->toBe(['unclaimed' => 1]);
 });
 
 // develop's reading, a known gap (§13 M-3): PHP sends `by: "q"`, the merge's `by` losing to the fill before it. See

@@ -480,7 +480,7 @@ trait ReadsArrayBases
     {
         $read = function () use ($expr, $topLevel): ?MethodAnalysis {
             $left = $this->readsAsArray($expr) ? $this->analyzeArrayExpression($expr->left, $topLevel) : null;
-            $right = $left === null ? null : SealLedger::unsealed(
+            $right = $left === null ? null : SealLedger::unclaimed(
                 fn (): ?MethodAnalysis => $this->analyzeArrayExpression($expr->right, $topLevel),
             );
 
@@ -490,8 +490,9 @@ trait ReadsArrayBases
         };
 
         // The left's mark ends once the right adds a key, so the sum carries none of the right's claims, and the left's
-        // only where it adds none: where one is lost, this base alone reads again.
-        $sum = SealLedger::unit('plus', $read, KeyMarks::passedIn(...), $read);
+        // only where it adds none: where one is lost, this base alone reads again. Within a floor the loss costs the
+        // body it is in, as it does on develop.
+        $sum = SealLedger::withinFloor() ? $read() : SealLedger::unit('plus', $read, KeyMarks::passedIn(...), $read);
 
         // readsAsArray() told the caller's gate a join in it reads, so where that join failed, the caller's unit fails.
         if ($sum === null && SealLedger::joining() && $this->readsAsArray($expr)) {
