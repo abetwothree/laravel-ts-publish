@@ -307,7 +307,7 @@ it('reads a props local through its writes', function (string $action, string $t
         [['x' => 1], []],
         [['a' => 1, 'n' => 1], ['n' => 1]],
     ],
-    // §14.1 pgK1: the page unit re-reads with joins refused, so the fill keeps its claim beside the refused ternary.
+    // §14.1 pgK1: only the ternary's local reads again with joins refused, so the fill beside it keeps its claim.
     'a fill beside a ternary one arm of which no join reads' => [
         'refusedJoinBesideFill',
         '{ m: { a: number; k: string }, x: unknown }',
