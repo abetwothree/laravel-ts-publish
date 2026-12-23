@@ -12,7 +12,6 @@ use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\Chained
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\ChainedMergeLinksResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\ChainedRefusedLinkResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\ChainedSameArmLinksResource;
-use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\ChainedUnderWayLinkResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\CoalescedJoinResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\FallThroughArmBesideHelperResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\FallThroughArmBesideJoinHelperResource;
@@ -503,27 +502,26 @@ it('reads a chain of branched locals once a link', function (string $resource, s
 ]);
 
 // What a base read remembers keeps head's reading of a chain one link of which refuses the join, read again with joins
-// refused, and of one whose link reads a local under way (A5), which a remembered gate must not admit.
-it('reads as head a chain a link of which refuses the join or reads a local under way', function (string $resource, string $members, array $fallbacks, array $sent) {
-    expect(joinFloorReading($resource))->toBe([$members, $fallbacks, $fallbacks, $sent]);
-})->with([
-    'a link merging a helper no join reads whole' => [
-        ChainedRefusedLinkResource::class,
+// refused.
+it('reads as head a chain a link of which refuses the join', function () {
+    expect(joinFloorReading(ChainedRefusedLinkResource::class))->toBe([
         'x: Record<string, unknown>',
+        ['part' => 3],
         ['part' => 3],
         [
             '{"x":{"k0":0,"k1":1,"k2":2,"k3":3,"tone":"warm","k5":5,"k6":6,"k7":7,"k8":8,"z":1}}',
             '{"x":{"k0":0,"z":1}}',
         ],
-    ],
-    // A gate remembered from before `$base` went under way would read `y: { k0: number; k1?: number; ... }`.
-    'a local rewritten from a link over its earlier write' => [
-        ChainedUnderWayLinkResource::class,
-        'y: Record<string, unknown>',
-        [],
-        ['{"y":{"k0":0,"k1":1,"k2":2,"z":1}}', '{"y":{"k0":0,"k1":1,"z":1}}', '{"y":{"k0":0,"z":1}}'],
-    ],
-]);
+    ]);
+});
+
+// A gate remembered from before `$base` went under way (A5) would read `row: { k0: number; k1?: number; ... }`.
+it('reads no join of a link that reads a local rewritten from it', function () {
+    expect(joinFloorKey(JoinArmFormsResource::class, 'underWay'))->toBe([
+        '{ row: Record<string, unknown> }',
+        ['{"row":{"k0":0,"k1":1,"k2":2,"z":1}}', '{"row":{"k0":0,"k1":1,"z":1}}', '{"row":{"k0":0,"z":1}}'],
+    ]);
+});
 
 // A helper is read afresh wherever it is called, so a chain of helpers that each read the one before twice doubles with
 // each link: past the budget each link's spread refuses its join and reads as develop, and one link less keeps its own.

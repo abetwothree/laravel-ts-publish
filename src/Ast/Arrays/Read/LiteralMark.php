@@ -8,6 +8,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Analysis\MethodAnalysis;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyPresence;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\MergeHold;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\SpreadClaims;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionHandler;
 use AbeTwoThree\LaravelTsPublish\Support\TsTypeShape;
 use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\PrintedKey;
@@ -79,7 +80,7 @@ final class LiteralMark
     private bool $renumbers = false;
 
     /** What the literal's plan says the item under way may claim (reaches()). */
-    private ?bool $planned = null;
+    private SpreadClaims $planned = SpreadClaims::All;
 
     /** @var array<string, true>|null the keys of the never-empty spreads so far, null once an item may unsend one */
     private ?array $nonEmpty = null;
@@ -123,23 +124,27 @@ final class LiteralMark
      * Take the next item, with what the literal's plan says it may claim (LiteralArms::claims()). None stands past a
      * spread that may hold a merge(), nor, where filter() may renumber its keys, any a value was bound with.
      */
-    public function reaches(?bool $planned, bool $bound = false): void
+    public function reaches(SpreadClaims $planned, bool $bound = false): void
     {
-        $this->planned = $this->mergedUnread || ($bound && $this->renumbers) ? false : $planned;
+        $this->planned = $this->mergedUnread || ($bound && $this->renumbers) ? SpreadClaims::None : $planned;
     }
 
     /**
-     * What a spread laid next may claim. Null for all its read makes. Past an item that is or holds a merge() that may
-     * be empty, where filter() may renumber its keys, true for what a read that rests on nothing makes; false for
-     * nothing, as past one that rests or was not read whole.
+     * What a spread laid next may claim: what the plan says, but past an item that is or holds a merge() that may be
+     * empty, where filter() may renumber its keys, no more than a read that rests on nothing makes, and nothing past
+     * one that rests or was not read whole.
      *
      * @param  bool  $follows  whether the items stand after it, so one that lifts a merge() leaves it its claims
      */
-    public function spreadClaims(bool $follows = false): ?bool
+    public function spreadClaims(bool $follows = false): SpreadClaims
     {
-        return $this->renumbers && $this->planned !== false
-            ? ($follows ? $this->complete && ! $this->rests : ! $this->mergedUnread && ! $this->restedOn)
-            : $this->planned;
+        if (! $this->renumbers) {
+            return $this->planned;
+        }
+
+        $stands = $follows ? $this->complete && ! $this->rests : ! $this->mergedUnread && ! $this->restedOn;
+
+        return SpreadClaims::least($this->planned, $stands ? SpreadClaims::Unrested : SpreadClaims::None);
     }
 
     /**
@@ -371,7 +376,7 @@ final class LiteralMark
         // A fill a merge() may void stands for one read of the value, never for a second beside it.
         $twice = $classified !== null && ! SealLedger::holdsUnproven(KeyMarks::seals($classified));
         $reads = $read === null ? [] : ($twice ? [$read, $classified] : [$read]);
-        $reads = $this->spreadClaims() === false ? [] : $reads;
+        $reads = $this->spreadClaims() === SpreadClaims::None ? [] : $reads;
         // Taken before what the read rests on, which its own fills met where it was read.
         $seals = $this->standing(array_merge([], ...array_map(KeyMarks::seals(...), $reads)));
         $plain = $lifts ? $this->standing(array_merge([], ...array_map(KeyMarks::plainSeals(...), $reads))) : $seals;

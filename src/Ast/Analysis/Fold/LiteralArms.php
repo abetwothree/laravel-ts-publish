@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace AbeTwoThree\LaravelTsPublish\Ast\Analysis\Fold;
 
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeArm;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\SpreadClaims;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionHandler;
 use AbeTwoThree\LaravelTsPublish\Ast\Values\InlineObjectResult;
 use PhpParser\Node\Expr\ArrayItem;
@@ -35,8 +36,8 @@ final readonly class LiteralArms
      * @param  array<int, ValueExpressionResult|null>  $values  per spread classified, the value its read resolved,
      *                                                          whose claims the item loop takes where it writes it in
      *                                                          place
-     * @param  array<int, bool>  $claims  by object id, what each spread the item loop cannot tell stands past a merge()
-     *                                    that may be empty may claim (LiteralMark::spreadClaims())
+     * @param  array<int, SpreadClaims>  $claims  by object id, what the plan lets each item claim, as the item loop
+     *                                            cannot tell each spread that stands past a merge() that may be empty
      */
     public function __construct(
         public array $items,
@@ -72,11 +73,11 @@ final readonly class LiteralArms
     }
 
     /**
-     * What a spread may claim, null for any other item (LiteralMark::spreadClaims()).
+     * What the plan lets an item claim: all, but for a spread it knows stands past a merge() that may be empty.
      */
-    public function claims(ArrayItem $item): ?bool
+    public function claims(ArrayItem $item): SpreadClaims
     {
-        return $this->claims[spl_object_id($item)] ?? null;
+        return $this->claims[spl_object_id($item)] ?? SpreadClaims::All;
     }
 
     /**

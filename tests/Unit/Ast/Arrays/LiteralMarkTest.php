@@ -7,6 +7,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\LiteralMark;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\MergeHold;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\SpreadClaims;
 
 /**
  * A value of a type, marked complete or not, holding the given seals.
@@ -436,54 +437,62 @@ test('a literal claims within a floor no more than develop does', function (Clos
 
 // PR #192 round 3, T5: filter() renumbers what a spread brings past a merge() that may be empty, where develop claims
 // only what a read with no guard and no join does, and nothing past an item that rests or was not read whole.
-test('a spread may claim past a merge() that may be empty only what develop claims there', function (Closure $items, ?bool $claims) {
+test('a spread may claim past a merge() that may be empty only what develop claims there', function (Closure $items, SpreadClaims $claims) {
     $rests = KeyMarks::onValue(['type' => '{ b: number }', 'optional' => false], true, [2], merges: MergeHold::None, rests: true);
     $mark = new LiteralMark(true);
     $items($mark, literalHolding(MergeHold::None, [1]), $rests);
 
     expect($mark->spreadClaims())->toBe($claims);
 })->with([
-    'past a spread that holds none' => [static fn (LiteralMark $mark, array $plain) => $mark->spread($plain), null],
-    'past a named one' => [static fn (LiteralMark $mark, array $plain) => $mark->merged($plain, merge: MergeHold::Named), null],
-    'past one that may be empty' => [static fn (LiteralMark $mark, array $plain) => $mark->merged($plain), true],
-    'past one that rests' => [static fn (LiteralMark $mark, array $plain, array $rests) => $mark->merged($rests), false],
+    'past a spread that holds none' => [static fn (LiteralMark $mark, array $plain) => $mark->spread($plain), SpreadClaims::All],
+    'past a named one' => [static fn (LiteralMark $mark, array $plain) => $mark->merged($plain, merge: MergeHold::Named), SpreadClaims::All],
+    'past one that may be empty' => [static fn (LiteralMark $mark, array $plain) => $mark->merged($plain), SpreadClaims::Unrested],
+    'past one that rests' => [static fn (LiteralMark $mark, array $plain, array $rests) => $mark->merged($rests), SpreadClaims::None],
     'past a spread that holds one that may be empty' => [
         static fn (LiteralMark $mark) => $mark->spread(literalHolding(MergeHold::Any)),
-        false,
+        SpreadClaims::None,
     ],
     'past a spread that holds a named one' => [static function (LiteralMark $mark): void {
         $mark->spread(literalHolding(MergeHold::Named));
-        $mark->reaches(null);
-    }, false],
-    'a bound value past none' => [static fn (LiteralMark $mark) => $mark->reaches(null, bound: true), null],
+        $mark->reaches(SpreadClaims::All);
+    }, SpreadClaims::None],
+    'a bound value past none' => [static fn (LiteralMark $mark) => $mark->reaches(SpreadClaims::All, bound: true), SpreadClaims::All],
     'a bound value past one that may be empty' => [static function (LiteralMark $mark, array $plain): void {
         $mark->merged($plain);
-        $mark->reaches(null, bound: true);
-    }, false],
+        $mark->reaches(SpreadClaims::All, bound: true);
+    }, SpreadClaims::None],
     'one the plan lets claim none' => [static function (LiteralMark $mark, array $plain): void {
         $mark->merged($plain);
-        $mark->reaches(false);
-    }, false],
+        $mark->reaches(SpreadClaims::None);
+    }, SpreadClaims::None],
 ]);
 
 // PR #192 round 3, fix round 2: a + lays its left first, but its literal reads the right's spreads before it.
-test('a spread before an item that holds a merge() may claim what develop claims', function (Closure $items, ?bool $claims) {
+test('a spread before an item that holds a merge() may claim what develop claims', function (Closure $items, SpreadClaims $claims) {
     $rests = KeyMarks::onValue(['type' => '{ b: number }', 'optional' => false], true, [2], rests: true);
     $mark = new LiteralMark(true);
     $items($mark, $rests);
 
     expect($mark->spreadClaims(follows: true))->toBe($claims);
 })->with([
-    'a spread that holds none' => [static fn (LiteralMark $mark) => $mark->spread(literalHolding(MergeHold::None)), null],
-    'a spread that holds a named one' => [static fn (LiteralMark $mark) => $mark->spread(literalHolding(MergeHold::Named)), null],
+    'a spread that holds none' => [static fn (LiteralMark $mark) => $mark->spread(literalHolding(MergeHold::None)), SpreadClaims::All],
+    'a spread that holds a named one' => [static fn (LiteralMark $mark) => $mark->spread(literalHolding(MergeHold::Named)), SpreadClaims::All],
     'a spread that holds one that may be empty' => [
         static fn (LiteralMark $mark) => $mark->spread(literalHolding(MergeHold::Any)),
-        true,
+        SpreadClaims::Unrested,
     ],
-    'a spread of it that rests' => [static fn (LiteralMark $mark, array $rests) => $mark->spread($rests), false],
-    'a spread not read whole' => [static fn (LiteralMark $mark) => $mark->spread(null), false],
-    'a merge() that may be empty' => [static fn (LiteralMark $mark) => $mark->merged(literalHolding(MergeHold::None)), true],
-    'a merge() not read whole' => [static fn (LiteralMark $mark) => $mark->merged(null), false],
+    'a spread of it that rests' => [static fn (LiteralMark $mark, array $rests) => $mark->spread($rests), SpreadClaims::None],
+    'a spread not read whole' => [static fn (LiteralMark $mark) => $mark->spread(null), SpreadClaims::None],
+    'a merge() that may be empty' => [static fn (LiteralMark $mark) => $mark->merged(literalHolding(MergeHold::None)), SpreadClaims::Unrested],
+    'a merge() not read whole' => [static fn (LiteralMark $mark) => $mark->merged(null), SpreadClaims::None],
+]);
+
+test('a spread past several items claims the least any of them lets it, and all past none', function (array $claims, SpreadClaims $least) {
+    expect(SpreadClaims::least(...$claims))->toBe($least);
+})->with([
+    'none' => [[], SpreadClaims::All],
+    'all, then a read that rests on nothing' => [[SpreadClaims::All, SpreadClaims::Unrested], SpreadClaims::Unrested],
+    'nothing between' => [[SpreadClaims::All, SpreadClaims::None, SpreadClaims::Unrested], SpreadClaims::None],
 ]);
 
 test('a spread brings its literal no claim it may not make', function (Closure $items, array $seals) {

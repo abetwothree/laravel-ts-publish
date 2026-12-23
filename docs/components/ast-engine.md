@@ -784,8 +784,9 @@ text that names every key it may hold (`KeyMarks::closedByText()`) is complete w
   classifying read, and not past a whole write or a `+=` (`ArrayWalk::inherit()`).
 - **Spreads past a merge.** Past a merge item that may be empty, `filter()` may renumber the keys a spread brings, so a
   spread claims there only what develop's read, with no guard and no join, claims. `LiteralMark::spreadClaims()` says so
-  before the spread is read, and `ResourceAstAnalyzer::spreadRead()` reads it as a unit of its own, so a claim it may
-  not make costs no sibling its own. It claims nothing past an item that rests or a spread that holds a merge, nor where
+  ([`SpreadClaims`](../../src/Ast/Arrays/Shape/SpreadClaims.php)) before the spread is read, and
+  `ResourceAstAnalyzer::spreadRead()` reads it as a unit of its own, so a claim it may not make costs no sibling its
+  own. It claims nothing past an item that rests or a spread that holds a merge, nor where
   it is a value bound before the body or one `InlineArrayHandler::planArms()` classified. The plan reads before the item
   loop does, so it reads the keyless items before such a spread ahead (`ResourceAstAnalyzer::claimsPast()`), once the
   spread claims or where it stands on a `+`'s right: the literal a `+` equals puts the right's spreads first, each with

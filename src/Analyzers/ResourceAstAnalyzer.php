@@ -24,6 +24,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\LiteralMark;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\MergeHold;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\OpaqueKind;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\SpreadClaims;
 use AbeTwoThree\LaravelTsPublish\Ast\AstEngine;
 use AbeTwoThree\LaravelTsPublish\Ast\Calls\CallableForms;
 use AbeTwoThree\LaravelTsPublish\Ast\Calls\CallArguments;
@@ -1737,14 +1738,14 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
                 $array->items,
                 $this->scope,
                 $this,
-                fn (ArrayItem $item, bool $stands): ?bool => $this->claimsPast($item, $topLevel, $stands),
+                fn (ArrayItem $item, bool $stands): SpreadClaims => $this->claimsPast($item, $topLevel, $stands),
             )
             : null;
         // A spread of a literal writes its keys where it stands, overriding an earlier key as a later one overrides it.
         $items = $arms === null ? InlineArrayHandler::withNamedLiteralSpreadsInlined($array->items) : $arms->items;
 
         foreach ($items as $index => $item) {
-            $mark->reaches($arms?->claims($item), $this->scope->spreadsBinding($item));
+            $mark->reaches($arms?->claims($item) ?? SpreadClaims::All, $this->scope->spreadsBinding($item));
             // The print keeps an arm whichever row below reads the spread's keys.
             $printed = $arms?->printed[$index] ?? null;
 
@@ -2049,17 +2050,13 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
      */
     private function spreadRead(Closure $read, LiteralMark $mark): mixed
     {
-        $claims = $mark->spreadClaims();
-
-        if ($claims === null || SealLedger::withinFloor()) {
-            return $this->scope->readingLevel($read);
-        }
-
         $reads = fn (): mixed => $this->scope->readingLevel($read);
 
-        return $claims
-            ? SealLedger::unit('part', $reads, KeyMarks::passedUnrested(...), $reads, refusesJoins: true)
-            : SealLedger::unsealed($reads);
+        return match (SealLedger::withinFloor() ? SpreadClaims::All : $mark->spreadClaims()) {
+            SpreadClaims::All => $reads(),
+            SpreadClaims::Unrested => SealLedger::unit('part', $reads, KeyMarks::passedUnrested(...), $reads, refusesJoins: true),
+            SpreadClaims::None => SealLedger::unsealed($reads),
+        };
     }
 
     /**
@@ -2068,10 +2065,10 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
      *
      * @param  bool  $stands  whether the item stands before the spread, where a merge() it holds may win over its keys
      */
-    private function claimsPast(ArrayItem $item, bool $topLevel, bool $stands): ?bool
+    private function claimsPast(ArrayItem $item, bool $topLevel, bool $stands): SpreadClaims
     {
         if (! SealLedger::sealing()) {
-            return null;
+            return SpreadClaims::All;
         }
 
         $mark = new LiteralMark($this->reading->filtersBodyOf($this->scope));
@@ -2081,7 +2078,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
         );
 
         if ($stands) {
-            $mark->reaches(null);
+            $mark->reaches(SpreadClaims::All);
         }
 
         return $mark->spreadClaims(follows: ! $stands);

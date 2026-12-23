@@ -14,6 +14,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\UnreadSpreads;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\MergeHold;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\SpreadClaims;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionEngine;
 use AbeTwoThree\LaravelTsPublish\Ast\Handlers\Values\InlineArrayHandler;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\AstParser;
@@ -664,22 +665,22 @@ it('keeps the value the plan\'s read of each spread resolved, by item', function
 ]);
 
 // PR #192 round 3: a spread on a `+`'s right stands in the literal before the left's items, which PHP lays before it.
-it('says what a spread on the right of a + may claim past the items of the left', function (array $past, ?bool $claims) {
+it('says what a spread on the right of a + may claim past the items of the left', function (array $past, SpreadClaims $claims) {
     $left = array_map(static fn (string $name): ArrayItem => new ArrayItem(new Variable($name)), array_keys($past));
     $spread = LiteralArms::lay(new ArrayItem(new MethodCall(new Variable('this'), 'helper'), unpack: true), $left);
     $plan = (new InlineArrayHandler)->planArms(
         [$spread, ...$left],
         new AnalysisScope(new ReflectionClass(NestedResourceSpreadResource::class)),
         inlineArrayHandlerArmEngine(),
-        static fn (ArrayItem $item): ?bool => $item->value instanceof Variable ? $past[$item->value->name] : null,
+        static fn (ArrayItem $item): SpreadClaims => $item->value instanceof Variable ? $past[$item->value->name] : SpreadClaims::All,
     );
 
     expect($plan->claims($plan->items[0]))->toBe($claims)
-        ->and($plan->claims($plan->items[1]))->toBeNull();
+        ->and($plan->claims($plan->items[1]))->toBe(SpreadClaims::All);
 })->with([
-    'none that may be empty' => [['a' => null], null],
-    'one that may be empty' => [['a' => null, 'b' => true], true],
-    'one that rests beside it' => [['a' => false, 'b' => true], false],
+    'none that may be empty' => [['a' => SpreadClaims::All], SpreadClaims::All],
+    'one that may be empty' => [['a' => SpreadClaims::All, 'b' => SpreadClaims::Unrested], SpreadClaims::Unrested],
+    'one that rests beside it' => [['a' => SpreadClaims::None, 'b' => SpreadClaims::Unrested], SpreadClaims::None],
 ]);
 
 /**
