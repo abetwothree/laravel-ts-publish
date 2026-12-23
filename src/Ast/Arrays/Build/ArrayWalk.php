@@ -227,8 +227,8 @@ final class ArrayWalk
     }
 
     /**
-     * What the walk's result may hold of merge() items at an int key, which a resource's filter() lifts over the keys
-     * before a spread of it: what its record says, or any where what it holds is not merge-free (WalkProvenance).
+     * What the walk's result may hold of merge() items at an int key (MergeHold): what its record says, or any where
+     * what it holds is not merge-free (WalkProvenance).
      */
     public function merges(): MergeHold
     {

@@ -750,8 +750,8 @@ text that names every key it may hold (`KeyMarks::closedByText()`) is complete w
   copies it as incomplete. A memo key reads `KeyMarks::fingerprint()`, never the object
   (`CallSite::signature()`), and a fixpoint seed is stored without its mark.
 - **May lift.** `KeyMark::$merges` ([`MergeHold`](../../src/Ast/Arrays/Shape/MergeHold.php)) says what a read may hold
-  of `merge()` items at an int key: none, named ones alone, or any. A resource's `filter()` lifts one over the keys
-  before a spread of it, sends its values over the keys after it, and renumbers those keys where the merged array is
+  of `merge()` items at an int key: none, named ones alone, or any. A resource's `filter()` keeps the keys before a
+  spread of it, sends its values over the keys after it, and renumbers those keys where the merged array is
   empty or a list, which a named one never is. A read with no mark, or a mark that does not say, may hold any
   (`KeyMarks::merges()`); `KeyMarks::mayLift()` is "not none". `LiteralMark::unpacked()` treats a spread over an earlier
   name as beaten, passing only plain seals, only where that spread may lift; a value's text lists its names

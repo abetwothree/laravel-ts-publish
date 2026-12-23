@@ -21,8 +21,8 @@ final readonly class KeyMark
      * @param  list<int>  $plain  the seals under a key the value spells itself, never under a merge() item it holds
      * @param  list<int>  $owes  ids that say the read may be empty, delivered only while it is paid
      * @param  bool  $paid  whether the stamp that made it found the read never empty; false where it holds no owe
-     * @param  MergeHold  $merges  what the read may hold of merge() items at an int key, which a spread of it lifts
-     *                             over the keys before that spread; Any unless a stamp knows more
+     * @param  MergeHold  $merges  what the read may hold of merge() items at an int key, which lose to the keys before
+     *                             a spread of it and win over those after; Any unless a stamp knows more
      * @param  bool  $unsure  whether a key its rows call sure may still be missing, as where the read may be `null`;
      *                        true unless a stamp knows the read is an array that sends each such key
      * @param  bool  $rests  whether it is complete only as a `return [];` guard or a join in it reads as whole, so no
