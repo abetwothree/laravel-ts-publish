@@ -935,6 +935,27 @@ describe('refused joins and owes', function () {
         'refused, then allowed' => ['closure', 'spread'],
     ]);
 
+    // PR #192 round 3, fix round 2: at its floor a unit makes fewer claims than with joins refused.
+    it('keeps an answer read at a unit\'s floor apart from the ones read before it', function () {
+        $memo = resolve(AnalysisMemo::class);
+        $read = static function () use ($memo): array {
+            $seal = SealLedger::seal();
+            SealLedger::register([$seal]);
+            SealLedger::rested([$seal]);
+
+            return [$memo->remember('k', SealLedger::atFloor(...))];
+        };
+        $seen = SealLedger::publishing(static fn (): array => SealLedger::unit(
+            'subject',
+            static fn (): array => $read(),
+            static fn (array $result): array => $result[0] ? SealLedger::since(0) : [],
+            static fn (): array => ['develop'],
+        ));
+
+        expect($seen)->toBe([true])
+            ->and($memo->keys())->toBe(['k@floor']);
+    });
+
     it('keys an answer apart only while sealing inside a refused frame', function () {
         $memo = resolve(AnalysisMemo::class);
         $answer = static fn (): string => 'a';

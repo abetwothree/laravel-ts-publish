@@ -10,7 +10,7 @@ use Workbench\App\ValueObjects\CreditLine;
 
 /**
  * A test-only resource filling a key of a local that holds a `merge()`, one form to a key, each a helper spread alone
- * so its unit reads apart (GH-161 PR #192, review round 2 T5, T7 and T8, round 3 T4, T5 and fix round 1).
+ * so its unit reads apart (GH-161 PR #192, review round 2 T5, T7 and T8, round 3 T4, T5 and fix rounds).
  *
  * @property-read CreditLine $resource
  */
@@ -101,6 +101,17 @@ class FillPastMergeResource extends JsonResource
             'plusResourceArm' => [...$this->plusResourceArm()],
             'keyedPastSpread' => [...$this->keyedPastSpread()],
             'plusPastSpread' => [...$this->plusPastSpread()],
+            'guardInTernary' => [...$this->guardInTernary()],
+            'guardInCoalesce' => [...$this->guardInCoalesce()],
+            'guardInKeyWrite' => [...$this->guardInKeyWrite()],
+            'guardInKeyPlus' => [...$this->guardInKeyPlus()],
+            'guardBeforeJoin' => [...$this->guardBeforeJoin()],
+            'plusGuardBeforeJoin' => [...$this->plusGuardBeforeJoin()],
+            'guardFirstInKeyPlus' => [...$this->guardFirstInKeyPlus()],
+            'guardPastWrite' => [...$this->guardPastWrite()],
+            'guardPastItem' => [...$this->guardPastItem()],
+            'guardAsDefault' => [...$this->guardAsDefault()],
+            'guardPastSpread' => [...$this->guardPastSpread()],
         ];
     }
 
@@ -844,6 +855,125 @@ class FillPastMergeResource extends JsonResource
         return ['row' => ['id' => 1, ...$this->heldNamed()] + $this->filledGuard()];
     }
 
+    /** @return array<string, mixed> */
+    private function guardInTernary(): array
+    {
+        $fill = ['b' => 's'];
+        $fill['q'] ??= 2;
+
+        return ['row' => ['id' => 1, ...($this->resource->flag ? $this->guardFill(['a' => 1]) : [])], 'fill' => $fill];
+    }
+
+    /** @return array<string, mixed> */
+    private function guardInCoalesce(): array
+    {
+        $fill = ['b' => 's'];
+        $fill['q'] ??= 2;
+
+        return ['row' => ['id' => 1, ...($this->guardFill(['d' => 1]) ?? [])], 'fill' => $fill];
+    }
+
+    /** @return array<string, mixed> */
+    private function guardInKeyWrite(): array
+    {
+        $fill = ['b' => 's'];
+        $fill['q'] ??= 2;
+        $row = ['id' => 1];
+        $row['k'] = ['n' => 1, ...$this->guardFill(['e' => 1])];
+
+        return ['row' => $row, 'fill' => $fill];
+    }
+
+    /** @return array<string, mixed> */
+    private function guardInKeyPlus(): array
+    {
+        $fill = ['b' => 's'];
+        $fill['q'] ??= 2;
+        $row = ['id' => 1, 'k' => ['n' => 1]];
+        $row['k'] += $this->guardFill(['g' => 1]);
+
+        return ['row' => $row, 'fill' => $fill];
+    }
+
+    /** @return array<string, mixed> */
+    private function guardBeforeJoin(): array
+    {
+        $fill = ['b' => 's'];
+        $fill['q'] ??= 2;
+
+        return [
+            'row' => ['id' => 1, $this->merge($this->built()), 'k' => $this->guardFill(['h' => 1]), ...$this->joined()],
+            'fill' => $fill,
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    private function plusGuardBeforeJoin(): array
+    {
+        $fill = ['b' => 's'];
+        $fill['q'] ??= 2;
+
+        return [
+            'row' => ['id' => 1, $this->merge($this->built())] + ['k' => $this->guardFill(['i' => 1]), ...$this->joined()],
+            'fill' => $fill,
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    private function guardFirstInKeyPlus(): array
+    {
+        $fill = ['b' => 's'];
+        $fill['q'] ??= 2;
+        $row = ['id' => 1, 'k' => ['n' => 1]];
+        $row['k'] += ['m' => 1, ...$this->earlyFill(['l' => 1])];
+
+        return ['row' => $row, 'fill' => $fill];
+    }
+
+    /** @return array<string, mixed> */
+    private function guardPastWrite(): array
+    {
+        $fill = ['b' => 's'];
+        $fill['q'] ??= 2;
+        $row = ['id' => 1, $this->merge($this->earlyFill(['m' => 1]))];
+        $row['z'] = 1;
+
+        return ['row' => $row, 'fill' => $fill];
+    }
+
+    /** @return array<string, mixed> */
+    private function guardPastItem(): array
+    {
+        $fill = ['b' => 's'];
+        $fill['q'] ??= 2;
+        $row = $this->guarded();
+        $row['r'] ??= 2;
+        $row[] = 1;
+
+        return ['row' => ['id' => 1, ...$row], 'fill' => $fill];
+    }
+
+    /** @return array<string, mixed> */
+    private function guardAsDefault(): array
+    {
+        $fill = ['b' => 's'];
+        $fill['q'] ??= 2;
+        $row = ['a' => 1];
+        $row['r'] ??= $this->guarded();
+        $row[] = 1;
+
+        return ['row' => ['id' => 1, ...$row], 'fill' => $fill];
+    }
+
+    /** @return array<string, mixed> */
+    private function guardPastSpread(): array
+    {
+        return [
+            'row' => ['id' => 1, ...($this->resource->flag ? $this->guardFill(['j' => 1]) : [])],
+            'in' => [...$this->keyedGuard(), 'n' => $this->filledPastBuilt()],
+        ];
+    }
+
     /**
      * @param  array<array-key, mixed>  $row
      * @return array<array-key, mixed>
@@ -909,6 +1039,40 @@ class FillPastMergeResource extends JsonResource
     private function ownFilled(): array
     {
         $row = ['b' => 's', 'c' => 1];
+        $row['q'] ??= 2;
+
+        return $row;
+    }
+
+    /**
+     * A key filled past a guard. Each row that reads it gives a value of a type of its own, so has a memo key of its
+     * own: past SealLedger::RECOMPUTE_CAP reads of one key in a root, no read claims.
+     *
+     * @param  array<string, mixed>  $held
+     * @return array<string, mixed>
+     */
+    private function guardFill(array $held): array
+    {
+        $row = $this->guarded();
+        $row['in'] = $held;
+        $row['q'] ??= 2;
+
+        return $row;
+    }
+
+    /**
+     * guardFill() with the guard its own, so the fill rests only as the method is read.
+     *
+     * @param  array<string, mixed>  $held
+     * @return array<string, mixed>
+     */
+    private function earlyFill(array $held): array
+    {
+        if ($this->resource->flag) {
+            return [];
+        }
+
+        $row = ['in' => $held];
         $row['q'] ??= 2;
 
         return $row;

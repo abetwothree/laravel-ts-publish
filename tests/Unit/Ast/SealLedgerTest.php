@@ -320,7 +320,8 @@ describe('a unit', function () {
     })->with(['kept' => [true], 'thrown away' => [false]]);
 });
 
-// §14.1: a failed sealed read re-reads with joins refused, whose reading is B3r's, before it reads unsealed.
+// §14.1: a failed sealed read re-reads with joins refused, whose reading is B3r's, before it reads unsealed. PR #192
+// round 3, fix round 2: where a claim it failed with rests on a guard, it reads between the two at its floor.
 describe('the floor (§14.1)', function () {
     it('re-reads a failed unit with joins refused, and publishes that read where it delivers', function () {
         $refused = [];
@@ -359,8 +360,135 @@ describe('the floor (§14.1)', function () {
 
         expect([$result, $reads])->toBe(['develop', 2])
             ->and(SealLedger::stats())->toMatchArray([
-                'registered' => 2, 'retired' => 2, 'fallbacks' => ['test' => 1], 'joinless' => [], 'passes' => [],
+                'registered' => 2, 'retired' => 2, 'fallbacks' => ['test' => 1], 'joinless' => [], 'floored' => [],
+                'passes' => [],
             ]);
+    });
+
+    it('re-reads at the floor a unit that fails with a claim that rests, then unsealed', function (
+        string $kind,
+        bool $delivers,
+        array $steps,
+        mixed $published,
+    ) {
+        $seen = [];
+        $read = function () use ($delivers, &$seen): array {
+            $seen[] = [SealLedger::joinsRefused(), SealLedger::atFloor()];
+            $seal = registeredSeal();
+
+            if (SealLedger::atFloor()) {
+                return $delivers ? [$seal] : [];
+            }
+
+            SealLedger::rested([$seal]);
+
+            return [];
+        };
+
+        $result = SealLedger::publishing(fn () => sealUnit($read, unsealedRead: static fn (): string => 'develop', kind: $kind));
+
+        expect([$result, $seen])->toBe([$published, $steps])
+            ->and(SealLedger::stats())->toMatchArray([
+                'registered' => count($steps),
+                'retired' => count($steps) - ($delivers ? 1 : 0),
+                'fallbacks' => [$kind => 1],
+                'joinless' => [],
+                'floored' => $delivers ? [$kind => 1] : [],
+                'passes' => $delivers ? [$kind => 1] : [],
+            ]);
+    })->with([
+        'the floor delivers' => ['test', true, [[false, false], [true, false], [true, true]], [3]],
+        'the floor fails too' => ['test', false, [[false, false], [true, false], [true, true]], 'develop'],
+        'a kind that refuses joins, whose floor delivers' => ['value', true, [[true, false], [true, true]], [2]],
+        'a kind that refuses joins, whose floor fails too' => ['value', false, [[true, false], [true, true]], 'develop'],
+    ]);
+
+    it('takes the floor only where a unit loses an id that rests', function (string $case, bool $floored) {
+        $read = static function () use ($case): array {
+            [$rested, $other] = [registeredSeal(), registeredSeal()];
+            $carried = [];
+
+            if (str_ends_with($case, 'refusal')) {
+                SealLedger::refuse($case === 'a refusal' && ! SealLedger::atFloor());
+                $carried = [$rested, $other];
+            } elseif ($case !== 'none rests') {
+                SealLedger::rested([$rested]);
+            }
+
+            if ($case === 'the one that rests arrives') {
+                $carried = [$rested];
+            } elseif ($case === 'the one that rests is retired') {
+                SealLedger::retire([$rested]);
+            } elseif ($case === 'one minted from it is lost') {
+                SealLedger::remintAs([$rested, $other]);
+                $carried = [$rested, $other];
+            }
+
+            return SealLedger::atFloor() ? SealLedger::since(0) : $carried;
+        };
+
+        SealLedger::publishing(fn () => sealUnit($read, unsealedRead: static fn (): array => [], kind: 'value'));
+
+        expect(SealLedger::stats()['floored'])->toBe($floored ? ['value' => 1] : []);
+    })->with([
+        'it is lost' => ['it is lost', true],
+        'none rests' => ['none rests', false],
+        'the one that rests arrives' => ['the one that rests arrives', false],
+        'the one that rests is retired' => ['the one that rests is retired', false],
+        'one minted from it is lost' => ['one minted from it is lost', true],
+        'a refusal' => ['a refusal', true],
+        'another refusal' => ['another refusal', false],
+    ]);
+
+    it('keeps each unit inside a floor read at the floor from its first read', function () {
+        $seen = [];
+        $inner = function () use (&$seen): string {
+            $seen[] = SealLedger::atFloor();
+            SealLedger::rested([registeredSeal()]);
+
+            return 'lost';
+        };
+        $outer = function () use ($inner, &$seen): array {
+            $seal = registeredSeal();
+
+            if (! SealLedger::atFloor()) {
+                SealLedger::rested([$seal]);
+
+                return [];
+            }
+
+            sealUnit($inner, static fn (): array => [], static fn (): string => 'develop', 'subject');
+            $seen['suspended'] = SealLedger::suspended(SealLedger::atFloor(...));
+            $seen['unsealed'] = SealLedger::unsealed(SealLedger::atFloor(...));
+
+            return [$seal];
+        };
+
+        SealLedger::publishing(fn () => sealUnit($outer, unsealedRead: static fn (): array => []));
+
+        expect($seen)->toBe([true, 'suspended' => false, 'unsealed' => false])
+            ->and(SealLedger::stats())->toMatchArray(['fallbacks' => ['test' => 1, 'subject' => 1], 'floored' => ['test' => 1]]);
+    });
+
+    it('reads a mark that rests as one whose keys were not all read at the floor', function () {
+        $marks = static function (): array {
+            $value = KeyMarks::onValue(['type' => '{ a: number }', 'optional' => false], true, [], rests: true);
+            $analysis = new MethodAnalysis([], []);
+            KeyMarks::onAnalysis($analysis, true, [], rests: true);
+
+            return [KeyMarks::complete($value), KeyMarks::rests($value), KeyMarks::complete($analysis), KeyMarks::rests($analysis)];
+        };
+        $seen = [];
+        $read = static function () use ($marks, &$seen): array {
+            $seen[] = $marks();
+            SealLedger::rested([registeredSeal()]);
+
+            return [];
+        };
+
+        SealLedger::publishing(fn () => sealUnit($read, unsealedRead: static fn (): array => [], kind: 'value'));
+
+        expect($seen)->toBe([[true, true, true, true], [false, false, false, false]]);
     });
 
     // §14.4 R4: a caller has a spread or subject unit refuse joins where its body can end without a value.

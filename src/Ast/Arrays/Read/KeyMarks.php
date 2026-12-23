@@ -84,6 +84,10 @@ final class KeyMarks
 
         $key .= ["\3", "\5", ''][$merges->value].($unsure ? '' : "\4").($rests ? "\6" : '');
 
+        if ($rests) {
+            SealLedger::rested($seals);
+        }
+
         return self::$interned[$key] ??= new KeyMark(
             $of,
             $complete,
@@ -142,7 +146,7 @@ final class KeyMarks
     {
         $mark = $value['keyMark'] ?? null;
 
-        return $mark !== null && $mark->of === $value['type'] ? $mark : null;
+        return $mark !== null && $mark->of === $value['type'] ? self::asRead($mark) : null;
     }
 
     /**
@@ -203,7 +207,7 @@ final class KeyMarks
 
         $mark = self::$analyses[$analysis];
 
-        return $mark->of === self::textOf($analysis) ? $mark : null;
+        return $mark->of === self::textOf($analysis) ? self::asRead($mark) : null;
     }
 
     /**
@@ -696,6 +700,14 @@ final class KeyMarks
         $mark = $arm instanceof MethodAnalysis ? self::ofAnalysis($arm) : self::ofValue($arm);
 
         return $mark !== null && ! $mark->unsure && ($mark->paid || self::holdsRequiredKey($arm));
+    }
+
+    /**
+     * A mark as the unit under way takes it: at its floor, one that rests on a guard says its keys were not all read.
+     */
+    private static function asRead(KeyMark $mark): KeyMark
+    {
+        return $mark->rests && SealLedger::atFloor() ? self::copy($mark, complete: false, rests: false) : $mark;
     }
 
     /**

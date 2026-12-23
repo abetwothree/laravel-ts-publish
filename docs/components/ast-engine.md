@@ -789,7 +789,8 @@ text that names every key it may hold (`KeyMarks::closedByText()`) is complete w
   loop does, so it reads the keyless items before such a spread ahead (`ResourceAstAnalyzer::claimsPast()`), once the
   spread claims or where it stands on a `+`'s right: the literal a `+` equals puts the right's spreads first, each with
   the left's items PHP lays before it (`LiteralArms::laidBefore()`). Past one of those a spread that holds a named merge
-  costs it no claim, as the item loop reads that one later. A value under a key and a later merge keep their claims.
+  costs it no claim, as the item loop reads that one later. A value under a key and a later merge keep their claims. At a
+  unit's floor no unproven fill stands past a spread, whatever that holds, as on develop.
 
 ### Seal units
 
@@ -800,12 +801,13 @@ render join and the rewrites after it) passes only where its result carries ever
 settles its drops as `DroppedUnionArms::unitRead()` does, retires its ids, rolls `AnalysisWarnings` back to its mark (a
 `durable()` entry, which a cache outside the memo will not replay, stays, moved by `AnalysisWarnings::reorder()` to
 follow the warning the re-read raises again), and evicts the memo answers it stored (`AnalysisMemo::evictSince()`). It
-then reads again with joins refused, and only where that fails too, or its frame refused joins already, with sealing
-off; the `joinless` stat counts the units the second read passes. A unit holds only a gap's warnings and raises the rest
-where the unsealed read does, so a unit that passes prints its warnings in the same order. While sealing, the memo keeps
-a sealed answer in a second slot, so a sealed read never replays an unsealed one. A walk's start re-mints a passed
-template's seals and owes, tied to the whole value, none plain and no owe paid, and `ParameterBinder` retires the
-argument's. A `??=` fill mints; a merge closure's body reads its captures as a closure does, incomplete.
+then reads again one step down: with joins refused, then at its floor, then with sealing off. A frame that refuses joins
+from its first read starts at the second step, and the `joinless` and `floored` stats count the units each re-read
+passes. A unit holds only a gap's warnings and raises the rest where the unsealed read does, so a unit that passes
+prints its warnings in the same order. While sealing, the memo keeps a sealed answer in a second slot, so a sealed read
+never replays an unsealed one. A walk's start re-mints a passed template's seals and owes, tied to the whole value, none
+plain and no owe paid, and `ParameterBinder` retires the argument's. A `??=` fill mints; a merge closure's body reads
+its captures as a closure does, incomplete.
 
 - **Owes and `paid`.** A mark's owes say its read may be empty, and every join owes. Each stamp decides afresh whether
   they are paid: a row the read always sends pays them, an exclusive join (a branched base or a joined local) is paid
@@ -816,10 +818,18 @@ argument's. A `??=` fill mints; a merge closure's body reads its captures as a c
   (`KeyMark::$unsure`) until a literal's stamp, a join's seal or a walk that took in no unsure value says otherwise,
   and `KeyMarks::unsured()` re-marks the read of a method that can end without a value unsure. An unsure mark pays no
   owe and is never "never empty", and a join takes an unsure arm's rows as optional.
+- **The floor.** With joins refused, a `return [];` guard still reads as whole, so a claim may stand on it that a read
+  taking the guard as unread never makes, and losing it would cost the unit each claim that read does make. At a unit's
+  floor (`SealLedger::atFloor()`) a mark that rests says its keys were not all read (`KeyMarks::asRead()`), so nothing
+  rests: no `??=` fills past a guard and nothing is refused for one. Every unit inside is at its floor from its first
+  read, and `AnalysisMemo` and `BaseReadMemo` key an answer read there apart. The step is taken only where an id the unit
+  lost `rested()`: one a walk filled where it or the default rests, one a mark that rests holds, one minted again from
+  either, or a refusal by a walk that rests. A unit that lost any other id would lose it at the floor too.
 - **Dropped reads.** A read whose value is thrown away, or kept without its mark, would leave a claim no result carries
   and fail the unit around it, so it reads through `SealLedger::unsealed()`: the read that tells a `+` operand's kind or
   binds it, the arm `yieldToNamedArm()` reads for its keys, the right of a `+` an array base is (`plusBase()`). That `+`
-  is a unit too, as its sum carries the left's mark only where the right adds no key.
+  is a unit too, as its sum carries the left's mark only where the right adds no key. The floor stands in for none of
+  these: it drops each claim past a guard in the unit, and loses the same claim again where that rests on none.
 - **Refused frames.** A value, method-value or closure unit, and every unit below one, refuses joins
   (`SealLedger::joinsRefused()`): no branched or merged base reads as a join there, so a value keeps its union of arms,
   and `AnalysisMemo` keys an answer read in one apart. `SealLedger::joining()` holds in the other sealing frames.

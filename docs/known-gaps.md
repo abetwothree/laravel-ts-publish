@@ -374,7 +374,7 @@ writes stay outside that reading:
   publishes none of the merged keys, and a key a `??=` fills beside it publishes open:
   `['r' => ['a' => true, ...$this->row()], 'f' => $this->filled()]`, where `row()` returns
   `['n' => 1, $this->merge($this->extras())]` and `extras()` holds `a` and fills `y`, publishes `r` without `y`, and `f`
-  with `[key: string]: unknown` in place of the key it fills.
+  with `[key: string]: unknown` in place of the key it fills. With a `return [];` guard in `extras()`, only `r` loses.
 - A `merge()` that a spread helper's array appends (`$d[] = $this->merge(…);`) or holds at a numeric key publishes none
   of its keys. The numeric key can publish, though it is never sent.
 - An empty or list `merge()` renames the string keys after it to numbers, which publish under their names, and lets a

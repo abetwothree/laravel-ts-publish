@@ -955,6 +955,10 @@ final class ArrayWalk
             SealLedger::unproven([$seal]);
         }
 
+        if ($this->provenance->rests || KeyMarks::rests($filling)) {
+            SealLedger::rested([$seal]);
+        }
+
         return true;
     }
 
@@ -977,7 +981,7 @@ final class ArrayWalk
         // Not only while joining(): a `return [];` guard read as a value brings its claims with joins refused as well.
         // Nothing says which value held the merge(), so a claim that came beside it refuses too.
         if ($this->provenance->inherits()) {
-            SealLedger::refuse();
+            SealLedger::refuse($this->provenance->rests);
         }
 
         if ($replaces) {

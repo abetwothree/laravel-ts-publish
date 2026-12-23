@@ -420,7 +420,7 @@ final class AnalysisMemo
         $sealing = SealLedger::sealing();
 
         if ($sealing && SealLedger::joinsRefused()) {
-            $key .= '@joinsRefused';
+            $key .= SealLedger::atFloor() ? '@floor' : '@joinsRefused';
         }
 
         return $sealing

@@ -247,7 +247,7 @@ A run-unique id saying that a read may be empty, which every join carries. It re
 _Avoid_: debt
 
 **Seal unit**:
-A read, such as a method, closure, spread, merge or Inertia page, that publishes its claims only where every seal it registered reaches its result, and otherwise reads again with joins refused, then unsealed: [AST engine § Seal units](docs/components/ast-engine.md#seal-units).
+A read, such as a method, closure, spread, merge or Inertia page, that publishes its claims only where every seal it registered reaches its result, and otherwise reads again with joins refused, then with no `return [];` guard read as whole, then unsealed: [AST engine § Seal units](docs/components/ast-engine.md#seal-units).
 _Avoid_: transaction, sealed read
 
 **Seal ledger**:

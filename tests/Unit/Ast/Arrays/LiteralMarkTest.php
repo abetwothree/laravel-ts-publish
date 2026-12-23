@@ -376,6 +376,27 @@ test('a literal drops a fill a merge() may void where an item that rests may wri
     }, [1, 2, 3]],
 ]);
 
+// PR #192 round 3, fix round 2: develop claims nothing past a spread, so at a unit's floor no fill it misreads stands there.
+test('at a unit\'s floor a literal drops a fill a merge() may void past a spread that holds none', function () {
+    SealLedger::unproven([901]);
+    $seals = [];
+    $read = static function () use (&$seals): array {
+        $lost = SealLedger::seal();
+        SealLedger::register([$lost]);
+        SealLedger::rested([$lost]);
+        $mark = new LiteralMark(true);
+        $mark->spread(literalHolding(MergeHold::None));
+        $mark->keyed('k', literalHolding(MergeHold::None, [901, 902]));
+        $seals[] = KeyMarks::seals(literalStamped($mark, false));
+
+        return [];
+    };
+
+    SealLedger::publishing(static fn (): array => SealLedger::unit('value', $read, static fn (): array => [], static fn (): array => []));
+
+    expect($seals)->toBe([[901, 902], [902]]);
+});
+
 // PR #192 round 3, T5: filter() renumbers what a spread brings past a merge() that may be empty, where develop claims
 // only what a read with no guard and no join does, and nothing past an item that rests or was not read whole.
 test('a spread may claim past a merge() that may be empty only what develop claims there', function (Closure $items, ?bool $claims) {

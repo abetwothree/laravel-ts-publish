@@ -107,7 +107,7 @@ final class BaseReadMemo
         $level = array_key_last($this->levels);
 
         if ($level !== null && $this->levels[$level]) {
-            $key .= SealLedger::joining() ? '+' : '-';
+            $key .= SealLedger::joining() ? '+' : (SealLedger::atFloor() ? '_' : '-');
 
             foreach ($this->entries[$level][$key] ?? [] as $entry) {
                 $reused = $entry['nodes'] === $nodes && self::holds($entry, $readingLocals) ? self::reused($entry) : null;

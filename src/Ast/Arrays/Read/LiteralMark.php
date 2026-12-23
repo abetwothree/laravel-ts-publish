@@ -362,6 +362,9 @@ final class LiteralMark
             $this->restsOn(keysToo: true, blocks: $mayMerge);
         }
 
+        // At a unit's floor nothing rests, yet a fill a merge() may void stands past no spread, as on develop.
+        $this->restedOn = $this->restedOn || ($mayMerge && SealLedger::atFloor());
+
         if (! $this->mergedUnread) {
             array_push($this->spread, ...match (true) {
                 $beaten => $plain,

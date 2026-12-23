@@ -171,6 +171,36 @@ it('keeps apart a read where a join may be read and one in a unit that refuses j
     expect($joining)->toBe([true, false]);
 });
 
+it('keeps apart a read at the floor of a unit and one in a unit that only refuses joins', function () {
+    $memo = new BaseReadMemo;
+    $node = new Variable('a');
+    $floors = [];
+
+    inSealUnit(function () use ($memo, $node, &$floors): void {
+        $compute = static function () use (&$floors): bool {
+            $floors[] = SealLedger::atFloor();
+
+            return true;
+        };
+        $read = static fn (): bool => $memo->remembered('read', [$node], [], $compute, declined: null);
+        $floored = static function () use ($read): array {
+            $seal = SealLedger::seal();
+            SealLedger::register([$seal]);
+            SealLedger::rested([$seal]);
+
+            return SealLedger::atFloor() && $read() ? [$seal] : [];
+        };
+
+        inMemoSession($memo, static fn (): array => [
+            SealLedger::unit('value', $floored, static fn (array $seals): array => $seals, static fn (): array => []),
+            SealLedger::unit('value', $read, static fn (): array => [], $read),
+        ]);
+        SealLedger::retireSince(0);
+    });
+
+    expect($floors)->toBe([true, false]);
+});
+
 it('reuses a read a unit inside it passed, and never one a unit inside it fell back in', function (bool $refuses, int $computes) {
     $memo = new BaseReadMemo;
     $node = new Variable('a');

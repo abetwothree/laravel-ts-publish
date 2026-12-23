@@ -1622,3 +1622,105 @@ class NewLocalResource extends JsonResource
         return $copy;
     }
 }
+
+// PR #192 round 3, fix round 2: develop fills no key past a guard, so a unit that loses such a fill, wherever it is lost,
+// reads again at its floor, which makes none and keeps the fill beside it.
+it('keeps the fill beside a value that loses one filled past a guard', function (string $key, string $type, array $sent) {
+    expect(joinFloorKey(FillPastMergeResource::class, $key))->toBe([$type, $sent]);
+})->with([
+    'a ternary spread' => [
+        'guardInTernary',
+        '{ row: { id: number; w?: number; in?: { a: number } }; fill: { b: string; q: number } }',
+        [
+            '{"row":{"id":1,"in":{"a":1},"q":2},"fill":{"b":"s","q":2}}',
+            '{"row":{"id":1,"w":1,"in":{"a":1},"q":2},"fill":{"b":"s","q":2}}',
+            '{"row":{"id":1},"fill":{"b":"s","q":2}}',
+        ],
+    ],
+    'a ?? spread' => [
+        'guardInCoalesce',
+        '{ row: { id: number; w?: number; in?: { d: number } }; fill: { b: string; q: number } }',
+        ['{"row":{"id":1,"in":{"d":1},"q":2},"fill":{"b":"s","q":2}}', '{"row":{"id":1,"w":1,"in":{"d":1},"q":2},"fill":{"b":"s","q":2}}'],
+    ],
+    'an array written under a key of a local' => [
+        'guardInKeyWrite',
+        '{ row: { id: number; k: { n: number; w?: number; in: { e: number } } }; fill: { b: string; q: number } }',
+        [
+            '{"row":{"id":1,"k":{"n":1,"in":{"e":1},"q":2}},"fill":{"b":"s","q":2}}',
+            '{"row":{"id":1,"k":{"n":1,"w":1,"in":{"e":1},"q":2}},"fill":{"b":"s","q":2}}',
+        ],
+    ],
+    'a += on a key of a local' => [
+        'guardInKeyPlus',
+        '{ row: { id: number; k: { n: number; w?: number; in: { g: number } } }; fill: { b: string; q: number } }',
+        [
+            '{"row":{"id":1,"k":{"n":1,"in":{"g":1},"q":2}},"fill":{"b":"s","q":2}}',
+            '{"row":{"id":1,"k":{"n":1,"w":1,"in":{"g":1},"q":2}},"fill":{"b":"s","q":2}}',
+        ],
+    ],
+    'a key before a join past a merge() that may be empty' => [
+        'guardBeforeJoin',
+        '{ row: { id: number; c?: number; k: { w?: number; in: { h: number }; [key: string]: unknown } }; fill: { b: string; q: number } }',
+        [
+            '{"row":{"id":1,"0":{"in":{"h":1},"q":2},"1":"x"},"fill":{"b":"s","q":2}}',
+            '{"row":{"id":1,"0":{"w":1,"in":{"h":1},"q":2},"1":"x"},"fill":{"b":"s","q":2}}',
+            '{"row":{"id":1,"c":1,"k":{"in":{"h":1},"q":2},"e":1},"fill":{"b":"s","q":2}}',
+            '{"row":{"id":1,"c":1,"k":{"w":1,"in":{"h":1},"q":2},"e":1},"fill":{"b":"s","q":2}}',
+        ],
+    ],
+    'the key and the join on the right of a +' => [
+        'plusGuardBeforeJoin',
+        '{ row: { k: { w?: number; in: { i: number }; [key: string]: unknown }; id: number; c?: number }; fill: { b: string; q: number } }',
+        [
+            '{"row":{"id":1,"0":{"in":{"i":1},"q":2},"1":"x"},"fill":{"b":"s","q":2}}',
+            '{"row":{"id":1,"0":{"w":1,"in":{"i":1},"q":2},"1":"x"},"fill":{"b":"s","q":2}}',
+            '{"row":{"id":1,"c":1,"k":{"in":{"i":1},"q":2},"e":1},"fill":{"b":"s","q":2}}',
+            '{"row":{"id":1,"c":1,"k":{"w":1,"in":{"i":1},"q":2},"e":1},"fill":{"b":"s","q":2}}',
+        ],
+    ],
+    'a guard in the filling method itself' => [
+        'guardFirstInKeyPlus',
+        '{ row: { id: number; k: { n: number; m: number; in?: { l: number } } }; fill: { b: string; q: number } }',
+        [
+            '{"row":{"id":1,"k":{"n":1,"m":1,"in":{"l":1},"q":2}},"fill":{"b":"s","q":2}}',
+            '{"row":{"id":1,"k":{"n":1,"m":1}},"fill":{"b":"s","q":2}}',
+        ],
+    ],
+    'a write past a merge() of such a method' => [
+        'guardPastWrite',
+        '{ row: unknown; fill: { b: string; q: number } }',
+        [
+            '{"row":{"id":1,"0":1},"fill":{"b":"s","q":2}}',
+            '{"row":{"id":1,"in":{"m":1},"q":2,"z":1},"fill":{"b":"s","q":2}}',
+        ],
+    ],
+    'a fill past a guard, then an item' => [
+        'guardPastItem',
+        '{ row: { id: number }; fill: { b: string; q: number } }',
+        [
+            '{"row":{"id":1,"r":2,"0":1},"fill":{"b":"s","q":2}}',
+            '{"row":{"id":1,"w":1,"r":2,"0":1},"fill":{"b":"s","q":2}}',
+        ],
+    ],
+    'a fill whose default holds a guard, then an item' => [
+        'guardAsDefault',
+        '{ row: { id: number }; fill: { b: string; q: number } }',
+        [
+            '{"row":{"id":1,"a":1,"r":[],"0":1},"fill":{"b":"s","q":2}}',
+            '{"row":{"id":1,"a":1,"r":{"w":1},"0":1},"fill":{"b":"s","q":2}}',
+        ],
+    ],
+]);
+
+// PR #192 round 3, fix round 2: develop claims nothing past a spread, nor does the floor for a fill a merge() may void.
+it('reads as develop a fill past a merge() that may be empty, past a spread and beside a fill lost past a guard', function () {
+    expect(joinFloorKey(FillPastMergeResource::class, 'guardPastSpread'))->toBe([
+        '{ row: { id: number; w?: number; in?: { j: number } }; in: { y: { w?: number }; n: { b: string; c?: number; [key: string]: unknown } } }',
+        [
+            '{"row":{"id":1,"in":{"j":1},"q":2},"in":{"y":[],"n":{"b":"s","c":1,"q":2}}}',
+            '{"row":{"id":1,"w":1,"in":{"j":1},"q":2},"in":{"y":{"w":1},"n":{"b":"s","c":1,"q":2}}}',
+            '{"row":{"id":1},"in":{"y":[],"n":{"b":"s","0":2}}}',
+            '{"row":{"id":1},"in":{"y":{"w":1},"n":{"b":"s","0":2}}}',
+        ],
+    ]);
+});
