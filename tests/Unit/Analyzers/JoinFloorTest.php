@@ -1060,6 +1060,21 @@ it('reads as develop a fill past a merge() that may be empty, beside a guard', f
         '{ row: { b: string; c?: number; y: number; q: number } }',
         ['{"row":{"b":"s","c":1,"y":1,"q":2}}', '{"row":{"b":"s","y":1,"q":2}}'],
     ],
+    'R1: in a merged local that takes an unset()' => [
+        'guardUnset',
+        '{ row: { id: number; e?: number } }',
+        [
+            '{"row":{"id":1,"0":2}}',
+            '{"row":{"id":1,"e":1,"0":2}}',
+            '{"row":{"id":1,"w":1,"e":1,"q":2}}',
+            '{"row":{"id":1,"w":1,"q":2}}',
+        ],
+    ],
+    'R5: in one return of a merged closure' => [
+        'guardBesideLocal',
+        '{ row: { id: number; w?: number; e?: number } }',
+        ['{"row":{"id":1,"e":1,"0":2}}', '{"row":{"id":1,"k":1,"q":2}}', '{"row":{"id":1,"w":1,"e":1,"q":2}}'],
+    ],
 ]);
 
 // PR #192 round 2, review: a helper that writes a key its array holds reads as on develop, whatever the merge().

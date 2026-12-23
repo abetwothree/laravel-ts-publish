@@ -10,7 +10,7 @@ use Workbench\App\ValueObjects\CreditLine;
 
 /**
  * A test-only resource filling a key of a local that holds a `merge()`, one form to a key, each a helper spread alone
- * so its unit reads apart (GH-161 PR #192, review round 2 T5, T7 and T8).
+ * so its unit reads apart (GH-161 PR #192, review round 2 T5, T7 and T8, round 3 T4).
  *
  * @property-read CreditLine $resource
  */
@@ -65,6 +65,8 @@ class FillPastMergeResource extends JsonResource
             'guardsJoined' => [...$this->guardsJoined()],
             'guardWrittenOver' => [...$this->guardWrittenOver()],
             'spreadInPlace' => [...$this->spreadInPlace()],
+            'guardUnset' => [...$this->guardUnset()],
+            'guardBesideLocal' => [...$this->guardBesideLocal()],
         ];
     }
 
@@ -491,6 +493,40 @@ class FillPastMergeResource extends JsonResource
         return ['z' => 1, ...['row' => $this->ownFilled(), $this->merge($this->guardFilled())]];
     }
 
+    /** @return array<string, mixed> */
+    private function guardUnset(): array
+    {
+        return ['row' => [
+            'id' => 1,
+            $this->merge(function (): array {
+                $row = $this->guarded();
+                unset($row[$this->resource->pick]);
+
+                return $row;
+            }),
+            ...$this->conditionalFill(),
+        ]];
+    }
+
+    /** @return array<string, mixed> */
+    private function guardBesideLocal(): array
+    {
+        return ['row' => [
+            'id' => 1,
+            $this->merge(function (): array {
+                if ($this->resource->flag) {
+                    return [...$this->guarded()];
+                }
+
+                $row = ['k' => 1];
+                unset($row[$this->resource->pick]);
+
+                return $row;
+            }),
+            ...$this->conditionalFill(),
+        ]];
+    }
+
     /**
      * @param  array<array-key, mixed>  $row
      * @return array<array-key, mixed>
@@ -574,6 +610,15 @@ class FillPastMergeResource extends JsonResource
     private function filled(): array
     {
         $row = ['b' => 's', $this->merge(['c' => 1])];
+        $row['q'] ??= 2;
+
+        return $row;
+    }
+
+    /** @return array<array-key, mixed> */
+    private function conditionalFill(): array
+    {
+        $row = [$this->merge(['e' => $this->when($this->resource->flag, 1)])];
         $row['q'] ??= 2;
 
         return $row;
