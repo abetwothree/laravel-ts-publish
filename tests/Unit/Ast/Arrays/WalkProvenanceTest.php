@@ -421,7 +421,7 @@ describe('the record', function () {
 // `is_numeric()` holds. Anything off it may lift, so a write path no one listed fails closed.
 describe('the merge-free list', function () {
     it('holds a key filter() never lifts a merge from', function (string $key, bool $free) {
-        expect(WalkProvenance::mergeFreeKey($key))->toBe($free);
+        expect(MergeHold::isName($key))->toBe($free);
     })->with([
         'a name' => ['k', true],
         'a name ending in a digit' => ['k0', true],
@@ -432,7 +432,7 @@ describe('the merge-free list', function () {
         'a signature' => ['[key: string]', false],
     ]);
 
-    it('holds a doubt that only removes, or touches one merge-free key, and the record reads its bit so', function (WalkDoubt $doubt, bool $free) {
+    it('holds a doubt that only removes, or touches one name, and the record reads its bit so', function (WalkDoubt $doubt, bool $free) {
         expect(WalkProvenance::mergeFreeDoubt($doubt))->toBe($free)
             ->and(new WalkProvenance()->doubted($doubt)->merges())->toBe($free ? MergeHold::None : MergeHold::Any);
     })->with([

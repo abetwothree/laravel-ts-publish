@@ -680,7 +680,6 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
         $merge = $stamp === null && $skipped === [] && $complete && $readsEvery && $reached
             ? KeyMarks::mergeOf($branches, ...($default === null ? [] : [$defaultBranches]))
             : MergeHold::Any;
-        $rests = array_any([...$branches, ...$defaultBranches], KeyMarks::rests(...));
 
         // Read before the join below changes a branch's rows. A withdrawn read leaves its variable's keys unread, so a
         // merge laid after may lose any key to this one.
@@ -719,7 +718,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
         // Stamped once its flags are final, which the mark is bound to.
         match (true) {
             is_array($stamp) => KeyMarks::onAnalysis(
-                $merged, $stamp['complete'], $stamp['seals'], $stamp['openTo'], $stamp['plain'], rests: $rests,
+                $merged, $stamp['complete'], $stamp['seals'], $stamp['openTo'], $stamp['plain'],
             ),
             count($branches) === 1 => KeyMarks::keptAlone($merged, $complete && $readsEvery),
             default => KeyMarks::joined($branches, $merged, $complete && $readsEvery),
@@ -1466,7 +1465,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
             // The strip names no key a seal stands on, so one that changed a row keeps whether the keys were read,
             // never a claim.
             if ($mark !== null && KeyMarks::ofAnalysis($analysis) === null) {
-                KeyMarks::onAnalysis($analysis, $mark->complete, [], rests: $mark->rests);
+                KeyMarks::onAnalysis($analysis, $mark->complete, []);
             }
         }
 

@@ -1361,7 +1361,6 @@ trait ReadsReturnedVariables
         // read's owes drop here and the call's unit falls back (PerReturnStamp).
         $seals = $claim['complete'] ? KeyMarks::seals($read) : [];
         $plain = $claim['complete'] ? KeyMarks::plainSeals($read) : [];
-        $rests = KeyMarks::rests($read);
         self::takenOptional($read, $claim['optional']);
         $seal = SealLedger::sealing() ? SealLedger::seal() : null;
         $stored = array_map(static fn (array $store): string => (string) $store[0]->stored, $claim['stores']);
@@ -1371,7 +1370,6 @@ trait ReadsReturnedVariables
             [...$seals, ...($seal === null ? [] : [$seal])],
             $stored,
             $plain,
-            rests: $rests,
         );
         $this->returnedReads ??= new WeakMap;
         $this->returnedReads[$read] = [

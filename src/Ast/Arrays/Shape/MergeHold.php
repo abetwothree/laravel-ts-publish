@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape;
 
+use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\IndexSignatureKey;
+
 /**
  * What a read may hold of Laravel's `merge()` items at an int key, which a resource's `filter()` lifts over the keys
  * after them. See docs/components/ast-engine.md § Key marks (May lift).
@@ -27,5 +29,14 @@ enum MergeHold: int
     public static function most(self ...$holds): self
     {
         return array_reduce($holds, static fn (self $most, self $hold): self => $hold->value > $most->value ? $hold : $most, self::None);
+    }
+
+    /**
+     * Whether a key is a name, from which filter() never lifts a merge(): it is not numeric, as filter()'s
+     * `is_numeric()` reads it, and not a signature, which may stand for such a key.
+     */
+    public static function isName(string $key): bool
+    {
+        return ! is_numeric($key) && ! IndexSignatureKey::is($key);
     }
 }

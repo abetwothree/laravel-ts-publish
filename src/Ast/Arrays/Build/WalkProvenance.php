@@ -9,7 +9,6 @@ use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ArrayShape;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\MergeHold;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeKey;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeSignature;
-use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\IndexSignatureKey;
 use PhpParser\Node;
 
 /**
@@ -72,32 +71,23 @@ final readonly class WalkProvenance
     }
 
     /**
-     * Whether Laravel's filter() never lifts a merge() from a key: it is not numeric, as filter()'s `is_numeric()`
-     * reads it, and not a signature, which may stand for such a key.
-     */
-    public static function mergeFreeKey(string $key): bool
-    {
-        return ! is_numeric($key) && ! IndexSignatureKey::is($key);
-    }
-
-    /**
      * Whether a write the walk could not read can lay no merge() item where filter() lifts one: it only takes keys
-     * away, or it touches one merge-free key. Any other doubt, whatever write made it, may.
+     * away, or it touches one name (MergeHold::isName()). Any other doubt, whatever write made it, may.
      */
     public static function mergeFreeDoubt(WalkDoubt $doubt): bool
     {
-        return $doubt->effect === DoubtEffect::Removes || ($doubt->key !== null && self::mergeFreeKey($doubt->key));
+        return $doubt->effect === DoubtEffect::Removes || ($doubt->key !== null && MergeHold::isName($doubt->key));
     }
 
     /**
-     * Whether what a path holds names every key it may hold, each merge-free: no list part, unnamed key, signature or
-     * printed arm, and no numeric name. A merge() under a merge-free key is lifted inside that key's value only.
+     * Whether what a path holds names every key it may hold: no list part, unnamed key, signature or printed arm, and
+     * no numeric name. A merge() under a name is lifted inside that key's value only.
      */
     public static function mergeFreeShape(ArrayShape $held): bool
     {
         return $held->isSealed() && $held->arms === [] && array_all(
             $held->entries,
-            static fn (ShapeKey|ShapeSignature $entry): bool => self::mergeFreeKey($entry->writtenName()),
+            static fn (ShapeKey|ShapeSignature $entry): bool => MergeHold::isName($entry->writtenName()),
         );
     }
 
