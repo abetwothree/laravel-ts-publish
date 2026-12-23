@@ -69,7 +69,7 @@ final class LiteralMark
     /** @var array<array-key, true> the keys of each spread that holds a named merge(), each one it may lay */
     private array $mergedNames = [];
 
-    /** Whether the items so far are complete only as a guard or a join in one reads as whole (KeyMarks::rests()). */
+    /** Whether the items so far are complete only as something in one reads as whole (KeyMarks::rests()). */
     private bool $rests = false;
 
     /** Whether a spread or merge that rests came before, past which no fill a merge() may void stands. */
@@ -130,7 +130,7 @@ final class LiteralMark
 
     /**
      * What a spread laid next may claim. Null for all its read makes. Past an item that is or holds a merge() that may
-     * be empty, where filter() may renumber its keys, true for what a read with no guard and no join makes; false for
+     * be empty, where filter() may renumber its keys, true for what a read that rests on nothing makes; false for
      * nothing, as past one that rests or was not read whole.
      *
      * @param  bool  $follows  whether the items stand after the spread, so one that lifts a merge() leaves it its claims
@@ -147,9 +147,20 @@ final class LiteralMark
      * its owes while that value is paid.
      *
      * @param  ValueExpressionResult|MethodAnalysis  $value
+     * @param  bool  $hidden  whether a constant that constant() hides spells the key, so what stands on it rests
      */
-    public function keyed(string $name, array|MethodAnalysis $value): void
+    public function keyed(string $name, array|MethodAnalysis $value, bool $hidden = false): void
     {
+        if ($hidden && SealLedger::withinFloor()) {
+            $this->writesAnyKey();
+
+            return;
+        }
+
+        if ($hidden) {
+            $this->restsOn(keysToo: true, blocks: false);
+        }
+
         $this->names[$name] = true;
 
         if (is_numeric($name) || (is_array($value) && $value['optional'] && $this->proves($name))) {
@@ -325,9 +336,13 @@ final class LiteralMark
         bool $holdsMerges,
         ?array $classified = null,
     ): void {
+        $within = SealLedger::withinFloor();
+        // Within a floor the second read of a spread claims nothing, and any spread may lift a merge(), whatever its
+        // read says, so no item after it passes a claim.
+        $classified = $within ? null : $classified;
         $merges = MergeHold::most(KeyMarks::merges($read), $classified === null ? MergeHold::None : KeyMarks::merges($classified));
         $readLifts = $merges !== MergeHold::None;
-        $lifts = $mayMerge && $readLifts;
+        $lifts = $mayMerge && ($readLifts || $within);
         $keysRead = $read instanceof MethodAnalysis && KeyMarks::complete($read) ? $read : null;
         // A spread not read whole, one that may lift, or one that may leave a proven key unsent ends the proof.
         $kept = $keysRead === null || $readLifts || array_any(
@@ -338,7 +353,8 @@ final class LiteralMark
         $this->holdsSpread($holdsMerges ? $merges : MergeHold::None, $read);
 
         // Where the read's text does not list its keys, any key before it may be one a merge() it holds loses to.
-        $shown = $read === null ? null : self::shownBy($read);
+        // Within a floor no value's text is taken to list them.
+        $shown = $read === null || ($within && is_array($read)) ? null : self::shownBy($read);
         $past = $this->unnamed || $this->names !== [];
         $named = $shown === null ? $past : array_intersect_key($shown, $this->names) !== [];
         $beaten = $lifts && ($this->unnamed || $named);
@@ -364,7 +380,7 @@ final class LiteralMark
             $this->restsOn(keysToo: true, blocks: $mayMerge);
         }
 
-        // At a unit's floor nothing rests, yet a fill a merge() may void stands past no spread, as on develop.
+        // At a unit's floor nothing rests, yet a fill a merge() may void stands past no spread.
         $this->restedOn = $this->restedOn || ($mayMerge && SealLedger::atFloor());
 
         if (! $this->mergedUnread) {
@@ -432,10 +448,10 @@ final class LiteralMark
     }
 
     /**
-     * Take in a spread or merge that rests on a guard or a join: a read with neither leaves it unread, and so drops
-     * each seal it may write over, so a fill a merge() may void is dropped here as well.
+     * Take in an item that rests (KeyMarks::rests()): a read that rests on nothing leaves it unread, and so drops each
+     * seal it may write over, so a fill a merge() may void is dropped here as well.
      *
-     * @param  bool  $keysToo  whether it may write over a spelled key, as a spread may and a merge() may not
+     * @param  bool  $keysToo  whether it may write over a spelled key, as a merge() may not
      * @param  bool  $blocks  whether it may win over a later item's keys
      */
     private function restsOn(bool $keysToo, bool $blocks): void

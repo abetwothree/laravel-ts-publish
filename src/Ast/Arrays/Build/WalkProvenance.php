@@ -35,7 +35,7 @@ final readonly class WalkProvenance
      * @param  list<int>  $inherited  every id that entered from a value the walk consumed, held or dropped
      * @param  list<int>  $carried  dropped ids a dropping statement may have read on, as it names the variable
      * @param  OpenKeys  $open  each key some path wrote a value to whose keys were not all read (KeyMarks::complete()),
-     *                          false where every such value only rests on a guard or a join (KeyMarks::rests())
+     *                          false where every such value only rests (KeyMarks::rests())
      * @param  list<int>  $owes  the inherited ids that say a value may be empty, held or dropped
      * @param  list<int>  $inheritedPlain  the inherited seals the value that brought them spells under a key of its own
      * @param  MergeHold  $valueMerges  what its start, a value it took in whole, or any path it took may hold of
@@ -44,7 +44,7 @@ final readonly class WalkProvenance
      * @param  bool  $valueUnsure  whether its start or a value it took in whole may miss a key its rows call sure, as a
      *                             read that may be `null` does (KeyMarks::unsure())
      * @param  MergedKeys  $mergedKeys  the keys a named merge() it holds may lay
-     * @param  bool  $rests  whether its start or such a value rests on a guard or a join (KeyMarks::rests())
+     * @param  bool  $rests  whether its start, such a value or a key it was written under rests (KeyMarks::rests())
      */
     public function __construct(
         public array $doubts = [],
@@ -122,7 +122,7 @@ final readonly class WalkProvenance
     }
 
     /**
-     * Whether a shape it describes rests on a guard or a join: its start, a value it took in or one under a key does.
+     * Whether a shape it describes rests (KeyMarks::rests()): its start, a value it took in or one under a key does.
      */
     public function restsIn(ArrayShape $held): bool
     {
@@ -130,8 +130,7 @@ final readonly class WalkProvenance
     }
 
     /**
-     * Whether it holds a fill a merge() may void beside a value that rests on a guard or a join, where it may not
-     * stand (KeyMarks::voids()).
+     * Whether it holds a fill a merge() may void beside a value that rests, where it may not stand (KeyMarks::voids()).
      */
     public function voids(ArrayShape $held): bool
     {
@@ -207,7 +206,7 @@ final readonly class WalkProvenance
     }
 
     /**
-     * The record whose start or values rest on a guard or a join where they already do or $rests says a value does.
+     * The record that rests (KeyMarks::rests()) where it already does or $rests says so.
      */
     public function resting(bool $rests): self
     {
@@ -225,7 +224,7 @@ final readonly class WalkProvenance
 
     /**
      * The record with a key some path wrote a value to whose keys were not all read, or, where not $unread, a value
-     * that rests on a guard or a join.
+     * that rests.
      */
     public function opened(string $key, bool $unread = true): self
     {

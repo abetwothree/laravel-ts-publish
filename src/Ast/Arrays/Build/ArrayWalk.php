@@ -470,6 +470,17 @@ final class ArrayWalk
     }
 
     /**
+     * Note a statement whose key a constant that constant() hides spells: the walk rests on it, and within a unit at
+     * its floor counts it as one that names no key.
+     */
+    public function restsOn(Expr $key): void
+    {
+        $this->provenance = SealLedger::withinFloor()
+            ? $this->provenance->doubted(new WalkDoubt($key, DoubtEffect::Whole))
+            : $this->provenance->resting(true);
+    }
+
+    /**
      * Land a write of the key PHP stores under this very name, as an appended attribute name is, whatever text it
      * spells: written again, it keeps its first position and takes the last value.
      *
@@ -919,15 +930,16 @@ final class ArrayWalk
     /**
      * Fill a key the walk proves the variable lacks with `??=`'s default: only while sealing, past no unread write and
      * no `return` of the variable, where the default reads complete with no arm left out. Its seal is unproven where a
-     * merge() may void the key, and no such key is filled where the walk or the default rests on a guard or a join.
+     * merge() may void the key, and no such key is filled where the walk or the default rests (KeyMarks::rests()).
      *
      * @param  Closure(MethodAnalysis): ValueExpressionResult  $default
      */
     private function fillLacking(string $key, Closure $default, bool $conditional, ?Expr $written, bool $pastReturn): bool
     {
         $mayVoid = $this->provenance->mayVoid($key);
+        $rests = $this->provenance->rests && ($mayVoid || SealLedger::atFloor());
 
-        if ($pastReturn || ! $this->provenance->complete() || ! $this->lacks($key) || ($mayVoid && $this->provenance->rests)) {
+        if ($pastReturn || $rests || ! $this->provenance->complete() || ! $this->lacks($key)) {
             return false;
         }
 
@@ -955,10 +967,6 @@ final class ArrayWalk
             SealLedger::unproven([$seal]);
         }
 
-        if ($this->provenance->rests || KeyMarks::rests($filling)) {
-            SealLedger::rested([$seal]);
-        }
-
         return true;
     }
 
@@ -981,7 +989,7 @@ final class ArrayWalk
         // Not only while joining(): a `return [];` guard read as a value brings its claims with joins refused as well.
         // Nothing says which value held the merge(), so a claim that came beside it refuses too.
         if ($this->provenance->inherits()) {
-            SealLedger::refuse($this->provenance->rests);
+            SealLedger::refuse();
         }
 
         if ($replaces) {
@@ -998,7 +1006,7 @@ final class ArrayWalk
      */
     private function inherit(KeyMark $mark, array $keys): void
     {
-        if (! SealLedger::holdsUnproven($mark->seals)) {
+        if (! SealLedger::withinFloor() && ! SealLedger::holdsUnproven($mark->seals)) {
             $this->provenance = $this->provenance->inheriting($mark->seals, $mark->owes, $keys, $mark->plain);
         }
     }

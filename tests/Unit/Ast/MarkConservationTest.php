@@ -5,9 +5,11 @@ declare(strict_types=1);
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CoalesceJoins\CappedFillResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CoalesceJoins\RepeatedFillResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CoalesceJoins\SealedFillHelper;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CoalesceJoins\SharedFillFirstResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CoalesceJoins\SharedFillSecondResource;
 use AbeTwoThree\LaravelTsPublish\Transformers\ResourceTransformer;
+use Illuminate\Http\Request;
 use Workbench\App\Http\Resources\MergedPostResource;
 use Workbench\App\Http\Resources\Spreads\BaseFormsSpreadResource;
 use Workbench\App\Http\Resources\Spreads\BranchedBaseFallbackResource;
@@ -68,11 +70,11 @@ test('a sealed helper called twice in one root is computed again for each call',
 
 // MK-H06: the cap bounds a root's sealed computations of one key; the read past it is develop's, so its key stays open.
 test('a sealed helper called past the cap in one root reads as before from the call past it', function () {
-    $types = conservedTypes(CappedFillResource::class);
+    $types = conservedTypes(PastCapFillResource::class);
 
     expect(array_slice($types, 0, SealLedger::RECOMPUTE_CAP))
         ->each->toBe('{ a: number; k: string }')
-        ->and($types['r9'])->toBe('{ a: number; [key: string]: unknown }')
+        ->and($types['r'.(SealLedger::RECOMPUTE_CAP + 1)])->toBe('{ a: number; [key: string]: unknown }')
         ->and(SealLedger::stats())->toMatchArray([
             'minted' => SealLedger::RECOMPUTE_CAP,
             'delivered' => SealLedger::RECOMPUTE_CAP,
@@ -96,3 +98,25 @@ test('a resource whose bases join falls back only in the units that cannot deliv
     'MergedPostResource' => [MergedPostResource::class, []],
     'BranchedBaseFallbackResource' => [BranchedBaseFallbackResource::class, ['spread' => 6]],
 ]);
+
+/**
+ * The rows of CappedFillResource and as many more as read the shared filled helper once past the cap.
+ */
+class PastCapFillResource extends CappedFillResource
+{
+    /** @return array<string, mixed> */
+    public function toArray(Request $request): array
+    {
+        return [
+            ...parent::toArray($request),
+            'r10' => SealedFillHelper::filled(),
+            'r11' => SealedFillHelper::filled(),
+            'r12' => SealedFillHelper::filled(),
+            'r13' => SealedFillHelper::filled(),
+            'r14' => SealedFillHelper::filled(),
+            'r15' => SealedFillHelper::filled(),
+            'r16' => SealedFillHelper::filled(),
+            'r17' => SealedFillHelper::filled(),
+        ];
+    }
+}

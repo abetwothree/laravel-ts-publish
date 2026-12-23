@@ -784,10 +784,10 @@ it('reads a captured template not complete with a fresh id per read, and retires
         }, KeyMarks::sealsIn(...), static fn (): string => 'develop');
     });
 
-    // The unit reads twice sealed, the second time with joins refused, before it reads unsealed.
-    expect(array_map(KeyMarks::sealsIn(...), $engine->reads))->toBe([[2], [3], [5], [6]])
-        ->and(array_map(KeyMarks::complete(...), $engine->reads))->toBe([false, false, false, false])
+    // The unit reads three times sealed, with joins, with none and at its floor, before it reads unsealed.
+    expect(array_map(KeyMarks::sealsIn(...), $engine->reads))->toBe([[2], [3], [5], [6], [8], [9]])
+        ->and(array_map(KeyMarks::complete(...), $engine->reads))->toBe(array_fill(0, 6, false))
         ->and($retired)->toBe(0)
-        ->and(SealLedger::stats())->toMatchArray(['passes' => ['closure' => 4], 'fallbacks' => ['test' => 1], 'joinless' => []])
+        ->and(SealLedger::stats())->toMatchArray(['passes' => ['closure' => 6], 'fallbacks' => ['test' => 1], 'joinless' => []])
         ->and($result)->toBe('develop');
 });

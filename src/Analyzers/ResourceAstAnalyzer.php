@@ -1513,7 +1513,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
      */
     private function loneReturnAnalysis(array $stmts, FunctionLike $method): ?ResourceAnalysis
     {
-        if (! OwnReturns::readEvery($stmts, 1) || $this->canEndWithoutValue($method)) {
+        if (SealLedger::withinFloor() || ! OwnReturns::readEvery($stmts, 1) || $this->canEndWithoutValue($method)) {
             return SealLedger::suspended(fn (): ?ResourceAnalysis => $this->ownFirstReturnAnalysis($stmts));
         }
 
@@ -2017,7 +2017,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
 
             $writes->recordKey($keyName, $result, $index);
             $keyNames[$index] = $keyName;
-            $mark->keyed($keyName, $result);
+            $mark->keyed($keyName, $result, $this->scope->hidesKey($item->key));
         }
 
         $analysis = new ResourceAnalysis;
@@ -2051,14 +2051,14 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
     {
         $claims = $mark->spreadClaims();
 
-        if ($claims === null) {
+        if ($claims === null || SealLedger::withinFloor()) {
             return $this->scope->readingLevel($read);
         }
 
         $reads = fn (): mixed => $this->scope->readingLevel($read);
 
         return $claims
-            ? SealLedger::unit('spread', $reads, KeyMarks::passedUnrested(...), $reads, refusesJoins: true)
+            ? SealLedger::unit('part', $reads, KeyMarks::passedUnrested(...), $reads, refusesJoins: true)
             : SealLedger::unsealed($reads);
     }
 
@@ -2115,7 +2115,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
         $named = $arm !== null && ! ($arm['isCollection'] ?? false)
             && (! isset($arm['type']) || isset($arm['result']['resolvedFqcn']));
         // Only the arm's keys are read, so a claim this read made would reach no result and fail the unit around it.
-        $armWrites = $named ? SealLedger::unsealed(fn (): ?MethodAnalysis => $this->spreadArmAnalysis($arm)) : null;
+        $armWrites = $named ? SealLedger::unclaimed(fn (): ?MethodAnalysis => $this->spreadArmAnalysis($arm)) : null;
 
         if ($armWrites === null) {
             return;

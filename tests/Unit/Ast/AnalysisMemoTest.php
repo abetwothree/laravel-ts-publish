@@ -802,7 +802,7 @@ describe('the plain and sealing slots', function () {
             return memoMinting(new ArrayObject)();
         };
 
-        memoSealing(fn (): array => array_map(fn (): array => $memo->remember('k', $compute), range(1, 10)));
+        memoSealing(fn (): array => array_map(fn (): array => $memo->remember('k', $compute), range(1, SealLedger::RECOMPUTE_CAP + 2)));
 
         expect($sealing)->toBe([...array_fill(0, SealLedger::RECOMPUTE_CAP, true), false])
             ->and(SealLedger::stats())->toMatchArray(['recomputed' => ['test' => SealLedger::RECOMPUTE_CAP], 'capped' => 2]);
@@ -941,7 +941,6 @@ describe('refused joins and owes', function () {
         $read = static function () use ($memo): array {
             $seal = SealLedger::seal();
             SealLedger::register([$seal]);
-            SealLedger::rested([$seal]);
 
             return [$memo->remember('k', SealLedger::atFloor(...))];
         };

@@ -14,7 +14,7 @@ final readonly class KeyMark
 {
     /**
      * Hold the text a mark is bound to, whether every key was read, its seals, what any unnamed key may hold, its owes,
-     * what it may hold of merge() items, whether its sure keys may be missing and whether a guard or a join is in it.
+     * what it may hold of merge() items, whether its sure keys may be missing and whether it rests on what is in it.
      *
      * @param  list<int>  $seals
      * @param  list<string>  $openTo  types any unnamed key may hold, where typed stores are its only openness
@@ -25,8 +25,8 @@ final readonly class KeyMark
      *                             a spread of it and win over those after; Any unless a stamp knows more
      * @param  bool  $unsure  whether a key its rows call sure may still be missing, as where the read may be `null`;
      *                        true unless a stamp knows the read is an array that sends each such key
-     * @param  bool  $rests  whether it is complete only as a `return [];` guard or a join in it reads as whole, so no
-     *                       fill a merge() may void stands on it
+     * @param  bool  $rests  whether it is complete only as a `return [];` guard, a join or a key a hidden constant
+     *                       spells in it reads as whole, so no fill a merge() may void stands on it
      */
     public function __construct(
         public string $of,

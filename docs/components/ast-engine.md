@@ -769,9 +769,10 @@ text that names every key it may hold (`KeyMarks::closedByText()`) is complete w
     a path holds, the walk's own or an early exit's (`mergeFreeShape()`, `WalkExit::within()`), is off the merge-free
     list in `WalkProvenance`. A whole write that never reads the variable drops the start's
     (`WalkProvenance::replaced()`).
-- **Rests.** `KeyMark::$rests` says a read is complete only as a `return [];` guard (`emptyBranch()`) or a join in it
-  reads as whole. A literal or a walk rests where a value under a key it holds does; the walk's record marks that key in
-  `$open`, until a write that always runs replaces the value (`WalkProvenance::restsIn()`).
+- **Rests.** `KeyMark::$rests` says a read is complete only as something in it reads as whole: a `return [];` guard
+  (`emptyBranch()`), a join, or a key a private or protected constant spells (`AnalysisScope::hidesKey()`). A literal or
+  a walk rests where a value under a key it holds does; the walk's record marks that key in `$open`, until a write that
+  always runs replaces the value (`WalkProvenance::restsIn()`).
 - **Past a merge.** `WalkProvenance::mayVoid()` says a `merge()` the walk holds may void a write of a key: any may, a
   named one only at a key it may lay (`$mergedKeys`). There `ArrayWalk::touched()` refuses the claims a value brought,
   and a `??=` fill (`fillLacking()`) is unproven (`SealLedger::unproven()`), and not made at all where a whole value the
@@ -818,18 +819,27 @@ its captures as a closure does, incomplete.
   (`KeyMark::$unsure`) until a literal's stamp, a join's seal or a walk that took in no unsure value says otherwise,
   and `KeyMarks::unsured()` re-marks the read of a method that can end without a value unsure. An unsure mark pays no
   owe and is never "never empty", and a join takes an unsure arm's rows as optional.
-- **The floor.** With joins refused, a `return [];` guard still reads as whole, so a claim may stand on it that a read
-  taking the guard as unread never makes, and losing it would cost the unit each claim that read does make. At a unit's
-  floor (`SealLedger::atFloor()`) a mark that rests says its keys were not all read (`KeyMarks::asRead()`), so nothing
-  rests: no `??=` fills past a guard and nothing is refused for one. Every unit inside is at its floor from its first
-  read, and `AnalysisMemo` and `BaseReadMemo` key an answer read there apart. The step is taken only where an id the unit
-  lost `rested()`: one a walk filled where it or the default rests, one a mark that rests holds, one minted again from
-  either, or a refusal by a walk that rests. A unit that lost any other id would lose it at the floor too.
+- **The floor.** With joins refused, a read may still make a claim that is lost: past a `return [];` guard, or in a
+  helper whose value is dropped outside it. Lost, it would cost the unit each claim beside it. At a unit's floor
+  (`SealLedger::atFloor()`) a mark that rests says its keys were not all read (`KeyMarks::asRead()`), so nothing rests:
+  no `??=` fills past a guard and nothing is refused for one. Every unit inside is at its floor from its first read. A
+  unit whose read there holds a fill a `merge()` may void reads once more, as one within a floor: develop publishes such
+  a fill only where it keeps every claim beside it, which the wider claims of a unit's own body would hide.
+- **Within a floor.** Inside a unit that a unit at its floor reads (`SealLedger::withinFloor()`), nothing says a claim
+  that leaves is kept, so no place hands one on that the least read of the same code would lose there. A walk takes over
+  no claim of a value (`ArrayWalk::inherit()`), a lone return the sweep cannot read is read suspended
+  (`ResourceAstAnalyzer::loneReturnAnalysis()`), a key a hidden constant spells counts as one no name spells
+  (`LiteralMark::keyed()`, `ArrayWalk::restsOn()`), a spread past a `merge()` reads with no unit of its own
+  (`ResourceAstAnalyzer::spreadRead()`), and any spread may lift a `merge()`, so a later item passes no claim
+  (`LiteralMark::unpacked()`). The unit that took the step keeps all of these for its own body, as does a unit that
+  reads a part of that body (`SealLedger::PARTS`). A new place that hands on a claim must ask the same. `AnalysisMemo`
+  keys an answer read at a floor apart, as the units inside it are within one, and `BaseReadMemo` keys both apart.
 - **Dropped reads.** A read whose value is thrown away, or kept without its mark, would leave a claim no result carries
-  and fail the unit around it, so it reads through `SealLedger::unsealed()`: the read that tells a `+` operand's kind or
-  binds it, the arm `yieldToNamedArm()` reads for its keys, the right of a `+` an array base is (`plusBase()`). That `+`
-  is a unit too, as its sum carries the left's mark only where the right adds no key. The floor stands in for none of
-  these: it drops each claim past a guard in the unit, and loses the same claim again where that rests on none.
+  and fail the unit around it, so it makes none: the read that tells a `+` operand's kind or binds it, the arm
+  `yieldToNamedArm()` reads for its keys, the right of a `+` an array base is (`plusBase()`). That `+` is a unit too, as
+  its sum carries the left's mark only where the right adds no key. The first two read through
+  `SealLedger::unclaimed()`, which within a floor lets them claim: the claim is lost, so the unit reads unsealed and
+  hands on none of its others.
 - **Refused frames.** A value, method-value or closure unit, and every unit below one, refuses joins
   (`SealLedger::joinsRefused()`): no branched or merged base reads as a join there, so a value keeps its union of arms,
   and `AnalysisMemo` keys an answer read in one apart. `SealLedger::joining()` holds in the other sealing frames.

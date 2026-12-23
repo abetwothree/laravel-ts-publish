@@ -956,20 +956,9 @@ final class AnalysisScope
      */
     public function constantKeyValue(ClassConstFetch $key): int|string|null
     {
-        if (! $key->class instanceof Name || ! $key->name instanceof Identifier) {
-            return null;
-        }
+        $constant = $this->keyConstant($key);
 
-        $class = $this->constantClassName($key->class);
-
-        if ($class === null || ! DeclaredClasses::isValueClass($class)) {
-            return null;
-        }
-
-        $constant = new ReflectionClass($class)->getReflectionConstant($key->name->toString());
-        self::recordConstant($class, $constant);
-
-        if ($constant === false) {
+        if ($constant === null) {
             return null;
         }
 
@@ -987,6 +976,15 @@ final class AnalysisScope
         // A numeric key beside named ones may be sent renumbered. A public constant's publishes all the same
         // (docs/known-gaps.md); one constant() hides was never read, so it stays unread.
         return $constant->isPublic() || ! is_numeric($value) ? $value : null;
+    }
+
+    /**
+     * Whether an array key is a private or protected class constant, which constant() hides: what stands on one rests
+     * (KeyMarks::rests()).
+     */
+    public function hidesKey(Expr $key): bool
+    {
+        return $key instanceof ClassConstFetch && ($this->keyConstant($key)?->isPublic() ?? true) === false;
     }
 
     /**
@@ -2195,6 +2193,23 @@ final class AnalysisScope
         }
 
         return $latest;
+    }
+
+    /**
+     * The class constant an array key fetches, its classes recorded; null where the fetch names none that exists.
+     */
+    private function keyConstant(ClassConstFetch $key): ?ReflectionClassConstant
+    {
+        $class = $key->class instanceof Name ? $this->constantClassName($key->class) : null;
+
+        if ($class === null || ! $key->name instanceof Identifier || ! DeclaredClasses::isValueClass($class)) {
+            return null;
+        }
+
+        $constant = new ReflectionClass($class)->getReflectionConstant($key->name->toString());
+        self::recordConstant($class, $constant);
+
+        return $constant === false ? null : $constant;
     }
 
     /**

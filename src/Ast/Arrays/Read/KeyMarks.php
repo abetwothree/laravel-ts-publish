@@ -51,7 +51,7 @@ final class KeyMarks
      * @param  bool  $paid  whether the read is never empty; false where it holds no owe
      * @param  MergeHold  $merges  what the read may hold of merge() items a resource's filter() lifts
      * @param  bool  $unsure  whether a key its rows call sure may still be missing, as where the read may be `null`
-     * @param  bool  $rests  whether it is complete only as a `return [];` guard or a join in it reads as whole
+     * @param  bool  $rests  whether it is complete only as something in it reads as whole (rests())
      */
     public static function mark(
         string $of,
@@ -83,10 +83,6 @@ final class KeyMarks
         }
 
         $key .= ["\3", "\5", ''][$merges->value].($unsure ? '' : "\4").($rests ? "\6" : '');
-
-        if ($rests) {
-            SealLedger::rested($seals);
-        }
 
         return self::$interned[$key] ??= new KeyMark(
             $of,
@@ -425,8 +421,8 @@ final class KeyMarks
     }
 
     /**
-     * Whether a read is complete only as a `return [];` guard or a join in it reads as whole, never where its text
-     * alone names every key.
+     * Whether a read is complete only as a `return [];` guard, a join or a key a hidden constant spells in it reads as
+     * whole, never where its text alone names every key.
      *
      * @param  ValueExpressionResult|MethodAnalysis  $read
      */
@@ -438,8 +434,8 @@ final class KeyMarks
     }
 
     /**
-     * Whether a fill a merge() may void (SealLedger::unproven()) meets a read that rests on a guard or a join, beside
-     * which it may not stand.
+     * Whether a fill a merge() may void (SealLedger::unproven()) meets a read that rests(), beside which it may not
+     * stand.
      *
      * @param  array<array-key, ValueExpressionResult|MethodAnalysis>  $reads
      */
@@ -534,8 +530,7 @@ final class KeyMarks
     }
 
     /**
-     * The ids passedIn() reads, but none where a read in the answer rests on a guard or a join, so its unit reads again
-     * without them.
+     * The ids passedIn() reads, but none where a read in the answer rests(), so its unit reads again without them.
      *
      * @return SealIds
      */
@@ -555,8 +550,8 @@ final class KeyMarks
 
     /**
      * What a value's mark adds to its text for a memo key, a letter to each: complete where its text alone is not, a
-     * seal, an owe paid or not, no merge() or only named ones, sure, resting on a guard or a join, and the types an
-     * unnamed key may hold; never the ids. Empty where it adds nothing.
+     * seal, an owe paid or not, no merge() or only named ones, sure, whether it rests(), and the types an unnamed key
+     * may hold; never the ids. Empty where it adds nothing.
      *
      * @param  ValueExpressionResult  $value
      */
@@ -743,7 +738,7 @@ final class KeyMarks
     }
 
     /**
-     * Whether an analysis, a value, or one inside an array of them, rests on a guard or a join.
+     * Whether an analysis, a value, or one inside an array of them, rests() on what is in it.
      */
     private static function restsIn(mixed $answer): bool
     {

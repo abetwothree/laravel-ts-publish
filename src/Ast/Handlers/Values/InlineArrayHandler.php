@@ -535,7 +535,7 @@ final class InlineArrayHandler implements ExpressionHandler
         $laid = LiteralArms::laidBefore($item);
 
         return $past === null || ($keyless === [] && $laid === []) ? $read() : SealLedger::unit(
-            'spread',
+            'part',
             static function () use ($read, $keyless, $laid, $past): array {
                 $mark = SealLedger::mark();
                 $arm = $read();

@@ -2293,6 +2293,7 @@ trait ReadsReturnedVariables
                 $readsVar,
                 KeyMarks::ofAnalysis($baseAnalysis),
             );
+            $this->restsOnKeys($walk, $assigned);
 
             return $read;
         }
@@ -2324,6 +2325,7 @@ trait ReadsReturnedVariables
                 $this->plusLeftOut($added),
                 KeyMarks::ofAnalysis($addedAnalysis),
             );
+            $this->restsOnKeys($walk, $added);
 
             return $read;
         }
@@ -2344,6 +2346,7 @@ trait ReadsReturnedVariables
             );
             $readsVar = $isConditional || $this->readsVariableIn($written, $varName)
                 || $this->readsVariableIn($stmt->expr->var->dim, $varName);
+            $this->restsOnKeys($walk, $stmt->expr->var);
             $walk->write($keyName, $result, $isConditional, $written, $readsVar);
 
             // A signature key is no one key, so its write stays one the walk has not read.
@@ -2362,6 +2365,7 @@ trait ReadsReturnedVariables
             && $stmt->expr->var->var->name === $varName
             && $stmt->expr->var->dim !== null
             && ($keyName = $this->namedKey($stmt->expr->var->dim)) !== null) {
+            $this->restsOnKeys($walk, $stmt->expr->var);
             $default = $stmt->expr->expr;
             $filling = fn (MethodAnalysis $state): array => $this->analysisScope()->readingKey(
                 $keyName,
@@ -2393,6 +2397,7 @@ trait ReadsReturnedVariables
         // A compound write or an increment of a key the walk holds, writesUnreadKey() having left any other unread.
         if ($compound !== null) {
             [$keyName, $write] = $compound;
+            $this->restsOnKeys($walk, $write->var);
             // Read in sequence, the write may not run on a path that reaches the read, so the held value stays beside.
             $flat = $isConditional || $stmt->getStartFilePos() > $this->flatFrom();
             $result = $this->compoundResult($write, $keyName, $varName, $walk, $flat);
@@ -3225,6 +3230,10 @@ trait ReadsReturnedVariables
             if ($key !== null || $this->keyRoot($unset) === $varName) {
                 $walk->unset($key, $isConditional, $unset);
             }
+
+            if ($key !== null) {
+                $this->restsOnKeys($walk, $unset);
+            }
         }
 
         // One inside a key changes that key's value, which no removal says.
@@ -3280,6 +3289,28 @@ trait ReadsReturnedVariables
         $key = $dim instanceof Variable ? $this->literalLocal($dim) : $dim;
 
         return $key === null ? null : $this->resolveKeyName($key, $this->analysisScope());
+    }
+
+    /**
+     * Tell the walk of each key a statement touches, or writes in a literal, that a constant constant() hides spells.
+     *
+     * @param  ArrayWalk<TAnalysis>  $walk
+     */
+    private function restsOnKeys(ArrayWalk $walk, Expr $written): void
+    {
+        $keys = match (true) {
+            $written instanceof Array_ => array_map(static fn (ArrayItem $item): ?Expr => $item->key, $written->items),
+            $written instanceof ArrayDimFetch => [$written->dim],
+            default => [],
+        };
+
+        foreach ($keys as $key) {
+            $key = $key instanceof Variable ? $this->literalLocal($key) : $key;
+
+            if ($key !== null && $this->analysisScope()->hidesKey($key)) {
+                $walk->restsOn($key);
+            }
+        }
     }
 
     /**

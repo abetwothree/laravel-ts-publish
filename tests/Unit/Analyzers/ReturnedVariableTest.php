@@ -3085,31 +3085,31 @@ test('a sealed walk pays an owe it carries only where its result holds a require
     'a += of keys it holds, then a key it cannot name' => [
         '$d = ["a" => 1]; $d += $this->basics(); $d[$q] = 1;',
         'a: number',
-        [[[], [], false], [[], [], false], [[], [], false]],
+        [[[], [], false], [[], [], false], [[], [], false], [[], [], false]],
         ['subject' => 1],
     ],
     'the paying key unset (O1)' => [
         '$d = ["n" => 2, ...$this->basics()]; unset($d["n"]);',
         'a?: number',
-        [[[], [1], false], [[], [2], false], [[], [], false]],
+        [[[], [1], false], [[], [2], false], [[], [3], false], [[], [], false]],
         ['subject' => 1],
     ],
     'the paying key unset on a path (O3b)' => [
         '$d = $this->basics(); $d["n"] = 2; if ($x) { unset($d["n"]); }',
         'a?: number; n?: number',
-        [[[], [1], false], [[], [2], false], [[], [], false]],
+        [[[], [1], false], [[], [2], false], [[], [3], false], [[], [], false]],
         ['subject' => 1],
     ],
     'the paying key overwritten by when() (O5b)' => [
         '$d = $this->basics(); $d["n"] = 2; $d["n"] = $this->when($x, 3);',
         'a?: number; n?: number',
-        [[[], [1], false], [[], [2], false], [[], [], false]],
+        [[[], [1], false], [[], [2], false], [[], [3], false], [[], [], false]],
         ['subject' => 1],
     ],
     'a key it cannot name' => [
         '$d = $this->basics(); $d["n"] = 2; $d[$q] = 1;',
         'a?: number; n: number',
-        [[[], [], false], [[], [], false], [[], [], false]],
+        [[[], [], false], [[], [], false], [[], [], false], [[], [], false]],
         ['subject' => 1],
     ],
 ]);
@@ -3124,19 +3124,19 @@ test('a sealed walk pays a whole paid value\'s owe while the walk keeps its proo
     'an unset() past it' => [
         '$d = $this->paidBasics(); unset($d["a"]);',
         '',
-        [[[], [1], false], [[], [2], false], [[], [], false]],
+        [[[], [1], false], [[], [2], false], [[], [3], false], [[], [], false]],
         ['subject' => 1],
     ],
     'its key overwritten by when()' => [
         '$d = $this->paidBasics(); $d["a"] = $this->when($x, 3);',
         'a?: number',
-        [[[], [1], false], [[], [2], false], [[], [], false]],
+        [[[], [1], false], [[], [2], false], [[], [3], false], [[], [], false]],
         ['subject' => 1],
     ],
     'a branch that lacks it' => [
         'if ($x) { $d = $this->paidBasics(); } else { $d = $this->basics(); }',
         'a?: number',
-        [[[], [1, 2], false], [[], [3, 4], false], [[], [], false]],
+        [[[], [1, 2], false], [[], [3, 4], false], [[], [5, 6], false], [[], [], false]],
         ['subject' => 1],
     ],
     'branches that each hold it' => [
@@ -3156,13 +3156,13 @@ test('a sealed walk of an unsure value pays no owe until a sure value replaces i
     'the value alone' => [
         '$d = $this->unsureBasics();',
         'a: number',
-        [[[], [1], false], [[], [2], false], [[], [], false]],
+        [[[], [1], false], [[], [2], false], [[], [3], false], [[], [], false]],
         ['subject' => 1],
     ],
     'a required key past it' => [
         '$d = $this->unsureBasics(); $d["n"] = 2;',
         'a: number; n: number',
-        [[[], [1], false], [[], [2], false], [[], [], false]],
+        [[[], [1], false], [[], [2], false], [[], [3], false], [[], [], false]],
         ['subject' => 1],
     ],
     'a sure value past it' => [
@@ -3199,13 +3199,13 @@ test('a walked local read as a keyed value carries its owe, delivered only where
     'unpaid, its key written on one path' => [
         '$d = $this->basics(); if ($x) { $d["n"] = 2; } return ["row" => $d];',
         'row: { a?: number; n?: number }',
-        [[[], [], false], [[], [], false], [[], [], false]],
+        [[[], [], false], [[], [], false], [[], [], false], [[], [], false]],
         ['subject' => 1],
     ],
     'unpaid, beside never[]' => [
         'if ($x) { $d = $this->basics(); if ($y) { $d["n"] = 2; } return ["row" => $d]; } return ["n" => 1];',
         'row: { a?: number; n?: number } | never[]',
-        [[[], [], false], [[], [], false], [[], [], false]],
+        [[[], [], false], [[], [], false], [[], [], false], [[], [], false]],
         ['subject' => 1],
     ],
 ]);
@@ -3235,7 +3235,7 @@ it('publishes develop\'s reading of a spread a key fill and then an appended mer
 
 // The binding took the template's ids over, so each walk from it owes and seals afresh, and the template's are never
 // delivered (SealLedger::delivers() would throw on one).
-// A failed walk's re-read with joins refused binds the template afresh, so its ids and the walk's are the next ones.
+// Each sealed re-read of a failed walk binds the template afresh, so its ids and the walk's are the next ones.
 test('a sealed walk from a templated seed owes a fresh id of each owe the template holds', function (string $body, string $members, array $marks, array $fallbacks, array $ids) {
     $template = [];
 
@@ -3246,15 +3246,15 @@ test('a sealed walk from a templated seed owes a fresh id of each owe the templa
     'a key on one path' => [
         'if ($x) { $d["n"] = 1; }',
         'a?: number; n?: number',
-        [[[3], [4], false], [[7], [8], false], [[], [], false]],
+        [[[3], [4], false], [[7], [8], false], [[11], [12], false], [[], [], false]],
         ['subject' => 1],
-        [5, 6],
+        [9, 10],
     ],
 ]);
 
 // A template of an owe alone is re-minted as any other, so the walk owes afresh and mints no seal; one whose keys were
 // not all read starts the walk unknown, which exports nothing, so the subject falls back. Such a start may hold a
-// merge(), so the write past it also refuses, which takes the id before the second template's.
+// merge(), so the write past it also refuses, which takes the ids before the next template's.
 test('a sealed walk from a templated seed of an owe alone owes afresh, and from one not read completely falls back', function (bool $sealed, bool $complete, array $ids, string $members, array $marks, array $fallbacks) {
     $template = [];
 
@@ -3262,7 +3262,7 @@ test('a sealed walk from a templated seed of an owe alone owes afresh, and from 
         ->and($template)->toBe($ids);
 })->with([
     'an owe alone' => [false, true, [1], 'a?: number; n: number', [[[], [2], true]], []],
-    'keys not all read' => [true, false, [6, 7], 'a?: number; n: number', [[[], [], false], [[], [], false], [[], [], false]], ['subject' => 1]],
+    'keys not all read' => [true, false, [11, 12], 'a?: number; n: number', [[[], [], false], [[], [], false], [[], [], false], [[], [], false]], ['subject' => 1]],
 ]);
 
 /**

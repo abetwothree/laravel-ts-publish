@@ -376,14 +376,12 @@ test('a literal drops a fill a merge() may void where an item that rests may wri
     }, [1, 2, 3]],
 ]);
 
-// PR #192 round 3, fix round 2: develop claims nothing past a spread, so at a unit's floor no fill it misreads stands there.
+// PR #192 round 3, fix round 2: develop claims nothing past a spread, so no fill it misreads stands there at a floor.
 test('at a unit\'s floor a literal drops a fill a merge() may void past a spread that holds none', function () {
     SealLedger::unproven([901]);
     $seals = [];
     $read = static function () use (&$seals): array {
-        $lost = SealLedger::seal();
-        SealLedger::register([$lost]);
-        SealLedger::rested([$lost]);
+        SealLedger::register([SealLedger::seal()]);
         $mark = new LiteralMark(true);
         $mark->spread(literalHolding(MergeHold::None));
         $mark->keyed('k', literalHolding(MergeHold::None, [901, 902]));
@@ -396,6 +394,45 @@ test('at a unit\'s floor a literal drops a fill a merge() may void past a spread
 
     expect($seals)->toBe([[901, 902], [902]]);
 });
+
+// PR #192 round 3, fix round 3: develop leaves unread a key a hidden constant spells, and lets any spread lift a
+// merge(), so within a floor no claim is made past either that the unit around it may lose.
+test('a literal claims within a floor no more than develop does', function (Closure $items, array $own, array $within) {
+    $seen = [];
+    $read = static function () use ($items, &$seen): array {
+        $mark = new LiteralMark(true);
+        $items($mark, literalHolding(MergeHold::None, [901]), literalHolding(MergeHold::None, [902]));
+        $analysis = literalStamped($mark, false);
+        $seen[] = [KeyMarks::seals($analysis), KeyMarks::rests($analysis)];
+
+        return [];
+    };
+    $outer = static function () use ($read): array {
+        SealLedger::register([SealLedger::seal()]);
+
+        return SealLedger::unit('method', $read, static fn (): array => [], $read);
+    };
+
+    SealLedger::publishing(static fn (): array => SealLedger::unit('value', $outer, static fn (): array => [], static fn (): array => []));
+
+    expect($seen)->toBe([$own, $within]);
+})->with([
+    'a key a hidden constant spells' => [static function (LiteralMark $mark, array $first, array $second): void {
+        $mark->spread($first);
+        $mark->keyed('own', $second, hidden: true);
+    }, [[901, 902], true], [[], false]],
+    'an item past a spread that holds no merge()' => [static function (LiteralMark $mark, array $first, array $second): void {
+        $mark->spread($first);
+        $mark->keyed('k', $second);
+    }, [[901, 902], false], [[901], false]],
+    'a spread of a value past a key it does not name' => [static function (LiteralMark $mark, array $first): void {
+        $mark->keyed('k', ['type' => 'number', 'optional' => false]);
+        $mark->spread($first);
+    }, [[901], false], [[], false]],
+    'a spread read twice' => [static function (LiteralMark $mark, array $first, array $second): void {
+        $mark->spread($first, $second);
+    }, [[901, 902], false], [[901], false]],
+]);
 
 // PR #192 round 3, T5: filter() renumbers what a spread brings past a merge() that may be empty, where develop claims
 // only what a read with no guard and no join does, and nothing past an item that rests or was not read whole.

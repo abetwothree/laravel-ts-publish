@@ -906,6 +906,36 @@ it('fills past a merge() only what no merge() may void, unproven where develop f
     'a whole write ends it' => [MergeHold::Any, false, true, ['whole', 'fill q'], ['b' => 'string', 'q' => 'number'], true, false],
 ]);
 
+// PR #192 round 3, fix round 3: develop leaves unread a key a hidden constant spells, so a fill past it stands as one
+// past a guard does, and within a floor none is made.
+it('fills past a key a hidden constant spells, but at a floor or within one', function () {
+    $seen = [];
+    $walked = static function () use (&$seen): array {
+        $walk = arrayWalk(walkAnalysis(['a' => 'number']));
+        $walk->restsOn(new String_('own'));
+        $walk->coalesce('q', static fn (): array => ['type' => 'number', 'optional' => false], false, pastReturn: false);
+        $seen[] = [SealLedger::withinFloor(), $walk->provenance()->rests, $walk->provenance()->complete(), array_key_exists('q', walkedKeys($walk))];
+
+        return [];
+    };
+    // A refusal no result carries has the unit read again at its floor.
+    $read = static function () use ($walked): array {
+        SealLedger::refuse();
+        $walked();
+
+        return SealLedger::unit('method', $walked, static fn (): array => [], $walked);
+    };
+
+    SealLedger::publishing(static fn (): array => SealLedger::unit('value', $read, static fn (): array => [], static fn (): array => []));
+
+    expect($seen)->toBe([
+        [false, true, true, true],
+        [false, true, true, true],
+        [false, true, true, false],
+        [true, false, false, false],
+    ]);
+});
+
 // §13 C-1: each walk write that may lay an int key, where a resource's filter() may lift a merge() of the walked
 // array. No write sets the bit: it is read off what the walk holds and what it doubts.
 it('may lift past a write that may lay an int key, and never past a write under a string name', function (Closure $write, bool $lifts) {

@@ -998,8 +998,8 @@ it('retires the ids a provisional read registered where it is thrown away, and l
         return [];
     }, static fn (): array => [], static fn (): array => []));
 
-    // A kept id fails the read and its re-read with joins refused, so each retires one.
+    // A kept id fails the read, its re-read with joins refused and the one at the floor, so each retires one.
     expect(SealLedger::stats())->toMatchArray($kept
-        ? ['retired' => 2, 'fallbacks' => ['test' => 1], 'joinless' => [], 'passes' => []]
+        ? ['retired' => 3, 'fallbacks' => ['test' => 1], 'joinless' => [], 'passes' => []]
         : ['retired' => 1, 'fallbacks' => [], 'passes' => ['test' => 1]]);
 })->with(['kept' => [true], 'thrown away' => [false]]);

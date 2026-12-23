@@ -253,7 +253,7 @@ final class BinaryOpHandler implements ExpressionHandler
     private function valueOperand(Expr $operand, AnalysisScope $scope, ExpressionEngine $engine): array
     {
         // The value is dropped, or bound without its mark, so a claim it made would reach no result and fail the unit.
-        $result = SealLedger::unsealed(static fn (): array => $engine->resolve($operand));
+        $result = SealLedger::unclaimed(static fn (): array => $engine->resolve($operand));
         $kind = $this->operandKind($result);
         $nullable = $kind === self::HIDDEN_KEYS && TsTypeString::hasNullArm($result['type']) && ArrayArms::holdsList($result['type']);
 

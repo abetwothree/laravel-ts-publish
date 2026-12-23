@@ -18,7 +18,8 @@ use Throwable;
  * @phpstan-type SealStats = array{minted: int, registered: int, delivered: int, retired: int,
  *     fallbacks: array<string, int>, joinless: array<string, int>, floored: array<string, int>,
  *     passes: array<string, int>, recomputed: array<string, int>, capped: int, orphans: int}
- * @phpstan-type UnitFrame = array{kind: string, registered: array<int, true>, refusesJoins: bool, floor: bool}
+ * @phpstan-type UnitFrame = array{kind: string, registered: array<int, true>, refusesJoins: bool, floor: bool,
+ *     within: bool}
  * @phpstan-type RootState = array{frames: list<UnitFrame>, root: int, inRoot: array<int, true>,
  *     recomputes: array<string, int>, memo: AnalysisMemo|null, refused: array<int, true>}
  *
@@ -26,8 +27,11 @@ use Throwable;
  */
 final class SealLedger
 {
-    /** Sealing computations of one memo key in one root, the first included, before hits compute suspended. */
-    public const int RECOMPUTE_CAP = 8;
+    /** Sealing computations of one memo key in one root, a unit's re-reads included, before hits read suspended. */
+    public const int RECOMPUTE_CAP = 16;
+
+    /** The unit kinds that read a part of the body the unit around them reads, so they are within what it is. */
+    private const array PARTS = ['plus' => true, 'part' => true];
 
     /** The unit kinds that read a value, which develop types as its arms' union: closer than a join of them. */
     private const array REFUSES_JOINS = ['value' => true, 'method-value' => true, 'closure' => true];
@@ -82,9 +86,6 @@ final class SealLedger
 
     /** @var array<int, true> each claim a merge() may void (unproven()) */
     private static array $unproven = [];
-
-    /** @var array<int, true> each id that stands only as a guard or a join reads as whole (rested()) */
-    private static array $rested = [];
 
     /** @var array<int, true> each refusal standing, which only its unit's fallback or a reset clears */
     private static array $refused = [];
@@ -166,14 +167,26 @@ final class SealLedger
     }
 
     /**
-     * Whether a unit reads at its floor here: while sealing(), where a read that rests on a guard says nothing was read
-     * whole (KeyMarks::rests()), so no claim is made that a read of the guard as unread would not make.
+     * Whether a unit reads at its floor here: while sealing(), where a read that rests says nothing was read whole
+     * (KeyMarks::rests()), so no claim is made that a read of what it rests on as unread would not make.
      */
     public static function atFloor(): bool
     {
         $innermost = array_key_last(self::$frames);
 
         return $innermost !== null && self::$frames[$innermost]['floor'] && self::sealing();
+    }
+
+    /**
+     * Whether the read under way is inside a unit that a unit at its floor reads, a helper's body as a rule. A claim
+     * that leaves one may be dropped outside, which costs the unit around it all of its own, so a read here makes none
+     * it need not.
+     */
+    public static function withinFloor(): bool
+    {
+        $innermost = array_key_last(self::$frames);
+
+        return $innermost !== null && self::$frames[$innermost]['within'];
     }
 
     /**
@@ -233,8 +246,8 @@ final class SealLedger
     }
 
     /**
-     * One fresh id for a group of ids read again as one, unproven or rested where one of them is; none for an empty
-     * group, and null where no unit is open.
+     * One fresh id for a group of ids read again as one, unproven where one of them is; none for an empty group, and
+     * null where no unit is open.
      *
      * @param  array<int, int>  $group
      * @return SealIds|null
@@ -247,22 +260,7 @@ final class SealLedger
             self::unproven($ids);
         }
 
-        if ($ids !== null && self::holdsRested($group)) {
-            self::rested($ids);
-        }
-
         return $ids;
-    }
-
-    /**
-     * Record that each id stands only as a guard or a join reads as whole, so a unit that loses one reads at its floor,
-     * which registers none such, before it reads unsealed.
-     *
-     * @param  array<int, int>  $seals
-     */
-    public static function rested(array $seals): void
-    {
-        self::$rested += array_fill_keys($seals, true);
     }
 
     /**
@@ -302,18 +300,12 @@ final class SealLedger
     /**
      * Register an id no carrier holds in the innermost unit, so it falls back: a join whose arm was not read whole.
      * No discard site retires it (retire()); only that unit's fallback, or a reset, clears it.
-     *
-     * @param  bool  $rests  whether what is refused is there only as a guard reads as whole (rested())
      */
-    public static function refuse(bool $rests = false): void
+    public static function refuse(): void
     {
         $refusal = self::seal();
         self::register([$refusal]);
         self::$refused[$refusal] = true;
-
-        if ($rests) {
-            self::rested([$refusal]);
-        }
     }
 
     /**
@@ -475,9 +467,8 @@ final class SealLedger
 
     /**
      * Run a read unit: it publishes its read only where every id registered in it arrives on the result. Otherwise it
-     * reads again with joins refused, then at its floor where an id it lost rested(), then unsealed, each attempt's
-     * warnings, drops and memo answers gone. Outside publishing() it is the read; inside unsealed() it is the unsealed
-     * read, and opens no frame.
+     * reads again with joins refused, then at its floor, then unsealed, each attempt's warnings, drops and memo answers
+     * gone. Outside publishing() it is the read; inside unsealed() it is the unsealed read, and opens no frame.
      *
      * @template T
      *
@@ -522,6 +513,20 @@ final class SealLedger
         } finally {
             self::$unsealed--;
         }
+    }
+
+    /**
+     * Run a read whose claims reach no result: unsealed, so none fails the unit under way, save within a unit at its
+     * floor (withinFloor()), where they do.
+     *
+     * @template T
+     *
+     * @param  Closure(): T  $read
+     * @return T
+     */
+    public static function unclaimed(Closure $read): mixed
+    {
+        return self::withinFloor() ? $read() : self::unsealed($read);
     }
 
     /**
@@ -615,7 +620,6 @@ final class SealLedger
         self::$inRoot = [];
         self::$bound = [];
         self::$unproven = [];
-        self::$rested = [];
         self::$refused = [];
         self::$recomputes = [];
         self::$sealables = 0;
@@ -625,8 +629,8 @@ final class SealLedger
 
     /**
      * One sealed attempt at a unit. Where it fails, a unit that may join reads again with joins refused, keeping every
-     * other claim. One that refuses joins already reads at its floor, but only where an id it lost rested(): the floor
-     * would lose any other too. Else, or where the floor fails as well, it reads unsealed.
+     * other claim, one that refuses them already at its floor, and one at its floor unsealed. A fill a merge() may void
+     * stands at a floor only where the whole unit is read as one within it.
      *
      * @template T
      *
@@ -634,6 +638,7 @@ final class SealLedger
      * @param  Closure(T): SealIds  $sealsOf
      * @param  Closure(): T  $unsealedRead
      * @param  'joinless'|'floored'|null  $step  which re-read this is, whose pass the stat of that name counts
+     * @param  bool  $within  whether the unit itself reads as one within a floor (withinFloor())
      * @return T
      */
     private static function sealedUnit(
@@ -643,6 +648,7 @@ final class SealLedger
         Closure $unsealedRead,
         bool $refusesJoins,
         ?string $step = null,
+        bool $within = false,
     ): mixed {
         $depth = count(self::$frames);
         $outer = array_key_last(self::$frames);
@@ -651,6 +657,7 @@ final class SealLedger
             'registered' => [],
             'refusesJoins' => $refusesJoins || isset(self::REFUSES_JOINS[$kind]) || self::joinsRefused(),
             'floor' => $step === 'floored' || ($outer !== null && self::$frames[$outer]['floor']),
+            'within' => $within || ($outer !== null && self::$frames[$outer][isset(self::PARTS[$kind]) ? 'within' : 'floor']),
         ];
         $warnings = AnalysisWarnings::mark();
         $memo = self::$memo ?? resolve(AnalysisMemo::class);
@@ -660,7 +667,7 @@ final class SealLedger
         $thrown = null;
         /** @var bool|null $delivers */
         $delivers = null;
-        $rests = false;
+        $unproven = false;
 
         try {
             $result = DroppedUnionArms::unitRead(
@@ -675,7 +682,7 @@ final class SealLedger
                 },
                 // A read that throws keeps its warnings, as it would outside a unit; with no id to find, the result is
                 // never read, as reading an analysis's seals hashes its rows.
-                static function (mixed $result) use ($sealsOf, $depth, &$thrown, &$delivers, &$rests): bool {
+                static function (mixed $result) use ($sealsOf, $depth, $step, $within, &$thrown, &$delivers, &$unproven): bool {
                     if ($thrown !== null || $delivers !== null) {
                         return $thrown !== null || $delivers;
                     }
@@ -683,11 +690,10 @@ final class SealLedger
                     $registered = self::$frames[$depth]['registered'];
                     /** @var T $result */
                     $carried = $registered === [] && self::$bound === [] ? [] : $sealsOf($result);
-                    $delivers = self::delivers($registered, $carried);
-                    // Asked here, as a read that does not stand has its ids retired next.
-                    $rests = ! $delivers && self::holdsRested(array_diff(array_keys($registered), $carried));
 
-                    return $delivers;
+                    $unproven = $step === 'floored' && ! $within && self::holdsUnproven(array_keys($registered));
+
+                    return $delivers = self::delivers($registered, $carried) && ! $unproven;
                 },
             );
         } finally {
@@ -724,22 +730,12 @@ final class SealLedger
 
         $reread = match (true) {
             ! $frame['refusesJoins'] => self::sealedUnit($kind, $read, $sealsOf, $unsealedRead, true, 'joinless'),
-            $rests && ! $frame['floor'] => self::sealedUnit($kind, $read, $sealsOf, $unsealedRead, true, 'floored'),
+            ! $frame['floor'], $unproven => self::sealedUnit($kind, $read, $sealsOf, $unsealedRead, true, 'floored', $unproven),
             default => self::unsealed($unsealedRead),
         };
         AnalysisWarnings::reorder($warnings, $anchors);
 
         return $reread;
-    }
-
-    /**
-     * Whether any of these ids is rested().
-     *
-     * @param  array<int, int>  $seals
-     */
-    private static function holdsRested(array $seals): bool
-    {
-        return self::$rested !== [] && array_any($seals, static fn (int $seal): bool => isset(self::$rested[$seal]));
     }
 
     /**

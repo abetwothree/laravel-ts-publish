@@ -1623,8 +1623,8 @@ class NewLocalResource extends JsonResource
     }
 }
 
-// PR #192 round 3, fix round 2: develop fills no key past a guard, so a unit that loses such a fill, wherever it is lost,
-// reads again at its floor, which makes none and keeps the fill beside it.
+// PR #192 round 3, fix round 2: develop fills no key past a guard, so a unit that loses such a fill, wherever it is
+// lost, reads again at its floor, which makes none and keeps the fill beside it.
 it('keeps the fill beside a value that loses one filled past a guard', function (string $key, string $type, array $sent) {
     expect(joinFloorKey(FillPastMergeResource::class, $key))->toBe([$type, $sent]);
 })->with([
@@ -1733,3 +1733,437 @@ it('reads as develop a fill spread on the right of a + whose left spreads a merg
         ['{"row":{"id":1,"b":"x","0":"s","1":2}}', '{"row":{"id":1,"b":"x","c":1,"f":"s","q":2}}'],
     ]);
 });
+
+// PR #192 round 3, fix round 3: each way a method hands on a claim develop drops inside it, given up where the value is
+// dropped outside, so it costs the unit around it no fill develop publishes beside it.
+it('keeps the fill beside a dropped value of a method that hands on more than develop reads', function (string $key, string $row, array $sent) {
+    $fill = '{ '.$key.': number; q: number }';
+    $payloads = array_map(static fn (string $payload): string => '{"row":'.$payload.',"fill":{"'.$key.'":1,"q":2}}', $sent);
+
+    expect(joinFloorKey(DroppedClaimsResource::class, $key))->toBe(['{ row: '.$row.'; fill: '.$fill.' }', $payloads]);
+})->with([
+    'a local it writes a key of' => [
+        'inheritedWrite',
+        '{ id: number; a1?: number; b?: number }',
+        ['{"id":1,"a1":1,"q":2,"b":1}'],
+    ],
+    'a local it adds the value to' => [
+        'inheritedPlus',
+        '{ id: number; b?: number; a2?: number }',
+        ['{"id":1,"b":1,"a2":1,"q":2}'],
+    ],
+    'its one return, a call' => [
+        'loneReturn',
+        '{ id: number; a3?: number; z?: number }',
+        ['{"id":1,"a3":1,"q":2}', '{"id":1,"z":1}'],
+    ],
+    'a key a private constant spells, written' => [
+        'hiddenKeyWrite',
+        '{ id: number; a?: number; own?: number }',
+        ['{"id":1,"a":1,"own":1,"q":2}', '{"id":1}'],
+    ],
+    'a key a private constant spells in the first value' => [
+        'hiddenKeyBase',
+        '{ id: number; k: { own: number; [key: string]: unknown } }',
+        ['{"id":1,"k":{"own":1,"q":2}}'],
+    ],
+    'a key a private constant spells, added' => [
+        'hiddenKeyPlus',
+        '{ id: number; k: { n: number; a: number; own: number } }',
+        ['{"id":1,"k":{"n":1,"a":1,"own":1,"q":2}}'],
+    ],
+    'a key a private constant spells, unset' => ['hiddenKeyUnset', 'number | null', ['1']],
+    'a key a private constant spells, past a filled value' => [
+        'hiddenKeyItem',
+        '{ s?: { a4: number; [key: string]: unknown }; own?: number }',
+        ['{"s":{"a4":1,"q":2},"own":1}'],
+    ],
+    'an item past a spread that holds no merge()' => [
+        'itemPastSpread',
+        '{ id: number; c?: number; k: { p: number; s: { a5: number; [key: string]: unknown } } }',
+        ['{"id":1,"0":{"p":1,"s":{"a5":1,"q":2}},"1":"x"}', '{"id":1,"c":1,"k":{"p":1,"s":{"a5":1,"q":2}},"e":1}'],
+    ],
+    'a spread in a nested array, read twice' => [
+        'nestedSpread',
+        '{ id: number; k?: { n: number; a6: number; s: { a7: number; [key: string]: unknown } }; z?: number }',
+        ['{"id":1,"k":{"n":1,"a6":1,"q":2,"s":{"a7":1,"q":2}}}'],
+    ],
+    'a spread past a merge() that may be empty' => [
+        'spreadPastMerge',
+        '{ id: number; h?: number; c?: number; a8?: number; s?: { a9: number; [key: string]: unknown } }',
+        ['{"id":1,"h":1,"0":1,"1":2,"2":{"a9":1,"q":2}}', '{"id":1,"h":1,"c":1,"a8":1,"q":2,"s":{"a9":1,"q":2}}'],
+    ],
+    'an operand of a + under a key' => [
+        'plusOperand',
+        '{ id: number; k?: { b1: number; n: number }; s?: { b2: number; [key: string]: unknown } }',
+        ['{"id":1,"k":{"n":1,"b1":1,"q":2},"s":{"b2":1,"q":2}}'],
+    ],
+    'a union on the left of a + under a key' => [
+        'plusUnion',
+        '{ id: number; k?: { b3: number; a?: number; b?: number }; s?: { b4: number; [key: string]: unknown } }',
+        [
+            '{"id":1,"k":{"a":1,"b3":1,"q":2},"s":{"b4":1,"q":2}}',
+            '{"id":1,"k":{"b":1,"b3":1,"q":2},"s":{"b4":1,"q":2}}',
+            '{"id":1}',
+        ],
+    ],
+    'a spread of a resource past a key it sets' => [
+        'resourceSpread',
+        "{ id: number; s?: { b5: number; [key: string]: unknown }; k?: Omit<FilledLineResource, 'n'> & { n: number } }",
+        ['{"id":1,"s":{"b5":1,"q":2},"k":{"n":1,"b":"s","q":2}}'],
+    ],
+    'a merge() that may void it, then a write' => [
+        'heldMergeWrite',
+        '{ id: number; c?: number; k: { b6: number; [key: string]: unknown }; z: number }',
+        ['{"id":1,"0":{"b6":1,"q":2},"1":1}', '{"id":1,"c":1,"k":{"b6":1,"q":2},"z":1}'],
+    ],
+]);
+
+// At a floor a unit's own body claims more than develop, so such a fill would stand past a spread that lost one.
+it('leaves open a fill a merge() may void beside a spread that drops it, as develop does', function () {
+    expect(joinFloorKey(DroppedClaimsResource::class, 'voidedFill'))->toBe([
+        '{ fill: { b: string; c?: number; [key: string]: unknown }; row: { w?: number; b: string; c?: number } }',
+        [
+            '{"fill":{"b":"s","0":2},"row":{"b":"s","0":2}}',
+            '{"fill":{"b":"s","0":2},"row":{"w":1,"b":"s","0":2}}',
+            '{"fill":{"b":"s","c":1,"q":2},"row":{"b":"s","c":1,"q":2}}',
+            '{"fill":{"b":"s","c":1,"q":2},"row":{"w":1,"b":"s","c":1,"q":2}}',
+        ],
+    ]);
+});
+
+/**
+ * Drops, in one place each, the value of a method that hands on a fill, beside a fill of its own.
+ *
+ * @property-read CreditLine $resource
+ */
+class DroppedClaimsResource extends JsonResource
+{
+    private const string OWN = 'own';
+
+    /** @return array<string, mixed> */
+    public function toArray(Request $request): array
+    {
+        return [
+            'inheritedWrite' => [...$this->inheritedWrite()],
+            'inheritedPlus' => [...$this->inheritedPlus()],
+            'loneReturn' => [...$this->loneReturn()],
+            'hiddenKeyWrite' => [...$this->hiddenKeyWrite()],
+            'hiddenKeyBase' => [...$this->hiddenKeyBase()],
+            'hiddenKeyPlus' => [...$this->hiddenKeyPlus()],
+            'hiddenKeyUnset' => [...$this->hiddenKeyUnset()],
+            'hiddenKeyItem' => [...$this->hiddenKeyItem()],
+            'itemPastSpread' => [...$this->itemPastSpread()],
+            'nestedSpread' => [...$this->nestedSpread()],
+            'spreadPastMerge' => [...$this->spreadPastMerge()],
+            'plusOperand' => [...$this->plusOperand()],
+            'plusUnion' => [...$this->plusUnion()],
+            'resourceSpread' => [...$this->resourceSpread()],
+            'heldMergeWrite' => [...$this->heldMergeWrite()],
+            'voidedFill' => [...$this->voidedFill()],
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    private function inheritedWrite(): array
+    {
+        return ['row' => ['id' => 1, ...($this->written() ?: [])], 'fill' => $this->fill(['inheritedWrite' => 1])];
+    }
+
+    /** @return array<string, mixed> */
+    private function inheritedPlus(): array
+    {
+        return ['row' => ['id' => 1, ...($this->added() ?? [])], 'fill' => $this->fill(['inheritedPlus' => 1])];
+    }
+
+    /** @return array<string, mixed> */
+    private function loneReturn(): array
+    {
+        $row = match ($this->resource->pick) {
+            'x' => $this->returned(),
+            default => ['z' => 1],
+        };
+
+        return ['row' => ['id' => 1, ...$row], 'fill' => $this->fill(['loneReturn' => 1])];
+    }
+
+    /** @return array<string, mixed> */
+    private function hiddenKeyWrite(): array
+    {
+        return ['row' => ['id' => 1, ...($this->resource->flag ? $this->ownWritten() : [])], 'fill' => $this->fill(['hiddenKeyWrite' => 1])];
+    }
+
+    /** @return array<string, mixed> */
+    private function hiddenKeyBase(): array
+    {
+        $row = ['id' => 1];
+        $row['k'] = $this->ownFirst();
+
+        return ['row' => $row, 'fill' => $this->fill(['hiddenKeyBase' => 1])];
+    }
+
+    /** @return array<string, mixed> */
+    private function hiddenKeyPlus(): array
+    {
+        $row = ['id' => 1, 'k' => ['n' => 1]];
+        $row['k'] += $this->ownAdded();
+
+        return ['row' => $row, 'fill' => $this->fill(['hiddenKeyPlus' => 1])];
+    }
+
+    /** @return array<string, mixed> */
+    private function hiddenKeyUnset(): array
+    {
+        return ['row' => $this->ownUnset()['a'] ?? null, 'fill' => $this->fill(['hiddenKeyUnset' => 1])];
+    }
+
+    /** @return array<string, mixed> */
+    private function hiddenKeyItem(): array
+    {
+        return ['row' => array_filter($this->ownItem()), 'fill' => $this->fill(['hiddenKeyItem' => 1])];
+    }
+
+    /** @return array<string, mixed> */
+    private function itemPastSpread(): array
+    {
+        return [
+            'row' => ['id' => 1, $this->merge($this->built()), 'k' => $this->pastSpread(), ...$this->joined()],
+            'fill' => $this->fill(['itemPastSpread' => 1]),
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    private function nestedSpread(): array
+    {
+        return ['row' => ['id' => 1, ...($this->nested() ?: ['z' => 1])], 'fill' => $this->fill(['nestedSpread' => 1])];
+    }
+
+    /** @return array<string, mixed> */
+    private function spreadPastMerge(): array
+    {
+        return ['row' => ['id' => 1, ...($this->pastMerge() ?: [])], 'fill' => $this->fill(['spreadPastMerge' => 1])];
+    }
+
+    /** @return array<string, mixed> */
+    private function plusOperand(): array
+    {
+        return ['row' => ['id' => 1, ...($this->operand() ?? [])], 'fill' => $this->fill(['plusOperand' => 1])];
+    }
+
+    /** @return array<string, mixed> */
+    private function plusUnion(): array
+    {
+        return ['row' => ['id' => 1, ...($this->resource->flag ? $this->union() : [])], 'fill' => $this->fill(['plusUnion' => 1])];
+    }
+
+    /** @return array<string, mixed> */
+    private function resourceSpread(): array
+    {
+        return ['row' => ['id' => 1, ...($this->pastResource() ?: [])], 'fill' => $this->fill(['resourceSpread' => 1])];
+    }
+
+    /** @return array<string, mixed> */
+    private function heldMergeWrite(): array
+    {
+        $row = ['id' => 1, $this->merge($this->built()), 'k' => $this->returnedToo()];
+        $row['z'] = 1;
+
+        return ['row' => $row, 'fill' => $this->fill(['heldMergeWrite' => 1])];
+    }
+
+    /** @return array<string, mixed> */
+    private function voidedFill(): array
+    {
+        return ['fill' => $this->voided(), 'row' => [...$this->guarded(), ...$this->voided()]];
+    }
+
+    /** @return array<array-key, mixed> */
+    private function voided(): array
+    {
+        $row = ['b' => 's', $this->merge($this->built())];
+        $row['q'] ??= 2;
+
+        return $row;
+    }
+
+    /** @return array<string, mixed> */
+    private function guarded(): array
+    {
+        if ($this->resource->pick === 'x') {
+            return [];
+        }
+
+        return ['w' => 1];
+    }
+
+    /** @return array<string, mixed> */
+    private function written(): array
+    {
+        $row = $this->fill(['a1' => 1]);
+        $row['b'] = 1;
+
+        return $row;
+    }
+
+    /** @return array<string, mixed> */
+    private function added(): array
+    {
+        $row = ['b' => 1];
+        $row += $this->fill(['a2' => 1]);
+
+        return $row;
+    }
+
+    /** @return array<string, mixed> */
+    private function returned(): array
+    {
+        return $this->fill(['a3' => 1]);
+    }
+
+    /** @return array<string, mixed> */
+    private function ownWritten(): array
+    {
+        $row = ['a' => 1];
+        $row[self::OWN] = 1;
+        $row['q'] ??= 2;
+
+        return $row;
+    }
+
+    /** @return array<string, mixed> */
+    private function ownFirst(): array
+    {
+        $row = [self::OWN => 1];
+        $row['q'] ??= 2;
+
+        return $row;
+    }
+
+    /** @return array<string, mixed> */
+    private function ownAdded(): array
+    {
+        $row = ['a' => 1];
+        $row += [self::OWN => 1];
+        $row['q'] ??= 2;
+
+        return $row;
+    }
+
+    /** @return array<string, mixed> */
+    private function ownUnset(): array
+    {
+        $row = ['own' => 1, 'a' => 1];
+        unset($row[self::OWN]);
+        $row['q'] ??= 2;
+
+        return $row;
+    }
+
+    /** @return array<string, mixed> */
+    private function ownItem(): array
+    {
+        return ['s' => $this->fill(['a4' => 1]), self::OWN => 1];
+    }
+
+    /** @return array<string, mixed> */
+    private function pastSpread(): array
+    {
+        return [...$this->plain(), 's' => $this->fill(['a5' => 1])];
+    }
+
+    /** @return array<string, mixed> */
+    private function nested(): array
+    {
+        return ['k' => ['n' => 1, ...$this->fill(['a6' => 1]), 's' => $this->fill(['a7' => 1])]];
+    }
+
+    /** @return array<array-key, mixed> */
+    private function pastMerge(): array
+    {
+        return ['h' => 1, $this->merge($this->built()), ...$this->fill(['a8' => 1]), 's' => $this->fill(['a9' => 1])];
+    }
+
+    /** @return array<string, mixed> */
+    private function operand(): array
+    {
+        return ['k' => ['n' => 1] + $this->fill(['b1' => 1]), 's' => $this->fill(['b2' => 1])];
+    }
+
+    /** @return array<string, mixed> */
+    private function union(): array
+    {
+        return [
+            'k' => ($this->resource->pick === 'x' ? ['a' => 1] : ['b' => 1]) + $this->fill(['b3' => 1]),
+            's' => $this->fill(['b4' => 1]),
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    private function pastResource(): array
+    {
+        return [
+            's' => $this->fill(['b5' => 1]),
+            'k' => ['n' => 1, 'b' => 2, ...FilledLineResource::make($this->resource)->resolve()],
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    private function returnedToo(): array
+    {
+        return $this->fill(['b6' => 1]);
+    }
+
+    /** @return array<string, mixed> */
+    private function plain(): array
+    {
+        return ['p' => 1];
+    }
+
+    /** @return array<string, mixed> */
+    private function joined(): array
+    {
+        return $this->resource->flag ? ['e' => 1] : ['e' => 'x'];
+    }
+
+    /** @return array<string, mixed> */
+    private function built(): array
+    {
+        $data = [];
+
+        if ($this->resource->flag) {
+            $data['c'] = 1;
+        }
+
+        return $data;
+    }
+
+    /**
+     * A filled key. Each caller passes a key of its own, so its read has a memo key of its own.
+     *
+     * @param  array<string, mixed>  $row
+     * @return array<string, mixed>
+     */
+    private function fill(array $row): array
+    {
+        $row['q'] ??= 2;
+
+        return $row;
+    }
+}
+
+/**
+ * Fills a key of its own.
+ *
+ * @property-read CreditLine $resource
+ */
+class FilledLineResource extends JsonResource
+{
+    /** @return array<string, mixed> */
+    public function toArray(Request $request): array
+    {
+        $row = ['b' => 's'];
+        $row['q'] ??= 2;
+
+        return $row;
+    }
+}

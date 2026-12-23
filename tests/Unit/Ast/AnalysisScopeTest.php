@@ -1191,24 +1191,32 @@ it('re-mints a written name\'s template as it strips the mark, so the unit aroun
         return [$scope->boundValue('row')];
     }, KeyMarks::sealsIn(...), static fn (): string => 'develop'));
 
-    // Each of the two sealed reads, the second with joins refused, registers its own re-mint.
+    // Each of the three sealed reads, with joins, with none and at the floor, registers its own re-mint.
     expect($result)->toBe('develop')
-        ->and(SealLedger::stats())->toMatchArray(['registered' => 2, 'fallbacks' => ['test' => 1], 'joinless' => []]);
+        ->and(SealLedger::stats())->toMatchArray(['registered' => 3, 'fallbacks' => ['test' => 1], 'joinless' => []]);
 });
 
 // PR #192 round 2, T6: visibility hides only a numeric key, and a constant that names no key, or throws, reads as none.
-it('reads the int or string a class constant keys an array by', function (string $class, string $constant, int|string|null $key) {
+// Fix round 3: a key constant() hides is one no read with constant() names, so what stands on it rests.
+it('reads the int or string a class constant keys an array by, and whether visibility hides it', function (
+    string $class,
+    string $constant,
+    int|string|null $key,
+    bool $hidden = false,
+) {
     $scope = new AnalysisScope(new ReflectionClass(JoinArmFormsResource::class));
+    $fetch = new ClassConstFetch(new Name($class), new Identifier($constant));
 
-    expect($scope->constantKeyValue(new ClassConstFetch(new Name($class), new Identifier($constant))))->toBe($key);
+    expect([$scope->constantKeyValue($fetch), $scope->hidesKey($fetch)])->toBe([$key, $hidden]);
 })->with([
-    'a private one' => ['self', 'OWN', 'by'],
-    'a protected one' => ['static', 'HELD', 'by'],
+    'a public one' => ['self', 'BY', 'by'],
+    'a private one' => ['self', 'OWN', 'by', true],
+    'a protected one' => ['static', 'HELD', 'by', true],
     'a public int' => ['self', 'FIVE', 5],
-    'a private int' => ['self', 'OWN_INT', null],
-    'a protected int' => [AbstractVersionedResource::class, 'BASE_VERSION', null],
-    'a private string PHP stores as an int' => ['self', 'OWN_NUMERIC', null],
-    'a private numeric string PHP stores as it is' => ['self', 'OWN_FLOAT', null],
+    'a private int' => ['self', 'OWN_INT', null, true],
+    'a protected int' => [AbstractVersionedResource::class, 'BASE_VERSION', null, true],
+    'a private string PHP stores as an int' => ['self', 'OWN_NUMERIC', null, true],
+    'a private numeric string PHP stores as it is' => ['self', 'OWN_FLOAT', null, true],
     'another class\'s' => [ChannelDefaults::class, 'MAX_RETRIES', 3],
     'one whose initializer throws' => [ChannelDefaults::class, 'BROKEN', null],
     'a bool' => [MergeClosureReturnedThereResource::class, 'SWITCH', null],
