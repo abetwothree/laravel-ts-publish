@@ -788,8 +788,8 @@ text that names every key it may hold (`KeyMarks::closedByText()`) is complete w
   it is a value bound before the body or one `InlineArrayHandler::planArms()` classified. The plan reads before the item
   loop does, so it reads the keyless items before such a spread ahead (`ResourceAstAnalyzer::claimsPast()`), once the
   spread claims or where it stands on a `+`'s right: the literal a `+` equals puts the right's spreads first, each with
-  the left's items PHP lays before it (`LiteralArms::laidBefore()`). A value under a key and a later merge keep their
-  claims.
+  the left's items PHP lays before it (`LiteralArms::laidBefore()`). Past one of those a spread that holds a named merge
+  costs it no claim, as the item loop reads that one later. A value under a key and a later merge keep their claims.
 
 ### Seal units
 
@@ -816,6 +816,10 @@ argument's. A `??=` fill mints; a merge closure's body reads its captures as a c
   (`KeyMark::$unsure`) until a literal's stamp, a join's seal or a walk that took in no unsure value says otherwise,
   and `KeyMarks::unsured()` re-marks the read of a method that can end without a value unsure. An unsure mark pays no
   owe and is never "never empty", and a join takes an unsure arm's rows as optional.
+- **Dropped reads.** A read whose value is thrown away, or kept without its mark, would leave a claim no result carries
+  and fail the unit around it, so it reads through `SealLedger::unsealed()`: the read that tells a `+` operand's kind or
+  binds it, the arm `yieldToNamedArm()` reads for its keys, the right of a `+` an array base is (`plusBase()`). That `+`
+  is a unit too, as its sum carries the left's mark only where the right adds no key.
 - **Refused frames.** A value, method-value or closure unit, and every unit below one, refuses joins
   (`SealLedger::joinsRefused()`): no branched or merged base reads as a join there, so a value keeps its union of arms,
   and `AnalysisMemo` keys an answer read in one apart. `SealLedger::joining()` holds in the other sealing frames.

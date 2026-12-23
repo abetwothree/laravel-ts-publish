@@ -1737,7 +1737,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
                 $array->items,
                 $this->scope,
                 $this,
-                fn (ArrayItem $item): ?bool => $this->claimsPast($item, $topLevel),
+                fn (ArrayItem $item, bool $stands): ?bool => $this->claimsPast($item, $topLevel, $stands),
             )
             : null;
         // A spread of a literal writes its keys where it stands, overriding an earlier key as a later one overrides it.
@@ -2077,8 +2077,10 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
     /**
      * What a spread past an item may claim (LiteralMark::spreadClaims()), for a spread whose read comes first: the item
      * is read ahead and thrown away. Outside sealing no spread claims a key, so none asks.
+     *
+     * @param  bool  $stands  whether the item stands before the spread, where a merge() it holds may win over its keys
      */
-    private function claimsPast(ArrayItem $item, bool $topLevel): ?bool
+    private function claimsPast(ArrayItem $item, bool $topLevel, bool $stands): ?bool
     {
         if (! SealLedger::sealing()) {
             return null;
@@ -2089,6 +2091,10 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
             fn (): ResourceAnalysis => $this->analyzeReturnArrayItems(new Array_([$item]), $topLevel, false, false, $mark),
             static fn (): bool => false,
         );
+
+        if ($stands) {
+            $mark->reaches(null);
+        }
 
         return $mark->spreadClaims();
     }
@@ -2108,7 +2114,8 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
         };
         $named = $arm !== null && ! ($arm['isCollection'] ?? false)
             && (! isset($arm['type']) || isset($arm['result']['resolvedFqcn']));
-        $armWrites = $named ? $this->spreadArmAnalysis($arm) : null;
+        // Only the arm's keys are read, so a claim this read made would reach no result and fail the unit around it.
+        $armWrites = $named ? SealLedger::unsealed(fn (): ?MethodAnalysis => $this->spreadArmAnalysis($arm)) : null;
 
         if ($armWrites === null) {
             return;

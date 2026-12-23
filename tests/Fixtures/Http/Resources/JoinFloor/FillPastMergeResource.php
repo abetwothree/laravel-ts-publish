@@ -96,6 +96,11 @@ class FillPastMergeResource extends JsonResource
             'plusLocalFill' => [...$this->plusLocalFill()],
             'plusTwoLiterals' => [...$this->plusTwoLiterals()],
             'plusInPlus' => [...$this->plusInPlus()],
+            'plusBase' => [...$this->plusBase()],
+            'resourceArm' => [...$this->resourceArm()],
+            'plusResourceArm' => [...$this->plusResourceArm()],
+            'keyedPastSpread' => [...$this->keyedPastSpread()],
+            'plusPastSpread' => [...$this->plusPastSpread()],
         ];
     }
 
@@ -791,6 +796,52 @@ class FillPastMergeResource extends JsonResource
         $fill['q'] ??= 2;
 
         return ['row' => ['id' => 1] + self::keyedPlus(), 'fill' => $fill];
+    }
+
+    /** @return array<string, mixed> */
+    private function plusBase(): array
+    {
+        $fill = ['b' => 's'];
+        $fill['q'] ??= 2;
+        $row = ['id' => 1] + ['in' => $this->filledGuard()];
+        $row['z'] = 1;
+
+        return ['row' => $row, 'fill' => $fill];
+    }
+
+    /** @return array<string, mixed> */
+    private function resourceArm(): array
+    {
+        $fill = ['b' => 's'];
+        $fill['q'] ??= 2;
+
+        return ['row' => ['id' => 1, ...(new FillBesideUntypedJoinResource($this->resource))->resolve()], 'fill' => $fill];
+    }
+
+    /** @return array<string, mixed> */
+    private function plusResourceArm(): array
+    {
+        $fill = ['b' => 's'];
+        $fill['q'] ??= 2;
+
+        return ['row' => (new FillBesideUntypedJoinResource($this->resource))->resolve() + ['id' => 1], 'fill' => $fill];
+    }
+
+    /** @return array<string, mixed> */
+    private function keyedPastSpread(): array
+    {
+        $fill = ['b' => 's'];
+        $fill['q'] ??= 2;
+        $row = $this->guarded();
+        $row['q'] ??= 2;
+
+        return ['row' => ['id' => 1, ...$this->heldNamed(), ...$row], 'fill' => $fill];
+    }
+
+    /** @return array<string, mixed> */
+    private function plusPastSpread(): array
+    {
+        return ['row' => ['id' => 1, ...$this->heldNamed()] + $this->filledGuard()];
     }
 
     /**

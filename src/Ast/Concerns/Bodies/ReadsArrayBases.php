@@ -7,6 +7,7 @@ namespace AbeTwoThree\LaravelTsPublish\Ast\Concerns\Bodies;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\DroppedUnionArms;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\MethodAnalysis;
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\VariableWrites;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Ops\ArrayUnion;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Ops\JoinOptions;
@@ -477,12 +478,20 @@ trait ReadsArrayBases
      */
     private function plusBase(Plus $expr, bool $topLevel): ?MethodAnalysis
     {
-        $left = $this->readsAsArray($expr) ? $this->analyzeArrayExpression($expr->left, $topLevel) : null;
-        $right = $left === null ? null : $this->analyzeArrayExpression($expr->right, $topLevel);
+        $read = function () use ($expr, $topLevel): ?MethodAnalysis {
+            $left = $this->readsAsArray($expr) ? $this->analyzeArrayExpression($expr->left, $topLevel) : null;
+            $right = $left === null ? null : SealLedger::unsealed(
+                fn (): ?MethodAnalysis => $this->analyzeArrayExpression($expr->right, $topLevel),
+            );
 
-        return $left === null || $right === null
-            ? null
-            : ArrayUnion::plusAnalyses($left, $right, $left, JoinOptions::union(), $this->plusLeftOut($expr->right));
+            return $left === null || $right === null
+                ? null
+                : ArrayUnion::plusAnalyses($left, $right, $left, JoinOptions::union(), $this->plusLeftOut($expr->right));
+        };
+
+        // The left's mark ends once the right adds a key, so the sum carries none of the right's claims, and the left's
+        // only where it adds none: where one is lost, this base alone reads again.
+        return SealLedger::unit('plus', $read, KeyMarks::passedIn(...), $read);
     }
 
     /**

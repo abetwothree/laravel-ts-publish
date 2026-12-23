@@ -1140,6 +1140,32 @@ it('keeps the fill beside a + of an operand that holds no claim', function (stri
     ],
 ]);
 
+// PR #192 round 3, fix round 1: a read that is dropped, or kept without its mark, claims nothing, whatever drops it.
+it('keeps the fill beside a read that is dropped with its claim', function (string $key, string $type, array $sent) {
+    expect(joinFloorKey(FillPastMergeResource::class, $key))->toBe([$type, $sent]);
+})->with([
+    'a + a local starts from' => [
+        'plusBase',
+        '{ row: { id: number; in: { w?: number; [key: string]: unknown }; z: number }; fill: { b: string; q: number } }',
+        ['{"row":{"id":1,"in":{"q":2},"z":1},"fill":{"b":"s","q":2}}', '{"row":{"id":1,"in":{"w":1,"q":2},"z":1},"fill":{"b":"s","q":2}}'],
+    ],
+    'a resource spread past a key' => [
+        'resourceArm',
+        "{ row: Omit<FillBesideUntypedJoinResource, 'id'> & { id: number }; fill: { b: string; q: number } }",
+        ['{"row":{"id":1,"m":{"a":1,"k":"z"},"x":{"id":1}},"fill":{"b":"s","q":2}}'],
+    ],
+    'a resource on the left of a +' => [
+        'plusResourceArm',
+        "{ row: Omit<FillBesideUntypedJoinResource, 'id'> & { id: number }; fill: { b: string; q: number } }",
+        ['{"row":{"m":{"a":1,"k":"z"},"x":{"id":1},"id":1},"fill":{"b":"s","q":2}}'],
+    ],
+    'a guarded local spread past a spread that holds a named merge()' => [
+        'keyedPastSpread',
+        '{ row: { id: number; b: string; a: number }; fill: { b: string; q: number } }',
+        ['{"row":{"id":1,"b":"x","a":1,"q":2},"fill":{"b":"s","q":2}}', '{"row":{"id":1,"b":"x","a":1,"w":1,"q":2},"fill":{"b":"s","q":2}}'],
+    ],
+]);
+
 it('keeps the claims of a spread past a merge() that is never empty', function (string $key, string $type, array $sent) {
     expect(joinFloorKey(FillPastMergeResource::class, $key))->toBe([$type, $sent]);
 })->with([
@@ -1152,6 +1178,11 @@ it('keeps the claims of a spread past a merge() that is never empty', function (
         'plusJoinPastNamed',
         '{ row: { e: number | string; id: number; c: number } }',
         ['{"row":{"id":1,"c":1,"e":"x"}}', '{"row":{"id":1,"c":1,"e":1}}'],
+    ],
+    'a fill on the right of a +, past a spread that holds it' => [
+        'plusPastSpread',
+        '{ row: { w?: number; q: number; id: number; b: string; a: number } }',
+        ['{"row":{"id":1,"b":"x","a":1,"q":2}}', '{"row":{"id":1,"b":"x","a":1,"w":1,"q":2}}'],
     ],
 ]);
 

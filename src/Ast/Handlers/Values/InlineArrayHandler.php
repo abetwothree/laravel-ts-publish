@@ -256,7 +256,8 @@ final class InlineArrayHandler implements ExpressionHandler
      * keys. The value each classifying read resolved goes with the plan, for the claims it made.
      *
      * @param  array<ArrayItem>  $items  the literal's items
-     * @param  (Closure(ArrayItem): ?bool)|null  $past  what a spread past an item may claim, as spreadClaims() says
+     * @param  (Closure(ArrayItem, bool): ?bool)|null  $past  what a spread past an item may claim, as spreadClaims()
+     *                                                        says, and whether the item stands before it here
      */
     public function planArms(
         array $items,
@@ -284,7 +285,7 @@ final class InlineArrayHandler implements ExpressionHandler
         $claims = [];
 
         foreach ($inlined as $index => $item) {
-            $claims[spl_object_id($item)] = $past === null ? null : self::claimsPast(LiteralArms::laidBefore($item), $past);
+            $claims[spl_object_id($item)] = $past === null ? null : self::claimsPast([], LiteralArms::laidBefore($item), $past);
 
             if (! $this->mayPrintAsArm($item)) {
                 continue;
@@ -524,23 +525,23 @@ final class InlineArrayHandler implements ExpressionHandler
      * delivered, so where filter() may renumber the spread's keys, an arm that claims reads again unsealed.
      *
      * @param  array<ArrayItem>  $before
-     * @param  (Closure(ArrayItem): ?bool)|null  $past
+     * @param  (Closure(ArrayItem, bool): ?bool)|null  $past
      * @return ReadArm
      */
     private static function readArmPast(ArrayItem $item, array $before, ?Closure $past, AnalysisScope $scope, ExpressionEngine $engine): array
     {
         $read = static fn (): array => self::readArm($item, $scope, $engine);
-        $keyless = array_filter($before, static fn (ArrayItem $at): bool => $at->key === null);
-        $laid = [...array_values($keyless), ...LiteralArms::laidBefore($item)];
+        $keyless = array_values(array_filter($before, static fn (ArrayItem $at): bool => $at->key === null));
+        $laid = LiteralArms::laidBefore($item);
 
-        return $past === null || $laid === [] ? $read() : SealLedger::unit(
+        return $past === null || ($keyless === [] && $laid === []) ? $read() : SealLedger::unit(
             'spread',
-            static function () use ($read, $laid, $past): array {
+            static function () use ($read, $keyless, $laid, $past): array {
                 $mark = SealLedger::mark();
                 $arm = $read();
                 $seals = SealLedger::since($mark);
 
-                return [$arm, $seals === [] || self::claimsPast($laid, $past) === null ? $seals : []];
+                return [$arm, $seals === [] || self::claimsPast($keyless, $laid, $past) === null ? $seals : []];
             },
             static fn (array $sealed): array => $sealed[1],
             static fn (): array => [[...$read(), 'claims' => false], []],
@@ -550,12 +551,16 @@ final class InlineArrayHandler implements ExpressionHandler
     /**
      * What a spread past these items may claim: the least any of them lets it, null where each lets it claim all.
      *
-     * @param  list<ArrayItem>  $before
-     * @param  Closure(ArrayItem): ?bool  $past
+     * @param  list<ArrayItem>  $before  the items that stand before it in its literal
+     * @param  list<ArrayItem>  $laid  the items PHP lays before it that stand after it there
+     * @param  Closure(ArrayItem, bool): ?bool  $past
      */
-    private static function claimsPast(array $before, Closure $past): ?bool
+    private static function claimsPast(array $before, array $laid, Closure $past): ?bool
     {
-        $claims = array_filter(array_map($past, $before), is_bool(...));
+        $claims = array_filter([
+            ...array_map(static fn (ArrayItem $item): ?bool => $past($item, true), $before),
+            ...array_map(static fn (ArrayItem $item): ?bool => $past($item, false), $laid),
+        ], is_bool(...));
 
         return $claims === [] ? null : ! in_array(false, $claims, true);
     }
