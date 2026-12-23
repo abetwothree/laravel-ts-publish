@@ -1106,6 +1106,40 @@ it('keeps the fill beside a + of a method that fills a key', function (string $k
     ],
 ]);
 
+// PR #192 round 3, fix round 1: a `+` binds its other operands without their mark, and joins several literals as one.
+it('keeps the fill beside a + of an operand that holds no claim', function (string $key, string $type, array $sent) {
+    expect(joinFloorKey(FillPastMergeResource::class, $key))->toBe([$type, $sent]);
+})->with([
+    'a self:: method' => [
+        'plusSelfFill',
+        '{ row: { w?: number; id: number }; fill: { b: string; q: number } }',
+        ['{"row":{"id":1,"q":2},"fill":{"b":"s","q":2}}', '{"row":{"id":1,"w":1,"q":2},"fill":{"b":"s","q":2}}'],
+    ],
+    'a local' => [
+        'plusLocalFill',
+        "{ row: Omit<Record<string, unknown>, 'id'> & { id: number }; fill: { b: string; q: number } }",
+        ['{"row":{"id":1,"q":2},"fill":{"b":"s","q":2}}', '{"row":{"id":1,"w":1,"q":2},"fill":{"b":"s","q":2}}'],
+    ],
+    'a method, beside a local that is one of two literals' => [
+        'plusTwoLiterals',
+        '{ row: { w?: number; id: number } | { w?: number; ib: number }; fill: { b: string; q: number } }',
+        [
+            '{"row":{"ib":1,"q":2},"fill":{"b":"s","q":2}}',
+            '{"row":{"ib":1,"w":1,"q":2},"fill":{"b":"s","q":2}}',
+            '{"row":{"id":1,"q":2},"fill":{"b":"s","q":2}}',
+            '{"row":{"id":1,"w":1,"q":2},"fill":{"b":"s","q":2}}',
+        ],
+    ],
+    'a self:: method that holds a + of its own' => [
+        'plusInPlus',
+        '{ row: { in: { w?: number; a: number }; id: number }; fill: { b: string; q: number } }',
+        [
+            '{"row":{"id":1,"in":{"a":1,"q":2}},"fill":{"b":"s","q":2}}',
+            '{"row":{"id":1,"in":{"a":1,"w":1,"q":2}},"fill":{"b":"s","q":2}}',
+        ],
+    ],
+]);
+
 it('keeps the claims of a spread past a merge() that is never empty', function (string $key, string $type, array $sent) {
     expect(joinFloorKey(FillPastMergeResource::class, $key))->toBe([$type, $sent]);
 })->with([

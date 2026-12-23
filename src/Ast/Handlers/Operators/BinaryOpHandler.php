@@ -144,10 +144,12 @@ final class BinaryOpHandler implements ExpressionHandler
                 return ['type' => 'number', 'optional' => false];
             }
 
-            $results = array_map(
+            $read = fn (): array => array_map(
                 fn (BinaryOp\Plus $union): array => $engine->resolve($this->arrayUnionLiteral($union)),
                 $unions,
             );
+            // A union of several results holds no mark, so none of them may claim.
+            $results = count($unions) === 1 ? $read() : SealLedger::unsealed($read);
 
             // PHP adds null to null as 0.
             if ($bothNullable) {
@@ -250,13 +252,15 @@ final class BinaryOpHandler implements ExpressionHandler
      */
     private function valueOperand(Expr $operand, AnalysisScope $scope, ExpressionEngine $engine): array
     {
-        if ($this->spreadsMethod($operand, $engine)) {
+        // The value is dropped, or bound without its mark, so a claim it made would reach no result and fail the unit.
+        $result = SealLedger::unsealed(static fn (): array => $engine->resolve($operand));
+        $kind = $this->operandKind($result);
+        $nullable = $kind === self::HIDDEN_KEYS && TsTypeString::hasNullArm($result['type']) && ArrayArms::holdsList($result['type']);
+
+        // The literal flattens a `$this->method()` spread from the method's own body, as a resource spread does.
+        if ($kind === self::HIDDEN_KEYS && ! $nullable && $operand instanceof MethodCall && $this->hasThisReceiver($operand)) {
             return [self::ARRAY, [$operand], false];
         }
-
-        $result = $engine->resolve($operand);
-        $kind = $this->operandKind($result);
-        $nullable = $kind === self::HIDDEN_KEYS && $this->isNullableList($result);
 
         // No PHP variable can be named `+…`, so the binding shadows none.
         $name = '+'.spl_object_id($operand);
@@ -267,32 +271,6 @@ final class BinaryOpHandler implements ExpressionHandler
         });
 
         return [$kind, [new Variable($name)], $nullable];
-    }
-
-    /**
-     * Whether the union literal flattens an operand from the method's own body, as a resource spread does: a
-     * `$this->method()` that gives an array of unread keys, and no list that may be null.
-     */
-    private function spreadsMethod(Expr $operand, ExpressionEngine $engine): bool
-    {
-        if (! $operand instanceof MethodCall || ! $this->hasThisReceiver($operand)) {
-            return false;
-        }
-
-        // The spread reads the call again, so a claim made by this read would reach no result and fail the unit.
-        $result = SealLedger::unsealed(static fn (): array => $engine->resolve($operand));
-
-        return $this->operandKind($result) === self::HIDDEN_KEYS && ! $this->isNullableList($result);
-    }
-
-    /**
-     * Whether a resolved operand is a list that may be null.
-     *
-     * @param  ValueExpressionResult  $result
-     */
-    private function isNullableList(array $result): bool
-    {
-        return TsTypeString::hasNullArm($result['type']) && ArrayArms::holdsList($result['type']);
     }
 
     /**

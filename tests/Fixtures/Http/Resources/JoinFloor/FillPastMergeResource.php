@@ -92,6 +92,10 @@ class FillPastMergeResource extends JsonResource
             'plusGuardedFillFirst' => [...$this->plusGuardedFillFirst()],
             'plusDeclaredFill' => [...$this->plusDeclaredFill()],
             'plusNullableFills' => [...$this->plusNullableFills()],
+            'plusSelfFill' => [...$this->plusSelfFill()],
+            'plusLocalFill' => [...$this->plusLocalFill()],
+            'plusTwoLiterals' => [...$this->plusTwoLiterals()],
+            'plusInPlus' => [...$this->plusInPlus()],
         ];
     }
 
@@ -745,6 +749,50 @@ class FillPastMergeResource extends JsonResource
         return ['row' => $this->nullableFill() + $this->nullableFill()];
     }
 
+    /** @return array<string, mixed> */
+    private function plusSelfFill(): array
+    {
+        $fill = ['b' => 's'];
+        $fill['q'] ??= 2;
+
+        return ['row' => ['id' => 1] + self::filledGuard(), 'fill' => $fill];
+    }
+
+    /** @return array<string, mixed> */
+    private function plusLocalFill(): array
+    {
+        $row = $this->guarded();
+        $row['q'] ??= 2;
+        $fill = ['b' => 's'];
+        $fill['q'] ??= 2;
+
+        return ['row' => ['id' => 1] + $row, 'fill' => $fill];
+    }
+
+    /** @return array<string, mixed> */
+    private function plusTwoLiterals(): array
+    {
+        $row = ['id' => 1];
+
+        if ($this->resource->flag) {
+            $row = ['ib' => 1];
+        }
+
+        $fill = ['b' => 's'];
+        $fill['q'] ??= 2;
+
+        return ['row' => $row + $this->filledGuard(), 'fill' => $fill];
+    }
+
+    /** @return array<string, mixed> */
+    private function plusInPlus(): array
+    {
+        $fill = ['b' => 's'];
+        $fill['q'] ??= 2;
+
+        return ['row' => ['id' => 1] + self::keyedPlus(), 'fill' => $fill];
+    }
+
     /**
      * @param  array<array-key, mixed>  $row
      * @return array<array-key, mixed>
@@ -873,6 +921,12 @@ class FillPastMergeResource extends JsonResource
         $row['q'] ??= 2;
 
         return $row;
+    }
+
+    /** @return array<string, mixed> */
+    private function keyedPlus(): array
+    {
+        return ['in' => ['a' => 1] + $this->filledGuard()];
     }
 
     private function nullableFill(): ?array
