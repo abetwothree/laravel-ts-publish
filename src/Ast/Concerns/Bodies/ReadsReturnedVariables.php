@@ -1901,8 +1901,8 @@ trait ReadsReturnedVariables
         $seals = SealLedger::remintAs($mark->seals ?? []);
         $owes = $seals === null ? null : SealLedger::remintMany(count($mark->owes ?? []));
 
-        // Past a merge() that may be empty, such a claim refuses the unit, save where a read with no join makes it too.
-        if ($seals !== null && $mark !== null && $mark->merges === MergeHold::Any && ! $mark->rests) {
+        // Past a merge() such a claim refuses the unit at a write it may void, save one a read with no join makes too.
+        if ($seals !== null && $mark !== null && $mark->merges !== MergeHold::None && ! $mark->rests) {
             SealLedger::unproven($seals);
         }
 

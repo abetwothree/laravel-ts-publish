@@ -50,6 +50,10 @@ class FillPastMergeResource extends JsonResource
             'emptyDefault' => [...$this->emptyDefault()],
             'filledBesideGuard' => [...$this->filledBesideGuard()],
             'filledInMerge' => [...$this->filledInMerge()],
+            'helperWritesHeld' => [...$this->helperWritesHeld()],
+            'helperFillsHeld' => [...$this->helperFillsHeld()],
+            'helperAddsHeld' => [...$this->helperAddsHeld()],
+            'helperFillsBranched' => [...$this->helperFillsBranched()],
         ];
     }
 
@@ -336,6 +340,91 @@ class FillPastMergeResource extends JsonResource
     private function filledInMerge(): array
     {
         return ['z' => 1, $this->merge($this->filledBesideGuard())];
+    }
+
+    /** @return array<string, mixed> */
+    private function helperWritesHeld(): array
+    {
+        return ['row' => $this->writesHeld($this->filled())];
+    }
+
+    /** @return array<string, mixed> */
+    private function helperFillsHeld(): array
+    {
+        return ['row' => $this->fillsHeld($this->filled())];
+    }
+
+    /** @return array<string, mixed> */
+    private function helperAddsHeld(): array
+    {
+        return ['row' => ['z' => 1, ...$this->addsHeld($this->filled())]];
+    }
+
+    /** @return array<string, mixed> */
+    private function helperFillsBranched(): array
+    {
+        $row = ['b' => 's', $this->merge(['c' => 1])];
+
+        if ($this->resource->flag) {
+            $row['c'] = 'n';
+        } else {
+            $row['q'] ??= 2;
+        }
+
+        return ['row' => $this->fillsLacking($row)];
+    }
+
+    /**
+     * @param  array<array-key, mixed>  $row
+     * @return array<array-key, mixed>
+     */
+    private function writesHeld(array $row): array
+    {
+        $row['b'] = 4;
+
+        return $row;
+    }
+
+    /**
+     * @param  array<array-key, mixed>  $row
+     * @return array<array-key, mixed>
+     */
+    private function fillsHeld(array $row): array
+    {
+        $row['c'] ??= 'n';
+
+        return $row;
+    }
+
+    /**
+     * @param  array<array-key, mixed>  $row
+     * @return array<array-key, mixed>
+     */
+    private function addsHeld(array $row): array
+    {
+        $row += ['b' => 4, 'v' => 1];
+
+        return $row;
+    }
+
+    /**
+     * @param  array<array-key, mixed>  $row
+     * @return array<array-key, mixed>
+     */
+    private function fillsLacking(array $row): array
+    {
+        $row['w'] ??= 1;
+
+        return $row;
+    }
+
+    /** @return array<array-key, mixed> */
+    private function filled(): array
+    {
+        $row = ['b' => 's', $this->merge(['c' => 1])];
+        $row['q'] ??= 2;
+
+        return $row;
     }
 
     /** @return array<string, mixed> */

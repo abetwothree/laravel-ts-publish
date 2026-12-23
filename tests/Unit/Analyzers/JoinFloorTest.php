@@ -973,6 +973,28 @@ it('keeps the fill of a spread or a merge() that holds a guard of its own', func
     ],
 ]);
 
+// PR #192 round 2, review: a helper that writes a key its array holds reads as on develop, whatever the merge().
+it('reads as develop a filled array past a merge() a helper writes a held key of', function (string $key, string $type, array $sent) {
+    expect(joinFloorKey(FillPastMergeResource::class, $key))->toBe([$type, $sent]);
+})->with([
+    'by =' => ['helperWritesHeld', '{ row: { b: number; c: number; q: number } }', ['{"row":{"b":4,"c":1,"q":2}}']],
+    'by ??=' => [
+        'helperFillsHeld',
+        '{ row: { b: string; c: number; q: number } }',
+        ['{"row":{"b":"s","c":1,"q":2}}'],
+    ],
+    'by +=' => [
+        'helperAddsHeld',
+        '{ row: { z: number; b: string; c: number; q: number; v: number } }',
+        ['{"row":{"z":1,"b":"s","c":1,"q":2,"v":1}}'],
+    ],
+    'by =, in a branch before the helper' => [
+        'helperFillsBranched',
+        '{ row: { b: string; c: string | number; q?: number; w: number } }',
+        ['{"row":{"b":"s","c":1,"q":2,"w":1}}', '{"row":{"b":"s","c":1,"w":1}}'],
+    ],
+]);
+
 // PR #192 round 2, T8: a key a named merge() lays, written past it, still refuses a claim the merged value brought.
 it('refuses the join of a named merge() where a merged key is written over', function () {
     expect(joinFloorKey(FillPastMergeResource::class, 'claimWrittenOver'))
