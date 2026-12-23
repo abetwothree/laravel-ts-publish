@@ -869,8 +869,10 @@ its captures as a closure does, incomplete.
   way as it was, and only where its read left nothing behind but dependencies and ids; a reused analysis is a copy, its
   ids re-minted one per group (`KeyMarks::rereadInto()`). A unit that passes inside a read leaves nothing behind, one
   that falls back does. A helper's body is read afresh at each call, so a chain of helpers that each read the one before
-  twice doubles with each link: past `BaseReadMemo::BUDGET` computed reads in one outermost session, each refuses its
-  join, and its unit re-reads with joins refused.
+  twice doubles with each link. A chain of locals that each spread the one before in a nested literal,
+  `['x' => [...$previous]]`, grows about as fast, as a literal is a barrier. Past `BaseReadMemo::BUDGET` computed reads in one outermost
+  session, which such locals reach at four to six links, each read refuses its join, and its unit re-reads with joins
+  refused.
 
 `InlineArrayHandler::planArms()` reads each spread to classify it, and that read registers claims of its own.
 `LiteralArms::$values` hands it to `ResourceAstAnalyzer`'s item loop, so a spread written in place carries both reads'
