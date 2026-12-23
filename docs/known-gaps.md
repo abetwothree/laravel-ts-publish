@@ -348,6 +348,9 @@ cases follow, not all; `$d` holds a ternary that would join:
 - A property's array, a ternary, or one in a local given no key, spread beside `$d`:
   `return [...$this->resource->labels, 'n' => [...$d]];` publishes the same `n`.
 - An arm that is a `self::` or `static::` helper, or has an int key or a `merge()`.
+- An `array_merge()` that takes a ternary or a `match`, spread in place, held by a local given no key, or read as a
+  value: `['id' => 0, ...array_merge(['z' => 1], $c ? ['by' => 's'] : [])]` publishes `id` alone, and a `by` before the
+  spread keeps its own type. Return the call from a helper and spread that, `...$this->row()`, and its keys publish.
 - A ternary from a helper with no return type that can end without a value, which counts one ending in an `if`/`else`.
   Declare it `: array`.
 - A helper read as a value: `'row' => $this->card()`, where `card()` returns `['id' => 1, ...$d]`, publishes
