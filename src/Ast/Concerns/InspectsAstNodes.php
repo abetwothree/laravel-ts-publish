@@ -406,15 +406,9 @@ trait InspectsAstNodes
     }
 
     /**
-     * Re-express PHP's array union `$left + $right` as one literal. A literal operand gives its items; a nested `+` its
-     * own; anything else one spread.
-     *
-     * With every key a literal, the items run as PHP builds them: the left's, then each right one under a key the left
-     * lacks, a keyless item under the int key PHP gives it.
-     *
-     * A spread hides its keys, so the literal is then `[...$right, ...$left]`, whose later spread wins a key as the
-     * left operand does, though an int key can land out of PHP's order. Each spread of the right then says which of the
-     * left's items PHP lays before it (LiteralArms::laidBefore()).
+     * PHP's array union `$left + $right` as one literal: its items as PHP stores them where it names every key, else
+     * `[...$right, ...$left]`, whose later spread wins a key as the left does, though an int key may land out of order.
+     * Each spread of the right then says which of the left's items PHP lays before it (LiteralArms::laidBefore()).
      */
     protected function arrayUnionLiteral(Plus $union): Array_
     {

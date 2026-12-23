@@ -400,8 +400,8 @@ final class AnalysisMemo
 
     /**
      * A stored answer for a key when computing it again could not differ, else a fresh one, stored with the guards it
-     * found held, since only those can cut a fresh computation short somewhere else. A read in another mode, or where
-     * joins are refused, has its own key: see docs/components/ast-engine.md § The run memo replays what it recorded.
+     * found held, as only those can cut a fresh one short somewhere else. A read in another mode, with joins refused or
+     * at a unit's floor has its own key: see docs/components/ast-engine.md § The run memo replays what it recorded.
      *
      * @template T
      *
