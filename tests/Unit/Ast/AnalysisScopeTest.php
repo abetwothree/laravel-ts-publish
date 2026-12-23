@@ -21,7 +21,9 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use PhpParser\Node;
+use PhpParser\Node\ArrayItem;
 use PhpParser\Node\Expr;
+use PhpParser\Node\Expr\Array_;
 use PhpParser\Node\Expr\ArrayDimFetch;
 use PhpParser\Node\Expr\ArrowFunction;
 use PhpParser\Node\Expr\ClassConstFetch;
@@ -378,6 +380,21 @@ it('holds a binding for a read up to its end, and always for a name with no end 
         ->and($scope->holdsBinding(new Variable('post')))->toBeTrue()
         ->and($scope->holdsBinding($at('other', 11)))->toBeTrue()
         ->and($scope->holdsBinding(new Variable(new Variable('post'), ['startFilePos' => 11])))->toBeTrue();
+});
+
+it('says an item spreads a binding where it spreads a bound name whose binding still holds', function () {
+    $scope = new AnalysisScope(new ReflectionClass(stdClass::class));
+    $scope->bindValue('post', ['type' => '{ a: number }', 'optional' => false]);
+    $scope->bindingEnds['post'] = 10;
+    $spread = fn (Expr $value, bool $unpack = true): ArrayItem => new ArrayItem($value, unpack: $unpack);
+    $at = fn (string $name, int $offset): Variable => new Variable($name, ['startFilePos' => $offset]);
+
+    expect($scope->spreadsBinding($spread($at('post', 10))))->toBeTrue()
+        ->and($scope->spreadsBinding($spread($at('post', 11))))->toBeFalse()
+        ->and($scope->spreadsBinding($spread($at('post', 10), unpack: false)))->toBeFalse()
+        ->and($scope->spreadsBinding($spread($at('other', 10))))->toBeFalse()
+        ->and($scope->spreadsBinding($spread(new Variable($at('post', 10)))))->toBeFalse()
+        ->and($scope->spreadsBinding($spread(new Array_([]))))->toBeFalse();
 });
 
 it('holds no binding inside a gap, and holds it again past the gap', function () {

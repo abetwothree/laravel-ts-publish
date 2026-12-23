@@ -1191,6 +1191,18 @@ final class AnalysisScope
     }
 
     /**
+     * Whether an item spreads a value its name was bound to before this body, as an argument is.
+     */
+    public function spreadsBinding(ArrayItem $item): bool
+    {
+        return $item->unpack
+            && $item->value instanceof Variable
+            && is_string($item->value->name)
+            && isset($this->varValueBindings[$item->value->name])
+            && $this->holdsBinding($item->value);
+    }
+
+    /**
      * Whether a read of a key-built local lies past its write in a block that always exits, where it walks first.
      */
     public function walksFirst(Variable $read): bool

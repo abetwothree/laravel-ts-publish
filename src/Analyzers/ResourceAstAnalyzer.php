@@ -1744,7 +1744,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
         $items = $arms === null ? InlineArrayHandler::withNamedLiteralSpreadsInlined($array->items) : $arms->items;
 
         foreach ($items as $index => $item) {
-            $mark->reaches($arms?->claims($item), $this->spreadsBinding($item));
+            $mark->reaches($arms?->claims($item), $this->scope->spreadsBinding($item));
             // The print keeps an arm whichever row below reads the spread's keys.
             $printed = $arms?->printed[$index] ?? null;
 
@@ -2060,18 +2060,6 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
         return $claims
             ? SealLedger::unit('part', $reads, KeyMarks::passedUnrested(...), $reads, refusesJoins: true)
             : SealLedger::unsealed($reads);
-    }
-
-    /**
-     * Whether an item spreads a value its name was bound to before this body, as an argument is.
-     */
-    private function spreadsBinding(ArrayItem $item): bool
-    {
-        return $item->unpack
-            && $item->value instanceof Variable
-            && is_string($item->value->name)
-            && isset($this->scope->varValueBindings[$item->value->name])
-            && $this->scope->holdsBinding($item->value);
     }
 
     /**
