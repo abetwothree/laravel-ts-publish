@@ -112,6 +112,7 @@ class FillPastMergeResource extends JsonResource
             'guardPastItem' => [...$this->guardPastItem()],
             'guardAsDefault' => [...$this->guardAsDefault()],
             'guardPastSpread' => [...$this->guardPastSpread()],
+            'plusFillPastHeld' => [...$this->plusFillPastHeld()],
         ];
     }
 
@@ -974,6 +975,12 @@ class FillPastMergeResource extends JsonResource
         ];
     }
 
+    /** @return array<string, mixed> */
+    private function plusFillPastHeld(): array
+    {
+        return ['row' => ['id' => 1, ...$this->heldBuilt()] + [...$this->loneFill()]];
+    }
+
     /**
      * @param  array<array-key, mixed>  $row
      * @return array<array-key, mixed>
@@ -1039,6 +1046,15 @@ class FillPastMergeResource extends JsonResource
     private function ownFilled(): array
     {
         $row = ['b' => 's', 'c' => 1];
+        $row['q'] ??= 2;
+
+        return $row;
+    }
+
+    /** @return array<string, mixed> */
+    private function loneFill(): array
+    {
+        $row = ['f' => 's'];
         $row['q'] ??= 2;
 
         return $row;

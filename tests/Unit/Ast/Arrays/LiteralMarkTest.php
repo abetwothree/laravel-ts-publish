@@ -429,6 +429,26 @@ test('a spread may claim past a merge() that may be empty only what develop clai
     }, false],
 ]);
 
+// PR #192 round 3, fix round 2: a + lays its left first, but its literal reads the right's spreads before it.
+test('a spread before an item that holds a merge() may claim what develop claims', function (Closure $items, ?bool $claims) {
+    $rests = KeyMarks::onValue(['type' => '{ b: number }', 'optional' => false], true, [2], rests: true);
+    $mark = new LiteralMark(true);
+    $items($mark, $rests);
+
+    expect($mark->spreadClaims(follows: true))->toBe($claims);
+})->with([
+    'a spread that holds none' => [static fn (LiteralMark $mark) => $mark->spread(literalHolding(MergeHold::None)), null],
+    'a spread that holds a named one' => [static fn (LiteralMark $mark) => $mark->spread(literalHolding(MergeHold::Named)), null],
+    'a spread that holds one that may be empty' => [
+        static fn (LiteralMark $mark) => $mark->spread(literalHolding(MergeHold::Any)),
+        true,
+    ],
+    'a spread of it that rests' => [static fn (LiteralMark $mark, array $rests) => $mark->spread($rests), false],
+    'a spread not read whole' => [static fn (LiteralMark $mark) => $mark->spread(null), false],
+    'a merge() that may be empty' => [static fn (LiteralMark $mark) => $mark->merged(literalHolding(MergeHold::None)), true],
+    'a merge() not read whole' => [static fn (LiteralMark $mark) => $mark->merged(null), false],
+]);
+
 test('a spread brings its literal no claim it may not make', function (Closure $items, array $seals) {
     $rests = KeyMarks::onValue(['type' => '{ b: number }', 'optional' => false], true, [2], merges: MergeHold::None, rests: true);
     $mark = new LiteralMark(true);

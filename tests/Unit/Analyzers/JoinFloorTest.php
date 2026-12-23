@@ -1724,3 +1724,12 @@ it('reads as develop a fill past a merge() that may be empty, past a spread and 
         ],
     ]);
 });
+
+// PR #192 round 3, fix round 2: a + lays its left first, but its right's spread stands before it, so a merge() the left
+// spreads costs that spread no fill develop reads.
+it('reads as develop a fill spread on the right of a + whose left spreads a merge()', function () {
+    expect(joinFloorKey(FillPastMergeResource::class, 'plusFillPastHeld'))->toBe([
+        '{ row: { f: string; q: number; id: number; b: string; c?: number } }',
+        ['{"row":{"id":1,"b":"x","0":"s","1":2}}', '{"row":{"id":1,"b":"x","c":1,"f":"s","q":2}}'],
+    ]);
+});

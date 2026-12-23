@@ -132,11 +132,13 @@ final class LiteralMark
      * What a spread laid next may claim. Null for all its read makes. Past an item that is or holds a merge() that may
      * be empty, where filter() may renumber its keys, true for what a read with no guard and no join makes; false for
      * nothing, as past one that rests or was not read whole.
+     *
+     * @param  bool  $follows  whether the items stand after the spread, so one that lifts a merge() leaves it its claims
      */
-    public function spreadClaims(): ?bool
+    public function spreadClaims(bool $follows = false): ?bool
     {
         return $this->renumbers && $this->planned !== false
-            ? ! $this->restedOn && ! $this->mergedUnread
+            ? ($follows ? $this->complete && ! $this->rests : ! $this->mergedUnread && ! $this->restedOn)
             : $this->planned;
     }
 

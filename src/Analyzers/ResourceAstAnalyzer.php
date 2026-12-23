@@ -2096,7 +2096,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
             $mark->reaches(null);
         }
 
-        return $mark->spreadClaims();
+        return $mark->spreadClaims(follows: ! $stands);
     }
 
     /**
