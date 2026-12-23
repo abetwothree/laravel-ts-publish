@@ -871,6 +871,21 @@ it('reads as develop a key filled past a merge() that may be empty or is written
         '{ row: { z: number } }',
         ['{"row":{"z":1,"b":"x","a":"n","c":2}}', '{"row":{"z":1,"b":"x","a":1,"c":2}}'],
     ],
+    'a merge() on both sides of a +=, the right one dropped' => [
+        'plusTwoMerges',
+        '{ row: { z: number } }',
+        ['{"row":{"z":1,"b":"s","c":1,"k":1,"q":2}}'],
+    ],
+    'a key before a merge() that lays it too, unset' => [
+        'unsetLaidTwice',
+        '{ row: { z: number } }',
+        ['{"row":{"z":1,"c":1}}'],
+    ],
+    'the filled array under a key of another' => [
+        'filledUnderKey',
+        '{ row: { k: { b: string; c?: number; [key: string]: unknown }; w: number } }',
+        ['{"row":{"k":{"b":"s","0":2},"w":1}}', '{"row":{"k":{"b":"s","c":1,"q":2},"w":1}}'],
+    ],
 ]);
 
 // PR #192 round 2, T5: past a merge() that may be empty a ??= fills only what develop fills too, and one it leaves
@@ -997,6 +1012,16 @@ it('reads as develop a fill past a merge() that may be empty, beside a guard', f
             '{"row":{"b":"s","c":1,"y":1,"q":2}}',
         ],
     ],
+    'as the default of the fill, with a join beside it' => [
+        'guardDefault',
+        '{ data: { a: number | string; z: number }; row: unknown }',
+        [
+            '{"data":{"a":"x","z":1},"row":{"b":"s","0":[]}}',
+            '{"data":{"a":"x","z":1},"row":{"b":"s","0":{"w":1}}}',
+            '{"data":{"a":1,"z":1},"row":{"b":"s","c":1,"q":[]}}',
+            '{"data":{"a":1,"z":1},"row":{"b":"s","c":1,"q":{"w":1}}}',
+        ],
+    ],
     'under a key a merged helper returns' => [
         'guardInHelper',
         '{ y: { w?: number }; row: { b: string; c?: number; [key: string]: unknown } }',
@@ -1006,6 +1031,21 @@ it('reads as develop a fill past a merge() that may be empty, beside a guard', f
             '{"y":{"w":1},"row":{"b":"s","0":2}}',
             '{"y":{"w":1},"row":{"b":"s","c":1,"q":2}}',
         ],
+    ],
+    'in a helper the filled array is passed to' => [
+        'guardPassedBeside',
+        '{ row: { w?: number; n: unknown } }',
+        [
+            '{"row":{"n":{"b":"s","0":2}}}',
+            '{"row":{"n":{"b":"s","c":1,"q":2}}}',
+            '{"row":{"w":1,"n":{"b":"s","0":2}}}',
+            '{"row":{"w":1,"n":{"b":"s","c":1,"q":2}}}',
+        ],
+    ],
+    'one on each arm of a ternary' => [
+        'guardsJoined',
+        '{ row: { b: string; c?: number; [key: string]: unknown }; w?: number }',
+        ['{"row":{"b":"s","0":2},"w":2}', '{"row":{"b":"s","c":1,"q":2},"w":1}', '{"row":{"b":"s","c":1,"q":2}}'],
     ],
 ]);
 

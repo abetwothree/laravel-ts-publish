@@ -54,9 +54,15 @@ class FillPastMergeResource extends JsonResource
             'helperFillsHeld' => [...$this->helperFillsHeld()],
             'helperAddsHeld' => [...$this->helperAddsHeld()],
             'helperFillsBranched' => [...$this->helperFillsBranched()],
+            'plusTwoMerges' => [...$this->plusTwoMerges()],
+            'unsetLaidTwice' => [...$this->unsetLaidTwice()],
+            'filledUnderKey' => [...$this->filledUnderKey()],
             'guardUnderKey' => [...$this->guardUnderKey()],
             'guardCoalesced' => [...$this->guardCoalesced()],
+            'guardDefault' => [...$this->guardDefault()],
             'guardInHelper' => [...$this->guardInHelper()],
+            'guardPassedBeside' => [...$this->guardPassedBeside()],
+            'guardsJoined' => [...$this->guardsJoined()],
         ];
     }
 
@@ -378,6 +384,35 @@ class FillPastMergeResource extends JsonResource
     }
 
     /** @return array<string, mixed> */
+    private function plusTwoMerges(): array
+    {
+        $row = ['b' => 's', $this->merge(['c' => 1])];
+        $row += ['k' => 1, $this->merge(['m' => 1])];
+        $row['q'] ??= 2;
+
+        return ['row' => ['z' => 1, ...$row]];
+    }
+
+    /** @return array<string, mixed> */
+    private function unsetLaidTwice(): array
+    {
+        $row = ['c' => 'x', $this->merge(['c' => 1])];
+        unset($row['c']);
+        $row['c'] ??= 'n';
+
+        return ['row' => ['z' => 1, ...$row]];
+    }
+
+    /** @return array<string, mixed> */
+    private function filledUnderKey(): array
+    {
+        $data = ['k' => $this->filledPastBuilt()];
+        $data['w'] = 1;
+
+        return ['row' => $data];
+    }
+
+    /** @return array<string, mixed> */
     private function guardUnderKey(): array
     {
         $row = ['b' => 's', $this->merge($this->built())];
@@ -403,9 +438,38 @@ class FillPastMergeResource extends JsonResource
     }
 
     /** @return array<string, mixed> */
+    private function guardDefault(): array
+    {
+        $data = $this->resource->flag ? ['a' => 1] : ['a' => 'x'];
+        $data['z'] = 1;
+        $row = ['b' => 's', $this->merge($this->built())];
+        $row['q'] ??= $this->guarded();
+
+        return ['data' => $data, 'row' => $row];
+    }
+
+    /** @return array<string, mixed> */
     private function guardInHelper(): array
     {
         return [$this->merge($this->keyedGuard()), 'row' => $this->filledPastBuilt()];
+    }
+
+    /** @return array<string, mixed> */
+    private function guardPassedBeside(): array
+    {
+        $row = ['b' => 's', $this->merge($this->built())];
+        $row['q'] ??= 2;
+
+        return ['row' => $this->besideGuard($row)];
+    }
+
+    /** @return array<string, mixed> */
+    private function guardsJoined(): array
+    {
+        return [
+            'row' => $this->filledPastBuilt(),
+            ...($this->resource->flag ? $this->guarded() : $this->guardedToo()),
+        ];
     }
 
     /**
@@ -452,6 +516,15 @@ class FillPastMergeResource extends JsonResource
         return $row;
     }
 
+    /**
+     * @param  array<array-key, mixed>  $row
+     * @return array<string, mixed>
+     */
+    private function besideGuard(array $row): array
+    {
+        return [...$this->guarded(), 'n' => $row];
+    }
+
     /** @return array<string, mixed> */
     private function keyedGuard(): array
     {
@@ -486,6 +559,16 @@ class FillPastMergeResource extends JsonResource
         }
 
         return ['w' => 1];
+    }
+
+    /** @return array<string, mixed> */
+    private function guardedToo(): array
+    {
+        if ($this->resource->flag) {
+            return [];
+        }
+
+        return ['w' => 2];
     }
 
     /** @return array<array-key, mixed> */
