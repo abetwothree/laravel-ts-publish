@@ -63,6 +63,7 @@ class FillPastMergeResource extends JsonResource
             'guardInHelper' => [...$this->guardInHelper()],
             'guardPassedBeside' => [...$this->guardPassedBeside()],
             'guardsJoined' => [...$this->guardsJoined()],
+            'guardWrittenOver' => [...$this->guardWrittenOver()],
         ];
     }
 
@@ -470,6 +471,17 @@ class FillPastMergeResource extends JsonResource
             'row' => $this->filledPastBuilt(),
             ...($this->resource->flag ? $this->guarded() : $this->guardedToo()),
         ];
+    }
+
+    /** @return array<string, mixed> */
+    private function guardWrittenOver(): array
+    {
+        $row = ['b' => 's', $this->merge(['c' => $this->when($this->resource->flag, 1)])];
+        $row['y'] = $this->guarded();
+        $row['q'] ??= 2;
+        $row['y'] = 1;
+
+        return ['row' => $row];
     }
 
     /**
