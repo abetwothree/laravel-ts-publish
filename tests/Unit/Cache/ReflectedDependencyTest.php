@@ -14,7 +14,6 @@ use AbeTwoThree\LaravelTsPublish\ModelAttributeResolver;
 use AbeTwoThree\LaravelTsPublish\Support\StringSerialization;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\InterveningResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\JoinArmFormsResource;
-use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JsonApi\ConstantResolverApiResource;
 use AbeTwoThree\LaravelTsPublish\Transformers\ModelTransformer;
 use AbeTwoThree\LaravelTsPublish\Transformers\ResourceTransformer;
 use Carbon\CarbonInterface;
@@ -103,7 +102,7 @@ it('records the receiver class and the trait that declares the method it inherit
 it('records the class whose constant keys an array a resource returns', function () {
     $paths = recordedWhile(fn () => new ResourceTransformer(JoinArmFormsResource::class));
 
-    expect($paths)->toContain(fileOf(ConstantResolverApiResource::class));
+    expect($paths)->toContain(fileOf(InterveningResource::class));
 });
 
 // PR #192 review round 3, CR1: the key changes with any constant its own is spelled from.

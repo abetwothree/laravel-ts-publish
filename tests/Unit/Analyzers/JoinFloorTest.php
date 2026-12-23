@@ -1120,7 +1120,7 @@ it('joins arms keyed by a class constant that holds a name', function (string $k
     'K1: a private constant' => ['privateConstant', '{ by: number | string }', ['{"by":"z"}', '{"by":1}']],
     'K8: a protected one' => ['protectedConstant', '{ by: number | string }', ['{"by":"z"}', '{"by":1}']],
     'K4: a private one in a literal' => ['privateLiteral', '{ by: number; k: number }', ['{"by":1,"k":2}']],
-    'another class\'s constant' => ['otherConstant', '{ author: number; k: number }', ['{"author":1,"k":2}']],
+    'another class\'s constant' => ['otherConstant', '{ writer: number; k: number }', ['{"writer":1,"k":2}']],
     'N1: a key written past it' => [
         'constantLocal',
         '{ by?: number; id?: number; k: number }',

@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor;
 
-use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JsonApi\ConstantResolverApiResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\InterveningResource;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use RuntimeException;
@@ -93,7 +93,7 @@ class JoinArmFormsResource extends JsonResource
     /** @return array<string, mixed> */
     private function otherConstant(): array
     {
-        return [ConstantResolverApiResource::AUTHOR => 1, 'k' => 2];
+        return [InterveningResource::WRITER => 1, 'k' => 2];
     }
 
     /** @return array<int|string, mixed> */
