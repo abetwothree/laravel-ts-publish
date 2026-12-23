@@ -49,16 +49,15 @@ classes, the read flags, the flat type alias, variants and each channel map's or
   keys. An in-block read prints them required beside the `| never[]`, as PHPStan reads `array{}|array{k: 1}`.
 - **The walk's provenance.** [`WalkProvenance`](../../src/Ast/Arrays/Build/WalkProvenance.php), from
   `ArrayWalk::provenance()`, records what the walk could not read: a `WalkDoubt` per cause, with its site, its
-  `DoubtEffect`, the key it may touch and the keys it spares, and each key whose value was not read whole, or was only
-  as a guard or a join reads as whole (`$open`).
-  It also holds the seals and owes of each value the walk took, and what their marks say of a `merge()` and of a key
-  that may be missing. The walk's [key mark](ast-engine.md#key-marks), its `??=` fill and its refusals past a `merge()`
-  read it, and only that fill mints a seal into it. A walk starts with a `Whole` doubt, which the first unconditional
-  replacement ends; a reference or an unseen write makes a sticky one, which no later write ends, as do a by-reference
-  parameter and an `&` item in any array of the body. The default is doubt: each plain write `unreadWrites()` sorts out
-  that no arm marks with `landed()` records `Whole` at its statement (`VariableWrites::unreadSites()`), so a new arm
-  marks the writes it reads. A whole write of a call whose value's `keysWithin`
-  ([`KeptKeys`](../../src/Ast/Values/KeptKeys.php)) names the variable, as `array_filter($m)` or
+  `DoubtEffect`, the key it may touch and the keys it spares, and each key whose value was not read whole, or rests on a
+  guard or a join (`$open`). It also holds the seals and owes of each value the walk took, and what their marks say of a
+  `merge()` and of a key that may be missing. The walk's [key mark](ast-engine.md#key-marks), its `??=` fill and its
+  refusals past a `merge()` read it, and only that fill mints a seal into it. A walk starts with a `Whole` doubt, which
+  the first unconditional replacement ends; a reference or an unseen write makes a sticky one, which no later write
+  ends, as do a by-reference parameter and an `&` item in any array of the body. The default is doubt: each plain write
+  `unreadWrites()` sorts out that no arm marks with `landed()` records `Whole` at its statement
+  (`VariableWrites::unreadSites()`), so a new arm marks the writes it reads. A whole write of a call whose value's
+  `keysWithin` ([`KeptKeys`](../../src/Ast/Values/KeptKeys.php)) names the variable, as `array_filter($m)` or
   `collect($m)->except(['a'])->all()` does, records `Removes` instead: it keeps some keys, each as it was. Where the
   record is complete, or a doubt spares a key, no write the walk missed or dropped can have changed that key. A doubt
   spares a key held on every path that no doubt may have taken, or one written whole after it, from a value that cannot
