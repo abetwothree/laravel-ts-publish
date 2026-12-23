@@ -382,10 +382,11 @@ writes stay outside that reading:
   `v: 1` but publishes `v: string`.
 - An int key beside named ones, spelled or held by a public class constant, publishes under its number where a spread or
   a `merge()` lays it, though PHP or Laravel renumbers it: `['by' => 's', $this->merge([5 => 1])]` publishes `5: number`
-  and sends `0`. A literal spread in the returned array, `...[5 => 1]`, publishes no key for it. A spread of an
-  `array_merge()` that holds one publishes none of its keys. A private or protected constant that holds an int or a
-  numeric string gives no key. A key constant that takes its value from a free one, `const KEY = FREE;`, keeps its
-  cached key when `FREE` changes.
+  and sends `0`. In the returned array, a spread of a literal or a local that holds an int key, itself or in its
+  `merge()`, publishes none of its keys: `['z' => 1, ...['n' => 1, 5 => 1]]` publishes `z: number` alone. A spread of a
+  helper's array, `...$this->row()`, keeps them. A spread of an `array_merge()` that holds one publishes none of its
+  keys. A private or protected constant that holds an int or a numeric string gives no key. A key constant that takes
+  its value from a free one, `const KEY = FREE;`, keeps its cached key when `FREE` changes.
 - An `=` of a key past a `merge()` or `mergeWhen()` a local holds publishes the type it writes, though Laravel sends the
   merged value: `$r = ['b' => 's', $this->merge(['a' => 1])]; $r['a'] = true;` publishes `a: boolean`. A `??=` there
   drops a merged `null` Laravel still sends: with `$this->merge(['a' => $c ? null : 1])`, `$r['a'] ??= 'n';` publishes
