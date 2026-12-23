@@ -1733,12 +1733,18 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
         $keyNames = [];
         $mergedNames = [];
         $arms = $printsArms && array_any($array->items, static fn (ArrayItem $item): bool => $item->unpack)
-            ? new InlineArrayHandler()->planArms($array->items, $this->scope, $this)
+            ? new InlineArrayHandler()->planArms(
+                $array->items,
+                $this->scope,
+                $this,
+                fn (ArrayItem $item): ?bool => $this->claimsPast($item, $topLevel),
+            )
             : null;
         // A spread of a literal writes its keys where it stands, overriding an earlier key as a later one overrides it.
         $items = $arms === null ? InlineArrayHandler::withNamedLiteralSpreadsInlined($array->items) : $arms->items;
 
         foreach ($items as $index => $item) {
+            $mark->reaches($arms?->claims($item), $this->spreadsBinding($item));
             // The print keeps an arm whichever row below reads the spread's keys.
             $printed = $arms?->printed[$index] ?? null;
 
@@ -1771,7 +1777,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
             $parentMethod = $item->key === null && $item->unpack ? $this->readParentCall($item->value) : null;
 
             if ($parentMethod !== null) {
-                $parentAnalysis = $this->scope->readingLevel(fn (): ?ResourceAnalysis => $this->analyzeParentCall($parentMethod));
+                $parentAnalysis = $this->spreadRead(fn (): ?ResourceAnalysis => $this->analyzeParentCall($parentMethod), $mark);
 
                 if ($parentAnalysis !== null) {
                     $writes->record($parentAnalysis, $index, site: $item->value);
@@ -1825,7 +1831,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
                 && $item->value->name instanceof Identifier) {
                 $call = $item->value;
                 $helper = $item->value->name->toString();
-                $spread = $this->scope->readingLevel(fn (): ResourceAnalysis => $this->ownMethodSpread($helper, $topLevel, $call));
+                $spread = $this->spreadRead(fn (): ResourceAnalysis => $this->ownMethodSpread($helper, $topLevel, $call), $mark);
                 $writes->record($spread, $index, site: $item->value);
                 $mark->spread($spread);
 
@@ -1838,8 +1844,9 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
 
             if ($static !== null && $static->name instanceof Identifier) {
                 $staticName = $static->name->toString();
-                $spread = $this->scope->readingLevel(
+                $spread = $this->spreadRead(
                     fn (): ?ResourceAnalysis => $this->relativeMethodSpread($static, $staticName, $topLevel),
+                    $mark,
                 );
 
                 if ($spread !== null) {
@@ -1859,14 +1866,15 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
                 $call = $item->value;
 
                 if ($funcName !== null && $this->scope->declaringClass->hasMethod($funcName)) {
-                    $own = $this->scope->readingLevel(
+                    $own = $this->spreadRead(
                         fn (): ResourceAnalysis => $this->ownMethodSpread($funcName, $topLevel, $call, $this->scope->declaringClass),
+                        $mark,
                     );
                     $writes->record($own, $index, site: $item->value);
                     $mark->spread($own);
                 } else {
                     // A PHP function's array, as array_merge()'s, writes its keys where it stands as any value does.
-                    $value = $this->scope->readingLevel(fn (): array => $this->analyzeValueExpression($call));
+                    $value = $this->spreadRead(fn (): array => $this->analyzeValueExpression($call), $mark);
                     $recorded = InlineArrayHandler::recordSpread($writes, $item->value, $value, $this->scope, $index);
                     $mark->spread($recorded ? $value : null);
 
@@ -1887,7 +1895,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
             // placeholder, which then adds no key because of that drop.
             if ($topLevel && $item->key === null && $item->unpack) {
                 $armAnalysis = DroppedUnionArms::provisional(
-                    fn (): array => $this->scope->readingLevel(fn (): array => $this->analyzeSpreadArm($item->value)),
+                    fn (): array => $this->spreadRead(fn (): array => $this->analyzeSpreadArm($item->value), $mark),
                     static fn (array $read): bool => $read['analysis'] !== null || $read['placeholder'],
                 )['analysis'];
 
@@ -1901,7 +1909,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
 
             // A spread whose keys and map go unread publishes none of its value, so none of its read's warnings stands.
             $spread = $item->key === null && $item->unpack ? DroppedUnionArms::provisional(
-                fn (): array => $this->scope->readingLevel(fn (): array => $this->analyzeValueExpression($item->value)),
+                fn (): array => $this->spreadRead(fn (): array => $this->analyzeValueExpression($item->value), $mark),
                 fn (array $read): bool => InlineArrayHandler::spreadShape($item->value, $read, $this->scope) !== null,
             ) : null;
 
@@ -2027,6 +2035,62 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
         );
 
         return $analysis;
+    }
+
+    /**
+     * Read a spread's value, whose keys land at this level. Past a merge() that may be empty it is a unit of its own,
+     * read with no join and claiming nothing where it rests on a guard, so the literal's unit never owes a claim that
+     * filter() voids; where none may stand, it reads unsealed.
+     *
+     * @template T
+     *
+     * @param  Closure(): T  $read
+     * @return T
+     */
+    private function spreadRead(Closure $read, LiteralMark $mark): mixed
+    {
+        $claims = $mark->spreadClaims();
+
+        if ($claims === null) {
+            return $this->scope->readingLevel($read);
+        }
+
+        $reads = fn (): mixed => $this->scope->readingLevel($read);
+
+        return $claims
+            ? SealLedger::unit('spread', $reads, KeyMarks::passedUnrested(...), $reads, refusesJoins: true)
+            : SealLedger::unsealed($reads);
+    }
+
+    /**
+     * Whether an item spreads a value its name was bound to before this body, as an argument is.
+     */
+    private function spreadsBinding(ArrayItem $item): bool
+    {
+        return $item->unpack
+            && $item->value instanceof Variable
+            && is_string($item->value->name)
+            && isset($this->scope->varValueBindings[$item->value->name])
+            && $this->scope->holdsBinding($item->value);
+    }
+
+    /**
+     * What a spread past an item may claim (LiteralMark::spreadClaims()), for a spread whose read comes first: the item
+     * is read ahead and thrown away. Outside sealing no spread claims a key, so none asks.
+     */
+    private function claimsPast(ArrayItem $item, bool $topLevel): ?bool
+    {
+        if (! SealLedger::sealing()) {
+            return null;
+        }
+
+        $mark = new LiteralMark($this->reading->filtersBodyOf($this->scope));
+        SealLedger::attempt(
+            fn (): ResourceAnalysis => $this->analyzeReturnArrayItems(new Array_([$item]), $topLevel, false, false, $mark),
+            static fn (): bool => false,
+        );
+
+        return $mark->spreadClaims();
     }
 
     /**

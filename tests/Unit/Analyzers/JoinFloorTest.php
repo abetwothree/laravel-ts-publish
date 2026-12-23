@@ -1009,6 +1009,90 @@ it('reads as develop a spread past a merge() that may be empty', function (strin
         '{ row: { id: number; b: string; c: number; q: number } }',
         ['{"row":{"id":1,"0":"s","1":1,"2":2}}'],
     ],
+    'F2: a local filled under a key' => [
+        'localFillPastBuilt',
+        '{ row: { id: number; c?: number } }',
+        ['{"row":{"id":1,"0":"s","1":2}}', '{"row":{"id":1,"c":1,"b":"s","q":2}}'],
+    ],
+    'such a local as an argument' => [
+        'passedFillPastBuilt',
+        '{ row: { id: number; c?: number } }',
+        ['{"row":{"id":1,"0":"s","1":2}}', '{"row":{"id":1,"c":1,"b":"s","q":2}}'],
+    ],
+    'F3: a join on the right of a +, past a guard' => [
+        'plusJoinPastGuard',
+        '{ row: { id: number; w?: number } }',
+        [
+            '{"row":{"id":1,"0":"x"}}',
+            '{"row":{"id":1,"0":1}}',
+            '{"row":{"id":1,"w":1,"e":"x"}}',
+            '{"row":{"id":1,"w":1,"e":1}}',
+        ],
+    ],
+    'F3If: one past an array an if fills' => [
+        'plusJoinPastBuilt',
+        '{ row: { id: number; c?: number } }',
+        ['{"row":{"id":1,"0":"x"}}', '{"row":{"id":1,"c":1,"e":1}}'],
+    ],
+    'a fill on the right of a + that develop reads too' => [
+        'plusFillPastEmpty',
+        '{ row: { b: string; c: number; q: number; id: number } }',
+        ['{"row":{"id":1,"0":"s","1":1,"2":2}}'],
+    ],
+]);
+
+// PR #192 round 3, fix round 1: such a spread is a unit of its own, so what it may not claim costs no sibling a claim.
+it('keeps the claims beside a spread past a merge() that may be empty', function (string $key, string $type, array $sent) {
+    expect(joinFloorKey(FillPastMergeResource::class, $key))->toBe([$type, $sent]);
+})->with([
+    'F1Helper: a fill beside a guarded fill' => [
+        'guardedFillBesideFill',
+        '{ row: { id: number; c?: number; w?: number }; fill: { b: string; c: number; q: number } }',
+        [
+            '{"row":{"id":1,"0":1,"1":2},"fill":{"b":"s","c":1,"q":2}}',
+            '{"row":{"id":1,"0":2},"fill":{"b":"s","c":1,"q":2}}',
+            '{"row":{"id":1,"c":1,"q":2},"fill":{"b":"s","c":1,"q":2}}',
+            '{"row":{"id":1,"c":1,"w":1,"q":2},"fill":{"b":"s","c":1,"q":2}}',
+        ],
+    ],
+    'F1Joined: a join beside a join' => [
+        'joinBesideJoin',
+        '{ row: { id: number; c?: number }; data: { a: number | string; z: number } }',
+        ['{"row":{"id":1,"0":"x"},"data":{"a":"x","z":1}}', '{"row":{"id":1,"c":1,"e":1},"data":{"a":1,"z":1}}'],
+    ],
+    'a fill beside a guarded fill past a spread that holds a merge()' => [
+        'guardedFillPastSpread',
+        '{ row: { id: number; b: string; a: number; w?: number }; fill: { b: string; q: number } }',
+        [
+            '{"row":{"id":1,"b":"x","a":1,"q":2},"fill":{"b":"s","q":2}}',
+            '{"row":{"id":1,"b":"x","a":1,"w":1,"q":2},"fill":{"b":"s","q":2}}',
+        ],
+    ],
+    'a fill beside a guarded local past a spread that holds one that may be empty' => [
+        'localGuardPastSpread',
+        '{ row: { id: number; b: string; c?: number }; fill: { b: string; q: number } }',
+        [
+            '{"row":{"id":1,"b":"x","0":1,"1":2},"fill":{"b":"s","q":2}}',
+            '{"row":{"id":1,"b":"x","0":2},"fill":{"b":"s","q":2}}',
+            '{"row":{"id":1,"b":"x","c":1,"q":2},"fill":{"b":"s","q":2}}',
+            '{"row":{"id":1,"b":"x","c":1,"w":1,"q":2},"fill":{"b":"s","q":2}}',
+        ],
+    ],
+]);
+
+it('keeps the claims of a spread past a merge() that is never empty', function (string $key, string $type, array $sent) {
+    expect(joinFloorKey(FillPastMergeResource::class, $key))->toBe([$type, $sent]);
+})->with([
+    'F2Named: a local filled under a key' => [
+        'localFillPastNamed',
+        '{ row: { id: number; c: number; b: string; q: number } }',
+        ['{"row":{"id":1,"c":1,"b":"s","q":2}}'],
+    ],
+    'F3Named: a join on the right of a +' => [
+        'plusJoinPastNamed',
+        '{ row: { e: number | string; id: number; c: number } }',
+        ['{"row":{"id":1,"c":1,"e":"x"}}', '{"row":{"id":1,"c":1,"e":1}}'],
+    ],
 ]);
 
 it('keeps the fill and the join of a value under a key past a merge() that may be empty', function () {

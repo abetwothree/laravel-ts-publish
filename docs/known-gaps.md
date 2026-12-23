@@ -398,9 +398,15 @@ writes stay outside that reading:
   `unknown`. A spread of a local with such a `??=` adds no key past that guard, nor, guard or not, in a literal under a
   key: `'v' => ['id' => 1, ...$r]` publishes `v: { id: number }`. Without a guard, `['id' => 1, ...$r]` returned keeps
   every key. A `merge()` of `when()` values alone is never empty, so past it a `??=` fills in each of these.
-- Past a `merge()` that may be empty, `...$this->row()` adds no key where `row()` returns a ternary or a `match`, and none
-  a `??=` in it fills where it or the merged array has a `return [];` guard, as Laravel numbers those keys where the
-  merge is empty. Under a key, as `'row' => $this->row()`, each publishes.
+- Past a `merge()` that may be empty, `...$this->row()`, or `+ $this->row()`, adds no key where `row()` returns a
+  ternary or a `match`, and none a `??=` in it fills where it or the merged array has a `return [];` guard, as Laravel
+  numbers those keys where the merge is empty. A local spread there adds no key where it takes a ternary and then a
+  write. Where a `??=` filled it, it adds none in a literal under a key, or as an argument the method spreads. Under a
+  key of its own, as `'row' => $this->row()`, each publishes.
+- In a `+`, `$this->row()` whose `row()` fills a key by `??=` costs the literals around it their joined and filled keys:
+  `['r' => ['id' => 1] + $this->row(), 'x' => $this->filled()]` publishes `x` with an open index signature.
+- A `merge()` on the right of a `+` publishes its keys though a spread on the left holds a `merge()` under the same
+  number, whose item PHP keeps: `['id' => 1, ...$this->row()] + [$this->merge(['z' => 1])]` publishes `z: number`.
 - A write to an inner array past its `mergeWhen()`, by `=`, `??=` or `+=`, keeps the merged type alone:
   `$r = ['in' => ['b' => 's', $this->mergeWhen($c, ['a' => 1])]]; $r['in']['a'] = true;` publishes `a?: number`, though
   `true` is sent where the merge does not run.

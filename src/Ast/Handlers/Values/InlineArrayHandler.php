@@ -8,6 +8,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\Fold\LiteralArms;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\Fold\LiteralWrites;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\Reading;
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Ops\ShapeSpread;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\ArrayShapes;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
@@ -53,7 +54,7 @@ use PhpParser\Node\Scalar\String_;
  *
  * @phpstan-type ReadArm = array{
  *     arm: InlineSpreadArm|ObjectSpreadArm|null, inPlace: bool, map: ValueExpressionResult|null, mayBeEmpty: bool,
- *     value: ValueExpressionResult|null,
+ *     value: ValueExpressionResult|null, claims: bool,
  * }
  * @phpstan-type ClassifiedSpread = array{arm: InlineSpreadArm|ObjectSpreadArm|null, value: ValueExpressionResult|null}
  *
@@ -255,15 +256,20 @@ final class InlineArrayHandler implements ExpressionHandler
      * keys. The value each classifying read resolved goes with the plan, for the claims it made.
      *
      * @param  array<ArrayItem>  $items  the literal's items
+     * @param  (Closure(ArrayItem): ?bool)|null  $past  what a spread past an item may claim, as spreadClaims() says
      */
-    public function planArms(array $items, AnalysisScope $scope, ExpressionEngine $engine): LiteralArms
-    {
+    public function planArms(
+        array $items,
+        AnalysisScope $scope,
+        ExpressionEngine $engine,
+        ?Closure $past = null,
+    ): LiteralArms {
         $read = [];
 
         // A literal naming every key is inlined, or stays a spread only where a later arm follows it too.
-        foreach ($items as $item) {
+        foreach (array_values($items) as $index => $item) {
             if ($this->mayPrintAsArm($item) && ! ($item->value instanceof Array_ && self::namesEveryKey($item->value))) {
-                $read[spl_object_id($item)] = self::readArm($item, $scope, $engine);
+                $read[spl_object_id($item)] = self::readArmPast($item, array_slice($items, 0, $index), $past, $scope, $engine);
             }
         }
 
@@ -275,15 +281,20 @@ final class InlineArrayHandler implements ExpressionHandler
         $arms = [];
         $values = [];
         $printed = [];
+        $claims = [];
 
         foreach ($inlined as $index => $item) {
+            $claims[spl_object_id($item)] = $past === null ? null : self::claimsPast(LiteralArms::laidBefore($item), $past);
+
             if (! $this->mayPrintAsArm($item)) {
                 continue;
             }
 
-            $spread = $read[spl_object_id($item)] ?? self::readArm($item, $scope, $engine);
+            $spread = $read[spl_object_id($item)]
+                ?? self::readArmPast($item, array_slice($inlined, 0, $index), $past, $scope, $engine);
             $arms[$index] = $spread['arm'];
             $values[$index] = $spread['value'];
+            $claims[spl_object_id($item)] = $spread['claims'] ? $claims[spl_object_id($item)] : false;
 
             if ($spread['arm'] === null || ($spread['inPlace'] && ! $follows[$index])) {
                 continue;
@@ -300,7 +311,7 @@ final class InlineArrayHandler implements ExpressionHandler
             ];
         }
 
-        return new LiteralArms($inlined, $follows, $arms, $printed, $values);
+        return new LiteralArms($inlined, $follows, $arms, $printed, $values, array_filter($claims, is_bool(...)));
     }
 
     /**
@@ -486,7 +497,8 @@ final class InlineArrayHandler implements ExpressionHandler
 
     /**
      * How the item loop reads a spread a print may keep as an arm, read once: the arm it classifies as, whether its
-     * keys are written in place, else the value a map it holds may write under any key, and the value it resolved.
+     * keys are written in place, else the value a map it holds may write under any key, the value it resolved, and
+     * whether it may claim (readArmPast()).
      *
      * @return ReadArm
      */
@@ -503,7 +515,49 @@ final class InlineArrayHandler implements ExpressionHandler
             'map' => $map,
             'mayBeEmpty' => $classified['arm'] === null && $arm !== null,
             'value' => $classified['value'],
+            'claims' => true,
         ];
+    }
+
+    /**
+     * readArm() past the items before a spread. With no joins, no claim both the plan and the item loop read is ever
+     * delivered, so where filter() may renumber the spread's keys, an arm that claims reads again unsealed.
+     *
+     * @param  array<ArrayItem>  $before
+     * @param  (Closure(ArrayItem): ?bool)|null  $past
+     * @return ReadArm
+     */
+    private static function readArmPast(ArrayItem $item, array $before, ?Closure $past, AnalysisScope $scope, ExpressionEngine $engine): array
+    {
+        $read = static fn (): array => self::readArm($item, $scope, $engine);
+        $keyless = array_filter($before, static fn (ArrayItem $at): bool => $at->key === null);
+        $laid = [...array_values($keyless), ...LiteralArms::laidBefore($item)];
+
+        return $past === null || $laid === [] ? $read() : SealLedger::unit(
+            'spread',
+            static function () use ($read, $laid, $past): array {
+                $mark = SealLedger::mark();
+                $arm = $read();
+                $seals = SealLedger::since($mark);
+
+                return [$arm, $seals === [] || self::claimsPast($laid, $past) === null ? $seals : []];
+            },
+            static fn (array $sealed): array => $sealed[1],
+            static fn (): array => [[...$read(), 'claims' => false], []],
+        )[0];
+    }
+
+    /**
+     * What a spread past these items may claim: the least any of them lets it, null where each lets it claim all.
+     *
+     * @param  list<ArrayItem>  $before
+     * @param  Closure(ArrayItem): ?bool  $past
+     */
+    private static function claimsPast(array $before, Closure $past): ?bool
+    {
+        $claims = array_filter(array_map($past, $before), is_bool(...));
+
+        return $claims === [] ? null : ! in_array(false, $claims, true);
     }
 
     /**

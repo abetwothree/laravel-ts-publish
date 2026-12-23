@@ -530,6 +530,17 @@ final class KeyMarks
     }
 
     /**
+     * The ids passedIn() reads, but none where a read in the answer rests on a guard or a join, so its unit reads again
+     * without them.
+     *
+     * @return SealIds
+     */
+    public static function passedUnrested(mixed $answer): array
+    {
+        return self::restsIn($answer) ? [] : self::passedIn($answer);
+    }
+
+    /**
      * Whether a type's text alone names every key it may hold: each top-level arm a scalar or literal, `null`, a class
      * or enum token, or a list of such. An object, a Record, `unknown` and a gap leave keys no text names.
      */
@@ -717,6 +728,23 @@ final class KeyMarks
         }
 
         return $ids;
+    }
+
+    /**
+     * Whether an analysis, a value, or one inside an array of them, rests on a guard or a join.
+     */
+    private static function restsIn(mixed $answer): bool
+    {
+        if (! is_array($answer)) {
+            return $answer instanceof MethodAnalysis && self::rests($answer);
+        }
+
+        if (($answer['keyMark'] ?? null) instanceof KeyMark) {
+            /** @var ValueExpressionResult $answer */
+            return self::rests($answer);
+        }
+
+        return array_any($answer, self::restsIn(...));
     }
 
     /**

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace AbeTwoThree\LaravelTsPublish\Ast\Concerns;
 
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\Fold\LiteralArms;
 use AbeTwoThree\LaravelTsPublish\Support\AnalysisWarnings;
 use AbeTwoThree\LaravelTsPublish\Support\PhpArrayKey;
 use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\IndexSignatureKey;
@@ -412,7 +413,8 @@ trait InspectsAstNodes
      * lacks, a keyless item under the int key PHP gives it.
      *
      * A spread hides its keys, so the literal is then `[...$right, ...$left]`, whose later spread wins a key as the
-     * left operand does, though an int key can land out of PHP's order.
+     * left operand does, though an int key can land out of PHP's order. Each spread of the right then says which of the
+     * left's items PHP lays before it (LiteralArms::laidBefore()).
      */
     protected function arrayUnionLiteral(Plus $union): Array_
     {
@@ -421,9 +423,16 @@ trait InspectsAstNodes
         $storedLeft = $this->itemsByStoredKey($left);
         $storedRight = $this->itemsByStoredKey($right);
 
-        return new Array_($storedLeft === null || $storedRight === null
-            ? [...$right, ...$left]
-            : array_values($storedLeft + $storedRight));
+        if ($storedLeft !== null && $storedRight !== null) {
+            return new Array_(array_values($storedLeft + $storedRight));
+        }
+
+        $laid = array_values(array_filter($left, static fn (ArrayItem $item): bool => $item->key === null));
+
+        return new Array_([
+            ...array_map(static fn (ArrayItem $item): ArrayItem => $item->unpack ? LiteralArms::lay($item, $laid) : $item, $right),
+            ...$left,
+        ]);
     }
 
     /**

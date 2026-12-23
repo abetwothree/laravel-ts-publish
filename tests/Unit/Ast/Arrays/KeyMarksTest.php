@@ -368,6 +368,17 @@ describe('an owe', function () {
             ->and(KeyMarks::passedIn([$value]))->toBe([5, 8]);
     })->with(['paid' => [true], 'unpaid' => [false]]);
 
+    it('passes no seal of an answer that rests on a guard or a join', function (bool $rests, array $seals) {
+        $value = static fn (int $seal, bool $rests): array => KeyMarks::onValue(['type' => '{ a: number }', 'optional' => false], true, [$seal], rests: $rests);
+        $analysis = new MethodAnalysis;
+        KeyMarks::onAnalysis($analysis, true, [2], rests: $rests);
+
+        expect(KeyMarks::passedUnrested($value(1, $rests)))->toBe($rests ? [] : [1])
+            ->and(KeyMarks::passedUnrested($analysis))->toBe($rests ? [] : [2])
+            ->and(KeyMarks::passedUnrested([$value(1, false), ['analysis' => $analysis]]))->toBe($seals)
+            ->and(KeyMarks::passedUnrested(null))->toBe([]);
+    })->with(['resting' => [true, []], 'not resting' => [false, [1, 2]]]);
+
     it('stays on a copy with its paid bit, as the copy carries it in place of the original', function () {
         $analysis = keyMarksOwing(['optional' => false]);
         $copy = clone $analysis;

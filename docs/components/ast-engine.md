@@ -780,10 +780,16 @@ text that names every key it may hold (`KeyMarks::closedByText()`) is complete w
   and so is a re-mint of an unproven one. An unproven seal stands only where the same read with no guard and no join
   passes it on: not in a join or a walk's result beside a read that rests (`voids()`), not where such an item of a
   literal may write over it (`LiteralMark::restsOn()`, which spares the item's own seals), not from a spread's
-  classifying read, and not past a whole write or a `+=` (`ArrayWalk::inherit()`). In a literal, past a merge item that
-  may be empty, a spread passes on no claim at all where it rests or one that may win over it does
-  (`LiteralMark::unpacked()`), as `filter()` may renumber its keys; it renumbers none inside a value under a key or
-  inside a later merge, which keep theirs.
+  classifying read, and not past a whole write or a `+=` (`ArrayWalk::inherit()`).
+- **Spreads past a merge.** Past a merge item that may be empty, `filter()` may renumber the keys a spread brings, so a
+  spread claims there only what develop's read, with no guard and no join, claims. `LiteralMark::spreadClaims()` says so
+  before the spread is read, and `ResourceAstAnalyzer::spreadRead()` reads it as a unit of its own, so a claim it may
+  not make costs no sibling its own. It claims nothing past an item that rests or a spread that holds a merge, nor where
+  it is a value bound before the body or one `InlineArrayHandler::planArms()` classified. The plan reads before the item
+  loop does, so it reads the keyless items before such a spread ahead (`ResourceAstAnalyzer::claimsPast()`), once the
+  spread claims or where it stands on a `+`'s right: the literal a `+` equals puts the right's spreads first, each with
+  the left's items PHP lays before it (`LiteralArms::laidBefore()`). A value under a key and a later merge keep their
+  claims.
 
 ### Seal units
 
@@ -839,7 +845,8 @@ argument's. A `??=` fill mints; a merge closure's body reads its captures as a c
 
 `InlineArrayHandler::planArms()` reads each spread to classify it, and that read registers claims of its own.
 `LiteralArms::$values` hands it to `ResourceAstAnalyzer`'s item loop, so a spread written in place carries both reads'
-claims (`LiteralMark::spread()`); a spread the print keeps as an arm delivers neither, and its unit falls back.
+claims (`LiteralMark::spread()`); a spread the print keeps as an arm delivers neither, and its unit falls back. Past a
+merge that may be empty the classifying read is a unit too, unsealed where it claims ([Key marks](#key-marks)).
 
 ## Subject mode
 

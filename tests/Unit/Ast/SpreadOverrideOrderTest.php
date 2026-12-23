@@ -848,7 +848,7 @@ it('publishes develop\'s reading of a spread of a join only one arm of which hol
     'walked, then filled' => [WalkedJoinWithMergeResource::class, 'walked_join_with_merge'],
 ]);
 
-// §13 C-1 (NHHA5): the appended merge() may lift a `by`, so the join after it is never delivered and the subject reads
+// §13 C-1 (NHHA5): the appended merge() may lift a `by`, so the join after it claims nothing and the subject reads
 // as develop does; without that, `by: string; j?: number` published while every run sends `by: 5`.
 it('publishes develop\'s reading of a join spread after a local a merge() is appended to', function () {
     SealLedger::reset();
@@ -857,7 +857,7 @@ it('publishes develop\'s reading of a join spread after a local a merge() is app
     ))->resolve(request());
 
     expect(resourceProps(AppendedMergeBeforeJoinResource::class))->toBe(['id' => 'number', 'a' => 'number'])
-        ->and(SealLedger::stats()['fallbacks'])->toBe(['subject' => 1])
+        ->and(SealLedger::stats()['fallbacks'])->toBe([])
         ->and($sent(true))->toBe(['id' => 0, 'a' => 1, 'by' => 5])
         ->and($sent(false))->toBe(['id' => 0, 'a' => 1, 'by' => 5, 'j' => 1]);
 });

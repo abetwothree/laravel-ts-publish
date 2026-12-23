@@ -376,32 +376,58 @@ test('a literal drops a fill a merge() may void where an item that rests may wri
     }, [1, 2, 3]],
 ]);
 
-// PR #192 round 3, T5: filter() renumbers what a spread brings past a merge() that may be empty, and develop makes no
-// claim of such a spread where a guard or a join rests in it, or may win over it.
-test('a spread past a merge() that may be empty claims only what a read with no guard and no join would', function (Closure $items, array $seals) {
+// PR #192 round 3, T5: filter() renumbers what a spread brings past a merge() that may be empty, where develop claims
+// only what a read with no guard and no join does, and nothing past an item that rests or was not read whole.
+test('a spread may claim past a merge() that may be empty only what develop claims there', function (Closure $items, ?bool $claims) {
+    $rests = KeyMarks::onValue(['type' => '{ b: number }', 'optional' => false], true, [2], merges: MergeHold::None, rests: true);
+    $mark = new LiteralMark(true);
+    $items($mark, literalHolding(MergeHold::None, [1]), $rests);
+
+    expect($mark->spreadClaims())->toBe($claims);
+})->with([
+    'past a spread that holds none' => [static fn (LiteralMark $mark, array $plain) => $mark->spread($plain), null],
+    'past a named one' => [static fn (LiteralMark $mark, array $plain) => $mark->merged($plain, merge: MergeHold::Named), null],
+    'past one that may be empty' => [static fn (LiteralMark $mark, array $plain) => $mark->merged($plain), true],
+    'past one that rests' => [static fn (LiteralMark $mark, array $plain, array $rests) => $mark->merged($rests), false],
+    'past a spread that holds one that may be empty' => [
+        static fn (LiteralMark $mark) => $mark->spread(literalHolding(MergeHold::Any)),
+        false,
+    ],
+    'past a spread that holds a named one' => [static function (LiteralMark $mark): void {
+        $mark->spread(literalHolding(MergeHold::Named));
+        $mark->reaches(null);
+    }, false],
+    'a bound value past none' => [static fn (LiteralMark $mark) => $mark->reaches(null, bound: true), null],
+    'a bound value past one that may be empty' => [static function (LiteralMark $mark, array $plain): void {
+        $mark->merged($plain);
+        $mark->reaches(null, bound: true);
+    }, false],
+    'one the plan lets claim none' => [static function (LiteralMark $mark, array $plain): void {
+        $mark->merged($plain);
+        $mark->reaches(false);
+    }, false],
+]);
+
+test('a spread brings its literal no claim it may not make', function (Closure $items, array $seals) {
     $rests = KeyMarks::onValue(['type' => '{ b: number }', 'optional' => false], true, [2], merges: MergeHold::None, rests: true);
     $mark = new LiteralMark(true);
     $items($mark, literalHolding(MergeHold::None, [1]), $rests);
 
     expect(KeyMarks::seals(literalStamped($mark, false)))->toBe($seals);
 })->with([
-    'a spread that rests' => [static function (LiteralMark $mark, array $plain, array $rests): void {
-        $mark->merged(literalHolding(MergeHold::None));
-        $mark->spread($rests);
-    }, []],
-    'one with no guard and no join' => [static function (LiteralMark $mark, array $plain): void {
+    'past a merge() that may be empty, one it may' => [static function (LiteralMark $mark, array $plain): void {
         $mark->merged(literalHolding(MergeHold::None));
         $mark->spread($plain);
     }, [1]],
-    'such a one past a merge() that rests' => [static function (LiteralMark $mark, array $plain, array $rests): void {
+    'past a merge() that rests' => [static function (LiteralMark $mark, array $plain, array $rests): void {
         $mark->merged($rests);
         $mark->spread($plain);
     }, [2]],
-    'a spread that rests past a named merge()' => [static function (LiteralMark $mark, array $plain, array $rests): void {
+    'past a named merge(), one that rests' => [static function (LiteralMark $mark, array $plain, array $rests): void {
         $mark->merged(literalHolding(MergeHold::None), merge: MergeHold::Named);
         $mark->spread($rests);
     }, [2]],
-    'a value under a key that rests' => [static function (LiteralMark $mark, array $plain, array $rests): void {
+    'a value under a key past a merge() that may be empty' => [static function (LiteralMark $mark, array $plain, array $rests): void {
         $mark->merged(literalHolding(MergeHold::None));
         $mark->keyed('k', $rests);
     }, [2]],

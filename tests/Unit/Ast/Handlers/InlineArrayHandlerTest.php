@@ -6,6 +6,7 @@ use AbeTwoThree\LaravelTsPublish\Analyzers\ResourceAnalysis;
 use AbeTwoThree\LaravelTsPublish\Analyzers\ResourceAstAnalyzer;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisMemo;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\Fold\LiteralArms;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\Fold\LiteralWrites;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\MethodAnalysis;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\Reading;
@@ -660,6 +661,25 @@ it('keeps the value the plan\'s read of each spread resolved, by item', function
     'a value written in place' => ['["id" => 0, ...$obj]', [1 => '{ a: number }']],
     'a value an arm follows, then the arm' => ['[...$obj, ...$arm]', [0 => '{ a: number }', 1 => 'UserResource']],
     'a helper the item loop flattens' => ['[...$this->helper(), ...$map]', [1 => 'Record<string, string>']],
+]);
+
+// PR #192 round 3: a spread on a `+`'s right stands in the literal before the left's items, which PHP lays before it.
+it('says what a spread on the right of a + may claim past the items of the left', function (array $past, ?bool $claims) {
+    $left = array_map(static fn (string $name): ArrayItem => new ArrayItem(new Variable($name)), array_keys($past));
+    $spread = LiteralArms::lay(new ArrayItem(new MethodCall(new Variable('this'), 'helper'), unpack: true), $left);
+    $plan = (new InlineArrayHandler)->planArms(
+        [$spread, ...$left],
+        new AnalysisScope(new ReflectionClass(NestedResourceSpreadResource::class)),
+        inlineArrayHandlerArmEngine(),
+        static fn (ArrayItem $item): ?bool => $item->value instanceof Variable ? $past[$item->value->name] : null,
+    );
+
+    expect($plan->claims($plan->items[0]))->toBe($claims)
+        ->and($plan->claims($plan->items[1]))->toBeNull();
+})->with([
+    'none that may be empty' => [['a' => null], null],
+    'one that may be empty' => [['a' => null, 'b' => true], true],
+    'one that rests beside it' => [['a' => false, 'b' => true], false],
 ]);
 
 /**

@@ -10,7 +10,7 @@ use Workbench\App\ValueObjects\CreditLine;
 
 /**
  * A test-only resource filling a key of a local that holds a `merge()`, one form to a key, each a helper spread alone
- * so its unit reads apart (GH-161 PR #192, review round 2 T5, T7 and T8, round 3 T4 and T5).
+ * so its unit reads apart (GH-161 PR #192, review round 2 T5, T7 and T8, round 3 T4, T5 and fix round 1).
  *
  * @property-read CreditLine $resource
  */
@@ -77,6 +77,17 @@ class FillPastMergeResource extends JsonResource
             'joinPastBuilt' => [...$this->joinPastBuilt()],
             'ownFillPastEmpty' => [...$this->ownFillPastEmpty()],
             'keyedPastGuard' => [...$this->keyedPastGuard()],
+            'guardedFillBesideFill' => [...$this->guardedFillBesideFill()],
+            'joinBesideJoin' => [...$this->joinBesideJoin()],
+            'localFillPastBuilt' => [...$this->localFillPastBuilt()],
+            'localFillPastNamed' => [...$this->localFillPastNamed()],
+            'passedFillPastBuilt' => [...$this->passedFillPastBuilt()],
+            'plusJoinPastGuard' => [...$this->plusJoinPastGuard()],
+            'plusJoinPastBuilt' => [...$this->plusJoinPastBuilt()],
+            'plusJoinPastNamed' => [...$this->plusJoinPastNamed()],
+            'plusFillPastEmpty' => [...$this->plusFillPastEmpty()],
+            'guardedFillPastSpread' => [...$this->guardedFillPastSpread()],
+            'localGuardPastSpread' => [...$this->localGuardPastSpread()],
         ];
     }
 
@@ -611,6 +622,92 @@ class FillPastMergeResource extends JsonResource
         return ['row' => [$this->merge($this->guarded()), 'fill' => $this->ownFilled(), 'join' => [...$this->joined()]]];
     }
 
+    /** @return array<string, mixed> */
+    private function guardedFillBesideFill(): array
+    {
+        return ['row' => ['id' => 1, $this->merge($this->built()), ...$this->filledGuard()], 'fill' => $this->ownFilled()];
+    }
+
+    /** @return array<string, mixed> */
+    private function joinBesideJoin(): array
+    {
+        $data = $this->resource->flag ? ['a' => 1] : ['a' => 'x'];
+        $data['z'] = 1;
+
+        return ['row' => ['id' => 1, $this->merge($this->built()), ...$this->joined()], 'data' => $data];
+    }
+
+    /** @return array<string, mixed> */
+    private function localFillPastBuilt(): array
+    {
+        $row = ['b' => 's'];
+        $row['q'] ??= 2;
+
+        return ['row' => ['id' => 1, $this->merge($this->built()), ...$row]];
+    }
+
+    /** @return array<string, mixed> */
+    private function localFillPastNamed(): array
+    {
+        $row = ['b' => 's'];
+        $row['q'] ??= 2;
+
+        return ['row' => ['id' => 1, $this->merge(['c' => 1]), ...$row]];
+    }
+
+    /** @return array<string, mixed> */
+    private function passedFillPastBuilt(): array
+    {
+        $row = ['b' => 's'];
+        $row['q'] ??= 2;
+
+        return ['row' => $this->laidPastBuilt($row)];
+    }
+
+    /** @return array<string, mixed> */
+    private function plusJoinPastGuard(): array
+    {
+        return ['row' => ['id' => 1, $this->merge($this->guarded())] + $this->joined()];
+    }
+
+    /** @return array<string, mixed> */
+    private function plusJoinPastBuilt(): array
+    {
+        return ['row' => ['id' => 1, $this->merge($this->built())] + $this->joined()];
+    }
+
+    /** @return array<string, mixed> */
+    private function plusJoinPastNamed(): array
+    {
+        return ['row' => ['id' => 1, $this->merge(['c' => 1])] + $this->joined()];
+    }
+
+    /** @return array<string, mixed> */
+    private function plusFillPastEmpty(): array
+    {
+        return ['row' => ['id' => 1, $this->merge([])] + [...$this->ownFilled()]];
+    }
+
+    /** @return array<string, mixed> */
+    private function guardedFillPastSpread(): array
+    {
+        $fill = ['b' => 's'];
+        $fill['q'] ??= 2;
+
+        return ['row' => ['id' => 1, ...$this->heldNamed(), ...$this->filledGuard()], 'fill' => $fill];
+    }
+
+    /** @return array<string, mixed> */
+    private function localGuardPastSpread(): array
+    {
+        $row = $this->guarded();
+        $row['q'] ??= 2;
+        $fill = ['b' => 's'];
+        $fill['q'] ??= 2;
+
+        return ['row' => ['id' => 1, ...$this->heldBuilt(), ...$row], 'fill' => $fill];
+    }
+
     /**
      * @param  array<array-key, mixed>  $row
      * @return array<array-key, mixed>
@@ -721,6 +818,36 @@ class FillPastMergeResource extends JsonResource
         $row['q'] ??= 2;
 
         return $row;
+    }
+
+    /** @return array<string, mixed> */
+    private function filledGuard(): array
+    {
+        $row = $this->guarded();
+        $row['q'] ??= 2;
+
+        return $row;
+    }
+
+    /** @return array<array-key, mixed> */
+    private function heldNamed(): array
+    {
+        return ['b' => 'x', $this->merge(['a' => 1])];
+    }
+
+    /** @return array<array-key, mixed> */
+    private function heldBuilt(): array
+    {
+        return ['b' => 'x', $this->merge($this->built())];
+    }
+
+    /**
+     * @param  array<string, mixed>  $row
+     * @return array<array-key, mixed>
+     */
+    private function laidPastBuilt(array $row): array
+    {
+        return ['id' => 1, $this->merge($this->built()), ...$row];
     }
 
     /** @return array<string, mixed> */

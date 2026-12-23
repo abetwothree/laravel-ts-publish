@@ -3045,11 +3045,11 @@ test('a sealed walk keeps the claims of a whole write or a += read whole', funct
     'a += of new keys' => ['$d = ["x" => 0]; $d += $this->filled();', 'x: number; a: number; k: string', []],
     'a += of a key it holds and one it lays' => ['$d = ["a" => 0]; $d += $this->filled();', 'a: number; k: string', []],
     'a += of keys it holds' => ['$d = ["a" => 0, "k" => "q"]; $d += $this->filled();', 'a: number; k: string', []],
-    // P2g: the spread of `$d` reads a value no mark covers, so the walk is not read whole and exports no seal.
+    // P2g: the spread of `$d` reads a value no mark covers, so the spread after it claims nothing.
     'a whole write spreading itself beside a key it cannot type' => [
         '$d = ["a" => $this->resource->loose]; $d = [...$d, ...$this->filled()];',
         'a: number',
-        ['subject' => 1],
+        [],
     ],
 ]);
 
@@ -3210,18 +3210,18 @@ test('a walked local read as a keyed value carries its owe, delivered only where
     ],
 ]);
 
-// §6.7 TA1: the appended merge() may lift a `b`, so its spread passes no claim on `b`, and the later fill's claim is
-// never delivered; without that, `b: string` published while every run sends `b: 5`.
-it('passes no claim past a spread a merge() is appended to, so a later fill of its key falls back', function () {
+// §6.7 TA1: the appended merge() may lift a `b`, so the spread after it claims no `b` it fills; without that,
+// `b: string` published while every run sends `b: 5`.
+it('passes no claim past a spread a merge() is appended to, so a later fill of its key claims nothing', function () {
     expect(returnedVariableMembers(AppendedMergeBeforeFillResource::class))->toBe('id: number; a: number')
-        ->and(SealLedger::stats()['fallbacks'])->toBe(['subject' => 1]);
+        ->and(SealLedger::stats()['fallbacks'])->toBe([]);
 });
 
-// §13 C-1, fix round 1: an append the walk cannot read is a doubt, which may lift, so the later fill's claim is never
-// delivered and the subject falls back to develop's reading; every run where the line is flagged sends `b: 5`.
-it('passes no claim past a spread a merge() may be appended to inside an expression, so a later fill falls back', function () {
+// §13 C-1, fix round 1: an append the walk cannot read is a doubt, which may lift, so the later fill claims nothing and
+// the subject reads as develop does; every run where the line is flagged sends `b: 5`.
+it('passes no claim past a spread a merge() may be appended to inside an expression, so a later fill claims nothing', function () {
     expect(returnedVariableMembers(ShortCircuitAppendedMergeResource::class))->toBe('id: number; a: number')
-        ->and(SealLedger::stats()['fallbacks'])->toBe(['subject' => 1]);
+        ->and(SealLedger::stats()['fallbacks'])->toBe([]);
 });
 
 // develop's reading, a known gap (§13 M-3): PHP sends `by: "q"`, the merge's `by` losing to the fill before it. See
@@ -3326,7 +3326,7 @@ test('a join that may be empty reads as develop does where nothing that is alway
     ],
     'the paying key unset after a self-spread (O1f)' => [
         '$d = ["n" => 2]; $d = [...$d, ...$this->returnedTernary()]; unset($d["n"]); return $d;',
-        BaseFormsSpreadResource::class, false, null, '', ['subject' => 1],
+        BaseFormsSpreadResource::class, false, null, '', [],
     ],
     'the paying key unset on a path (O3b)' => [
         '$d = ["n" => 2, ...$this->returnedTernary()]; if ($this->resource->pick === "x") { unset($d["n"]); } return ["k" => 1, "row" => $d];',
@@ -3358,7 +3358,7 @@ test('a join that may be empty reads as develop does where nothing that is alway
     ],
     'a self-spread beside a key it cannot type (P2g)' => [
         '$d = ["a" => $loose]; $d = [...$d, ...$this->wholeTernary()]; return $d;',
-        BaseFormsSpreadResource::class, false, null, 'a: unknown', ['subject' => 1],
+        BaseFormsSpreadResource::class, false, null, 'a: unknown', [],
     ],
 ]);
 

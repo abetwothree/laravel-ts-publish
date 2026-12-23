@@ -22,6 +22,9 @@ use PhpParser\Node\Expr\ArrayItem;
  */
 final readonly class LiteralArms
 {
+    /** The attribute of a spread on a `+`'s right, in the literal the `+` equals: the left's items. */
+    private const string LAID_BEFORE = 'laidBefore';
+
     /**
      * Hold one literal's plan.
      *
@@ -32,6 +35,8 @@ final readonly class LiteralArms
      * @param  array<int, ValueExpressionResult|null>  $values  per spread classified, the value its read resolved,
      *                                                          whose claims the item loop takes where it writes it in
      *                                                          place
+     * @param  array<int, bool>  $claims  by object id, what each spread the item loop cannot tell stands past a merge()
+     *                                    that may be empty may claim (LiteralMark::spreadClaims())
      */
     public function __construct(
         public array $items,
@@ -39,7 +44,40 @@ final readonly class LiteralArms
         public array $arms,
         public array $printed,
         public array $values = [],
+        private array $claims = [],
     ) {}
+
+    /**
+     * A copy of a spread on a `+`'s right that says which keyless items of the left PHP lays before it.
+     *
+     * @param  list<ArrayItem>  $before
+     */
+    public static function lay(ArrayItem $spread, array $before): ArrayItem
+    {
+        return new ArrayItem($spread->value, unpack: true, attributes: [
+            ...$spread->getAttributes(),
+            self::LAID_BEFORE => [...self::laidBefore($spread), ...$before],
+        ]);
+    }
+
+    /**
+     * The items PHP lays before a spread though its literal has them after it: a `+`'s left, for one on its right.
+     *
+     * @return list<ArrayItem>
+     */
+    public static function laidBefore(ArrayItem $item): array
+    {
+        /** @var list<ArrayItem> */
+        return $item->getAttribute(self::LAID_BEFORE, []);
+    }
+
+    /**
+     * What a spread may claim, null for any other item (LiteralMark::spreadClaims()).
+     */
+    public function claims(ArrayItem $item): ?bool
+    {
+        return $this->claims[spl_object_id($item)] ?? null;
+    }
 
     /**
      * Whether the plan classified the item at $index, whose arm $arms then holds.

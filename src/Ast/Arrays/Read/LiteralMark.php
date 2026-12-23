@@ -75,8 +75,11 @@ final class LiteralMark
     /** Whether a spread or merge that rests came before, past which no fill a merge() may void stands. */
     private bool $restedOn = false;
 
-    /** Whether a merge() that may be empty came before, past which filter() may renumber the keys a spread brings. */
+    /** Whether an item before is or holds a merge() that may be empty (spreadClaims()). */
     private bool $renumbers = false;
+
+    /** What the literal's plan says the item under way may claim (reaches()). */
+    private ?bool $planned = null;
 
     /** @var array<string, true>|null the keys of the never-empty spreads so far, null once an item may unsend one */
     private ?array $nonEmpty = null;
@@ -114,6 +117,27 @@ final class LiteralMark
     public function mergedAppends(): ?array
     {
         return $this->mergeAppends;
+    }
+
+    /**
+     * Take the next item, with what the literal's plan says it may claim (LiteralArms::claims()). None stands past a
+     * spread that may hold a merge(), nor, where filter() may renumber its keys, any a value was bound with.
+     */
+    public function reaches(?bool $planned, bool $bound = false): void
+    {
+        $this->planned = $this->mergedUnread || ($bound && $this->renumbers) ? false : $planned;
+    }
+
+    /**
+     * What a spread laid next may claim. Null for all its read makes. Past an item that is or holds a merge() that may
+     * be empty, where filter() may renumber its keys, true for what a read with no guard and no join makes; false for
+     * nothing, as past one that rests or was not read whole.
+     */
+    public function spreadClaims(): ?bool
+    {
+        return $this->renumbers && $this->planned !== false
+            ? ! $this->restedOn && ! $this->mergedUnread
+            : $this->planned;
     }
 
     /**
@@ -329,8 +353,7 @@ final class LiteralMark
         // A fill a merge() may void stands for one read of the value, never for a second beside it.
         $twice = $classified !== null && ! SealLedger::holdsUnproven(KeyMarks::seals($classified));
         $reads = $read === null ? [] : ($twice ? [$read, $classified] : [$read]);
-        // A key filter() may renumber keeps a claim only as a read with no guard and no join would make it.
-        $reads = $this->renumbers && ($this->restedOn || array_any($reads, KeyMarks::rests(...))) ? [] : $reads;
+        $reads = $this->spreadClaims() === false ? [] : $reads;
         // Taken before what the read rests on, which its own fills met where it was read.
         $seals = $this->standing(array_merge([], ...array_map(KeyMarks::seals(...), $reads)));
         $plain = $lifts ? $this->standing(array_merge([], ...array_map(KeyMarks::plainSeals(...), $reads))) : $seals;
@@ -352,6 +375,7 @@ final class LiteralMark
         array_push($this->owes, ...array_merge([], ...array_map(KeyMarks::owes(...), $reads)));
 
         $this->mergedUnread = $this->mergedUnread || $lifts;
+        $this->renumbers = $this->renumbers || ($lifts && $merges === MergeHold::Any);
         $this->nonEmpty = $proves ? [
             ...($kept ?? []),
             ...($keysRead === null
