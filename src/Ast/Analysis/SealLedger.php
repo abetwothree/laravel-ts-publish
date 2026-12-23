@@ -21,7 +21,7 @@ use Throwable;
  * @phpstan-type UnitFrame = array{kind: string, registered: array<int, true>, refusesJoins: bool, floor: bool,
  *     within: bool}
  * @phpstan-type RootState = array{frames: list<UnitFrame>, root: int, inRoot: array<int, true>,
- *     recomputes: array<string, int>, memo: AnalysisMemo|null, refused: array<int, true>}
+ *     recomputes: array<string, int>, memo: AnalysisMemo|null, bound: array<int, true>, refused: array<int, true>}
  *
  * @internal
  */
@@ -81,7 +81,7 @@ final class SealLedger
     /** @var array<int, true> each id registered in the publish root under way */
     private static array $inRoot = [];
 
-    /** @var array<int, true> each id retired at a binding, which no unit's result may hold */
+    /** @var array<int, true> each id a binding of the root under way retired, which no unit's result may hold */
     private static array $bound = [];
 
     /** @var array<int, true> each claim a merge() may void (unproven()) */
@@ -121,6 +121,7 @@ final class SealLedger
             'inRoot' => self::$inRoot,
             'recomputes' => self::$recomputes,
             'memo' => self::$memo,
+            'bound' => self::$bound,
             'refused' => self::$refused,
         ];
         self::$memo = resolve(AnalysisMemo::class);
@@ -128,6 +129,7 @@ final class SealLedger
         self::$root = ++self::$roots;
         self::$inRoot = [];
         self::$recomputes = [];
+        self::$bound = [];
         self::$refused = [];
         self::$publishing++;
 
@@ -801,6 +803,7 @@ final class SealLedger
         self::$inRoot = $state['inRoot'];
         self::$recomputes = $state['recomputes'];
         self::$memo = $state['memo'];
+        self::$bound = $state['bound'];
         self::$refused = $state['refused'];
     }
 

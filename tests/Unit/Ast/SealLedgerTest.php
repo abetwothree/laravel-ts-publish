@@ -684,6 +684,41 @@ describe('one carrier per registration', function () {
         expect($result)->toBe('develop')
             ->and(SealLedger::stats())->toMatchArray(['fallbacks' => ['test' => 1], 'passes' => []]);
     });
+
+    // The memo hands an answer's ids to each root as they are, so a binding in one says nothing of the next.
+    it('takes in one root a memo answer whose id a binding in another retired', function (string $bindingRoot) {
+        $read = static fn (): array => resolve(AnalysisMemo::class)->remember('row', static fn (): array => sealedValue([registeredSeal()]));
+        $root = static fn (Closure $body): mixed => SealLedger::publishing(
+            static fn (): mixed => sealUnit($body, unsealedRead: static fn (): string => 'develop'),
+        );
+        $binds = static function () use ($read): array {
+            SealLedger::retire(KeyMarks::seals($read()), bound: true);
+
+            return [];
+        };
+        $result = null;
+        $reads = static function () use ($read, $root, &$result): void {
+            $result = $root($read);
+        };
+
+        match ($bindingRoot) {
+            'before' => [$root($binds), $reads()],
+            'inside' => $result = $root(static function () use ($root, $binds, $read): array {
+                $root($binds);
+
+                return $read();
+            }),
+            'around' => $root(static function () use ($binds, $reads): array {
+                $binds();
+                $reads();
+
+                return [];
+            }),
+        };
+
+        expect($result)->toEqual(sealedValue([1]))
+            ->and(SealLedger::stats()['fallbacks'])->toBe([]);
+    })->with(['the root before it' => ['before'], 'a root nested in it' => ['inside'], 'the root around it' => ['around']]);
 });
 
 describe('re-mints (NH2)', function () {
@@ -953,18 +988,13 @@ describe('a refusal (J4, J5)', function () {
     });
 
     // A refusal outside every root is an orphan no publishing() sets aside, so only reset() clears it.
-    it('is cleared by reset(), so a bound retire of its id counts again', function () {
+    it('is cleared by reset()', function () {
         SealLedger::throwsOnMisuse(false);
         SealLedger::refuse();
+        $standing = SealLedger::refusals();
         SealLedger::reset();
-        SealLedger::retire([1], bound: true);
 
-        $result = SealLedger::publishing(fn () => sealUnit(
-            static fn (): array => [sealedValue([1])],
-            unsealedRead: static fn (): string => 'develop',
-        ));
-
-        expect($result)->toBe('develop');
+        expect([$standing, SealLedger::refusals()])->toBe([1, 0]);
     });
 
     it('is set aside by a nested publish root and put back when it ends', function () {
