@@ -379,7 +379,8 @@ writes stay outside that reading:
   a `merge()` lays it, though PHP or Laravel renumbers it: `['by' => 's', $this->merge([5 => 1])]` publishes `5: number`
   and sends `0`. A literal spread in the returned array, `...[5 => 1]`, publishes no key for it. A spread of an
   `array_merge()` that holds one publishes none of its keys. A private or protected constant that holds an int or a
-  numeric string gives no key.
+  numeric string gives no key. A key constant that takes its value from a free one, `const KEY = FREE;`, keeps its
+  cached key when `FREE` changes.
 - An `=` of a key past a `merge()` or `mergeWhen()` a local holds publishes the type it writes, though Laravel sends the
   merged value: `$r = ['b' => 's', $this->merge(['a' => 1])]; $r['a'] = true;` publishes `a: boolean`. A `??=` there
   drops a merged `null` Laravel still sends: with `$this->merge(['a' => $c ? null : 1])`, `$r['a'] ??= 'n';` publishes

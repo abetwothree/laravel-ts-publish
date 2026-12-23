@@ -1466,7 +1466,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
             // The strip names no key a seal stands on, so one that changed a row keeps whether the keys were read,
             // never a claim.
             if ($mark !== null && KeyMarks::ofAnalysis($analysis) === null) {
-                KeyMarks::onAnalysis($analysis, $mark->complete, [], rests: $mark->rests);
+                KeyMarks::onAnalysis($analysis, $mark->complete, []);
             }
         }
 
