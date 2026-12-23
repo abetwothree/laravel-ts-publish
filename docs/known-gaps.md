@@ -255,6 +255,9 @@ A method that builds an array in a variable and returns it publishes the keys it
   prints, so `--` of an enum value holding an escape, such as `"\t1"`, keeps the literal where PHP sends `0`. A write
   no scan sees, through a callee the engine cannot name, `extract()`, `eval`, `include` or a variable variable, leaves
   the keys as the walk read them too.
+- A returned local rewritten from itself by `array_merge()` or `+`, in an `if` or not, publishes the old type of a key
+  the write replaces and misses the keys it adds: `$d = array_merge($d, ['a' => 's', 'b' => 1]);` keeps `a: number` and
+  publishes no `b`. `$d = [...$d, 'a' => 's', 'b' => 1];` publishes both.
 
 An `Inertia::render()` props local is read by the same walk, from its writes before the render call, unless every
 write the render call sees assigns it a literal whole. It publishes no props where the walk declines, where a `+=`, a

@@ -1243,3 +1243,130 @@ it('joins a local that an assignment chain writes, or whose name a closure write
         ['{"row":{"a":"x","z":1}}', '{"row":{"b":1,"z":1}}'],
     ],
 ]);
+
+// PR #192 round 3, T1: beside another return, a local rewritten from itself through a join would publish the types it
+// held before the write. Another local that takes the join reads it.
+it('reads as develop a local rewritten from itself through a join, beside another return', function (string $resource, array $sent) {
+    expect(joinFloorReading($resource))->toBe(['id: number', [], [], $sent]);
+})->with([
+    'S1, S2: an array_merge()' => [
+        SelfMergedResource::class,
+        ['{"id":1,"author":{"name":"Ada","email":"a@x"},"label":null}', '{"id":3}'],
+    ],
+    'S4: a ternary' => [SelfTernaryResource::class, ['{"id":1,"label":"s"}', '{"id":3}', '{"label":null}']],
+    'S5: a match' => [SelfMatchResource::class, ['{"id":1,"label":"s"}', '{"id":3}', '{"label":null}']],
+    'a ternary under a +' => [SelfAddedResource::class, ['{"id":3}', '{"label":5,"id":1}', '{"label":null,"id":1}']],
+]);
+
+it('joins a new local written from another through a join, beside another return', function () {
+    expect(joinFloorReading(NewLocalResource::class))
+        ->toBe(['id: number; label?: null', [], [], ['{"id":1,"label":null}', '{"id":3}']]);
+});
+
+/**
+ * Rewrites two keys of a local by an array_merge() of the local.
+ *
+ * @property-read CreditLine $resource
+ */
+class SelfMergedResource extends JsonResource
+{
+    /** @return array<string, mixed> */
+    public function toArray(Request $request): array
+    {
+        $row = ['id' => 1, 'author' => null, 'label' => 's'];
+        $row = array_merge($row, ['author' => $this->resource->author, 'label' => null]);
+
+        if ($this->resource->pick === 'x') {
+            return ['id' => 3];
+        }
+
+        return $row;
+    }
+}
+
+/**
+ * Rewrites a local by a ternary with an arm that is the local.
+ *
+ * @property-read CreditLine $resource
+ */
+class SelfTernaryResource extends JsonResource
+{
+    /** @return array<string, mixed> */
+    public function toArray(Request $request): array
+    {
+        $row = ['id' => 1, 'label' => 's'];
+        $row = $this->resource->flag ? ['label' => null] : $row;
+
+        if ($this->resource->pick === 'x') {
+            return ['id' => 3];
+        }
+
+        return $row;
+    }
+}
+
+/**
+ * Rewrites a local by a match with an arm that is the local.
+ *
+ * @property-read CreditLine $resource
+ */
+class SelfMatchResource extends JsonResource
+{
+    /** @return array<string, mixed> */
+    public function toArray(Request $request): array
+    {
+        $row = ['id' => 1, 'label' => 's'];
+        $row = match (true) {
+            $this->resource->flag => $row,
+            default => ['label' => null],
+        };
+
+        if ($this->resource->pick === 'x') {
+            return ['id' => 3];
+        }
+
+        return $row;
+    }
+}
+
+/**
+ * Rewrites a local by a ternary the local fills the rest of.
+ *
+ * @property-read CreditLine $resource
+ */
+class SelfAddedResource extends JsonResource
+{
+    /** @return array<string, mixed> */
+    public function toArray(Request $request): array
+    {
+        $row = ['id' => 1, 'label' => 's'];
+        $row = ($this->resource->flag ? ['label' => null] : ['label' => 5]) + $row;
+
+        if ($this->resource->pick === 'x') {
+            return ['id' => 3];
+        }
+
+        return $row;
+    }
+}
+
+/**
+ * Returns a new local an array_merge() of another writes.
+ *
+ * @property-read CreditLine $resource
+ */
+class NewLocalResource extends JsonResource
+{
+    /** @return array<string, mixed> */
+    public function toArray(Request $request): array
+    {
+        $row = ['id' => 1, 'label' => 's'];
+        $copy = array_merge($row, ['label' => null]);
+
+        if ($this->resource->pick === 'x') {
+            return ['id' => 3];
+        }
+
+        return $copy;
+    }
+}

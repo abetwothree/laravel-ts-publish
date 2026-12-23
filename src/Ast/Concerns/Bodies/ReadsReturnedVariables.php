@@ -1115,13 +1115,14 @@ trait ReadsReturnedVariables
 
     /**
      * Whether readsAsArray() accepts what a whole write assigns, through no join where the walk lands the write
-     * nowhere, as in a condition: the walk would then publish the keys written past it without the join's.
+     * nowhere, as in a condition, or where the value names the variable: the walk would then publish the keys written
+     * past it without the join's, or the ones held before it with their old types.
      *
      * @param  array<Node\Stmt>  $stmts
      */
     private function readsWhole(array $stmts, string $varName, Assign|Plus $write): bool
     {
-        $lands = ! in_array($write, array_column(
+        $lands = ! $this->readsVariableIn($write->expr, $varName) && ! in_array($write, array_column(
             VariableWrites::unreadWrites($stmts, $varName, $this->analysisScope())['plain'],
             0,
         ), true);
