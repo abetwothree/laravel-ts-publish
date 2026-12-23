@@ -1772,6 +1772,16 @@ it('keeps the fill beside a dropped value of a method that hands on more than de
         '{ id: number; k: { n: number; a: number; own: number } }',
         ['{"id":1,"k":{"n":1,"a":1,"own":1,"q":2}}'],
     ],
+    'a key a private constant spells, filled' => [
+        'hiddenKeyFill',
+        '{ id: number; a?: number }',
+        ['{"id":1,"a":1,"own":1}', '{"id":1}'],
+    ],
+    'a key a private constant spells, counted up' => [
+        'hiddenKeyCompound',
+        '{ id: number; own?: number; a?: number }',
+        ['{"id":1,"own":2,"a":1,"q":2}'],
+    ],
     'a key a private constant spells, unset' => ['hiddenKeyUnset', 'number | null', ['1']],
     'a key a private constant spells, past a filled value' => [
         'hiddenKeyItem',
@@ -1851,6 +1861,8 @@ class DroppedClaimsResource extends JsonResource
             'hiddenKeyWrite' => [...$this->hiddenKeyWrite()],
             'hiddenKeyBase' => [...$this->hiddenKeyBase()],
             'hiddenKeyPlus' => [...$this->hiddenKeyPlus()],
+            'hiddenKeyFill' => [...$this->hiddenKeyFill()],
+            'hiddenKeyCompound' => [...$this->hiddenKeyCompound()],
             'hiddenKeyUnset' => [...$this->hiddenKeyUnset()],
             'hiddenKeyItem' => [...$this->hiddenKeyItem()],
             'itemPastSpread' => [...$this->itemPastSpread()],
@@ -1909,6 +1921,18 @@ class DroppedClaimsResource extends JsonResource
         $row['k'] += $this->ownAdded();
 
         return ['row' => $row, 'fill' => $this->fill(['hiddenKeyPlus' => 1])];
+    }
+
+    /** @return array<string, mixed> */
+    private function hiddenKeyFill(): array
+    {
+        return ['row' => ['id' => 1, ...($this->resource->flag ? $this->ownFilled() : [])], 'fill' => $this->fill(['hiddenKeyFill' => 1])];
+    }
+
+    /** @return array<string, mixed> */
+    private function hiddenKeyCompound(): array
+    {
+        return ['row' => ['id' => 1, ...($this->ownCounted() ?: [])], 'fill' => $this->fill(['hiddenKeyCompound' => 1])];
     }
 
     /** @return array<string, mixed> */
@@ -2044,6 +2068,25 @@ class DroppedClaimsResource extends JsonResource
     {
         $row = ['a' => 1];
         $row += [self::OWN => 1];
+        $row['q'] ??= 2;
+
+        return $row;
+    }
+
+    /** @return array<string, mixed> */
+    private function ownFilled(): array
+    {
+        $row = ['a' => 1];
+        $row[self::OWN] ??= 1;
+
+        return $row;
+    }
+
+    /** @return array<string, mixed> */
+    private function ownCounted(): array
+    {
+        $row = ['own' => 1, 'a' => 1];
+        $row[self::OWN] += 1;
         $row['q'] ??= 2;
 
         return $row;

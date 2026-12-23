@@ -719,6 +719,16 @@ describe('one carrier per registration', function () {
         expect($result)->toEqual(sealedValue([1]))
             ->and(SealLedger::stats()['fallbacks'])->toBe([]);
     })->with(['the root before it' => ['before'], 'a root nested in it' => ['inside'], 'the root around it' => ['around']]);
+
+    it('throws where a unit result holds an id a binding retired before a nested root', function () {
+        expect(fn () => SealLedger::publishing(fn () => sealUnit(function (): array {
+            $seal = registeredSeal();
+            SealLedger::retire([$seal], bound: true);
+            SealLedger::publishing(static fn (): null => null);
+
+            return [sealedValue([$seal])];
+        })))->toThrow(LogicException::class, 'a binding retired');
+    });
 });
 
 describe('re-mints (NH2)', function () {

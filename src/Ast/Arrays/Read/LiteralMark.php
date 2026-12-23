@@ -133,7 +133,7 @@ final class LiteralMark
      * be empty, where filter() may renumber its keys, true for what a read that rests on nothing makes; false for
      * nothing, as past one that rests or was not read whole.
      *
-     * @param  bool  $follows  whether the items stand after the spread, so one that lifts a merge() leaves it its claims
+     * @param  bool  $follows  whether the items stand after it, so one that lifts a merge() leaves it its claims
      */
     public function spreadClaims(bool $follows = false): ?bool
     {
