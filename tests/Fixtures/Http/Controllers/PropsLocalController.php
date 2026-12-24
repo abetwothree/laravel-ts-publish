@@ -1063,6 +1063,19 @@ class PropsLocalController
         return Inertia::render('PropsLocal/PlusTakenClosedKey', $props + ['k' => 1]);
     }
 
+    /** Adds a key to props that replace themselves in each turn of a loop with what the last one left below a key. */
+    public function plusTakenByLoop(): Response
+    {
+        $props = ['heading' => 'x', 'filters' => ['page' => 0]];
+
+        for ($turn = 0; $turn < 2; $turn++) {
+            $props = [...$props['filters'], 'n' => $turn];
+            $props['filters'] = [...$this->saved(), 'page' => 1];
+        }
+
+        return Inertia::render('PropsLocal/PlusTakenByLoop', $props + ['k' => 1]);
+    }
+
     /** Adds a key to a local that holds a helper's props or a guest's (GH-161 PR #192 round 6). */
     public function plusHelperArm(Request $request): Response
     {

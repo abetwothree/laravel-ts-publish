@@ -2594,6 +2594,7 @@ trait ReadsReturnedVariables
         }, static fn (): bool => false);
         $frame->again = $outer;
         MissedSelfReads::rollBackTo($missed);
+        // Its unread spreads stay counted: only this read sees what an earlier turn of the loop left below a key.
     }
 
     /**

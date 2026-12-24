@@ -285,6 +285,11 @@ it('reads a + past a spread below a key, and none past one beside its keys', fun
         'Inertia.SharedData & { page: number, a: number, k: number }',
         ['page' => 1, 'a' => 1, 'k' => 1],
     ],
+    'in such a value a later turn of a loop takes' => [
+        'plusTakenByLoop',
+        'Inertia.SharedData',
+        ['k' => 's', 'page' => 1, 'n' => 1, 'filters' => (object) ['k' => 's', 'page' => 1]],
+    ],
 ]);
 
 // PR #192 round 6, T3: the literals read for such an operand leave out an arm no literal spells, so an unread spread at
