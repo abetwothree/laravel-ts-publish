@@ -691,17 +691,17 @@ class InertiaPageAnalyzer
     }
 
     /**
-     * Whether the analyses that name a key type it, together, with more than a placeholder, as the render join needs to
-     * leave a value it cannot type out; true where none names the key, false where a dotted name, which Inertia
-     * unpacks, holds the key or a key under it. An int key reads every int key, each typed on its own.
+     * Whether a key a block read holds `unknown` whole costs the other renders' analyses no type: none gives it only a
+     * placeholder, which the render join does not keep beside `unknown`, or sends a dotted name, which Inertia unpacks,
+     * over or under it. An int key reads every int key, each typed on its own.
      *
      * @param  list<ResourceAnalysis>  $analyses
      */
-    private static function typedBeside(string $key, array $analyses): bool
+    private static function untypedStands(string $key, array $analyses): bool
     {
         // Laravel renumbers a page's int keys from 0, so another render's int key may be sent under this one's number.
         $int = PhpArrayKey::storedInt($key) !== null;
-        $types = [];
+        $typed = [];
 
         foreach ($analyses as $analysis) {
             foreach ($analysis->properties as $property) {
@@ -711,24 +711,23 @@ class InertiaPageAnalyzer
                     return false;
                 }
 
-                if ($name === $key || ($int && PhpArrayKey::storedInt($name) !== null)) {
-                    $types[] = $property['type'];
+                $sent = $name === $key || ($int && PhpArrayKey::storedInt($name) !== null);
+
+                if ($sent && $property['type'] !== 'unknown') {
+                    $typed[] = $property['type'];
                 }
             }
         }
 
-        $typed = array_values(array_filter($types, static fn (string $type): bool => $type !== 'unknown'));
-        $placeholder = $int
-            ? array_any($typed, DroppedUnionArms::isPlaceholder(...))
-            : $typed !== [] && DroppedUnionArms::isPlaceholder(TsTypeString::union($typed));
-
-        return $types === [] || ($typed !== [] && ! $placeholder);
+        return $int
+            ? ! array_any($typed, DroppedUnionArms::isPlaceholder(...))
+            : $typed === [] || ! DroppedUnionArms::isPlaceholder(TsTypeString::union($typed));
     }
 
     /**
      * One component's props, one analysis per props array a render call may send. A call reading a local in the block
-     * that writes it, whose walk holds keys `unknown` whole, keeps them only where the other calls' first reads type
-     * each or leave it out, as the render join leaves `unknown` out beside a typed value, not beside a placeholder.
+     * that writes it, whose walk holds keys `unknown` whole, keeps them only where each costs the other calls' first
+     * reads no type (untypedStands()); else the call counts as sending nothing.
      *
      * @param  list<Expr|null>  $propsArgs  each render call's props argument
      * @return list<ResourceAnalysis>
@@ -756,14 +755,14 @@ class InertiaPageAnalyzer
         /** @var array<int, list<string>> $untyped each call's keys its block read holds `unknown` whole */
         foreach ($untyped as $index => $keys) {
             $others = array_merge(...array_values(array_diff_key($first, [$index => true])));
-            $typed = static fn (string $key): bool => self::typedBeside($key, $others);
+            $stands = static fn (string $key): bool => self::untypedStands($key, $others);
 
             // The second read asks again for each key it reads, a `+` operand's the first read never reached included.
-            if (array_all($keys, $typed)) {
+            if (array_all($keys, $stands)) {
                 $declined = false;
-                $keeps = static function (array $asked) use ($typed, &$declined): bool {
+                $keeps = static function (array $asked) use ($stands, &$declined): bool {
                     /** @var list<string> $asked */
-                    $kept = array_all($asked, $typed);
+                    $kept = array_all($asked, $stands);
                     $declined = $declined || ! $kept;
 
                     return $kept;

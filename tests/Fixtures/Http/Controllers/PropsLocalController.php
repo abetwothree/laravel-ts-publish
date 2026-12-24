@@ -57,6 +57,40 @@ class PropsLocalController
         return Inertia::render('PropsLocal/UntypedBesideNull', ['heading' => 'y', 'n' => null]);
     }
 
+    /** Renders a local holding a key no reading types from a block that writes more, and past it (GH-161 PR #192). */
+    public function untypedInEachRender(Request $request): Response
+    {
+        $props = ['heading' => 'x', 'total' => 1];
+        $props['filters'] = $request->input('u');
+
+        if ($request->boolean('x')) {
+            $props['late'] = 1;
+
+            return Inertia::render('PropsLocal/UntypedInEachRender', $props);
+        }
+
+        return Inertia::render('PropsLocal/UntypedInEachRender', $props + ['k' => 1]);
+    }
+
+    /** Renders such a local, beside a render that sends the key as `null`. */
+    public function untypedInTwoBesideNull(Request $request): Response
+    {
+        if ($request->boolean('y')) {
+            return Inertia::render('PropsLocal/UntypedInTwoBesideNull', ['heading' => 'y', 'filters' => null]);
+        }
+
+        $props = ['heading' => 'x', 'total' => 1];
+        $props['filters'] = $request->input('u');
+
+        if ($request->boolean('x')) {
+            $props['late'] = 1;
+
+            return Inertia::render('PropsLocal/UntypedInTwoBesideNull', $props);
+        }
+
+        return Inertia::render('PropsLocal/UntypedInTwoBesideNull', $props + ['k' => 1]);
+    }
+
     /** Renders a local a block gives an int key no reading types, beside another render's int key holding `null`. */
     public function intKeyBesideNull(Request $request): Response
     {

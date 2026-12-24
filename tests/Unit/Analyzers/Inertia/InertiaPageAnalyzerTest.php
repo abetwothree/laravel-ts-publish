@@ -252,6 +252,25 @@ it('reads a props local through its writes', function (string $action, string $t
         [['x' => 1, 'u' => 'w'], []],
         [['heading' => 'x', 'n' => 'w'], ['heading' => 'y', 'n' => null]],
     ],
+    'in a block giving a key no reading types, beside a render that holds it untyped too' => [
+        'untypedInEachRender',
+        '{ heading: string, total: number, filters: unknown, late?: number, k?: number }',
+        [['x' => 1, 'u' => 'w'], ['u' => 'w']],
+        [
+            ['heading' => 'x', 'total' => 1, 'filters' => 'w', 'late' => 1],
+            ['heading' => 'x', 'total' => 1, 'filters' => 'w', 'k' => 1],
+        ],
+    ],
+    'in a block giving a key no reading types, beside one render that holds it untyped too and one that sends null' => [
+        'untypedInTwoBesideNull',
+        '{ heading?: string, filters?: unknown, total?: number, k?: number }',
+        [['y' => 1], ['x' => 1, 'u' => 'w'], ['u' => 'w']],
+        [
+            ['heading' => 'y', 'filters' => null],
+            ['heading' => 'x', 'total' => 1, 'filters' => 'w', 'late' => 1],
+            ['heading' => 'x', 'total' => 1, 'filters' => 'w', 'k' => 1],
+        ],
+    ],
     // Laravel renumbers a page's int keys, so `42` and `7` are both sent as `0`.
     'in a block giving an int key no reading types, beside a render that sends another int key as null' => [
         'intKeyBesideNull',
