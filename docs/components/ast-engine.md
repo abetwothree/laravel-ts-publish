@@ -808,13 +808,14 @@ own write that missed (`MissedSelfReads`), as a `parent::` spread or a page's pr
 not stand. `SealLedger::attempt()` puts the same back for a read it declines. A new count or flag a caller compares
 belongs there too. The drops' warning log is the exception: a withdrawn entry stays in its length, which
 `DroppedUnionArms::warningMark()` returns, so a reader asks whether a read warned with `warningsSince($mark) === []`,
-never by comparing two marks. The unit then reads again one step down: with joins refused, then at its floor, then with
-sealing off. A frame that refuses joins from its first read starts at the second step, and the `joinless` and `floored`
-stats count the units each re-read passes. A unit holds only a gap's warnings and raises the rest where the unsealed
-read does, so a unit that passes prints its warnings in the same order. While sealing, the memo keeps a sealed answer in
-a second slot, so a sealed read never replays an unsealed one. A walk's start re-mints a passed template's seals and
-owes, tied to the whole value, none plain and no owe paid, and `ParameterBinder` retires the argument's. A `??=` fill
-mints; a merge closure's body reads its captures as a closure does, incomplete.
+never by comparing two marks. Only `BaseReadMemo` compares two: one moved in vain costs it a remembered answer, no type.
+The unit then reads again one step down: with joins refused, then at its floor, then with sealing off. A frame that
+refuses joins from its first read starts at the second step, and the `joinless` and `floored` stats count the units each
+re-read passes. A unit holds only a gap's warnings and raises the rest where the unsealed read does, so a unit that
+passes prints its warnings in the same order. While sealing, the memo keeps a sealed answer in a second slot, so a
+sealed read never replays an unsealed one. A walk's start re-mints a passed template's seals and owes, tied to the whole
+value, none plain and no owe paid, and `ParameterBinder` retires the argument's. A `??=` fill mints; a merge closure's
+body reads its captures as a closure does, incomplete.
 
 - **Owes and `paid`.** A mark's owes say its read may be empty, and every join owes. Each stamp decides afresh whether
   they are paid: a row the read always sends pays them, an exclusive join (a branched base or a joined local) is paid
@@ -888,8 +889,9 @@ mints; a merge closure's body reads its captures as a closure does, incomplete.
   that falls back does. A helper's body is read afresh at each call, so a chain of helpers that each read the one before
   twice doubles with each link. A chain of locals that each spread the one before in a nested literal,
   `['x' => [...$previous]]`, grows about as fast, as a literal is a barrier, and keeps its type. Where each such link is
-  a ternary too, the chain passes `BaseReadMemo::BUDGET` computed reads in one outermost session at four to six links:
-  each read past it refuses its join, and its unit re-reads with joins refused.
+  a ternary given a key, the chain passes `BaseReadMemo::BUDGET` computed reads in one outermost session at five or six
+  links, or at three where both arms spread: each read past it refuses its join, and its unit re-reads with joins
+  refused.
 
 `InlineArrayHandler::planArms()` reads each spread to classify it, and that read registers claims of its own.
 `LiteralArms::$values` hands it to `ResourceAstAnalyzer`'s item loop, so a spread written in place carries both reads'

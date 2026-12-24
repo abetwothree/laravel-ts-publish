@@ -996,7 +996,7 @@ class InertiaPageAnalyzer
 
         $lacksArm ??= $this->leavesArmOut($propsArg, $scope);
         // `+` keeps each key its left side holds, so a key the left may hold unread, or a signature may stand for, may
-        // take the right's place. Where an operand lacks an arm's keys, one unread at any depth of the left declines too.
+        // take the right's place. Where an operand lacks an arm's keys, one unread at any depth of the left declines.
         $unread = static fn (): int => $lacksArm ? UnreadSpreads::count() : UnreadSpreads::atLevel();
         $before = $unread();
         $whole = static fn (?ResourceAnalysis $left): bool => $left !== null && $left->readsCompletely

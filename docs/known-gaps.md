@@ -361,8 +361,8 @@ cases follow, not all; `$d` holds a ternary that would join:
 - An Inertia page's props rewritten by an `array_merge()` of themselves, or a `+` on props that a write spread into
   themselves, `$props = [...$props, 'n' => 1];`, or on `$d` once given a key. Each publishes no prop: spread instead,
   `[...$props, 'k' => 1]`.
-- A closure that returns `$d`, such as a lazy prop: `'n' => fn () => $d` publishes `n: unknown`. Give the key `$d`
-  itself.
+- A closure that returns `$d` once given a key, such as a lazy prop: `'n' => fn () => $d` publishes `n: unknown`. Give
+  the key `$d` itself.
 - A ternary from a helper with no return type that can end without a value, which counts one ending in an `if`/`else`.
   Declare it `: array`.
 - A helper read as a value: `'row' => $this->card()`, where `card()` returns `['id' => 1, ...$d]`, publishes
