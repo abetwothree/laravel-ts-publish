@@ -367,8 +367,9 @@ cases follow, not all; `$d` holds a ternary that would join:
   and every key publishes. An `array_merge()` of a local that holds a model resource's `parent::toArray($request)`
   publishes none either: write the key, `$data['k'] = 1;`, or pass the call itself.
 - An Inertia page's props rewritten by an `array_merge()` of themselves, or a `+` on props that a write spread into
-  themselves, `$props = [...$props, 'n' => 1];`, or on `$d` once given a key. Each publishes no prop: spread instead,
-  `[...$props, 'k' => 1]`.
+  themselves, `$props = [...$props, 'n' => 1];`, on `$d` once given a key, or with a helper's call on either side,
+  `$props + $this->shared()`. Each publishes no prop: spread instead, `[...$props, 'k' => 1]`, or, as a `+` keeps the
+  left's value, `[...$this->shared(), ...$props]`.
 - A closure that returns `$d` once given a key, such as a lazy prop: `'n' => fn () => $d` publishes `n: unknown`. Give
   the key `$d` itself.
 - A ternary from a helper with no return type that can end without a value, which counts one ending in an `if`/`else`.
