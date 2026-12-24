@@ -102,6 +102,11 @@ The helpers and the test that pins them live in these files:
   [AST engine § Covered values](ast-engine.md#covered-values) says who drops them.
 - [`Support\TypeStrings\LiteralArm`](../../src/Support/TypeStrings/LiteralArm.php): the scalar a literal union arm
   spells, a quoted string, a JSON number, `true` or `false`, or null for any other arm. Static and `@internal`.
+- [`Support\TypeStrings\CertainMisfit`](../../src/Support/TypeStrings/CertainMisfit.php): whether `tsc --strict` is sure
+  to reject one printed type where another is expected. A type it does not recognise is no misfit, so a rule added here
+  needs an oracle run against `tsc`. Static and `@internal`; the signature warnings read it.
+- [`Support\ModelInterfaceKeys`](../../src/Support/ModelInterfaceKeys.php): the columns a model's published interface is
+  sure to require, and whether another model lacks one. `@internal`, read by `CertainMisfit`.
 - [`Support\TypeStrings\AsEnumSpelling`](../../src/Support/TypeStrings/AsEnumSpelling.php): the tolki package's
   `AsEnum<typeof Const>` type, written and read back by pattern; the one string in `src/` that spells it, which
   `EnumWrapSpellingTest` guards. Static and `@internal`.
@@ -151,6 +156,8 @@ Ask what the helper's input domain is, not what calls it:
 | Which arm of this type is a gap, where does the open marker go, and what does the type read with them set aside or stripped? | `VisibleGaps` |
 | Does one union arm admit another, and what is a type without each arm a sibling admits? | `RedundantArms` |
 | Which scalar does this literal union arm spell? | `LiteralArm::value()` |
+| Is `tsc` sure to reject this type where that one is expected? | `CertainMisfit` |
+| Which columns does a model's interface require, and does another model lack one? | `ModelInterfaceKeys` |
 | Which names must a file bind for this type to compile? | `TsTypeString::referencedTypeNames()` |
 | How do I respell a name only where it stands as a type? | `TsTypeString::aliasReferences()` |
 | Does a type spell this name with no import, as a TypeScript or DOM global? | `TsLibGlobals` |

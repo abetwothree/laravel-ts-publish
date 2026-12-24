@@ -973,10 +973,19 @@ its value. A signature a class-level, model, action or middleware `#[TsCasts]` r
 key. Where the union is declined, by this reconcile or a later one, and the entries' body values cannot join, the
 signature publishes the last entry's value alone. A publisher warns about each covered key that keeps the union out,
 and each one whose type is sure not to fit the signature's; type the key, widen the cast, or rename the key out of the
-pattern. Where the types cannot settle that, a key that fails `tsc` gets no warning: beside a cast naming a type no
-class of its own value stands for, such as an imported `Money`, on the signature or on a key that kept no union out; a
-resource, which may publish as an alias, beside a list or an object type; an `AsEnum<>`, `Pick<>` or `Omit<>` beside an
-object type; and an object literal beside a model. The rules are under
+pattern. A key that kept no union out and that the types leave in doubt gets no warning, though it may fail `tsc`:
+
+- a name no class of its own value stands for, such as an imported `Money`, or an intersection, on either side
+- anything under a resource, which may publish as an alias, or under a tuple; and either one under a list or an object
+- under a `Partial<>`, `Pick<>`, `Omit<>` or `AsEnum<>`, or an object type mixing keys and a signature, a key that
+  cannot be `null` or `undefined`
+- a key that lacks only a member whose own type is an object, as a number does under `{ data: { id: number } }`
+- a model, `Pick<>`, `Omit<>` or `AsEnum<>` under an object type; the last three or a `Partial<>` under a `Record`; and
+  the last three or an object literal under a model
+- a model under another whose column names it has, though a type differs, and one with an extends clause under any other
+- a string under a template literal
+
+The rules are under
 [Index signatures](./components/resource-ast-analyzer.md#index-signatures-are-reconciled-with-the-keys-beside-them).
 
 ### `Model::toArray()` on a receiver publishes `Record<string, unknown>`, deliberately
