@@ -10,6 +10,7 @@ use AbeTwoThree\LaravelTsPublish\Tests\Unit\Analyzers\Inertia\Fixtures\OptionalC
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Analyzers\Inertia\Fixtures\OptionalCastUnderSignatureMiddleware;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\CastKeysUnderSignatureResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\ClassCastSignatureResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\CoverModelsBroadcastEvent;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\MethodCastFillBroadcastEvent;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\MethodCastFillResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\ModelCastFillResource;
@@ -134,4 +135,16 @@ test('a class-level cast\'s signature publishes its own text and warns about eac
                 .'"[key: string]" it matches; widen that cast to admit the key, or rename the key out of the pattern.',
             ['owner', 'untyped', 'cast'],
         ));
+});
+
+test('an event\'s signature takes in each model as the event presents it', function () {
+    $transformer = app(BroadcastEventTransformer::class, ['findable' => CoverModelsBroadcastEvent::class]);
+
+    expect(array_column($transformer->data()->properties, 'type', null))->toBe([
+        'AppUser[]',
+        'Partial<AppUser>',
+        'Partial<CrmUser>',
+        'Partial<AppUser> | Partial<CrmUser> | undefined',
+        'number | AppUser[] | Partial<AppUser> | Partial<CrmUser> | undefined',
+    ])->and(array_merge(...array_values($transformer->data()->typeImports)))->toBe(['User as AppUser', 'User as CrmUser']);
 });
