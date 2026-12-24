@@ -972,15 +972,16 @@ can fail. It runs wherever the keys beside a signature are all known:
 
 - **In the analyzer**: at the end of `analyzeReturnArray()`, and again after the refiner and `#[TsCasts]` in
   `analyze()` and `analyzeThisMethodSpread()`.
-- **In each publisher, over every cast in force**, method casts included: `ResourceTransformer::runAstAnalysis()`,
-  `BroadcastEventTransformer::transformProperties()`, `InertiaPageAnalyzer::buildPageData()`,
-  `InertiaSharedDataAnalyzer::buildResult()`, and `AnalysisComposer::compose()` for `AstEngine::analyze()`. The two
-  Inertia analyzers pass only the action's or the middleware's casts, not a spread helper's own. The two
-  transformers also pass whether the interface has an extends clause, from `#[TsExtends]` or a `ts_extends.*` config
-  entry. A publisher that adds or retypes keys after analysis must pass them. The reconcile ignores a cast key's import
-  channels, since the cast type is what publishes. After the reconcile, every one of them fits them to the cast's
-  text through `CastChannels::fit()`; see
-  [`#[TsCasts]` overrides](ts-casts.md#a-cast-is-final-for-its-key).
+- **In each publisher**, which passes the casts it writes over the keys itself, with their `optional` flags:
+  `ResourceTransformer::runAstAnalysis()` the class's and the model's,
+  `BroadcastEventTransformer::transformProperties()` the event's, `InertiaPageAnalyzer::buildPageData()` the action's,
+  `InertiaSharedDataAnalyzer::buildResult()` the middleware's, and `layJsonApiAttributeCasts()` the ones a JSON:API
+  resource lays over its attributes. `AnalysisComposer::compose()`, for `AstEngine::analyze()`, passes none. A
+  method's own cast is never passed: it is one more value of its key, on the row's `casts` channel, so its signature
+  joins like any other, in whichever reconcile first can. The two transformers also pass whether the interface has an
+  extends clause, from `#[TsExtends]` or a `ts_extends.*` config entry. The reconcile ignores a passed key's import
+  channels, since the cast type is what publishes. After it, every publisher fits them to the cast's text through
+  `CastChannels::fit()`; see [`#[TsCasts]` overrides](ts-casts.md#a-cast-is-final-for-its-key).
 
 It reads the keys as they will be published. A named key counts once, by its last entry, since a later write replaces
 an earlier one, and a cast key counts with its cast type. Every entry of a signature's own name counts, with its own
@@ -1005,16 +1006,19 @@ Each signature then gets one outcome:
 - **Left alone**: a signature with no other entry that covers nothing and overlaps none, or whose own value is `any` or
   `unknown`, unless the interface has an extends clause.
 
-A publisher passes its subject, so a covered key that alone keeps the union out, beside entries that could join, warns
-once: TypeScript checks that key against the value the signature keeps (TS2411). The analyzer passes none, since a
-later write or cast may still make the key joinable.
+A publisher passes its subject, so [`SignatureConflicts`](../../src/Ast/Composition/SignatureConflicts.php) warns about
+the keys the settled types still leave beside a signature they do not fit (TS2411, TS2413), at any depth of an object
+type, by path (`row.x_a`, `rows[].x_a`). A signature that kept its own value names only the keys that kept the union
+out; one a publisher's cast types names each key that text does not admit. The analyzer passes no subject, since a
+later write or cast may still make a key joinable.
 
 A key cannot join a union when any of these holds:
 
 - its type has a top-level `unknown` arm, which would swallow the typed arms
 - it holds a token `shapeValueHasUnimportableToken()` rejects, such as a cast's class name, that no channel of its own
   imports; a string or number literal and a template literal's text are fine
-- it names a class and a cast retypes the signature, whose channels are then fitted to the cast's text
+
+A signature a publisher's own cast types joins nothing: that text publishes as written.
 
 Two patterns are proven disjoint only when their leading literal texts, or their trailing ones, cannot both hold for
 one key.
@@ -1022,8 +1026,11 @@ one key.
 One analysis is reconciled several times, and is merged, joined and sliced in between, so what a reconcile added must
 come off again. The row keeps the signature's own value for that: `fillType` and `bodyType` its text, and
 `ownChannels` the classes behind it, set only where the published value's differ. `KeyValue::uncovered()` reads it
-back. A merge of two entries of one pattern, which share one channel set by name, stamps each row with its own first
-(`MethodAnalysis::sideBySide()`, `ShapeWrites::apart()`), so neither's token takes the other's class.
+back. So a pass that judges, retypes or forgets a key by its classes or its text runs through
+`IndexSignatureReconciler::overOwnValues()`, which shows it each signature's own value and joins again after: a
+helper's unpublishable members, a declared fill read class-less, a resource's re-indexed arrays and an event's
+`Partial<>`. A merge of two entries of one pattern, which share one channel set by name, stamps each row with its own
+first (`MethodAnalysis::sideBySide()`, `ShapeWrites::apart()`), so neither's token takes the other's class.
 
 `bodyType` is how a later conflict finds the body value. The refiner sets it on a fill, and a union sets it
 to its entries' body values joined, or to the last entry's where they cannot join. `mergeReturnBranches()` unions it

@@ -969,10 +969,13 @@ types, or one a `#[TsCasts]` types with a class name), where two template patter
 clause, including one from `ts_extends.resources` or `ts_extends.broadcast_events`, since it cannot see inherited keys.
 The body value can still fail `tsc`: TS2411 when a covered key cannot take it, such as `main_tag: unknown` beside
 ``[key: `${string}_tag`]: string | undefined``, and TS2413 when the pattern sits inside another template's that rejects
-its value. A signature a `#[TsCasts]` retypes keeps the cast's text beside a key that names a class. Where the union is
-declined, by this reconcile or a later one, and the entries' body values cannot join, the signature publishes the last
-entry's value alone. A publisher warns about each covered key that keeps the union out; type the key, or rename it out
-of the pattern. The rules are under
+its value. A signature a class-level, model, action or middleware `#[TsCasts]` retypes keeps the cast's text beside any
+key. Where the union is declined, by this reconcile or a later one, and the entries' body values cannot join, the
+signature publishes the last entry's value alone. A publisher warns about each covered key that keeps the union out,
+and each one a cast's text does not admit; type the key, widen the cast, or rename the key out of the pattern. Nothing
+warns where two patterns may overlap, under an extends clause, beside a cast naming a type an import of its own brings,
+which may stand for anything but `unknown`, where the cast and the key name two classes alike, or for a class-level
+cast on a signature among a JSON:API resource's attributes. The rules are under
 [Index signatures](./components/resource-ast-analyzer.md#index-signatures-are-reconciled-with-the-keys-beside-them).
 
 ### `Model::toArray()` on a receiver publishes `Record<string, unknown>`, deliberately
