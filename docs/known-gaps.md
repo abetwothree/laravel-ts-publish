@@ -975,8 +975,8 @@ signature publishes the last entry's value alone. A publisher warns about each c
 and each one whose type is sure not to fit the signature's; type the key, widen the cast, or rename the key out of the
 pattern. Where the types cannot settle that, a key that fails `tsc` gets no warning: beside a cast naming a type no
 class of its own value stands for, such as an imported `Money`, on the signature or on a key that kept no union out; a
-resource, which may publish as an alias, or a `Partial<>` or `AsEnum<>`, beside a list or an object type; and an object
-literal beside a model. The rules are under
+resource, which may publish as an alias, beside a list or an object type; an `AsEnum<>`, `Pick<>` or `Omit<>` beside an
+object type; and an object literal beside a model. The rules are under
 [Index signatures](./components/resource-ast-analyzer.md#index-signatures-are-reconciled-with-the-keys-beside-them).
 
 ### `Model::toArray()` on a receiver publishes `Record<string, unknown>`, deliberately

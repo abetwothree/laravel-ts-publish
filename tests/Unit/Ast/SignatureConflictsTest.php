@@ -103,7 +103,8 @@ test('a cast that names the signature\'s own model warns about what is no such m
     'another model in a list' => ['User[]', 'User[]', [CrmUser::class], ['a under [key: string] (cast)']],
     'a model of another name' => ['User', 'Post', [Post::class], ['a under [key: string] (cast)']],
     'a number' => ['User', 'number', [], ['a under [key: string] (cast)']],
-    'some of its keys' => ['User', 'Partial<User>', [User::class], []],
+    'some of its keys' => ['User', "Pick<User, 'id'>", [User::class], []],
+    'the model as an event publishes it' => ['User', 'Partial<User>', [User::class], ['a under [key: string] (cast)']],
     'a number, where the cast imports its own `User`' => [['type' => 'User', 'import' => '@/types/user'], 'number', [], []],
     'another model, where the cast imports its own `User`' => [['type' => 'User', 'import' => '@/types/user'], 'User', [CrmUser::class], []],
 ]);

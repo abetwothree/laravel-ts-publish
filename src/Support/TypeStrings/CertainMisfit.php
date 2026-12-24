@@ -22,7 +22,7 @@ use AbeTwoThree\LaravelTsPublish\Support\TsTypeShape;
  *     enums: AliasLiterals,
  * }
  * @phpstan-type Shape = 'string'|'number'|'boolean'|'bigint'|'symbol'|'null'|'undefined'|'list'|'model'|'date'|'record'
- *     |'literal'|'object'|'opaque'
+ *     |'literal'|'partial'|'object'|'opaque'
  *
  * @internal
  */
@@ -94,12 +94,12 @@ final class CertainMisfit
             ) : $from !== 'opaque',
             'model' => $from === 'model'
                 ? self::unrelated($valueNames['models'][$value], $expectedNames['models'][$expected])
-                : $from === 'record' || in_array($from, self::KEYLESS, true),
-            'date' => ! in_array($from, ['date', 'object', 'opaque'], true),
+                : in_array($from, [...self::KEYLESS, 'record', 'partial'], true),
+            'date' => $from !== 'date',
             'record' => self::entryMisfits($from, $value, $valueNames, (string) self::entryType($expected), $expectedNames),
             'literal' => self::memberMisfits($from, $value, $valueNames, $expected, $expectedNames),
             // Its keys may all be optional, or ones another object or a scalar has.
-            'object' => $from === 'null' || $from === 'undefined',
+            'object', 'partial' => $from === 'null' || $from === 'undefined',
             default => $from !== $to || self::isAnotherLiteral($value, $expected),
         };
     }
@@ -120,7 +120,7 @@ final class CertainMisfit
         array $expectedNames,
     ): bool {
         return match ($from) {
-            'opaque', 'object' => false,
+            'opaque', 'object', 'partial' => false,
             'record' => self::between((string) self::entryType($value), $valueNames, $entry, $expectedNames),
             'literal' => array_any(
                 self::plainMembers($value) ?? [],
@@ -153,7 +153,7 @@ final class CertainMisfit
 
         return ! in_array($from, ['opaque', 'object', 'model'], true) && array_any(
             self::plainMembers($expected) ?? [],
-            static function (array $member, int|string $key) use ($held, $valueNames, $expectedNames): bool {
+            static function (array $member, int|string $key) use ($from, $held, $valueNames, $expectedNames): bool {
                 [$type, $optional] = $member;
 
                 if (isset($held[$key])) {
@@ -163,6 +163,10 @@ final class CertainMisfit
                         $optional ? TsTypeString::orUndefined($type) : $type,
                         $expectedNames,
                     );
+                }
+
+                if ($from === 'partial') {
+                    return ! $optional;
                 }
 
                 // Every value has methods, whose names a key may repeat, and a string and a list have a `length`.
@@ -205,7 +209,7 @@ final class CertainMisfit
             $arm === 'Date' => 'date',
             self::entryType($arm) !== null => 'record',
             self::plainMembers($arm) !== null => 'literal',
-            self::isObject($arm, $names) => 'object',
+            self::isObject($arm, $names) => str_starts_with($arm, 'Partial<') ? 'partial' : 'object',
             default => null,
         };
     }

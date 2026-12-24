@@ -36,6 +36,9 @@ test('a type tsc is sure to reject is a misfit', function (string $value, string
     'a literal whose key has another type' => ['{ id: string }', '{ id?: number }'],
     'a record under a model' => ['Record<string, unknown>', 'User'],
     'another model' => ['Post', 'User | null'],
+    'a model with every key optional under that model' => ['Partial<User>', 'User'],
+    'a model with every key optional under a required key' => ['Partial<User>', '{ id: number; name?: string }'],
+    'a resource under a date' => ['PostResource', 'Date | null'],
 ]);
 
 test('a type tsc may take is no certain misfit', function (string $value, string $expected) {
@@ -56,6 +59,9 @@ test('a type tsc may take is no certain misfit', function (string $value, string
     'a model under an object' => ['User', 'object'],
     'a key a model may have' => ['User', '{ id: number }'],
     'a literal under a model' => ['{ id: number }', 'User'],
+    'some keys of a model under that model' => ["Omit<User, 'id'>", 'User'],
+    'a model with every key optional under optional keys' => ['Partial<User>', '{ id?: number }'],
+    'a model with every key optional under itself' => ['Partial<User>', 'Partial<User>'],
     'a scalar under an object of optional keys' => ['string', '{ id?: number }'],
     'a scalar under a key it has' => ['string', '{ length: number }'],
     'a scalar under a key a method fits' => ['string', '{ at: object }'],
