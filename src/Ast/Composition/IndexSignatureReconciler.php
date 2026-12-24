@@ -21,6 +21,8 @@ use Closure;
  * in. A value the body did not give it, a docblock fill or a union, is kept only where no such check can fail.
  *
  * @phpstan-import-type AnalyzedProperty from MethodAnalysis
+ * @phpstan-import-type CastInForce from MethodAnalysis
+ * @phpstan-import-type CastMap from MethodAnalysis
  *
  * @internal
  */
@@ -33,7 +35,7 @@ final class IndexSignatureReconciler
      * wherever it is merged, joined or published. A method's own cast is one more value a row holds, so its signature
      * joins like any other; a publisher's cast is the text it writes over the row, so its signature joins nothing.
      *
-     * @param  array<array-key, string>  $castKeys  each key a publisher lays its own cast over, by the text it writes
+     * @param  CastMap  $casts  each key a publisher lays its own cast over, with that cast
      * @param  bool  $inheritsUnseenKeys  the published type also extends an interface whose keys no analysis sees
      * @param  string  $subject  the class or action a warning names, given only where this reconcile is the last one;
      *                           each key the settled types still leave beside a signature it does not fit then warns
@@ -41,7 +43,7 @@ final class IndexSignatureReconciler
      */
     public function reconcile(
         MethodAnalysis $analysis,
-        array $castKeys = [],
+        array $casts = [],
         bool $inheritsUnseenKeys = false,
         string $subject = '',
         array $optionalCasts = [],
@@ -57,6 +59,7 @@ final class IndexSignatureReconciler
         $names = array_keys($signatures);
         $isString = static fn (string $name): bool => str_ends_with($name, ': string]');
         $dropped = [];
+        $declined = [];
 
         // A string signature covers the others, so it reads the values they settle on.
         foreach ([...array_filter($names, fn (string $name): bool => ! $isString($name)), ...array_filter($names, $isString)] as $name) {
@@ -66,17 +69,17 @@ final class IndexSignatureReconciler
                 $indexes,
             );
 
-            if (isset($castKeys[$name]) || $inheritsUnseenKeys || $this->overlapsAnother($name, $names)) {
+            if (isset($casts[$name]) || $inheritsUnseenKeys || $this->overlapsAnother($name, $names)) {
                 $dropped += $this->restoreBodyTypes($analysis, $name, $indexes, $entries);
 
-                if (isset($castKeys[$name])) {
+                if (isset($casts[$name])) {
                     ShapeLowering::layChannels($analysis, $name, self::together($entries));
                 }
 
                 continue;
             }
 
-            $members = $this->admitsEveryValue($entries) ? [] : $this->members($analysis, $castKeys, $optionalCasts, $name);
+            $members = $this->admitsEveryValue($entries) ? [] : $this->members($analysis, $casts, $optionalCasts, $name);
 
             if ($members === [] && count($entries) === 1) {
                 $this->lay($analysis, $name, $indexes[0], $entries[0]);
@@ -89,6 +92,10 @@ final class IndexSignatureReconciler
             $members = $own === null ? [] : array_map($fitted, $members);
             $covering = $own === null || ! $this->canJoin($members) ? null : $this->union($name, $own, $members);
 
+            if ($own !== null && $covering === null) {
+                $declined[$name] = true;
+            }
+
             $dropped += $own === null || $covering === null
                 ? $this->restoreBodyTypes($analysis, $name, $indexes, $entries)
                 : $this->cover($analysis, $name, $indexes, $entries, $own, $covering);
@@ -98,8 +105,8 @@ final class IndexSignatureReconciler
             $analysis->properties = array_values(array_diff_key($analysis->properties, $dropped));
         }
 
-        if ($subject !== '' && SignatureConflicts::mayHold($analysis, $castKeys)) {
-            SignatureConflicts::warn($this->members($analysis, $castKeys, $optionalCasts), $castKeys, $subject);
+        if ($subject !== '' && SignatureConflicts::mayHold($analysis, $casts)) {
+            SignatureConflicts::warn($this->members($analysis, $casts, $optionalCasts), $casts, $declined, $subject);
         }
     }
 
@@ -176,23 +183,25 @@ final class IndexSignatureReconciler
      * Every key and then every signature as it is published, by name, or each one the given signature covers: its last
      * entry, as a later write replaces the earlier one, with the text and the `?` a publisher's cast gives it.
      *
-     * @param  array<array-key, string>  $castKeys
+     * @param  CastMap  $casts
      * @param  array<array-key, bool>  $optionalCasts
      * @return array<array-key, KeyValue>
      */
-    private function members(MethodAnalysis $analysis, array $castKeys, array $optionalCasts, ?string $signature = null): array
+    private function members(MethodAnalysis $analysis, array $casts, array $optionalCasts, ?string $signature = null): array
     {
         $rows = array_column($analysis->properties, null, 'name');
         $isSignature = static fn (int|string $key): bool => JsEmitter::isIndexSignatureKey((string) $key);
         $signatures = array_filter($rows, $isSignature, ARRAY_FILTER_USE_KEY);
-        $held = array_diff_key($rows, $signatures) + $signatures + $castKeys;
+        $held = array_diff_key($rows, $signatures) + $signatures + $casts;
         $members = [];
 
         foreach (array_keys($signature === null ? $held : SignatureCover::coveredBy($signature, $held)) as $key) {
             $optional = $optionalCasts[$key] ?? $rows[$key]['optional'] ?? false;
-            $member = isset($castKeys[$key])
-                ? new KeyValue(['type' => $castKeys[$key], 'optional' => $optional, 'description' => ''])
-                : KeyValue::of($analysis, $rows[$key]);
+            $member = match (true) {
+                ! isset($casts[$key]) => KeyValue::of($analysis, $rows[$key]),
+                $isSignature($key) && isset($rows[$key]) => $this->castSignature($casts[$key], KeyValue::of($analysis, $rows[$key])),
+                default => new KeyValue(['type' => $casts[$key]['type'], 'optional' => $optional, 'description' => '']),
+            };
 
             // A signature takes no `?`, so an optional one publishes `undefined` in its value.
             $members[$key] = $optional && $isSignature($key)
@@ -209,18 +218,42 @@ final class IndexSignatureReconciler
      */
     private function fitted(MethodAnalysis $analysis, KeyValue $value): KeyValue
     {
-        $cast = $value->channels['casts'] ?? null;
-
-        if ($cast === null) {
+        if (! isset($value->channels['casts'])) {
             return $value;
         }
 
-        $slice = new MethodAnalysis(properties: [['name' => 'value', ...$value->row]]);
-        ShapeLowering::layChannels($slice, 'value', $value);
-        resolve(CastChannels::class)->fit($slice, ['value' => $cast]);
+        $slice = $this->fittedSlice($value->channels['casts'], $value);
         $analysis->carry($slice->carried);
 
         return KeyValue::of($slice, $slice->properties[0]);
+    }
+
+    /**
+     * A signature as the cast a publisher lays over it publishes it: that text, with the classes of the signature's own
+     * the text spells and no import of the cast's brings.
+     *
+     * @param  CastInForce  $cast
+     */
+    private function castSignature(array $cast, KeyValue $own): KeyValue
+    {
+        $slice = $this->fittedSlice($cast, $own);
+        unset($slice->casts['value']);
+
+        return KeyValue::of($slice, ['name' => 'value', 'type' => $cast['type'], 'optional' => false, 'description' => '']);
+    }
+
+    /**
+     * A value alone in an analysis, under the name `value`, its channels fitted to a cast's text.
+     *
+     * @param  CastInForce  $cast
+     */
+    private function fittedSlice(array $cast, KeyValue $value): MethodAnalysis
+    {
+        $slice = new MethodAnalysis(properties: [['name' => 'value', ...$value->row]]);
+        ShapeLowering::layChannels($slice, 'value', $value);
+        resolve(CastChannels::class)->fit($slice, ['value' => $cast]);
+
+        return $slice;
     }
 
     /**

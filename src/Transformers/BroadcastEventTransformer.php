@@ -346,7 +346,7 @@ class BroadcastEventTransformer extends CoreTransformer
         // resolveProperties() lays each cast over its key, and an extends clause adds keys no analysis sees.
         $reconciler->reconcile(
             $analysis,
-            array_intersect_key($this->tsTypeOverrides, array_flip($keys)),
+            array_intersect_key($this->castsInForce($analysis), $this->tsTypeOverrides),
             $this->tsExtends !== [],
             $this->findable,
             $this->optionalOverrides,

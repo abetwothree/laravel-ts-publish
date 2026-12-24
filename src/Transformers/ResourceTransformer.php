@@ -492,7 +492,7 @@ class ResourceTransformer extends CoreTransformer
         // applyOverrides() lays the casts over the analysis, and an extends clause adds keys no analysis sees.
         resolve(IndexSignatureReconciler::class)->reconcile(
             $analysis,
-            $castKeys,
+            array_intersect_key($this->castsInForce, $castKeys),
             $this->tsExtends !== [],
             $this->findable,
             $this->optionalCastsOver(array_column($analysis->properties, null, 'name')),
@@ -693,8 +693,8 @@ class ResourceTransformer extends CoreTransformer
     }
 
     /**
-     * The `optional` flag a cast sets on each key: the resource's own, else the model's on a key the analysis has, unless
-     * one of the resource's methods sets one.
+     * The `optional` flag a cast sets on each key: the resource's own, else the model's on a key the analysis has,
+     * unless one of the resource's methods sets one.
      *
      * @param  array<array-key, mixed>  $keys  the analysis's keys, as array keys
      * @return array<array-key, bool>

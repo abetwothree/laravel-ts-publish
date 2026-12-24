@@ -480,7 +480,12 @@ class InertiaPageAnalyzer
             );
 
             // Each props literal was reconciled alone, and the controller's own casts are laid over the props below.
-            resolve(IndexSignatureReconciler::class)->reconcile($analysis, $casts, subject: $subject, optionalCasts: $optionalCasts);
+            resolve(IndexSignatureReconciler::class)->reconcile(
+                $analysis,
+                array_intersect_key($this->castsInForce($analysis, $casts, $paths), $casts),
+                subject: $subject,
+                optionalCasts: $optionalCasts,
+            );
             $analysis->absorbRedundantArms();
             resolve(CastChannels::class)->fit($analysis, $this->castsInForce($analysis, $casts, $paths));
 

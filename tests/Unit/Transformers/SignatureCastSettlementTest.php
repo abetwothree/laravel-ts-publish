@@ -17,6 +17,8 @@ use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\ModelCastFillResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\OptionalCastUnderSignatureResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\OptionalSignatureCastBroadcastEvent;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\OptionalSignatureModelCastResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\OwnClassCastSignatureResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\RecordCastSignatureResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\SamePatternDeclinedResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\TwoCastsOnSignatureResource;
 use AbeTwoThree\LaravelTsPublish\Transformers\BroadcastEventTransformer;
@@ -136,6 +138,20 @@ test('a class-level cast\'s signature publishes its own text and warns about eac
                 .'"[key: string]" it matches; widen that cast to admit the key, or rename the key out of the pattern.',
             ['owner', 'untyped', 'cast'],
         ));
+});
+
+test('a class-level cast\'s signature warns about no key its text admits', function () {
+    new ResourceTransformer(RecordCastSignatureResource::class);
+
+    expect(AnalysisWarnings::all())->toBe([]);
+});
+
+test('a class-level cast that names its signature\'s own model warns about another model of that name', function () {
+    $transformer = new ResourceTransformer(OwnClassCastSignatureResource::class);
+
+    expect(array_column($transformer->data()->properties, 'type'))->toBe(['WorkbenchUser', 'CrmUser', 'number', 'WorkbenchUser | null'])
+        ->and(array_map(static fn (array $warning): string => explode('"', $warning['message'])[1], AnalysisWarnings::all()))
+        ->toBe(['x_contact', 'x_total']);
 });
 
 test('a signature two methods cast apart takes in both types and admits an absent key', function () {

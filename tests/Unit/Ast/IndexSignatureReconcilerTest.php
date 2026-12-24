@@ -19,9 +19,9 @@ use Workbench\Crm\Models\User as CrmUser;
  * body type is a fill, kept as ReturnShapeRefiner keeps one: its type is also its `fillType`.
  *
  * @param  list<array{0: string, 1: string, 2?: string}>  $entries  name, type, and the body type a fill replaced
- * @param  array<string, string>  $castKeys
+ * @param  array<string, string>  $casts  each key a publisher casts, by the text it writes
  */
-function reconciled(array $entries, ?Closure $prepare = null, array $castKeys = [], bool $unseen = false): MethodAnalysis
+function reconciled(array $entries, ?Closure $prepare = null, array $casts = [], bool $unseen = false): MethodAnalysis
 {
     $analysis = new MethodAnalysis(properties: array_map(
         fn (array $e): array => [
@@ -38,7 +38,9 @@ function reconciled(array $entries, ?Closure $prepare = null, array $castKeys = 
         $prepare($analysis);
     }
 
-    resolve(IndexSignatureReconciler::class)->reconcile($analysis, $castKeys, $unseen);
+    resolve(IndexSignatureReconciler::class)->reconcile(
+        $analysis, array_map(static fn (string $type): array => ['type' => $type, 'import' => null], $casts), $unseen,
+    );
 
     return $analysis;
 }
@@ -291,7 +293,7 @@ test('a union keeps its undefined arm when another arm names undefined only insi
 test('a string literal holding a backslash joins the union as its unescaped twin does', function (string $cast, string $twin) {
     $typeWith = fn (string $literal): string => reconciledTypes(reconciled(
         [[TAG_SIGNATURE, 'number | undefined', UNTYPED_SIGNATURE_VALUE]],
-        castKeys: ['state_tag' => $literal],
+        casts: ['state_tag' => $literal],
     ))[TAG_SIGNATURE];
 
     expect($typeWith($cast))->toBe("number | {$cast} | undefined")
@@ -305,7 +307,7 @@ test('a string literal holding a backslash joins the union as its unescaped twin
 
 // A template literal's text is a value, as a string literal's is; a class in its placeholder still needs an import.
 test('a template literal joins the union unless its placeholder names a class', function (string $cast, string $expected) {
-    $types = reconciledTypes(reconciled([[TAG_SIGNATURE, 'number | undefined', UNTYPED_SIGNATURE_VALUE]], castKeys: ['state_tag' => $cast]));
+    $types = reconciledTypes(reconciled([[TAG_SIGNATURE, 'number | undefined', UNTYPED_SIGNATURE_VALUE]], casts: ['state_tag' => $cast]));
 
     expect($types[TAG_SIGNATURE])->toBe($expected);
 })->with([
@@ -330,7 +332,7 @@ test('a cast key a publisher lays over the analysis joins the union in place of 
 });
 
 test('a cast key naming a class puts the fill back', function () {
-    $analysis = reconciled([[TAG_SIGNATURE, 'string | undefined', UNTYPED_SIGNATURE_VALUE]], castKeys: ['extra_tag' => 'Money']);
+    $analysis = reconciled([[TAG_SIGNATURE, 'string | undefined', UNTYPED_SIGNATURE_VALUE]], casts: ['extra_tag' => 'Money']);
     $types = reconciledTypes($analysis);
 
     expect($types[TAG_SIGNATURE])->toBe(UNTYPED_SIGNATURE_VALUE);
@@ -354,7 +356,7 @@ test('a fill an earlier reconcile put back unions once the key beside it can joi
 
     expect($analysis->properties[0])->toMatchArray(['type' => UNTYPED_SIGNATURE_VALUE, 'fillType' => 'string | undefined']);
 
-    resolve(IndexSignatureReconciler::class)->reconcile($analysis, ['main_tag' => 'number']);
+    resolve(IndexSignatureReconciler::class)->reconcile($analysis, ['main_tag' => ['type' => 'number', 'import' => null]]);
 
     expect(reconciledTypes($analysis)[TAG_SIGNATURE])->toBe('string | number | undefined');
 });
@@ -546,7 +548,7 @@ describe('a signature a method casts', function () {
 
         expect(reconciledTypes($analysis)['[key: string]'])->toBe('number');
 
-        resolve(IndexSignatureReconciler::class)->reconcile($analysis, ['total' => 'string']);
+        resolve(IndexSignatureReconciler::class)->reconcile($analysis, ['total' => ['type' => 'string', 'import' => null]]);
 
         expect(reconciledTypes($analysis)['[key: string]'])->toBe('number | User | string')
             ->and($analysis->channelFqcns('[key: string]'))->toBe([User::class])

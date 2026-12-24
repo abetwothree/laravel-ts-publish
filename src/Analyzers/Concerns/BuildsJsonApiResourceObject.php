@@ -407,7 +407,7 @@ trait BuildsJsonApiResourceObject
         $reconciler = resolve(IndexSignatureReconciler::class);
         // Printing the object would do this after the casts, whose text a later reconcile cannot tell from a method's.
         $reconciler->overOwnValues($attributes, static fn () => InlineObjectResult::readFillsClassLess($attributes));
-        $reconciler->reconcile($attributes, array_map(static fn (array $cast): string => $cast['type'], $laid));
+        $reconciler->reconcile($attributes, $laid);
     }
 
     /**

@@ -7,21 +7,25 @@ namespace AbeTwoThree\LaravelTsPublish\Ast\Composition;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\MethodAnalysis;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Print\ShapeLowering;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Print\SignatureCover;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyPresence;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyValue;
 use AbeTwoThree\LaravelTsPublish\Ast\Enums\EnumValueTypes;
+use AbeTwoThree\LaravelTsPublish\Ast\Values\TokenKind;
 use AbeTwoThree\LaravelTsPublish\Facades\TsTypeString;
 use AbeTwoThree\LaravelTsPublish\Support\AnalysisWarnings;
 use AbeTwoThree\LaravelTsPublish\Support\TsTypeShape;
+use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\CertainMisfit;
 use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\IndexSignatureKey;
-use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\LiteralArm;
 use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\PrintedKey;
-use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\ShadowedArms;
 
 /**
  * Warns about each key TypeScript will reject beside an index signature it matches (TS2411, TS2413), at any depth of
  * what one class publishes. It reads the settled types, so a key a signature took in never warns.
  *
- * A signature that kept its own value names only the keys that kept it from its union, as typing those settles the rest.
+ * A signature that kept its own value names only the keys that kept it from its union, as typing those settles the
+ * rest. Every other key warns only where its type is sure not to fit (CertainMisfit), as a cast may admit it.
+ *
+ * @phpstan-import-type SpelledNames from CertainMisfit
  *
  * @internal
  */
@@ -36,11 +40,11 @@ final class SignatureConflicts
     /**
      * Whether what an analysis publishes under these casts prints an index signature at all.
      *
-     * @param  array<array-key, mixed>  $castKeys  the members a publisher's own cast types, by name
+     * @param  array<array-key, mixed>  $casts  the members a publisher's own cast types, by name
      */
-    public static function mayHold(MethodAnalysis $analysis, array $castKeys): bool
+    public static function mayHold(MethodAnalysis $analysis, array $casts): bool
     {
-        return array_any(array_keys($castKeys), static fn (int|string $key): bool => IndexSignatureKey::is((string) $key))
+        return array_any(array_keys($casts), static fn (int|string $key): bool => IndexSignatureKey::is((string) $key))
             || array_any($analysis->properties, static fn (array $property): bool => IndexSignatureKey::is($property['name'])
                 || str_contains($property['type'], self::OPENING));
     }
@@ -49,39 +53,22 @@ final class SignatureConflicts
      * Warn about each key and signature of one published shape that a signature beside it cannot hold.
      *
      * @param  array<array-key, KeyValue>  $members  each key and signature by name, as it publishes
-     * @param  array<array-key, mixed>  $castKeys  the members a publisher's own cast types, by name
+     * @param  array<array-key, mixed>  $casts  the members a publisher's own cast types, by name
+     * @param  array<string, true>  $declined  the signatures a member they cover kept from their union
      */
-    public static function warn(array $members, array $castKeys, string $subject): void
+    public static function warn(array $members, array $casts, array $declined, string $subject): void
     {
-        $known = null;
-
-        foreach ($members as $name => $member) {
-            $name = (string) $name;
-
-            if (! IndexSignatureKey::is($name)) {
-                continue;
-            }
-
-            $isCast = isset($castKeys[$name]);
-
-            foreach (SignatureCover::coveredBy($name, $members) as $key => $covered) {
-                $fails = $isCast
-                    ? ! self::admits($member->type(), $covered, $known ??= self::namesOfAll($members))
-                    : self::blocks($member->type(), $covered->type(), self::importableNames($covered));
-
-                if ($fails) {
-                    self::warnOf((string) $key, $name, $isCast, $subject);
-                }
-            }
+        foreach (self::between($members, $declined) as [$key, $signature]) {
+            self::warnOf($key, $signature, isset($casts[$signature]), $subject);
         }
 
         foreach ($members as $name => $member) {
             // A cast's text is the author's own, so its members are theirs to settle.
-            if (isset($castKeys[$name]) || isset($member->channels['casts'])) {
+            if (isset($casts[$name]) || isset($member->channels['casts'])) {
                 continue;
             }
 
-            foreach (self::nested($member->type(), (string) $name, self::importableNames($member)) as [$path, $signature]) {
+            foreach (self::nested($member, (string) $name) as [$path, $signature]) {
                 self::warnOf($path, $signature, false, $subject);
             }
         }
@@ -94,8 +81,7 @@ final class SignatureConflicts
      */
     public static function importableNames(KeyValue $value): array
     {
-        $slice = new MethodAnalysis;
-        ShapeLowering::layChannels($slice, 'value', $value);
+        $slice = self::slice($value);
 
         return [
             ...self::AMBIENT_TOKENS,
@@ -105,120 +91,136 @@ final class SignatureConflicts
     }
 
     /**
-     * importableNames() of every member, together.
+     * Each key of one shape beside a signature it conflicts with: the ones that kept the signature from its union, else
+     * the ones whose type is sure not to fit.
      *
      * @param  array<array-key, KeyValue>  $members
-     * @return list<string>
+     * @param  array<string, true>|null  $declined  null where the shape is text alone, which any of them may have been
+     * @return list<array{string, string}>
      */
-    private static function namesOfAll(array $members): array
+    private static function between(array $members, ?array $declined = null): array
     {
-        return array_merge(...array_values(array_map(self::importableNames(...), $members)));
+        $found = [];
+
+        foreach ($members as $name => $signature) {
+            if (! IndexSignatureKey::is((string) $name)) {
+                continue;
+            }
+
+            $covered = SignatureCover::coveredBy((string) $name, $members);
+            $blocking = $declined !== null && ! isset($declined[$name]) ? [] : array_filter(
+                $covered, static fn (KeyValue $value): bool => self::blocks($signature, $value),
+            );
+            $conflicting = $blocking !== [] ? $blocking : array_filter(
+                $covered, static fn (KeyValue $value): bool => self::misfits($signature, $value),
+            );
+
+            foreach (array_keys($conflicting) as $key) {
+                $found[] = [(string) $key, (string) $name];
+            }
+        }
+
+        return $found;
     }
 
     /**
      * Whether a value keeps a signature from its union: an arm the signature's type lacks is `unknown`, which no other
      * type admits, or a name with no class behind it.
-     *
-     * @param  list<string>  $names  importableNames() of the value
      */
-    private static function blocks(string $signature, string $value, array $names): bool
+    private static function blocks(KeyValue $signature, KeyValue $value): bool
     {
-        $arms = TsTypeString::splitTopLevelUnion($signature);
-        $left = array_diff(TsTypeString::splitTopLevelUnion($value), $arms);
+        $arms = TsTypeString::splitTopLevelUnion($signature->type());
+        $left = array_diff(TsTypeString::splitTopLevelUnion($value->type()), $arms);
 
-        return $left !== [] && array_intersect(['any', 'unknown'], $arms) === []
-            && (in_array('unknown', $left, true) || TsTypeString::shapeValueHasUnimportableToken(implode(' | ', $left), $names));
+        return $left !== [] && array_intersect(['any', 'unknown'], $arms) === [] && (in_array('unknown', $left, true)
+            || TsTypeString::shapeValueHasUnimportableToken(implode(' | ', $left), self::importableNames($value)));
     }
 
     /**
-     * Whether the text a cast gives a signature admits a value. A name in it no member's class publishes under may
-     * stand for any type, so only `unknown` is sure not to fit such a text.
-     *
-     * @param  list<string>  $known  importableNames() of every member
+     * Whether a value is sure not to fit a signature's type; an absent key reads as `undefined`.
      */
-    private static function admits(string $signature, KeyValue $value, array $known): bool
+    private static function misfits(KeyValue $signature, KeyValue $value): bool
     {
-        $arms = TsTypeString::splitTopLevelUnion($signature);
-        // Both literals together are every boolean.
-        $arms = array_diff(['true', 'false'], $arms) === [] ? [...$arms, 'boolean'] : $arms;
-        $left = array_diff([
-            ...TsTypeString::splitTopLevelUnion($value->type()),
-            ...($value->presence()->optional ? ['undefined'] : []),
-        ], $arms);
+        $type = $value->presence()->optional ? TsTypeString::orUndefined($value->type()) : $value->type();
 
-        if ($left === [] || array_intersect(['any', 'unknown'], $arms) !== []) {
-            return true;
+        return CertainMisfit::between($type, self::names($value), $signature->type(), self::names($signature));
+    }
+
+    /**
+     * What the names in a value's type stand for, by its classes; a name a model and a resource share says neither.
+     *
+     * @return SpelledNames
+     */
+    private static function names(KeyValue $value): array
+    {
+        $slice = self::slice($value);
+        $models = [];
+        $resources = [];
+
+        foreach ($slice->classFqcns('value') as $class) {
+            if (TokenKind::ofClass($class) === TokenKind::Model) {
+                $models[TokenKind::Model->nameOf($class)][] = $class;
+            } else {
+                $resources[TokenKind::Resource->nameOf($class)] = true;
+            }
         }
 
-        if (TsTypeString::shapeValueHasUnimportableToken($signature, $known)) {
-            return ! in_array('unknown', $left, true);
-        }
-
-        $enums = [
-            ...(isset($value->channels['directEnumFqcns']) ? [$value->channels['directEnumFqcns']] : []),
-            ...$value->channels['inlineEnumFqcns'] ?? [],
+        return [
+            'models' => array_diff_key($models, $resources),
+            'resources' => array_keys(array_diff_key($resources, $models)),
+            'enums' => EnumValueTypes::aliasLiterals($slice->readEnumFqcns('value'), array_keys($models + $resources)),
         ];
-        $literals = EnumValueTypes::aliasLiterals($enums);
-
-        return array_all($left, static fn (string $arm): bool => isset($literals[$arm]) && $literals[$arm] !== []
-            ? array_all($literals[$arm], static fn (int|string $scalar): bool => in_array(is_int($scalar) ? 'number' : 'string', $arms, true))
-            : in_array(self::primitiveOf($arm), $arms, true) || ShadowedArms::admits($signature, $arm));
     }
 
     /**
-     * The primitive a literal arm is one value of, or null for any other arm.
+     * An analysis holding a value's channels alone, under the name `value`.
      */
-    private static function primitiveOf(string $arm): ?string
+    private static function slice(KeyValue $value): MethodAnalysis
     {
-        $value = LiteralArm::value($arm);
+        $slice = new MethodAnalysis;
+        ShapeLowering::layChannels($slice, 'value', $value);
 
-        return match (true) {
-            is_bool($value) => 'boolean',
-            is_string($value) => 'string',
-            $value !== null => 'number',
-            default => null,
-        };
+        return $slice;
     }
 
     /**
-     * Each key an object literal inside a type leaves beside a signature it blocks, as its path and that signature.
+     * Each key an object literal inside a value leaves beside a signature it conflicts with, as its path and that
+     * signature. The value's classes stand for every member's, as its text does not say whose each is.
      *
-     * @param  list<string>  $names  importableNames() of the value holding the type
      * @return list<array{string, string}>
      */
-    private static function nested(string $type, string $path, array $names): array
+    private static function nested(KeyValue $value, string $path): array
     {
-        if (! str_contains($type, self::OPENING)) {
+        if (! str_contains($value->type(), self::OPENING)) {
             return [];
         }
 
         $found = [];
 
-        foreach (TsTypeShape::splitTopLevel($type, ['|', '&']) as $arm) {
+        foreach (TsTypeShape::splitTopLevel($value->type(), ['|', '&']) as $arm) {
             $grouped = TsTypeShape::isWrapped($arm, '(', ')') ? substr($arm, 1, -1) : null;
             $element = $grouped === null ? TsTypeShape::elementType($arm) ?? TsTypeShape::recordArguments($arm)[1] ?? null : null;
             $inner = $grouped ?? $element;
 
             if ($inner !== null) {
-                array_push($found, ...self::nested($inner, $element === null ? $path : $path.'[]', $names));
+                array_push($found, ...self::nested($value->retyped($inner), $element === null ? $path : $path.'[]'));
 
                 continue;
             }
 
             $members = [];
 
-            foreach (TsTypeShape::members($arm) ?? [] as [$printed, $value]) {
-                $members[PrintedKey::decode($printed) ?? $printed] = $value;
+            foreach (TsTypeShape::members($arm) ?? [] as [$printed, $type]) {
+                $members[PrintedKey::decode($printed) ?? $printed] = $value->retyped($type)
+                    ->withPresence(new KeyPresence(str_ends_with($printed, '?')));
             }
 
-            foreach ($members as $key => $value) {
-                array_push($found, ...self::nested($value, $path.'.'.$key, $names));
+            foreach ($members as $key => $member) {
+                array_push($found, ...self::nested($member, $path.'.'.$key));
+            }
 
-                foreach (IndexSignatureKey::is((string) $key) ? SignatureCover::coveredBy((string) $key, $members) : [] as $covered => $held) {
-                    if (self::blocks($value, $held, $names)) {
-                        $found[] = [$path.'.'.$covered, (string) $key];
-                    }
-                }
+            foreach (self::between($members) as [$key, $signature]) {
+                $found[] = [$path.'.'.$key, $signature];
             }
         }
 

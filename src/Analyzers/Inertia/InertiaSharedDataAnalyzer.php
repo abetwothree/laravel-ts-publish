@@ -147,7 +147,7 @@ class InertiaSharedDataAnalyzer
         // The overrides are laid over the props below, so they can add or retype a key a signature covers.
         resolve(IndexSignatureReconciler::class)->reconcile(
             $analysis,
-            array_map(fn (array $override): string => $override['type'], $mergedOverrides),
+            array_intersect_key($this->castsInForce($analysis, $mergedOverrides, $castPaths, $docblockByKey), $mergedOverrides),
             subject: $middlewareClass,
             optionalCasts: array_map(fn (array $override): bool => $override['optional'], $mergedOverrides),
         );

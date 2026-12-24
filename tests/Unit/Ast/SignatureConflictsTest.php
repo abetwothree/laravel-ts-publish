@@ -6,6 +6,8 @@ use AbeTwoThree\LaravelTsPublish\Ast\Analysis\MethodAnalysis;
 use AbeTwoThree\LaravelTsPublish\Ast\Composition\IndexSignatureReconciler;
 use AbeTwoThree\LaravelTsPublish\Support\AnalysisWarnings;
 use Workbench\App\Enums\Status;
+use Workbench\App\Http\Resources\PostResource;
+use Workbench\App\Models\Post;
 use Workbench\App\Models\User;
 use Workbench\Crm\Models\User as CrmUser;
 
@@ -13,10 +15,10 @@ use Workbench\Crm\Models\User as CrmUser;
  * The key and signature each warning of one publisher's reconcile names, over entries of a name, type and `?`.
  *
  * @param  list<array{0: string, 1: string, 2?: bool}>  $entries
- * @param  array<string, string>  $castKeys
+ * @param  array<string, string|array{type: string, import: string|null}>  $casts  a publisher's casts, by key
  * @return list<string>
  */
-function signatureConflicts(array $entries, array $castKeys = [], ?Closure $prepare = null): array
+function signatureConflicts(array $entries, array $casts = [], ?Closure $prepare = null, bool $unseen = false): array
 {
     $analysis = new MethodAnalysis;
 
@@ -29,7 +31,12 @@ function signatureConflicts(array $entries, array $castKeys = [], ?Closure $prep
     }
 
     AnalysisWarnings::reset();
-    resolve(IndexSignatureReconciler::class)->reconcile($analysis, $castKeys, subject: 'Subject');
+    resolve(IndexSignatureReconciler::class)->reconcile(
+        $analysis,
+        array_map(static fn (string|array $cast): array => is_array($cast) ? $cast : ['type' => $cast, 'import' => null], $casts),
+        $unseen,
+        subject: 'Subject',
+    );
 
     return array_map(static function (array $warning): string {
         $quoted = explode('"', $warning['message']);
@@ -70,6 +77,35 @@ test('a publisher\'s cast over a signature warns about a key its text does not a
     'an object under an object' => ['{ id: number | string }', '{ id: number }', true],
     'a name no key\'s class publishes under may stand for any type' => ['Money', 'number', true],
     'unknown fits no such name' => ['Money', 'unknown', false],
+    'null under a type of objects' => ['Record<string, unknown>', 'Record<string, number> | null', false],
+    'a scalar under a Record' => ['Record<string, unknown>', 'number', false],
+    'an object under scalars' => ['string | number', '{ id: number }', false],
+    'a list under scalars' => ['string | null', 'string[]', false],
+    'a scalar under a list' => ['string[]', 'string', false],
+    'a list of another element' => ['string[]', 'number[]', false],
+    'an untyped list' => ['string[]', 'unknown[]', false],
+    'a wide type under its literals' => ["'a' | 'b'", 'string', false],
+    'another literal' => ["'a' | 'b'", "'c'", false],
+    'a date under scalars' => ['string | number', 'Date', false],
+]);
+
+test('a cast that names the signature\'s own model warns about what is no such model', function (string|array $cast, string $type, array $models, array $expected) {
+    expect(signatureConflicts(
+        [['a', $type], [STRING_SIGNATURE, 'User']],
+        [STRING_SIGNATURE => $cast],
+        static function (MethodAnalysis $analysis) use ($models): void {
+            $analysis->modelFqcns = array_filter(['a' => $models[0] ?? null, STRING_SIGNATURE => User::class]);
+        },
+    ))->toBe($expected);
+})->with([
+    'the model itself' => ['User | null', 'User', [User::class], []],
+    'another model of its name' => ['User | null', 'User', [CrmUser::class], ['a under [key: string] (cast)']],
+    'another model in a list' => ['User[]', 'User[]', [CrmUser::class], ['a under [key: string] (cast)']],
+    'a model of another name' => ['User', 'Post', [Post::class], ['a under [key: string] (cast)']],
+    'a number' => ['User', 'number', [], ['a under [key: string] (cast)']],
+    'some of its keys' => ['User', 'Partial<User>', [User::class], []],
+    'a number, where the cast imports its own `User`' => [['type' => 'User', 'import' => '@/types/user'], 'number', [], []],
+    'another model, where the cast imports its own `User`' => [['type' => 'User', 'import' => '@/types/user'], 'User', [CrmUser::class], []],
 ]);
 
 test('a key a cast leaves optional needs undefined in a cast signature', function (string $cast, array $expected) {
@@ -92,6 +128,38 @@ test('an enum fits a cast signature by the values its alias stands for', functio
     'another type' => ['string', ['a under [key: string] (cast)']],
 ]);
 
+test('a publisher\'s cast whose text may admit a key never warns about it', function (string $cast, string $key, string $channel = '', string $class = '') {
+    expect(signatureConflicts(
+        [['a', $key], [STRING_SIGNATURE, 'number']],
+        [STRING_SIGNATURE => $cast],
+        static function (MethodAnalysis $analysis) use ($channel, $class): void {
+            if ($channel !== '') {
+                $analysis->{$channel}['a'] = str_starts_with($channel, 'inline') ? [$class] : $class;
+            }
+        },
+    ))->toBe([]);
+})->with([
+    'a Record of any value' => ['Record<string, unknown>', 'Record<string, number>'],
+    'a Record of any over an object' => ['Record<string, any>', '{ x: number }'],
+    'a Record or a list' => ['Record<string, unknown> | unknown[] | null', 'Record<string, unknown> | null'],
+    'a list of an enum' => ['number[]', 'StatusType[]', 'inlineEnumFqcns', Status::class],
+    'an object over a model\'s keys' => ['object', 'Partial<User>', 'modelFqcns', User::class],
+    'an object over a resource' => ['object', 'PostResource', 'nestedResources', PostResource::class],
+    'an object over a wrapped enum' => ['object', 'AsEnum<typeof Status>', 'inlineEnumResourceFqcns', Status::class],
+    'an object over an object literal' => ['object', '{ id: number }'],
+    'a key cast to any' => ['string', 'any'],
+    'a name that may stand for any type' => ['string', 'Money'],
+    'a list of literals' => ['string[]', "('a' | 'b')[]"],
+    'an empty list' => ['string[]', 'never[]'],
+    'a tuple' => ['unknown[]', '[string, number]'],
+    'a template literal' => ['string', '`x_${number}`'],
+    'a string under a template literal' => ['`${string}`', 'string'],
+    'a literal in other quotes' => ["'a' | 'b'", '"a"'],
+    'an object a model may match' => ['{ id: number }', 'User', 'modelFqcns', User::class],
+    'an empty object type' => ['{}', 'string'],
+    'every value but null and undefined, with both' => ['{} | null | undefined', 'unknown'],
+]);
+
 test('a signature covers another, which a cast\'s text must admit too', function () {
     expect(signatureConflicts([['[key: `x_${string}`]', 'string | undefined'], [STRING_SIGNATURE, 'number']], [STRING_SIGNATURE => 'number']))
         ->toBe(['[key: `x_${string}`] under [key: string] (cast)']);
@@ -108,7 +176,22 @@ test('a nested object names each key its signature cannot hold by the path to it
     'an intersection' => ['{ c: number } & { a: unknown; [key: string]: number }', ['row.a under [key: string]']],
     'a signature that took its keys in' => ['{ a: string; [key: string]: number | string }', []],
     'a signature nothing types' => ['{ a: string; [key: string]: unknown }', []],
+    'typed keys beside an untyped one' => ['{ a: unknown; b: string; [key: string]: number }', ['row.a under [key: string]']],
+    'an optional key' => ['{ a?: number; [key: string]: number }', ['row.a under [key: string]']],
 ]);
+
+test('a signature that kept its own value over typed keys warns about each its type cannot hold', function () {
+    // A neighbour holds the class the cast's text names, so nothing says that the name is what kept `a` out.
+    expect(signatureConflicts(
+        [['row', '{ a: User | null; b: User; c: string; [key: string]: string }']],
+        [],
+        static function (MethodAnalysis $analysis): void {
+            $analysis->inlineModelFqcns['row'] = [User::class];
+        },
+    ))->toBe(['row.a under [key: string]', 'row.b under [key: string]'])
+        ->and(signatureConflicts([['x_a', 'number'], ['x_b', 'string'], ['[key: `x_${string}`]', 'string'], ['[key: `${string}_a`]', 'number']]))
+        ->toBe(['x_a under [key: `x_${string}`]']);
+});
 
 test('a cast\'s own text never warns about the keys it writes', function () {
     $text = '{ a: unknown; [key: string]: number }';
@@ -124,3 +207,14 @@ test('two classes of one name each join, so neither warns', function () {
         $analysis->modelFqcns = ['a' => User::class, 'b' => CrmUser::class];
     }))->toBe([]);
 });
+
+test('a signature an overlap or an extends clause keeps from its union warns only about a sure misfit', function (array $overlap, bool $unseen) {
+    $entries = [['x_a', 'Money'], ['x_b', 'number | undefined'], ['x_c', 'unknown'], ['x_d', 'boolean'], ['[key: `x_${string}`]', 'number'], ...$overlap];
+
+    expect(signatureConflicts($entries, ['x_a' => ['type' => 'Money', 'import' => '@/types/money']], unseen: $unseen))->toBe([
+        'x_b under [key: `x_${string}`]', 'x_c under [key: `x_${string}`]', 'x_d under [key: `x_${string}`]',
+    ]);
+})->with([
+    'an overlap' => [[['[key: `${string}_z`]', 'number']], false],
+    'an extends clause' => [[], true],
+]);
