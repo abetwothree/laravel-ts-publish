@@ -5,6 +5,7 @@ declare(strict_types=1);
 use AbeTwoThree\LaravelTsPublish\Analyzers\ResourceAnalysis;
 use AbeTwoThree\LaravelTsPublish\Analyzers\ResourceAstAnalyzer;
 use AbeTwoThree\LaravelTsPublish\Cache\PublishedModelRegistry;
+use AbeTwoThree\LaravelTsPublish\ModelAttributeResolver;
 use AbeTwoThree\LaravelTsPublish\Support\AnalysisWarnings;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\CoverReindexedResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\CoverShelfResource;
@@ -16,6 +17,7 @@ use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\MergedHeldEnumKeyResour
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\MergedResourceCollection;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\MergedValueReadsResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\SignatureClassesResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\SignatureFilterOverrideModel;
 use AbeTwoThree\LaravelTsPublish\Transformers\ResourceTransformer;
 use Workbench\App\Http\Resources\MergedSignatureKeysResource;
 use Workbench\App\Http\Resources\PostResource;
@@ -305,6 +307,14 @@ describe('a covered key whose class no file can import leaves the signature its 
             ))->toBe(['text.x_latest', 'owner.x_latest', 'text_and_owner.x_latest', 'two_patterns.x_latest', 'cast.latest', 'imported.x_latest']);
     });
 });
+
+test('a filter override read without imports keeps the type a signature\'s own runtime key has', function (string $accessor, string $expected) {
+    expect(resolve(ModelAttributeResolver::class)->resolveAttribute(SignatureFilterOverrideModel::class, $accessor, carriesImports: false)['type'])
+        ->toBe($expected);
+})->with([
+    'a value of its own' => ['picked', '{ x_user: unknown; [key: `x_${string}`]: string | undefined; y: { y_count: number; y_user: unknown; [key: `y_${string}`]: number | undefined } }'],
+    'a model of its own' => ['rest', '{ x_user: unknown; [key: `x_${string}`]: unknown }'],
+]);
 
 test('a signature over numeric-keyed arrays keeps each class of its own and its cast\'s text once they re-index', function () {
     expect(array_column(new ResourceTransformer(CoverReindexedResource::class)->data()->properties, 'type'))->toBe([
