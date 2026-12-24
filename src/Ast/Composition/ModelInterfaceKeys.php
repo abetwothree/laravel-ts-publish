@@ -11,7 +11,7 @@ use AbeTwoThree\LaravelTsPublish\Transformers\Concerns\ParsesTsExtends;
 use Illuminate\Support\Facades\Config;
 
 /**
- * What is sure about the keys of a model's published interface, whichever template prints it.
+ * What is sure about the keys of a model's published interface, as this package's transformer and templates print it.
  *
  * @internal
  */

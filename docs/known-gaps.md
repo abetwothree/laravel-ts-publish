@@ -973,7 +973,8 @@ its value. A signature a class-level, model, action or middleware `#[TsCasts]` r
 key. Where the union is declined, by this reconcile or a later one, and the entries' body values cannot join, the
 signature publishes the last entry's value alone. A publisher warns about each covered key that keeps the union out,
 and each one whose type is sure not to fit the signature's; type the key, widen the cast, or rename the key out of the
-pattern. A key that kept no union out and that the types leave in doubt gets no warning, though it may fail `tsc`:
+pattern. A key that kept no union out and that the types leave in doubt gets no warning, though it may fail `tsc`.
+The common kinds:
 
 - a name no class of its own value stands for, such as an imported `Money`, or an intersection, on either side
 - anything under a resource, which may publish as an alias, or under a tuple; and either one under a list or an object
@@ -982,8 +983,13 @@ pattern. A key that kept no union out and that the types leave in doubt gets no 
 - a key that lacks only a member whose own type is an object, as a number does under `{ data: { id: number } }`
 - a model, `Pick<>`, `Omit<>` or `AsEnum<>` under an object type; the last three or a `Partial<>` under a `Record`; and
   the last three or an object literal under a model
-- a model under another whose column names it has, though a type differs, and one with an extends clause under any other
+- a model under another whose column names it has, an appended attribute of that other aside, though a type differs; one
+  with an extends clause under any other; and any pair where one has no table
+- anything under a union of object types, under a `Record` keyed by numbers or by literals, or under an object with
+  an `unknown` member
 - a string under a template literal
+
+A model transformer or template of your own that leaves columns out can draw a false warning between two models.
 
 The rules are under
 [Index signatures](./components/resource-ast-analyzer.md#index-signatures-are-reconciled-with-the-keys-beside-them).
