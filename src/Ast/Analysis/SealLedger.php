@@ -549,6 +549,39 @@ final class SealLedger
     }
 
     /**
+     * Run a read its caller declines where $stands does not take it, for what only a join may have read: the read is
+     * made again with joins refused then, and nothing beside it. Any claim it loses is for the unit around it to miss.
+     *
+     * @template T
+     *
+     * @param  Closure(): T  $read
+     * @param  Closure(T): bool  $stands
+     * @return T
+     */
+    public static function declinable(Closure $read, Closure $stands): mixed
+    {
+        if (! self::joining()) {
+            return $read();
+        }
+
+        $mark = self::mark();
+        $asked = static function () use ($read, $stands): mixed {
+            $value = $read();
+
+            if (self::joining() && ! $stands($value)) {
+                self::refuse();
+            }
+
+            return $value;
+        };
+        $claims = static fn (): array => array_values(
+            array_filter(self::since($mark), static fn (int $seal): bool => ! isset(self::$refused[$seal])),
+        );
+
+        return self::unit('part', $asked, $claims, $asked);
+    }
+
+    /**
      * Run a read that mints no new claim, as a key-blind consumer's is: the unsealed reading at that position. A unit
      * inside it still opens its frame, which a re-mint registers in.
      *

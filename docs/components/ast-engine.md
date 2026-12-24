@@ -870,6 +870,12 @@ mints; a merge closure's body reads its captures as a closure does, incomplete.
   plain. A spread or subject unit whose body can end without a value refuses joins from its first read
   (`SealLedger::unit()`'s `$refusesJoins`). `ResourceAstAnalyzer` reads a `toArray()` whose returns the sweep cannot
   read sealed only where its lone own return is the one value the body can end with.
+- **Declined reads.** A reader may set a finished read aside for what it holds: a value that reads the local it is
+  written to, an `unknown` in a block's render, an unread spread below a key. Where only a join read that, the read with
+  joins refused may stand, so it goes through `SealLedger::declinable()`: a unit that refuses where its caller declines,
+  so that read alone is made again. A claim lost in it is for the unit around it to miss, which then reads again
+  unsealed, as it would have. `walkedAnalysis()`, a page's `+` (`pathProps()`) and a `parent::` spread
+  (`relativeMethodSpread()`) read so; a new reader that declines a finished read must too.
 - **Remembered base reads.** [`BaseReadMemo`], one per scope, keeps the gates and joins of one base read, so a chain of
   locals whose writes read earlier ones reads each link once, not once a path. A session lasts the outermost remembered
   read; a call into the host's readers (a literal, a host base, a walk) is a barrier, and a remembered read behind one

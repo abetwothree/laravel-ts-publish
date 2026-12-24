@@ -3045,8 +3045,8 @@ test('a sealed walk keeps the claims of a whole write or a += read whole', funct
     'a += of new keys' => ['$d = ["x" => 0]; $d += $this->filled();', 'x: number; a: number; k: string', []],
     'a += of a key it holds and one it lays' => ['$d = ["a" => 0]; $d += $this->filled();', 'a: number; k: string', []],
     'a += of keys it holds' => ['$d = ["a" => 0, "k" => "q"]; $d += $this->filled();', 'a: number; k: string', []],
-    // P2g: the spread of `$d` reads a value no mark covers, so the spread after it claims nothing: its fill is lost, and
-    // it alone reads again unsealed.
+    // P2g: the spread of `$d` reads a value no mark covers, so the spread after it claims nothing: its fill is lost,
+    // and it alone reads again unsealed.
     'a whole write spreading itself beside a key it cannot type' => [
         '$d = ["a" => $this->resource->loose]; $d = [...$d, ...$this->filled()];',
         'a: number',

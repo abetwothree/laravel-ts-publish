@@ -1135,7 +1135,8 @@ it('reads an own helper\'s ternary a parent:: spread meets as the join of its ar
 
     expect($sealed(OpaqueSpreadLiteral::class))->toBe([['w' => '{ o: number | string }'], []])
         ->and(json_encode(new OpaqueSpreadLiteral()->toArray()))->toBe('{"w":{"o":"x"}}')
-        ->and($sealed(OpaqueSpreadValue::class))->toBe([[], []])
+        // Declined, the spread is read once more with joins refused, and declined again.
+        ->and($sealed(OpaqueSpreadValue::class))->toBe([[], ['part' => 1]])
         ->and($sealed(PartlyReadSpreadPayload::class))->toBe([
             ['merged' => '{ k: number }', 'picked' => '{ k: number }', 'first' => '{ k: number }'],
             [],

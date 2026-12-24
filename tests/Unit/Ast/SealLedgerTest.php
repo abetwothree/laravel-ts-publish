@@ -524,6 +524,40 @@ describe('the floor (§14.1)', function () {
             ->and(SealLedger::stats()['fallbacks'])->toBe([]);
     });
 
+    it('reads what its caller declines again with joins refused, and nothing beside it', function () {
+        $reads = [];
+        $read = static function () use (&$reads): bool {
+            return $reads[] = SealLedger::joining();
+        };
+
+        $result = SealLedger::publishing(static fn (): array => sealUnit(
+            static fn (): array => [SealLedger::declinable($read, static fn (bool $joined): bool => ! $joined), SealLedger::joining()],
+            static fn (): array => [],
+        ));
+
+        expect([$result, $reads])->toBe([[false, true], [true, false]])
+            ->and(SealLedger::stats()['fallbacks'])->toBe(['part' => 1])
+            ->and(SealLedger::stats()['joinless'])->toBe(['part' => 1]);
+    });
+
+    // The unit around it may read again unsealed, where all of it stands; a unit that hid the loss would keep that from it.
+    it('leaves a claim that a read its caller may decline loses for the unit around it to miss', function () {
+        $read = static function (): bool {
+            if (SealLedger::sealing()) {
+                registeredSeal();
+            }
+
+            return true;
+        };
+
+        SealLedger::publishing(static fn (): bool => sealUnit(
+            static fn (): bool => SealLedger::declinable($read, static fn (): bool => true),
+            static fn (): array => [],
+        ));
+
+        expect(SealLedger::stats()['fallbacks'])->toBe(['test' => 1]);
+    });
+
     // Develop, whose unit loses a claim there, publishes no fill a merge() may void, whatever the floor kept instead.
     it('reads once more, as within a floor, a unit that holds an unproven claim at its floor', function (
         bool $unproven,
@@ -1347,7 +1381,7 @@ describe('the page unit (C-B)', function () {
         $pages = new SealedPagesAnalyzer;
         $data = SealLedger::publishing(fn (): ?array => $pages->action(InertiaPropsWalkController::class, 'blockBuilt'));
 
-        expect(SealLedger::stats())->toMatchArray(['fallbacks' => [], 'passes' => ['page' => 1], 'delivered' => 1])
+        expect(SealLedger::stats())->toMatchArray(['fallbacks' => [], 'passes' => ['part' => 1, 'page' => 1], 'delivered' => 1])
             ->and($data['pageType'] ?? null)->toBe('Inertia.SharedData & { heading: string, total?: number }');
     });
 
@@ -1355,7 +1389,7 @@ describe('the page unit (C-B)', function () {
         $pages = new SealedPagesAnalyzer;
         SealLedger::publishing(fn (): ?array => $pages->action(InertiaPropsWalkController::class, 'plusOperator'));
 
-        expect(SealLedger::stats())->toMatchArray(['fallbacks' => [], 'passes' => ['page' => 1], 'delivered' => 1]);
+        expect(SealLedger::stats())->toMatchArray(['fallbacks' => [], 'passes' => ['part' => 2, 'page' => 1], 'delivered' => 1]);
     });
 
     // An app's override keeps the released signature, so it hands seals over only by calling the parent.
@@ -1369,8 +1403,8 @@ describe('the page unit (C-B)', function () {
             ->and($pages->built)->toHaveCount($builds)
             ->and(AnalysisWarnings::all())->toBe([]);
     })->with([
-        'through the parent' => [false, ['fallbacks' => [], 'passes' => ['page' => 1], 'delivered' => 1], 1],
-        'without the parent' => [true, ['fallbacks' => ['page' => 1], 'joinless' => [], 'passes' => []], 4],
+        'through the parent' => [false, ['fallbacks' => [], 'passes' => ['part' => 2, 'page' => 1], 'delivered' => 1], 1],
+        'without the parent' => [true, ['fallbacks' => ['page' => 1], 'joinless' => [], 'passes' => ['part' => 2]], 4],
     ]);
 
     // An override that collects without the parent proves nothing, whatever an earlier read of the analyzer proved.
@@ -1416,7 +1450,7 @@ describe('the page unit (C-B)', function () {
         $pages->skipsParent = true;
         SealLedger::publishing(fn (): ?array => $pages->analyze($uses));
 
-        expect(SealLedger::stats())->toMatchArray(['fallbacks' => ['page' => 1], 'passes' => ['page' => 1]])
+        expect(SealLedger::stats())->toMatchArray(['fallbacks' => ['page' => 1], 'passes' => ['part' => 4, 'page' => 1]])
             ->and(AnalysisWarnings::all())->toBe([]);
     });
 });

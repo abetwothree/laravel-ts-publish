@@ -993,12 +993,17 @@ class InertiaPageAnalyzer
         }
 
         $unread = UnreadSpreads::count();
-        $left = $this->operandProps($propsArg->left, $context, $analyzer, $scope, $keepsUntypedKeys);
-
         // `+` keeps each key its left side holds, so a key the left may hold unread, or a signature may stand for, may
         // take the right's place.
-        if ($left === null || ! $left->readsCompletely || UnreadSpreads::count() !== $unread
-            || array_any($left->properties, fn (array $prop): bool => JsEmitter::isIndexSignatureKey($prop['name']))) {
+        $whole = static fn (?ResourceAnalysis $left): bool => $left !== null && $left->readsCompletely
+            && UnreadSpreads::count() === $unread
+            && ! array_any($left->properties, fn (array $prop): bool => JsEmitter::isIndexSignatureKey($prop['name']));
+        $left = SealLedger::declinable(
+            fn (): ?ResourceAnalysis => $this->operandProps($propsArg->left, $context, $analyzer, $scope, $keepsUntypedKeys),
+            $whole,
+        );
+
+        if ($left === null || ! $whole($left)) {
             return null;
         }
 

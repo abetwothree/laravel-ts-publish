@@ -1885,25 +1885,34 @@ class SumOfOwnHelperResource extends JsonResource
     }
 }
 
-// PR #192 round 5, T1: the read that failed met the helper's unread spread, which counts against no read that stands: a
-// `parent::` spread whose read left one unread publishes none of its keys.
-it('keeps the keys of a parent:: spread that holds a local whose join fails', function (string $key, array $sent) {
-    expect(joinFloorKey(ParentRowSpreadResource::class, $key))->toBe(['{ id: number; meta: unknown; x: number }', $sent]);
+// PR #192 round 5, T1: a `parent::` spread whose read left a spread unread publishes none of its keys. One that only a
+// read which failed met, or only a join reads, is no reason to.
+it('keeps the keys of a parent:: spread that holds what a join reads', function (string $key, array $sent, string $meta = 'unknown') {
+    expect(joinFloorKey(ParentRowSpreadResource::class, $key))->toBe(["{ id: number; meta: {$meta}; x: number }", $sent]);
 })->with([
     'P1: a ternary with a helper arm' => [
         'ternary',
         ['{"id":1,"meta":{"b":2,"k":1},"x":1}', '{"id":1,"meta":{"kind":"a","k":1},"x":1}'],
     ],
     'P9: an array_merge() with that helper' => ['merged', ['{"id":1,"meta":{"kind":"a","b":2,"k":1},"x":1}']],
+    'a merge() of a ternary, one arm of which spreads a map' => [
+        'lifted',
+        ['{"id":1,"meta":{"kind":"a","k":1},"x":1}', '{"id":1,"meta":{"labels":{"o":"v"},"k":1},"x":1}'],
+        '{ k: number }',
+    ],
+    'a local whose walk only a join admits' => ['replaced', ['{"id":1,"meta":{"kind":"c","n":2,"k":1},"x":1}']],
 ]);
 
 /**
- * Holds rows a child spreads, each with a local whose join a helper's unread spread fails.
+ * Holds rows a child spreads: two whose join a helper's unread spread fails, two with a spread only a join reads.
  *
  * @property-read CreditLine $resource
  */
 class ParentRowsResource extends JsonResource
 {
+    /** @var array<string, string> */
+    protected array $labels = ['o' => 'v'];
+
     /** @return array<string, mixed> */
     protected function ternary(): array
     {
@@ -1923,6 +1932,25 @@ class ParentRowsResource extends JsonResource
     }
 
     /** @return array<string, mixed> */
+    protected function replaced(): array
+    {
+        $meta = $this->resource->pick === 'x' ? ['kind' => 'a'] : ['b' => 2];
+        $meta = ['kind' => 'c', 'n' => null];
+        $meta = [...$meta, 'k' => 1];
+        $meta['n'] ??= count(['kind', 'k']);
+
+        return ['id' => 1, 'meta' => $meta];
+    }
+
+    /** @return array<string, mixed> */
+    protected function lifted(): array
+    {
+        $labels = $this->resource->pick === 'x' ? ['labels' => [...$this->labels]] : ['kind' => 'a'];
+
+        return ['id' => 1, 'meta' => [$this->merge($labels), 'k' => 1]];
+    }
+
+    /** @return array<string, mixed> */
     private function loose(): array
     {
         return ['b' => 2, ...request()->all()];
@@ -1939,12 +1967,17 @@ class ParentRowSpreadResource extends ParentRowsResource
     /** @return array<string, mixed> */
     public function toArray(Request $request): array
     {
-        return ['ternary' => [...parent::ternary(), 'x' => 1], 'merged' => [...parent::merged(), 'x' => 1]];
+        return [
+            'ternary' => [...parent::ternary(), 'x' => 1],
+            'merged' => [...parent::merged(), 'x' => 1],
+            'lifted' => [...parent::lifted(), 'x' => 1],
+            'replaced' => [...parent::replaced(), 'x' => 1],
+        ];
     }
 }
 
-// PR #192 round 5, T5: a write that lands past a `??=` takes its claim over, so a read whose claims reach no result keeps
-// the local's keys where none is left, as develop reads them. Past an empty merge() Laravel renumbers, as it does there.
+// PR #192 round 5, T5: a write that lands past a `??=` takes its claim over, so a read whose claims reach no result
+// keeps the local's keys where none is left, as develop reads them. An empty merge() there still renumbers.
 it('keeps the keys of a local whose default a later write replaces, where no claim may stand', function (string $key, string $type, array $sent) {
     expect(joinFloorKey(ReplacedDefaultResource::class, $key))->toBe([$type, $sent]);
 })->with([

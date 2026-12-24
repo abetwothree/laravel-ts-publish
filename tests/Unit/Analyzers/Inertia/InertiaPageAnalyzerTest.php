@@ -346,6 +346,30 @@ it('reads a props local through its writes', function (string $action, string $t
             ['heading' => 'x', 'total' => 1, 'filters' => (object) ['search' => 'a', 'page' => 1], 'k' => 1],
         ],
     ],
+    'a prop that reads itself past a helper a join reads' => [
+        'rememberedFilters',
+        '{ heading: string, total: number, filters: unknown }',
+        [['saved' => 1], []],
+        [
+            ['heading' => 'x', 'total' => 1, 'filters' => (object) ['page' => 2, 'sort' => 'name']],
+            ['heading' => 'x', 'total' => 1, 'filters' => (object) ['search' => 'a', 'sort' => 'name']],
+        ],
+    ],
+    'in a block, a prop a join reads down to a key no reading types' => [
+        'filtersInExitingBlock',
+        '{ heading: string, total: number, filters?: unknown, late?: number }',
+        [['x' => 1], []],
+        [
+            ['heading' => 'x', 'total' => 1, 'filters' => (object) ['search' => 'a', 'page' => 1, 'saved' => []], 'late' => 1],
+            ['heading' => 'y', 'total' => 2],
+        ],
+    ],
+    'plus on props holding a local whose walk only a join admits' => [
+        'plusReplacedFilters',
+        '{ heading: string, total: number, filters: unknown, k: number }',
+        [[]],
+        [['heading' => 'x', 'total' => 1, 'filters' => (object) ['page' => 1, 'sort' => 3, 'per' => 10], 'k' => 1]],
+    ],
     'plus inside a prop' => [
         'plusProp',
         '{ merged: { a: number; k: number } }',
@@ -597,6 +621,22 @@ it('reads a props local written in a block that renders it and exits', function 
         [[], ['heading' => 'x']],
     ]],
 ]);
+
+// Only the props local reads again with joins refused, so the other page keeps the row a join reads.
+it('reads a props local set aside for a join\'s keys again, and no page beside it', function () {
+    expect(pageData(PropsLocalController::class.'@filtersBesideRow')['pageType'])->toBe([
+        'Inertia.SharedData & { row: { page?: number; search?: string; id: number } }',
+        'Inertia.SharedData & { heading: string, filters: unknown }',
+    ]);
+});
+
+// A walk set aside past a `??=` leaves its claim to the page, which reads again unsealed, where that walk stands.
+it('reads a props local set aside past a default as the page around it reads again', function () {
+    expect(pageData(PropsLocalController::class.'@previewedFilters')['pageType'])->toBe([
+        'Inertia.SharedData & { heading: string, total: number, filters: unknown, late: number }',
+        'Inertia.SharedData & { heading: string, total: number, filters: unknown, k: number }',
+    ]);
+});
 
 // A copy built past a key the walk cannot name declines with the walk, so its render publishes no props of its own.
 it('reads no props for a copy an exiting block builds past a key the walk cannot name', function () {

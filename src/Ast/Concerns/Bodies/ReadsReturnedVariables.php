@@ -387,27 +387,10 @@ trait ReadsReturnedVariables
             return null;
         }
 
-        $missed = MissedSelfReads::mark();
-        $walk = fn (): ?MethodAnalysis => $this->variableBranch($before, $name, readsAfter: true);
-        // Such a value is read as the body's other reads read it, which can leave out the type of a key that is sent.
-        $stands = fn (?MethodAnalysis $branch): bool => $branch !== null && ! MissedSelfReads::since($missed, $this);
-        $keeps = null;
-        $sealMark = SealLedger::mark();
-        $branch = $plain !== null ? $walk() : DroppedUnionArms::provisional(
-            fn (): ?MethodAnalysis => $this->walkingToBlockRead($stmts, $walk),
-            function (?MethodAnalysis $branch) use (&$keeps, $stands, $keepsUntypedKeys): bool {
-                return $keeps ??= $stands($branch) && $this->keepsBlockKeys($branch, $keepsUntypedKeys);
-            },
+        return SealLedger::declinable(
+            fn (): ?MethodAnalysis => $this->standingWalk($name, $stmts, $before, $plain !== null, $keepsUntypedKeys),
+            static fn (?MethodAnalysis $walk): bool => $walk !== null,
         );
-
-        if ($stands($branch) && ($plain !== null || $keeps === true)) {
-            return $branch;
-        }
-
-        // A walk read and set aside publishes nothing it claimed.
-        SealLedger::retireSince($sealMark);
-
-        return null;
     }
 
     /**
@@ -1758,6 +1741,45 @@ trait ReadsReturnedVariables
             VariableWrites::of($stmts, $this->analysisScope()),
             fn (array $write): bool => $write[0] === $varName,
         );
+    }
+
+    /**
+     * What a walk over the statements before a read holds; null where it is set aside.
+     *
+     * @param  array<Node\Stmt>  $stmts  the body holding the read
+     * @param  list<Node\Stmt>  $before
+     * @param  bool  $plain  whether each of those runs before the read, which is in no block then
+     * @param  (Closure(list<string>): bool)|null  $keepsUntypedKeys
+     * @return TAnalysis|null
+     */
+    private function standingWalk(
+        string $name,
+        array $stmts,
+        array $before,
+        bool $plain,
+        ?Closure $keepsUntypedKeys,
+    ): ?MethodAnalysis {
+        $missed = MissedSelfReads::mark();
+        $walk = fn (): ?MethodAnalysis => $this->variableBranch($before, $name, readsAfter: true);
+        // Such a value is read as the body's other reads read it, which can leave out the type of a key that is sent.
+        $stands = fn (?MethodAnalysis $branch): bool => $branch !== null && ! MissedSelfReads::since($missed, $this);
+        $keeps = null;
+        $sealMark = SealLedger::mark();
+        $branch = $plain ? $walk() : DroppedUnionArms::provisional(
+            fn (): ?MethodAnalysis => $this->walkingToBlockRead($stmts, $walk),
+            function (?MethodAnalysis $branch) use (&$keeps, $stands, $keepsUntypedKeys): bool {
+                return $keeps ??= $stands($branch) && $this->keepsBlockKeys($branch, $keepsUntypedKeys);
+            },
+        );
+
+        if ($stands($branch) && ($plain || $keeps === true)) {
+            return $branch;
+        }
+
+        // A walk read and set aside publishes nothing it claimed.
+        SealLedger::retireSince($sealMark);
+
+        return null;
     }
 
     /**

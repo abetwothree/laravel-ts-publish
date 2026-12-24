@@ -825,6 +825,84 @@ class PropsLocalController
         return Inertia::render('PropsLocal/PlusUnread', $props + ['k' => 1]);
     }
 
+    /** Renders filters a helper returns one of two arrays of, one defaulted from itself (GH-161 PR #192 round 5). */
+    public function rememberedFilters(Request $request): Response
+    {
+        $filters = $this->remembered($request);
+        $filters['sort'] = $filters['sort'] ?? 'name';
+        $props = ['heading' => 'x', 'total' => 1];
+        $props['filters'] = $filters;
+
+        return Inertia::render('PropsLocal/RememberedFilters', $props);
+    }
+
+    /** Renders such filters in a block, the session's own under one key (GH-161 PR #192 round 5). */
+    public function filtersInExitingBlock(Request $request): Response
+    {
+        $filters = [...$this->remembered($request), 'page' => 1];
+        $filters['saved'] = $this->saved();
+        $props = ['heading' => 'x', 'total' => 1];
+        $props['filters'] = $filters;
+
+        if ($request->boolean('x')) {
+            $props['late'] = 1;
+
+            return Inertia::render('PropsLocal/FiltersInExitingBlock', $props);
+        }
+
+        return Inertia::render('PropsLocal/FiltersInExitingBlock', ['heading' => 'y', 'total' => 2]);
+    }
+
+    /** Renders filters defaulted from themselves, or another page's row a helper returns (GH-161 PR #192 round 5). */
+    public function filtersBesideRow(Request $request): Response
+    {
+        $filters = $this->remembered($request);
+        $filters['sort'] = $filters['sort'] ?? 'name';
+        $props = ['heading' => 'x'];
+        $props['filters'] = $filters;
+
+        if ($request->boolean('x')) {
+            $row = $this->remembered($request);
+            $row['id'] = 1;
+
+            return Inertia::render('PropsLocal/Row', ['row' => $row]);
+        }
+
+        return Inertia::render('PropsLocal/FiltersBesideRow', $props);
+    }
+
+    /** Renders filters past a default in a block, beside a page that adds a key to them (GH-161 PR #192 round 5). */
+    public function previewedFilters(Request $request): Response
+    {
+        $filters = ['search' => 'a'];
+        $filters['page'] ??= 1;
+        $filters['sort'] = $request->input('sort');
+        $props = ['heading' => 'x', 'total' => 1];
+        $props['filters'] = $filters;
+
+        if ($request->boolean('x')) {
+            $props['late'] = 1;
+
+            return Inertia::render('PropsLocal/Preview', $props);
+        }
+
+        return Inertia::render('PropsLocal/PreviewedFilters', $props + ['k' => 1]);
+    }
+
+    /** Adds a key to props holding filters written whole again past a ternary (GH-161 PR #192 round 5). */
+    public function plusReplacedFilters(Request $request): Response
+    {
+        $filters = $request->boolean('saved') ? ['page' => 2] : ['search' => 'a'];
+
+        $filters = ['page' => 1, 'sort' => null];
+        $filters = [...$filters, 'per' => 10];
+        $filters['sort'] ??= count($filters);
+        $props = ['heading' => 'x', 'total' => 1];
+        $props['filters'] = $filters;
+
+        return Inertia::render('PropsLocal/PlusReplacedFilters', $props + ['k' => 1]);
+    }
+
     /** Renders a local a loop writes twice, the first write kept by a `continue`. */
     public function continued(Request $request): Response
     {
@@ -1002,6 +1080,16 @@ class PropsLocalController
     private function loose(): array
     {
         return ['b' => 2, ...$this->saved()];
+    }
+
+    /**
+     * The page the request remembers, else a search.
+     *
+     * @return array<string, mixed>
+     */
+    private function remembered(Request $request): array
+    {
+        return $request->boolean('saved') ? ['page' => 2] : ['search' => 'a'];
     }
 
     /** A label that may be missing, which one action passes as a callable and another wraps in an always prop. */

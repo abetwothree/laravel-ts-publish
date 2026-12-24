@@ -496,7 +496,7 @@ trait ReadsArrayBases
         // body it is in, as it does on develop.
         $sum = SealLedger::withinFloor() ? $read() : SealLedger::unit('plus', $read, KeyMarks::passedIn(...), $read);
 
-        // readsAsArray() told the caller's gate a join on the left reads, so where that failed, the caller's unit fails.
+        // readsAsArray() told the caller's gate a join on the left reads, so where that fails, the caller's unit does.
         if ($sum === null && SealLedger::joining() && $this->readsAsArray($expr)) {
             SealLedger::refuse();
         }

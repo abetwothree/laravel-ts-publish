@@ -1610,12 +1610,15 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
         $unread = UnreadSpreads::count();
         $reentries = $this->spreadReentries;
 
-        [$spread, $readFully] = DroppedUnionArms::provisional(
-            function () use ($method, $topLevel, $call, $on, $unread): array {
-                $spread = $this->ownMethodSpread($method, $topLevel, $call, $on);
+        [$spread, $readFully] = SealLedger::declinable(
+            fn (): array => DroppedUnionArms::provisional(
+                function () use ($method, $topLevel, $call, $on, $unread): array {
+                    $spread = $this->ownMethodSpread($method, $topLevel, $call, $on);
 
-                return [$spread, $spread->readsCompletely && UnreadSpreads::count() === $unread];
-            },
+                    return [$spread, $spread->readsCompletely && UnreadSpreads::count() === $unread];
+                },
+                static fn (array $read): bool => $read[1],
+            ),
             static fn (array $read): bool => $read[1],
         );
 
