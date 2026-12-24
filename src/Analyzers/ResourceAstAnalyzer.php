@@ -1312,9 +1312,9 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
         $read = fn (): array => $this->dispatcher()->dispatch($expr, $this->scope, $this) ?? ValueResult::unknown();
 
         // A value's own keys are a level of their own, which no `@return` around the value types or declares.
-        return $this->scope->typedKeys === [] && $this->scope->declaredKeys === []
-            ? $this->atValueSite($read)
-            : $this->scope->typingKeys([], fn (): array => $this->atValueSite($read));
+        return UnreadSpreads::inValue($this->scope->typedKeys === [] && $this->scope->declaredKeys === []
+            ? fn (): array => $this->atValueSite($read)
+            : fn (): array => $this->scope->typingKeys([], fn (): array => $this->atValueSite($read)));
     }
 
     /**

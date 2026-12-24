@@ -7,6 +7,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisMemo;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\RuntimeClass;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\UnreadSpreads;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
 use AbeTwoThree\LaravelTsPublish\Ast\Calls\ByReferenceEffect;
 use AbeTwoThree\LaravelTsPublish\Ast\Concerns\Bodies\CollectsLocalVarBindings;
@@ -1113,6 +1114,39 @@ it('reads a key in the gap mode only where the frame types it, never an index si
     'an index signature the set names' => [['[key: string]'], '[key: string]', false],
     'an index signature under every key' => [true, '[key: `${string}_tag`]', false],
 ])->group('gap-mode');
+
+it('counts a spread a key\'s value leaves unread at any depth, and not at the key\'s own level', function (array $typed, bool $throws) {
+    $mark = UnreadSpreads::mark();
+    $read = function () use ($throws): void {
+        UnreadSpreads::record();
+
+        if ($throws) {
+            throw new RuntimeException('The read failed.');
+        }
+    };
+
+    try {
+        scopeTyping($typed)->readingKey('body', $read);
+    } catch (RuntimeException) {
+    }
+
+    expect(UnreadSpreads::since($mark))->toBe(['all' => 1, 'below' => 1]);
+})->with([
+    'an untyped key' => [[], false],
+    'a typed key' => [['body'], false],
+    'a read that throws' => [[], true],
+]);
+
+it('counts a spread a value leaves unread below a key of it at the level that takes the value', function () {
+    $mark = UnreadSpreads::mark();
+    $value = UnreadSpreads::inValue(fn (): string => scopeTyping([])->readingKey('body', function (): string {
+        UnreadSpreads::record();
+
+        return '{ page: number }';
+    }));
+
+    expect([$value, UnreadSpreads::since($mark)])->toBe(['{ page: number }', ['all' => 1, 'below' => 0]]);
+});
 
 it('reads a level in the gap mode where the set given, else the frame\'s own, types a key', function (array|bool $typed, array|bool|null $given, bool $shows) {
     $memo = resolve(AnalysisMemo::class);

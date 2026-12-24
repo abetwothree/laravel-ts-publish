@@ -870,12 +870,12 @@ mints; a merge closure's body reads its captures as a closure does, incomplete.
   (`SealLedger::unit()`'s `$refusesJoins`). `ResourceAstAnalyzer` reads a `toArray()` whose returns the sweep cannot
   read sealed only where its lone own return is the one value the body can end with.
 - **Declined reads.** A reader may set a finished read aside for what it holds: a value that reads the local it is
-  written to, an `unknown` in a block's render, an unread spread below a key. Where only a join read that, the read with
-  joins refused may stand, so it goes through `SealLedger::declinable()`: a unit that refuses where its caller declines,
-  so that read alone is made again. A claim lost in it is for the unit around it to miss, which then reads again
-  unsealed, as it would have. `walkedAnalysis()`, a local's walk to the block that reads it (`walkedLocal()`), a page's
-  `+` (`pathProps()`) and a `parent::` spread (`relativeMethodSpread()`) read so; a new reader that declines a finished
-  read must too.
+  written to, an `unknown` in a block's render, an unread spread. Where only a join read that, the read with joins
+  refused may stand, so it goes through `SealLedger::declinable()`: a unit that refuses where its caller declines, so
+  that read alone is made again. A claim lost in it is for the unit around it to miss, which then reads again unsealed,
+  as it would have. `walkedAnalysis()`, a local's walk to the block that reads it (`walkedLocal()`), a page's `+`
+  (`pathProps()`) and a `parent::` spread (`relativeMethodSpread()`) read so; a new reader that declines a finished read
+  must too.
 - **Remembered base reads.** [`BaseReadMemo`], one per scope, keeps the gates and joins of one base read, so a chain of
   locals whose writes read earlier ones reads each link once, not once a path. A session lasts the outermost remembered
   read; a call into the host's readers (a literal, a host base, a walk) is a barrier, and a remembered read behind one
@@ -1024,7 +1024,7 @@ A body read for Inertia adds `Reading::memoKey()`'s `@inertia` to its `analysis:
 `@filtered` after it under a resource's filter; a response's extras read adds `@unfiltered`. So a helper read for a page
 never shares the answer a read for anything else gets ([Inertia profile](#inertia-profile)).
 
-A stored answer keeps the dependency paths, the dropped-arm count, the `UnreadSpreads` count, the ids of the gaps it
+A stored answer keeps the dependency paths, the dropped-arm count, the `UnreadSpreads` counts, the ids of the gaps it
 made, replayed or spelled and of the ones a merge filled, and the drop warnings it raised or held, all recorded while it
 was computed, and every reuse records them again (`DroppedUnionArms::replay()` for the gaps and warnings). A warning a
 read thrown away withdrew after the answer was stored is raised again where a read that stands reuses it, and

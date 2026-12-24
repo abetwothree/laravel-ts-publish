@@ -243,13 +243,13 @@ describe('a unit', function () {
     it('leaves no count of what a read taken back met, whose reader compares what stands', function (Closure $read) {
         $reader = new stdClass;
         $missed = MissedSelfReads::mark();
-        $unread = UnreadSpreads::count();
+        $unread = UnreadSpreads::mark();
         $kept = SealLedger::publishing(fn () => sealUnit(function () use ($read, $reader): array {
             UnreadSpreads::record();
             MissedSelfReads::record($reader);
 
             return $read(static function () use ($reader): array {
-                UnreadSpreads::replay(2);
+                UnreadSpreads::replay(['all' => 3, 'below' => 1]);
                 MissedSelfReads::record($reader);
 
                 return [registeredSeal()];
@@ -258,7 +258,7 @@ describe('a unit', function () {
 
         // What the unit around it met before stands, as that read does.
         expect($kept)->toBe([])
-            ->and(UnreadSpreads::count() - $unread)->toBe(1)
+            ->and(UnreadSpreads::since($unread))->toBe(['all' => 1, 'below' => 0])
             ->and(MissedSelfReads::mark() - $missed)->toBe(1)
             ->and(MissedSelfReads::since($missed, $reader))->toBeTrue()
             ->and(MissedSelfReads::since($missed + 1, $reader))->toBeFalse()

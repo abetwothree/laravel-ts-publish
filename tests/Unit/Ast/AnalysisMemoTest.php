@@ -6,6 +6,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisMemo;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\DroppedUnionArms;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\UnreadSpreads;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
 use AbeTwoThree\LaravelTsPublish\Ast\Members\MethodReturnTypeResolver;
 use AbeTwoThree\LaravelTsPublish\Ast\Values\ValueResult;
@@ -328,6 +329,29 @@ test('replays the dependencies and dropped union arms of a reused answer', funct
     expect($paths)->toBe(['/app/Summary.php'])
         ->and(DroppedUnionArms::dropped() - $dropped)->toBe(2);
 });
+
+// Each reader compares counts, so what a page's `+` reads would change with which read of a helper came first.
+test('counts the unread spreads of a reused answer where it is reused, not where it was computed', function (bool $belowFirst) use ($counting) {
+    $memo = new AnalysisMemo;
+    $runs = new ArrayObject;
+    $read = fn (): int => $memo->remember('k', function () use ($counting, $runs): int {
+        UnreadSpreads::record();
+        UnreadSpreads::belowKey(UnreadSpreads::record(...));
+
+        return $counting($runs)();
+    });
+    $met = function (Closure $read): array {
+        $mark = UnreadSpreads::mark();
+        $read();
+
+        return UnreadSpreads::since($mark);
+    };
+    $below = fn (): int => UnreadSpreads::belowKey($read);
+    $counts = $belowFirst ? ['below' => $met($below), 'beside' => $met($read)] : ['beside' => $met($read), 'below' => $met($below)];
+
+    expect($counts)->toEqual(['below' => ['all' => 2, 'below' => 2], 'beside' => ['all' => 2, 'below' => 1]])
+        ->and(count($runs))->toBe(1);
+})->with(['computed below a key' => [true], 'computed beside the keys' => [false]]);
 
 // A read thrown away withdraws the warnings it raised, so the answer it stored raises them again where a read that
 // stands reuses it, and only once however often it does.

@@ -616,7 +616,7 @@ final class SealLedger
         $warnings = AnalysisWarnings::mark();
         $memo = self::$memo ?? resolve(AnalysisMemo::class);
         $generation = $memo->generation();
-        $unread = UnreadSpreads::count();
+        $unread = UnreadSpreads::mark();
         $missed = MissedSelfReads::mark();
         $dropped = DroppedUnionArms::dropped();
         $answer = null;
@@ -719,7 +719,7 @@ final class SealLedger
         $memo = self::$memo ?? resolve(AnalysisMemo::class);
         $generation = $memo->generation();
         $mark = self::mark();
-        $unread = UnreadSpreads::count();
+        $unread = UnreadSpreads::mark();
         $missed = MissedSelfReads::mark();
         /** @var Throwable|null $thrown */
         $thrown = null;

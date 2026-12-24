@@ -937,6 +937,89 @@ class PropsLocalController
         return Inertia::render('PropsLocal/PlusReplacedFilters', $props + ['k' => 1]);
     }
 
+    /** Renders filters only a join reads, beside a `+` whose left spreads itself, so it goes unread (#192). */
+    public function plusSelfSpreadBesideRows(Request $request): Response
+    {
+        $filters = $request->boolean('saved') ? ['page' => 2] : ['search' => 'a'];
+        $filters['n'] = count($filters);
+        $props = ['heading' => 'x', 'total' => 1];
+        $props = [...$props, 'filters' => $filters];
+
+        if ($request->boolean('x')) {
+            return Inertia::render('PropsLocal/Rows', ['heading' => 'y', 'row' => $filters]);
+        }
+
+        return Inertia::render('PropsLocal/PlusSelfSpread', $props + ['k' => 1]);
+    }
+
+    /** Adds a key to props that spread the session's filters below a key, where they hide none (GH-161 PR #192). */
+    public function plusSpreadBelowKey(): Response
+    {
+        $props = ['heading' => 'x', 'filters' => [...$this->saved(), 'page' => 1]];
+
+        return Inertia::render('PropsLocal/PlusSpreadBelowKey', $props + ['k' => 1]);
+    }
+
+    /** Adds a key to such props, the spread in a literal an `array_merge()` lays. */
+    public function plusMergedBelowKey(): Response
+    {
+        $props = array_merge(['heading' => 'x'], ['filters' => [...$this->saved(), 'page' => 1]]);
+
+        return Inertia::render('PropsLocal/PlusMergedBelowKey', $props + ['k' => 1]);
+    }
+
+    /** Adds a key to the session's filters, which may hold it (GH-161 PR #192). */
+    public function plusOpenLiteral(): Response
+    {
+        return Inertia::render('PropsLocal/PlusOpenLiteral', [...$this->saved()] + ['k' => 1]);
+    }
+
+    /** Adds a key to a merge of those filters. */
+    public function plusOpenMerge(): Response
+    {
+        return Inertia::render('PropsLocal/PlusOpenMerge', array_merge($this->saved(), ['a' => 1]) + ['k' => 1]);
+    }
+
+    /** Adds a key to a spread of a helper that spreads them. */
+    public function plusOpenHelper(): Response
+    {
+        return Inertia::render('PropsLocal/PlusOpenHelper', [...$this->loose(), 'a' => 1] + ['k' => 1]);
+    }
+
+    /** Adds a key to a local that spreads them. */
+    public function plusOpenLocal(): Response
+    {
+        $props = ['a' => 1, ...$this->saved()];
+
+        return Inertia::render('PropsLocal/PlusOpenLocal', $props + ['k' => 1]);
+    }
+
+    /** Adds a key to props that hold such a helper's array below a key first, then spread it. */
+    public function plusOpenBelowAndBeside(): Response
+    {
+        $props = ['filters' => $this->loose()];
+        $props = [...$props, ...$this->loose()];
+
+        return Inertia::render('PropsLocal/PlusOpenBelowAndBeside', $props + ['k' => 1]);
+    }
+
+    /** Adds a key to a spread of the value of a key that holds them, whose type names none of theirs. */
+    public function plusOpenKeyValue(): Response
+    {
+        $saved = ['filters' => [...$this->saved(), 'page' => 1]];
+        $props = [...$saved['filters'], 'a' => 1];
+
+        return Inertia::render('PropsLocal/PlusOpenKeyValue', $props + ['k' => 1]);
+    }
+
+    /** Adds a key to props an unpacked literal of those filters is spread into, past a key that holds them. */
+    public function plusOpenSpreadLiteral(): Response
+    {
+        $props = ['filters' => [...$this->saved()], ...['a' => 1, ...$this->saved()]];
+
+        return Inertia::render('PropsLocal/PlusOpenSpreadLiteral', $props + ['k' => 1]);
+    }
+
     /** Writes a prop in the block that renders it, off filters a request value is in (GH-161 PR #192 round 5). */
     public function filtersWrittenInBlock(Request $request): Response
     {

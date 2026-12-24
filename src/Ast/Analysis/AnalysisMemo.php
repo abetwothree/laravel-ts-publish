@@ -23,6 +23,7 @@ use LogicException;
  * @phpstan-import-type EmittedWarning from DroppedUnionArms
  * @phpstan-import-type DroppedUnionArm from DroppedUnionArms
  * @phpstan-import-type JoinedDrops from DroppedUnionArms
+ * @phpstan-import-type UnreadCounts from UnreadSpreads
  *
  * @phpstan-type MemoFrame = array{
  *     footprint: array<string, true>,
@@ -36,7 +37,7 @@ use LogicException;
  *     warningMark: int,
  *     auditMark: int,
  *     gapMark: int,
- *     unreadSpreads: int,
+ *     unreadSpreads: UnreadCounts,
  *     reentries: int,
  *     cuts: array<string, int>,
  *     resources: int,
@@ -58,7 +59,7 @@ use LogicException;
  *     audit: list<DroppedUnionArm>,
  *     gaps: list<int>,
  *     fills: list<int>,
- *     unreadSpreads: int,
+ *     unreadSpreads: UnreadCounts,
  *     reentries: int|null,
  *     cuts: array<string, int>,
  *     resources: int,
@@ -681,7 +682,7 @@ final class AnalysisMemo
             'warningMark' => DroppedUnionArms::warningMark(),
             'auditMark' => DroppedUnionArms::auditMark(),
             'gapMark' => DroppedUnionArms::gapMark(),
-            'unreadSpreads' => UnreadSpreads::count(),
+            'unreadSpreads' => UnreadSpreads::mark(),
             'reentries' => $this->reentries,
             'cuts' => $this->cuts,
             'resources' => PublishedResourceRegistry::version(),
@@ -866,7 +867,7 @@ final class AnalysisMemo
             'audit' => DroppedUnionArms::auditSince($frame['auditMark']),
             'gaps' => DroppedUnionArms::gapsSince($frame['gapMark']),
             'fills' => DroppedUnionArms::filledSince($frame['gapMark']),
-            'unreadSpreads' => UnreadSpreads::count() - $frame['unreadSpreads'],
+            'unreadSpreads' => UnreadSpreads::since($frame['unreadSpreads']),
             'reentries' => $cut ? $this->reentries - $frame['reentries'] : null,
             'cuts' => $this->cutsSince($frame['cuts']),
             'resources' => $frame['resources'],

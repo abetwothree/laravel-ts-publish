@@ -1393,7 +1393,7 @@ final class AnalysisScope
     /**
      * Run a key's value read in the gap mode where the frame's `@return` types the key, so a merge can fill each arm
      * the read drops in place, and under a declaration where one declares it with a member that tells something; any
-     * other read keeps the mode it is in.
+     * other read keeps the mode it is in. No spread it leaves unread counts at the level the key stands at.
      *
      * @template TRead
      *
@@ -1405,12 +1405,13 @@ final class AnalysisScope
         $declares = $this->declaresKey($name);
 
         if (! $declares && ! $this->typesKey($name)) {
-            return $read();
+            return UnreadSpreads::belowKey($read);
         }
 
         $memo = resolve(AnalysisMemo::class);
+        $marked = $declares ? static fn (): mixed => $memo->markingDeclared($read) : $read;
 
-        return $memo->showingGaps($declares ? static fn (): mixed => $memo->markingDeclared($read) : $read);
+        return UnreadSpreads::belowKey(static fn (): mixed => $memo->showingGaps($marked));
     }
 
     /**

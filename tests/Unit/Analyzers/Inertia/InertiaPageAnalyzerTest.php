@@ -227,6 +227,41 @@ it('merges a ternary-assigned props array so a key only one arm sets is optional
         ->and($data['classFqcns'])->toBe([Post::class]);
 });
 
+// PHP's `+` keeps each key its left holds, so a spread no reading knows the keys of hides a key only at that level.
+it('reads a + past a spread below a key, and none past one beside its keys', function (string $action, string $type, array $sent) {
+    session(['filters' => ['k' => 's']]);
+    $request = Request::create('/');
+
+    expect(pageData(PropsLocalController::class.'@'.$action)['pageType'])->toBe($type)
+        ->and((array) inertiaProps(new PropsLocalController()->{$action}(), $request))->toEqual($sent);
+})->with([
+    'below a key' => [
+        'plusSpreadBelowKey',
+        'Inertia.SharedData & { heading: string, filters: { page: number }, k: number }',
+        ['heading' => 'x', 'filters' => (object) ['k' => 's', 'page' => 1], 'k' => 1],
+    ],
+    'below a key an array_merge() lays' => [
+        'plusMergedBelowKey',
+        'Inertia.SharedData & { heading: string, filters: { page: number }, k: number }',
+        ['heading' => 'x', 'filters' => (object) ['k' => 's', 'page' => 1], 'k' => 1],
+    ],
+    'beside the keys' => ['plusOpenLiteral', 'Inertia.SharedData', ['k' => 's']],
+    'in a merge' => ['plusOpenMerge', 'Inertia.SharedData', ['a' => 1, 'k' => 's']],
+    'in a helper spread beside them' => ['plusOpenHelper', 'Inertia.SharedData', ['b' => 2, 'a' => 1, 'k' => 's']],
+    'in a local' => ['plusOpenLocal', 'Inertia.SharedData', ['a' => 1, 'k' => 's']],
+    'in a helper read below a key first' => [
+        'plusOpenBelowAndBeside',
+        'Inertia.SharedData',
+        ['filters' => (object) ['b' => 2, 'k' => 's'], 'b' => 2, 'k' => 's'],
+    ],
+    'in the value of a key spread beside them' => ['plusOpenKeyValue', 'Inertia.SharedData', ['k' => 's', 'page' => 1, 'a' => 1]],
+    'in a literal spread beside them' => [
+        'plusOpenSpreadLiteral',
+        'Inertia.SharedData',
+        ['filters' => (object) ['k' => 's'], 'a' => 1, 'k' => 's'],
+    ],
+]);
+
 // Each oracle is what Inertia sends for one request; the render call copies the array, so a later write never lands.
 it('reads a props local through its writes', function (string $action, string $type, array $queries, array $sent) {
     $props = array_map(function (array $query) use ($action): array {
@@ -385,7 +420,7 @@ it('reads a props local through its writes', function (string $action, string $t
     ],
     'plus on props holding a local whose walk only a join admits' => [
         'plusReplacedFilters',
-        '{ heading: string, total: number, filters: unknown, k: number }',
+        '{ heading: string, total: number, filters: { page: number; sort: number; per: number }, k: number }',
         [[]],
         [['heading' => 'x', 'total' => 1, 'filters' => (object) ['page' => 1, 'sort' => 3, 'per' => 10], 'k' => 1]],
     ],
@@ -654,6 +689,14 @@ it('keeps a prop written in the block that renders it, off a local a join reads'
     expect(pageData(PropsLocalController::class.'@filtersWrittenInBlock')['pageType'])->toBe([
         'Inertia.SharedData & { heading: string, total: number, filters: { per: number }, k: number }',
         'Inertia.SharedData & { heading: string }',
+    ]);
+});
+
+// A `+` declined for its left's spread is read again without joins alone, so the other render keeps the join's keys.
+it('keeps the filters a join reads in a render beside a + it reads no props of', function () {
+    expect(pageData(PropsLocalController::class.'@plusSelfSpreadBesideRows')['pageType'])->toBe([
+        'Inertia.SharedData & { heading: string, row: { page?: number; search?: string; n: number } }',
+        'Inertia.SharedData',
     ]);
 });
 
