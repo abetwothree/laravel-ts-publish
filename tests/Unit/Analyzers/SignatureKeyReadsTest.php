@@ -5,6 +5,7 @@ declare(strict_types=1);
 use AbeTwoThree\LaravelTsPublish\Analyzers\ResourceAnalysis;
 use AbeTwoThree\LaravelTsPublish\Analyzers\ResourceAstAnalyzer;
 use AbeTwoThree\LaravelTsPublish\Cache\PublishedModelRegistry;
+use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\CoverShelfResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\EnumThenStringSignatureResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\ExtendedNotesResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\IndexSignatureConflictResource;
@@ -18,6 +19,7 @@ use Workbench\App\Http\Resources\MergedSignatureKeysResource;
 use Workbench\App\Http\Resources\PostResource;
 use Workbench\App\Models\Post;
 use Workbench\App\Models\Tag;
+use Workbench\App\Models\User;
 
 /**
  * Each property of one analyzed method as `name` => `?type`, a name's last entry winning as a publisher reads it.
@@ -267,4 +269,27 @@ describe('a docblock fill a reconcile put back survives for a later one', functi
         expect(signatureShape(IndexSignatureConflictResource::class, 'castReplacesUnionArm'))
             ->toMatchArray(['[key: `${string}_tag`]' => 'string | boolean | undefined', 'main_tag' => 'boolean']);
     });
+});
+
+describe('a covered key whose class no file can import leaves the signature its own value', function () {
+    test('the key is `unknown` and the signature keeps the type its own runtime key has', function (?array $published, string $twice) {
+        if ($published !== null) {
+            PublishedModelRegistry::register($published);
+        }
+
+        $transformer = new ResourceTransformer(CoverShelfResource::class);
+
+        expect(array_column($transformer->properties, 'type'))->toBe([
+            '{ x_latest: unknown; [key: `x_${string}`]: string | undefined }',
+            '{ x_latest: unknown; [key: `x_${string}`]: User | undefined }',
+            '{ x_latest: unknown; x_owner: User; [key: `x_${string}`]: string | undefined }',
+            '{ x_latest: unknown; [key: `x_${string}`]: string | undefined; y_owner: User; [key: `y_${string}`]: number | User | undefined }',
+            '{ latest: unknown; [key: string]: number }',
+            '{ [key: `x_${string}`]: '.$twice.' }',
+            '{ ext: Post; x_latest: unknown; [key: `x_${string}`]: string | undefined }',
+        ])->and(array_merge(...array_values($transformer->typeImports)))->toEqualCanonicalizing(['Post', 'User']);
+    })->with([
+        'no registered models' => [null, 'unknown'],
+        'the app\'s models registered' => [[Post::class, User::class], 'unknown | undefined'],
+    ]);
 });

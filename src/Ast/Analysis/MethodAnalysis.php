@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace AbeTwoThree\LaravelTsPublish\Ast\Analysis;
 
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Print\ShapeLowering;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyValue;
 use AbeTwoThree\LaravelTsPublish\Ast\Composition\TokenSlots;
 use AbeTwoThree\LaravelTsPublish\Ast\Concerns\DispatchesFqcnResults;
@@ -721,27 +722,23 @@ class MethodAnalysis
         $spelled = [];
         $others = [$type];
 
-        foreach ($this->properties as $index => $property) {
-            if ($property['name'] !== $name) {
+        foreach ($this->properties as $property) {
+            if ($property['name'] === $name) {
+                $spelled[] = $property['type'];
+            } else {
                 $others[] = $property['type'];
-
-                continue;
             }
-
-            $spelled[] = $property['type'];
-            $this->properties[$index]['type'] = $type;
-            unset(
-                $this->properties[$index]['bodyType'], $this->properties[$index]['fillType'], $this->properties[$index]['ownChannels'],
-            );
         }
 
+        $this->retype($name, $type);
         $this->forgetChannels($name);
         $this->customImports = TokenSlots::keptImports($this->customImports, $spelled, $others);
     }
 
     /**
      * Publish `unknown` for each member whose own channels name a model with no published file, or a class publishing
-     * under a name the custom imports bring, and forget its channels; the other members keep theirs.
+     * under a name the custom imports bring, and forget its channels; the other members keep theirs. A signature's
+     * union holds other keys' classes too, so a caller runs this through IndexSignatureReconciler::overOwnValues().
      *
      * A reader holding these members in one key declines it for such a model (ValueResult::namesOnlyPublishedModels())
      * and aliases every token of one name alike, so such a class would take the custom import's tokens with it.
@@ -749,23 +746,29 @@ class MethodAnalysis
     public function forgetUnpublishableMembers(): void
     {
         $imported = ImportMaps::localNames($this->customImports);
+        $forgotten = [];
 
-        foreach (array_unique(array_column($this->properties, 'name')) as $name) {
-            $models = $this->channelClasses($name, $this->modelFqcns, $this->inlineModelFqcns);
+        foreach ($this->properties as $property) {
+            // Entries of one pattern share the maps' entry, so one holding its own channels is judged by those.
+            $held = isset($property['ownChannels']) ? new self : $this;
+            $name = $property['name'];
 
-            if (ValueResult::everyModelPublished($models)
-                && ($imported === [] || array_intersect($this->channelNames($name), $imported) === [])
+            if ($held !== $this) {
+                ShapeLowering::layChannels($held, $name, KeyValue::of($this, $property)->uncovered());
+            }
+
+            $models = $held->channelClasses($name, $held->modelFqcns, $held->inlineModelFqcns);
+
+            if (! ValueResult::everyModelPublished($models)
+                || ($imported !== [] && array_intersect($held->channelNames($name), $imported) !== [])
             ) {
-                continue;
+                $forgotten[$name] = true;
             }
+        }
 
-            foreach ($this->properties as $index => $property) {
-                if ($property['name'] === $name) {
-                    $this->properties[$index]['type'] = 'unknown';
-                }
-            }
-
-            $this->forgetChannels($name);
+        foreach (array_keys($forgotten) as $name) {
+            $this->retype((string) $name, 'unknown');
+            $this->forgetChannels((string) $name);
         }
     }
 
@@ -999,6 +1002,19 @@ class MethodAnalysis
             unset($map[$name]);
         } else {
             $map[$name] = $fqcns;
+        }
+    }
+
+    /**
+     * Write a type into every row of a name, with the body type, fill and own channels its old value had dropped.
+     */
+    private function retype(string $name, string $type): void
+    {
+        foreach ($this->properties as &$property) {
+            if ($property['name'] === $name) {
+                $property['type'] = $type;
+                unset($property['bodyType'], $property['fillType'], $property['ownChannels']);
+            }
         }
     }
 

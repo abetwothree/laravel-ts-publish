@@ -532,3 +532,23 @@ test('a signature a cast retypes takes in no class, as its channels are fit to t
     expect(reconciledTypes($analysis)['[key: string]'])->toBe('number')
         ->and($analysis->hasFqcnChannel('[key: string]'))->toBeFalse();
 });
+
+test('overOwnValues() shows its pass each signature\'s own value and class, then joins what the pass left', function () {
+    $analysis = reconciled(
+        [[TAG_SIGNATURE, 'User | undefined'], ['main_tag', 'PostResource'], ['id', 'number']],
+        function (MethodAnalysis $a): void {
+            $a->modelFqcns[TAG_SIGNATURE] = CrmUser::class;
+            $a->nestedResources['main_tag'] = PostResource::class;
+        },
+    );
+    $seen = [];
+
+    resolve(IndexSignatureReconciler::class)->overOwnValues($analysis, function () use ($analysis, &$seen): void {
+        $seen = [reconciledTypes($analysis)[TAG_SIGNATURE], $analysis->channelFqcns(TAG_SIGNATURE)];
+        $analysis->retypeClassLess('main_tag', 'string');
+    });
+
+    expect($seen)->toBe(['User | undefined', [CrmUser::class]])
+        ->and(reconciledTypes($analysis)[TAG_SIGNATURE])->toBe('User | string | undefined')
+        ->and($analysis->channelFqcns(TAG_SIGNATURE))->toBe([CrmUser::class]);
+});

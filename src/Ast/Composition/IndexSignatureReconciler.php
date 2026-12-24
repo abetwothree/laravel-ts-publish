@@ -12,6 +12,7 @@ use AbeTwoThree\LaravelTsPublish\Facades\JsEmitter;
 use AbeTwoThree\LaravelTsPublish\Facades\TsTypeString;
 use AbeTwoThree\LaravelTsPublish\Support\AnalysisWarnings;
 use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\IndexSignatureKey;
+use Closure;
 
 /**
  * Settles each index signature against the keys and signatures published beside it.
@@ -105,6 +106,34 @@ final class IndexSignatureReconciler
 
         if ($dropped !== []) {
             $analysis->properties = array_values(array_diff_key($analysis->properties, $dropped));
+        }
+    }
+
+    /**
+     * Run a pass that judges, retypes or forgets keys by their classes over each signature's own value, then join each
+     * with what the pass left: a union holds the classes of the keys it covers, which say nothing of its own value.
+     *
+     * @param  Closure(): void  $pass
+     */
+    public function overOwnValues(MethodAnalysis $analysis, Closure $pass): void
+    {
+        $rows = array_count_values(array_column($analysis->properties, 'name'));
+        $covers = false;
+
+        foreach ($analysis->properties as $index => $property) {
+            if (! isset($property['bodyType']) && ! isset($property['ownChannels'])) {
+                continue;
+            }
+
+            $own = KeyValue::of($analysis, $property)->uncovered();
+            $this->lay($analysis, $property['name'], $index, $rows[$property['name']] > 1 ? $own->heldApart() : $own);
+            $covers = true;
+        }
+
+        $pass();
+
+        if ($covers) {
+            $this->reconcile($analysis);
         }
     }
 
