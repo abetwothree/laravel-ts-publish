@@ -540,6 +540,50 @@ describe('the floor (§14.1)', function () {
             ->and(SealLedger::stats()['joinless'])->toBe(['part' => 1]);
     });
 
+    // Only the read without the claim stands, so the reader is given that one, whatever the unit around it holds.
+    it('reads what its caller declines for a claim again without it, and nothing beside it', function () {
+        $reads = [];
+        $read = static function () use (&$reads): bool {
+            $reads[] = [SealLedger::joining(), SealLedger::sealing()];
+
+            if (SealLedger::sealing()) {
+                SealLedger::retire([registeredSeal()]);
+            }
+
+            return SealLedger::sealing();
+        };
+
+        $result = SealLedger::publishing(static fn (): array => sealUnit(
+            static fn (): array => [SealLedger::declinable($read, static fn (bool $sealed): bool => ! $sealed), SealLedger::joining()],
+            static fn (): array => [],
+        ));
+
+        expect([$result, $reads])->toBe([[false, true], [[true, true], [false, true], [false, true], [false, false]]])
+            ->and(SealLedger::stats()['fallbacks'])->toBe(['part' => 1]);
+    });
+
+    it('reads alone again a value that carries none of the ids its read registered', function () {
+        $read = static function (): bool {
+            if (SealLedger::sealing()) {
+                registeredSeal();
+            }
+
+            return SealLedger::sealing();
+        };
+
+        $result = SealLedger::publishing(static fn (): array => sealUnit(
+            static fn (): array => [
+                registeredSeal(),
+                SealLedger::declinable($read, static fn (): bool => true, static fn (): array => []),
+                SealLedger::joining(),
+            ],
+            static fn (array $result): array => [$result[0]],
+        ));
+
+        expect($result)->toBe([1, false, true])
+            ->and(SealLedger::stats()['fallbacks'])->toBe(['part' => 1]);
+    });
+
     // The unit around it may read again unsealed, where all of it stands; hiding the loss would keep that from it.
     it('leaves a claim that a read its caller may decline loses for the unit around it to miss', function () {
         $read = static function (): bool {
@@ -1389,7 +1433,7 @@ describe('the page unit (C-B)', function () {
         $pages = new SealedPagesAnalyzer;
         SealLedger::publishing(fn (): ?array => $pages->action(InertiaPropsWalkController::class, 'plusOperator'));
 
-        expect(SealLedger::stats())->toMatchArray(['fallbacks' => [], 'passes' => ['part' => 3, 'page' => 1], 'delivered' => 1]);
+        expect(SealLedger::stats())->toMatchArray(['fallbacks' => [], 'passes' => ['part' => 2, 'page' => 1], 'delivered' => 1]);
     });
 
     // An app's override keeps the released signature, so it hands seals over only by calling the parent.
@@ -1403,8 +1447,8 @@ describe('the page unit (C-B)', function () {
             ->and($pages->built)->toHaveCount($builds)
             ->and(AnalysisWarnings::all())->toBe([]);
     })->with([
-        'through the parent' => [false, ['fallbacks' => [], 'passes' => ['part' => 3, 'page' => 1], 'delivered' => 1], 1],
-        'without the parent' => [true, ['fallbacks' => ['page' => 1], 'joinless' => [], 'passes' => ['part' => 3]], 4],
+        'through the parent' => [false, ['fallbacks' => [], 'passes' => ['part' => 2, 'page' => 1], 'delivered' => 1], 1],
+        'without the parent' => [true, ['fallbacks' => ['page' => 1], 'joinless' => [], 'passes' => ['part' => 6]], 4],
     ]);
 
     // An override that collects without the parent proves nothing, whatever an earlier read of the analyzer proved.
@@ -1450,7 +1494,7 @@ describe('the page unit (C-B)', function () {
         $pages->skipsParent = true;
         SealLedger::publishing(fn (): ?array => $pages->analyze($uses));
 
-        expect(SealLedger::stats())->toMatchArray(['fallbacks' => ['page' => 1], 'passes' => ['part' => 6, 'page' => 1]])
+        expect(SealLedger::stats())->toMatchArray(['fallbacks' => ['page' => 1], 'passes' => ['part' => 8, 'page' => 1]])
             ->and(AnalysisWarnings::all())->toBe([]);
     });
 });

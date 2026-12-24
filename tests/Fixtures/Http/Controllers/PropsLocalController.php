@@ -1270,6 +1270,140 @@ class PropsLocalController
         return Inertia::render('PropsLocal/Remembered', [...$this->remembered($request), 'heading' => 'x']);
     }
 
+    /** Adds a sorting with a default to props holding the request's query; another page holds it too (#192 round 7). */
+    public function plusFillPastSpread(Request $request): Response
+    {
+        $props = ['heading' => 'x', 'query' => [...$request->all(), 'page' => 1]];
+
+        if ($request->boolean('x')) {
+            return Inertia::render('PropsLocal/PlusFillPastSpread', $props + ['sorting' => $this->sorting()]);
+        }
+
+        return Inertia::render('PropsLocal/Sorted', ['heading' => 'y', 'sorting' => $this->sorting()]);
+    }
+
+    /** Adds the same, beside a page that spreads it. */
+    public function plusFillBesideSpread(Request $request): Response
+    {
+        $props = ['heading' => 'x', 'query' => [...$request->all(), 'page' => 1]];
+
+        if ($request->boolean('x')) {
+            return Inertia::render('PropsLocal/PlusFillBesideSpread', $props + ['sorting' => $this->sorting()]);
+        }
+
+        return Inertia::render('PropsLocal/SortedWhole', ['heading' => 'y', ...$this->sorting()]);
+    }
+
+    /** Adds the same, then a helper's props, which publish nothing here. */
+    public function plusFillThenHelper(Request $request): Response
+    {
+        $props = ['heading' => 'x', 'query' => [...$request->all(), 'page' => 1]];
+
+        if ($request->boolean('x')) {
+            return Inertia::render('PropsLocal/PlusFillThenHelper', $props + ['row' => $this->sorting()] + $this->memberProps());
+        }
+
+        return Inertia::render('PropsLocal/Sorted', ['heading' => 'y', 'sorting' => $this->sorting()]);
+    }
+
+    /** Adds the same to props that hold no spread. */
+    public function plusFill(Request $request): Response
+    {
+        if ($request->boolean('x')) {
+            return Inertia::render('PropsLocal/PlusFill', ['heading' => 'x'] + ['sorting' => $this->sorting()]);
+        }
+
+        return Inertia::render('PropsLocal/Sorted', ['heading' => 'y', 'sorting' => $this->sorting()]);
+    }
+
+    /** Adds a key to the same beside the request's keys, any of which may be that key. */
+    public function plusFillDeclinedOnLeft(Request $request): Response
+    {
+        if ($request->boolean('x')) {
+            return Inertia::render('PropsLocal/PlusFillDeclinedOnLeft', [...$request->all(), 'sorting' => $this->sorting()] + ['k' => 1]);
+        }
+
+        return Inertia::render('PropsLocal/Sorted', ['heading' => 'y', 'sorting' => $this->sorting()]);
+    }
+
+    /** Adds a key to props only a join reads, which publishes nothing here; another page sends them as they are. */
+    public function plusJoinedProps(Request $request): Response
+    {
+        $props = $request->boolean('member') ? ['member' => 1] : ['guest' => true];
+        $props['id'] = 1;
+
+        if ($request->boolean('x')) {
+            return Inertia::render('PropsLocal/PlusJoinedProps', $props + ['edit' => true]);
+        }
+
+        return Inertia::render('PropsLocal/Joined', $props);
+    }
+
+    /** Adds a helper's props, which publish nothing here, to filters only a join reads; another page holds them too. */
+    public function plusJoinedThenHelper(Request $request): Response
+    {
+        $filters = $request->has('q') ? ['q' => $request->string('q')->toString()] : ['page' => 1];
+        $filters['sort'] = 'name';
+
+        if ($request->boolean('x')) {
+            return Inertia::render('PropsLocal/PlusJoinedThenHelper', ['filters' => $filters] + $this->memberProps());
+        }
+
+        return Inertia::render('PropsLocal/Orders', ['filters' => $filters, 'title' => 'Orders']);
+    }
+
+    /** Adds a helper's props, or a guest's, to filters that hold a spread only a join reads. */
+    public function plusJoinHoldingSpread(Request $request): Response
+    {
+        $filters = $request->boolean('x') ? ['saved' => [...$this->saved(), 'page' => 1]] : ['search' => 'a'];
+        $filters['sort'] = 'name';
+
+        return Inertia::render('PropsLocal/PlusJoinHoldingSpread', ['filters' => $filters] + (
+            $request->boolean('member') ? $this->memberProps() : ['guest' => true]
+        ));
+    }
+
+    /** Adds the same to filters written whole again past a ternary, whose walk only a join admits. */
+    public function plusReplacedJoinBesideArm(Request $request): Response
+    {
+        $filters = $request->boolean('saved') ? ['page' => 2] : ['search' => 'a'];
+
+        $filters = ['page' => 1, 'sort' => null];
+        $filters = [...$filters, 'per' => 10];
+        $filters['sort'] ??= count($filters);
+
+        return Inertia::render('PropsLocal/PlusReplacedJoinBesideArm', ['filters' => $filters] + (
+            $request->boolean('member') ? $this->memberProps() : ['guest' => true]
+        ));
+    }
+
+    /** Adds a helper's props, which publish nothing here, to a size the request may give. */
+    public function plusHelperPastDrop(Request $request): Response
+    {
+        return Inertia::render(
+            'PropsLocal/PlusHelperPastDrop',
+            ['size' => $request->boolean('x') ? $request->input('w') : 1] + $this->memberProps(),
+        );
+    }
+
+    /** Renders, in a block, props holding filters with a default and a request's value, beside a page holding neither. */
+    public function previewedAlone(Request $request): Response
+    {
+        $filters = ['search' => 'a'];
+        $filters['page'] ??= 1;
+        $filters['sort'] = $request->input('sort');
+        $props = ['heading' => 'x'];
+        $props['filters'] = $filters;
+
+        if ($request->boolean('x')) {
+            $props['late'] = 1;
+
+            return Inertia::render('PropsLocal/PreviewedAlone', $props);
+        }
+
+        return Inertia::render('PropsLocal/Plain', ['heading' => 'y']);
+    }
+
     /** Adds a key to a ternary of two literals, one of which holds the session's filters below a key. */
     public function plusLiteralArms(Request $request): Response
     {
@@ -1496,6 +1630,19 @@ class PropsLocalController
         $data += [...$data['filters'], 'a' => 1];
 
         return $data;
+    }
+
+    /**
+     * A page's sorting, its direction a default no page wrote.
+     *
+     * @return array<string, mixed>
+     */
+    private function sorting(): array
+    {
+        $sorting = ['by' => 'name', 'size' => 20];
+        $sorting['dir'] ??= 'asc';
+
+        return $sorting;
     }
 
     /**

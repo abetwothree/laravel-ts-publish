@@ -798,7 +798,7 @@ text that names every key it may hold (`KeyMarks::closedByText()`) is complete w
 
 A complete mark carries seals: run-unique ids for a claim no unsealed read makes. [`SealLedger`] tracks them inside a
 publish root (`SealLedger::publishing()`, opened by the resource and route transformers). A unit (`SealLedger::unit()`:
-a method, value or closure read, a resource subject, spread or merge, an Inertia page from its props reads through the
+a method, value or closure read, a resource subject, spread or merge, a page's `+`, an Inertia page from props to the
 render join and the rewrites after it) passes only where its result carries every id its reads registered. Otherwise it
 settles its drops as `DroppedUnionArms::unitRead()` does, retires its ids, rolls `AnalysisWarnings` back to its mark (a
 `durable()` entry, which a cache outside the memo will not replay, stays, moved by `AnalysisWarnings::reorder()` to
@@ -874,11 +874,12 @@ merge closure's body reads its captures as a closure does, incomplete.
   (`SealLedger::unit()`'s `$refusesJoins`). `ResourceAstAnalyzer` reads a `toArray()` whose returns the sweep cannot
   read sealed only where its lone own return is the one value the body can end with.
 - **Declined reads.** A reader may set a finished read aside for what it holds: a value that reads the local it is
-  written to, an `unknown` in a block's render, an unread spread. Where only a join read that, the read with joins
-  refused may stand, so it goes through `SealLedger::declinable()`: a unit that refuses where its caller declines, so
-  that read alone is made again. A claim lost in it is for the unit around it to miss, which then reads again unsealed,
-  as it would have. `walkedAnalysis()`, a local's walk to the block that reads it (`walkedLocal()`), a page's `+`
-  and its left operand (`pathProps()`, `plusOperand()`) and a `parent::` spread (`relativeMethodSpread()`) read so; a new
+  written to, an `unknown` in a block's render, an unread spread. Where only a claim read that, the read without it may
+  stand, so it goes through `SealLedger::declinable()`: a unit that refuses where its caller declines a read that may
+  join or claimed something, so that read alone is made again. A claim lost in it is for the unit around it to miss,
+  which then reads again unsealed, as it would have, save in a page's `+`: its sum carries none, so one lost there costs
+  that `+` alone, and no other page of its action. `walkedAnalysis()`, a local's walk to the block that reads it
+  (`walkedLocal()`), a page's whole `+` (`pathProps()`) and a `parent::` spread (`relativeMethodSpread()`) read so; a new
   reader that declines a finished read must too.
 - **Remembered base reads.** [`BaseReadMemo`], one per scope, keeps the gates and joins of one base read, so a chain of
   locals whose writes read earlier ones reads each link once, not once a path. A session lasts the outermost remembered

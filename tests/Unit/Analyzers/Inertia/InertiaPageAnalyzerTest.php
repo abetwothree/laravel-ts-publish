@@ -430,6 +430,109 @@ it('keeps the other page\'s joins and warns of nothing where a + declines past i
     ])->and(AnalysisWarnings::all())->toBe([]);
 });
 
+// PR #192 round 7, T1: a sum carries no claim of what it added, so a `+` whose operands claim reads again alone, and the
+// action's other page keeps its own. The first page is the `+`; each oracle is what one request gets from either page.
+it('reads a + that loses a claim again, and no page beside it', function (string $action, array $types, array $sent) {
+    session(['filters' => ['k' => 's']]);
+    $props = array_map(function (array $query) use ($action): array {
+        $request = Request::create('/', 'GET', $query);
+
+        return (array) inertiaProps(new PropsLocalController()->{$action}($request), $request);
+    }, [['x' => 1], []]);
+
+    expect(pageData(PropsLocalController::class.'@'.$action)['pageType'])->toBe(array_map(
+        static fn (string $type): string => rtrim('Inertia.SharedData & '.$type, ' &'),
+        $types,
+    ))->and($props)->toEqual($sent);
+})->with([
+    'a default, past the left\'s spread' => [
+        'plusFillPastSpread',
+        [
+            '{ heading: string, query: { page: number }, sorting: { by: string; size: number; [key: string]: unknown } }',
+            '{ heading: string, sorting: { by: string; size: number; dir: string } }',
+        ],
+        [
+            ['heading' => 'x', 'query' => (object) ['x' => 1, 'page' => 1], 'sorting' => (object) ['by' => 'name', 'size' => 20, 'dir' => 'asc']],
+            ['heading' => 'y', 'sorting' => (object) ['by' => 'name', 'size' => 20, 'dir' => 'asc']],
+        ],
+    ],
+    'a default the other page spreads' => [
+        'plusFillBesideSpread',
+        [
+            '{ heading: string, query: { page: number }, sorting: { by: string; size: number; [key: string]: unknown } }',
+            '{ heading: string, by: string, size: number, dir: string }',
+        ],
+        [
+            ['heading' => 'x', 'query' => (object) ['x' => 1, 'page' => 1], 'sorting' => (object) ['by' => 'name', 'size' => 20, 'dir' => 'asc']],
+            ['heading' => 'y', 'by' => 'name', 'size' => 20, 'dir' => 'asc'],
+        ],
+    ],
+    'a default, before an operand that does not read' => [
+        'plusFillThenHelper',
+        ['', '{ heading: string, sorting: { by: string; size: number; dir: string } }'],
+        [
+            [
+                'heading' => 'x',
+                'query' => (object) ['x' => 1, 'page' => 1],
+                'row' => (object) ['by' => 'name', 'size' => 20, 'dir' => 'asc'],
+                'member' => 1,
+                'k' => 'member',
+            ],
+            ['heading' => 'y', 'sorting' => (object) ['by' => 'name', 'size' => 20, 'dir' => 'asc']],
+        ],
+    ],
+    'a default, past no spread' => [
+        'plusFill',
+        [
+            '{ heading: string, sorting: { by: string; size: number; [key: string]: unknown } }',
+            '{ heading: string, sorting: { by: string; size: number; dir: string } }',
+        ],
+        [
+            ['heading' => 'x', 'sorting' => (object) ['by' => 'name', 'size' => 20, 'dir' => 'asc']],
+            ['heading' => 'y', 'sorting' => (object) ['by' => 'name', 'size' => 20, 'dir' => 'asc']],
+        ],
+    ],
+    'a default in a left that declines the +' => [
+        'plusFillDeclinedOnLeft',
+        ['', '{ heading: string, sorting: { by: string; size: number; dir: string } }'],
+        [
+            ['x' => 1, 'sorting' => (object) ['by' => 'name', 'size' => 20, 'dir' => 'asc'], 'k' => 1],
+            ['heading' => 'y', 'sorting' => (object) ['by' => 'name', 'size' => 20, 'dir' => 'asc']],
+        ],
+    ],
+    'a join' => [
+        'plusJoinedProps',
+        ['', '{ member?: number, guest?: boolean, id: number }'],
+        [['guest' => true, 'id' => 1, 'edit' => true], ['guest' => true, 'id' => 1]],
+    ],
+    'a join, before an operand that does not read' => [
+        'plusJoinedThenHelper',
+        ['', '{ filters: { q?: string; page?: number; sort: string }, title: string }'],
+        [
+            ['filters' => (object) ['page' => 1, 'sort' => 'name'], 'member' => 1, 'k' => 'member'],
+            ['filters' => (object) ['page' => 1, 'sort' => 'name'], 'title' => 'Orders'],
+        ],
+    ],
+]);
+
+// Only the join reads the spread the `+` declines for, so the read without it stands, as on develop.
+it('reads a + declined for what only a join read again without the join', function (string $action) {
+    expect(pageData(PropsLocalController::class.'@'.$action)['pageType'])
+        ->toBe('Inertia.SharedData & { filters: unknown, guest: boolean }');
+})->with([
+    'a spread one of its arms holds' => ['plusJoinHoldingSpread'],
+    'a walk that leaves the join behind, so no claim is lost with it' => ['plusReplacedJoinBesideArm'],
+]);
+
+// The page publishes no prop of its own, yet its arm was dropped, as on develop: only a `+` declined for an arm left
+// out takes its warnings back.
+it('keeps the warning of a + it cannot read whole', function () {
+    AnalysisWarnings::reset();
+
+    expect(pageData(PropsLocalController::class.'@plusHelperPastDrop')['pageType'])->toBe('Inertia.SharedData')
+        ->and(AnalysisWarnings::all())->toHaveCount(1);
+});
+
 // Each oracle is what Inertia sends for one request; the render call copies the array, so a later write never lands.
 it('reads a props local through its writes', function (string $action, string $type, array $queries, array $sent) {
     $props = array_map(function (array $query) use ($action): array {
@@ -868,11 +971,14 @@ it('keeps the filters a join reads in a render beside a + it reads no props of',
     ]);
 });
 
-// A walk set aside past a `??=` leaves its claim to the page, which reads again unsealed, where that walk stands.
-it('reads a props local set aside past a default as the page around it reads again', function () {
+// A default types the filters, which then hold an `unknown` a block's walk is set aside for; the walk without it stands.
+it('reads a props local set aside past a default again without it, whatever the page beside it', function () {
     expect(pageData(PropsLocalController::class.'@previewedFilters')['pageType'])->toBe([
         'Inertia.SharedData & { heading: string, total: number, filters: unknown, late: number }',
         'Inertia.SharedData & { heading: string, total: number, filters: unknown, k: number }',
+    ])->and(pageData(PropsLocalController::class.'@previewedAlone')['pageType'])->toBe([
+        'Inertia.SharedData & { heading: string, filters: unknown, late: number }',
+        'Inertia.SharedData & { heading: string }',
     ]);
 });
 

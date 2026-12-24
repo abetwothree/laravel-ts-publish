@@ -993,22 +993,18 @@ class InertiaPageAnalyzer
             return null;
         }
 
-        // An operand that lacks an arm's keys publishes the other arm's as always sent, so any spread a left hides
-        // declines the `+`. Only the read tells: a local its block replaces whole lacks none its earlier value lost.
-        // Its claims and left-out-arm warnings go with it: a claim left behind costs other pages their joins.
-        [$props, $stands] = SealLedger::declinable(
-            fn (): array => DroppedUnionArms::provisional(
-                function () use ($propsArg, $context, $analyzer, $scope, $keepsUntypedKeys): array {
-                    $sum = $this->plusOperand($propsArg, $context, $analyzer, $scope, $keepsUntypedKeys);
+        // As on develop, an operand that lacks an arm's keys declines the `+` only where a left hides a spread too. The
+        // read alone tells: a local its block replaces whole lacks none its earlier value lost. That decline takes its
+        // left-out-arm warnings back; a `+` with an operand it cannot read keeps them.
+        $stands = static fn (?array $sum): bool => $sum === null || ! $sum['lacksArm'] || ! $sum['hidesSpread'];
+        $sum = DroppedUnionArms::provisional(fn (): ?array => SealLedger::declinable(
+            fn (): ?array => $this->plusOperand($propsArg, $context, $analyzer, $scope, $keepsUntypedKeys),
+            $stands,
+            // The sum carries no claim, so one an operand made costs this `+` alone, and no page beside it.
+            static fn (): array => [],
+        ), $stands);
 
-                    return [$sum['props'] ?? null, $sum === null || ! $sum['lacksArm'] || ! $sum['hidesSpread']];
-                },
-                static fn (array $read): bool => $read[1],
-            ),
-            static fn (array $read): bool => $read[1],
-        );
-
-        return $stands ? $props : null;
+        return $stands($sum) ? $sum['props'] ?? null : null;
     }
 
     /**
@@ -1025,17 +1021,14 @@ class InertiaPageAnalyzer
         ?Closure $keepsUntypedKeys,
     ): ?array {
         [$anywhere, $atLevel] = [UnreadSpreads::count(), UnreadSpreads::atLevel()];
+        $left = $this->operand($plus->left, $context, $analyzer, $scope, $keepsUntypedKeys);
+
         // `+` keeps each key its left side holds, so a key the left may hold unread, or a signature may stand for, may
         // take the right's place.
-        $whole = static fn (?ResourceAnalysis $left): bool => $left !== null && $left->readsCompletely
-            && UnreadSpreads::atLevel() === $atLevel
-            && ! array_any($left->properties, fn (array $prop): bool => JsEmitter::isIndexSignatureKey($prop['name']));
-        $left = SealLedger::declinable(
-            fn (): ?array => $this->operand($plus->left, $context, $analyzer, $scope, $keepsUntypedKeys),
-            static fn (?array $left): bool => $whole($left['props'] ?? null),
-        );
-
-        if ($left === null || ! $whole($left['props'])) {
+        if ($left === null || ! $left['props']->readsCompletely || UnreadSpreads::atLevel() !== $atLevel || array_any(
+            $left['props']->properties,
+            static fn (array $prop): bool => JsEmitter::isIndexSignatureKey($prop['name']),
+        )) {
             return null;
         }
 
