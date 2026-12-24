@@ -27,7 +27,10 @@ use Throwable;
  */
 final class SealLedger
 {
-    /** Sealing computations of one memo key in one root, a unit's re-reads included, before hits read suspended. */
+    /**
+     * Sealing computations of one memo key in one root, or in one page of an action (budgeted()), a unit's re-reads
+     * included, before hits read suspended.
+     */
     public const int RECOMPUTE_CAP = 16;
 
     /** The unit kinds that read a part of the body the unit around them reads, so they are within what it is. */
@@ -93,7 +96,7 @@ final class SealLedger
     /** @var array<int, true> each refusal standing, which only its unit's fallback or a reset clears */
     private static array $refused = [];
 
-    /** @var array<string, int> how many sealing computations each memo key made in the root under way */
+    /** @var array<string, int> each memo key's sealing computations in the root or budgeted() read under way */
     private static array $recomputes = [];
 
     /** How often a read noted that it would have sealed, or minted a seal (noteSealable()). */
@@ -437,7 +440,7 @@ final class SealLedger
     }
 
     /**
-     * Count one sealing computation of a memo key in this root; false once the key is past the cap.
+     * Count one sealing computation of a memo key in this root, or budgeted() read; false once the key is past the cap.
      */
     public static function recompute(string $key): bool
     {
@@ -603,6 +606,32 @@ final class SealLedger
             return $read();
         } finally {
             self::$suspended--;
+        }
+    }
+
+    /**
+     * Read one page's props on a recompute budget of its own, so what it spends costs the action's next page no claim.
+     *
+     * @template T
+     *
+     * @param  Closure(): T  $read
+     * @return T
+     */
+    public static function budgeted(Closure $read): mixed
+    {
+        $spent = self::$recomputes;
+        $memo = self::$memo ?? resolve(AnalysisMemo::class);
+        $generation = $memo->generation();
+
+        try {
+            return $read();
+        } finally {
+            // What holds a read made past the cap lacks its claim too, and the memo would replay it to the next page.
+            if (array_any(self::$recomputes, static fn (int $count): bool => $count > self::RECOMPUTE_CAP)) {
+                $memo->evictSince($generation);
+            }
+
+            self::$recomputes = $spent;
         }
     }
 

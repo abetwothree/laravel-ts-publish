@@ -515,6 +515,50 @@ it('reads a + that loses a claim again, and no page beside it', function (string
     ],
 ]);
 
+// Each table is a call to one helper with a default, which a page reads sealed SealLedger::RECOMPUTE_CAP times at most.
+// Three tables read again a step down pass that, so a budget the pages shared would leave the other page no default.
+it('reads each page on a recompute budget of its own', function (string $action, string $type, array $sent) {
+    [$first, $other] = array_map(function (array $query) use ($action): array {
+        $request = Request::create('/', 'GET', $query);
+
+        return (array) inertiaProps(new PropsLocalController()->{$action}($request), $request);
+    }, [['x' => 1], []]);
+
+    expect(pageData(PropsLocalController::class.'@'.$action)['pageType'])->toBe([
+        'Inertia.SharedData & '.$type,
+        'Inertia.SharedData & { heading: string, sorting: { name: string; size: number; dir: string } }',
+    ])
+        ->and($first)->toEqual($sent)
+        ->and($other)->toEqual(['heading' => 'y', 'sorting' => (object) ['name' => 'z', 'size' => 20, 'dir' => 'asc']]);
+})->with(function (): array {
+    $open = '{ name: string; size: number; [key: string]: unknown }';
+    $table = static fn (string $name): object => (object) ['name' => $name, 'size' => 20, 'dir' => 'asc'];
+    $tables = ['orders' => $table('o'), 'items' => $table('i'), 'users' => $table('u')];
+    $queried = ['heading' => 'x', 'query' => (object) ['x' => 1, 'page' => 1]];
+
+    return [
+        'three tables a + adds' => [
+            'plusTables',
+            "{ heading: string, query: { page: number }, orders: {$open}, items: {$open}, users: {$open} }",
+            [...$queried, ...$tables, 'search' => null],
+        ],
+        'eight tables in a literal a + adds' => [
+            'plusColumns',
+            "{ heading: string, query: { page: number }, columns: {$open}[] }",
+            [...$queried, 'columns' => array_map($table, range('a', 'h'))],
+        ],
+        'three tables in a chain of locals, with no +' => [
+            'spreadTables',
+            '{ page: number }',
+            [
+                'tables' => (object) [...$tables, 'filters' => (object) ['search' => null], 'open' => true],
+                'heading' => 'x',
+                'page' => 1,
+            ],
+        ],
+    ];
+});
+
 // Only the join reads the spread the `+` declines for, so the read without it stands, as on develop.
 it('reads a + declined for what only a join read again without the join', function (string $action) {
     expect(pageData(PropsLocalController::class.'@'.$action)['pageType'])

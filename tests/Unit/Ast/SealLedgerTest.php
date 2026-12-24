@@ -1203,6 +1203,65 @@ describe('the cost guard', function () {
                 'capped' => 1,
             ]);
     });
+
+    it('gives a budgeted read what the root has left, and the root what it had before, though the read throws', function () {
+        $spend = static fn (int $times): array => array_map(
+            static fn (): bool => SealLedger::recompute('k'),
+            array_fill(0, $times, null),
+        );
+
+        $allowed = SealLedger::publishing(fn () => sealUnit(function () use ($spend): array {
+            $spend(2);
+            $throwing = static function () use ($spend): never {
+                $spend(SealLedger::RECOMPUTE_CAP);
+
+                throw new RuntimeException('unreadable');
+            };
+
+            expect(fn () => SealLedger::budgeted($throwing))->toThrow(RuntimeException::class);
+
+            return [
+                SealLedger::budgeted(fn (): array => $spend(SealLedger::RECOMPUTE_CAP - 1)),
+                $spend(SealLedger::RECOMPUTE_CAP - 1),
+            ];
+        }, sealsOf: static fn (): array => []));
+
+        $left = [...array_fill(0, SealLedger::RECOMPUTE_CAP - 2, true), false];
+        expect($allowed)->toBe([$left, $left]);
+    });
+
+    // Past the cap a helper reads with no claim, and so does what holds it, which the memo would replay to a next page.
+    it('drops the answers of a budgeted read that passed the cap, and of no other', function (int $reads, int $computed) {
+        $memo = resolve(AnalysisMemo::class);
+        $claims = static function (): array {
+            SealLedger::noteSealable();
+            $seals = SealLedger::sealing() ? [SealLedger::seal()] : [];
+            SealLedger::register($seals);
+
+            return KeyMarks::onValue(['type' => '{ a: number }', 'optional' => false], true, $seals);
+        };
+        $holder = static fn (): array => $memo->remember('holder', static fn (): array => $memo->remember('helper', $claims));
+        $runs = 0;
+        $unclaiming = static function () use (&$runs): int {
+            return ++$runs;
+        };
+
+        [$first, $next] = SealLedger::publishing(fn (): array => sealUnit(fn (): array => [
+            SealLedger::budgeted(static fn (): array => [
+                $memo->remember('unclaiming', $unclaiming),
+                array_map(static fn (): array => $memo->remember('helper', $claims), range(1, $reads)),
+                $holder(),
+            ]),
+            SealLedger::budgeted(static fn (): array => [$memo->remember('unclaiming', $unclaiming), $holder()]),
+        ], sealsOf: static fn (array $pages): array => sealsListed([$pages[0][1], $pages[0][2], $pages[1][1]])));
+
+        expect(KeyMarks::sealsIn($first[2]))->toHaveCount($reads < SealLedger::RECOMPUTE_CAP ? 1 : 0)
+            ->and(KeyMarks::sealsIn($next[1]))->toHaveCount(1)
+            ->and($runs)->toBe($computed);
+    })->with([
+        'at the cap' => [SealLedger::RECOMPUTE_CAP - 1, 1],
+        'past it' => [SealLedger::RECOMPUTE_CAP, 2],
+    ]);
 });
 
 describe('a walk\'s export (C1)', function () {

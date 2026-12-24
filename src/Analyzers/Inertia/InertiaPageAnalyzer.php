@@ -275,8 +275,10 @@ class InertiaPageAnalyzer
             return [$empty];
         }
 
-        $analyses = $this->readProps($propsArg, $context, $analyzer, $scope, $keepsUntypedKeys)
-            ?? [$this->analyzeDelegatedProps($propsArg, $context)];
+        $analyses = SealLedger::budgeted(
+            fn (): array => $this->readProps($propsArg, $context, $analyzer, $scope, $keepsUntypedKeys)
+                ?? [$this->analyzeDelegatedProps($propsArg, $context)],
+        );
         $this->propsSources ??= new WeakMap;
 
         foreach ($analyses as $analysis) {
@@ -1000,7 +1002,7 @@ class InertiaPageAnalyzer
         $sum = DroppedUnionArms::provisional(fn (): ?array => SealLedger::declinable(
             fn (): ?array => $this->plusOperand($propsArg, $context, $analyzer, $scope, $keepsUntypedKeys),
             $stands,
-            // The sum carries no claim, so one an operand made costs this `+` alone, and no page beside it.
+            // The sum carries no claim, so one an operand made reads this `+` alone again, on its own page's budget.
             static fn (): array => [],
         ), $stands);
 

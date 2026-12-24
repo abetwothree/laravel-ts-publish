@@ -815,9 +815,10 @@ re-read passes. A unit holds only a gap's warnings and raises the rest where the
 passes prints its warnings in the same order. A page's `+` instead holds each left-out arm's until it is read, so those
 print after its other warnings, and only those go, where it declines for an arm left out; with an operand it cannot read
 it keeps them. While sealing, the memo keeps a sealed answer in a second slot, so a sealed read never replays an
-unsealed one. A walk's start re-mints a passed template's seals and owes, tied to the whole value, none plain and no owe
-paid, and `ParameterBinder` retires the argument's. A `??=` fill mints; a merge closure's body reads its captures as a
-closure does, incomplete.
+unsealed one, and computes a key at most `SealLedger::RECOMPUTE_CAP` times a root, past which its reads claim nothing.
+That budget is a page's own in an Inertia action (`SealLedger::budgeted()`), so no page spends another's. A walk's start
+re-mints a passed template's seals and owes, tied to the whole value, none plain and no owe paid, and `ParameterBinder`
+retires the argument's. A `??=` fill mints; a merge closure's body reads its captures as a closure does, incomplete.
 
 - **Owes and `paid`.** A mark's owes say its read may be empty, and every join owes. Each stamp decides afresh whether
   they are paid: a row the read always sends pays them, an exclusive join (a branched base or a joined local) is paid

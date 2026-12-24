@@ -1316,6 +1316,52 @@ class PropsLocalController
         return Inertia::render('PropsLocal/Sorted', ['heading' => 'y', 'sorting' => $this->sorting()]);
     }
 
+    /** Adds a local of three tables, searched in the block, beside a page that sorts one (#192 round 7, fix 1). */
+    public function plusTables(Request $request): Response
+    {
+        $props = ['orders' => $this->table('o'), 'items' => $this->table('i'), 'users' => $this->table('u')];
+
+        if ($request->boolean('x')) {
+            $props['search'] = $request->input('search');
+
+            return Inertia::render('PropsLocal/PlusTables', ['heading' => 'x', 'query' => [...$request->all(), 'page' => 1]] + $props);
+        }
+
+        return Inertia::render('PropsLocal/Sorted', ['heading' => 'y', 'sorting' => $this->table('z')]);
+    }
+
+    /** Adds eight columns to props holding the request's query, beside the same page. */
+    public function plusColumns(Request $request): Response
+    {
+        if ($request->boolean('x')) {
+            return Inertia::render('PropsLocal/PlusColumns', ['heading' => 'x', 'query' => [...$request->all(), 'page' => 1]] + [
+                'columns' => [
+                    $this->table('a'), $this->table('b'), $this->table('c'), $this->table('d'),
+                    $this->table('e'), $this->table('f'), $this->table('g'), $this->table('h'),
+                ],
+            ]);
+        }
+
+        return Inertia::render('PropsLocal/Sorted', ['heading' => 'y', 'sorting' => $this->table('z')]);
+    }
+
+    /** Spreads, with no `+`, a local that holds three tables and a search, both written in the block. */
+    public function spreadTables(Request $request): Response
+    {
+        $tables = ['orders' => $this->table('o'), 'items' => $this->table('i'), 'users' => $this->table('u')];
+        $tables['filters'] = ['search' => $request->input('search')];
+
+        if ($request->boolean('x')) {
+            $tables['open'] = true;
+            $props = ['tables' => $tables];
+            $props['heading'] = 'x';
+
+            return Inertia::render('PropsLocal/SpreadTables', [...$props, 'page' => 1]);
+        }
+
+        return Inertia::render('PropsLocal/Sorted', ['heading' => 'y', 'sorting' => $this->table('z')]);
+    }
+
     /** Adds a key to the same beside the request's keys, any of which may be that key. */
     public function plusFillDeclinedOnLeft(Request $request): Response
     {
@@ -1643,6 +1689,19 @@ class PropsLocalController
         $sorting['dir'] ??= 'asc';
 
         return $sorting;
+    }
+
+    /**
+     * A table's name and size, its direction a default no page wrote.
+     *
+     * @return array<string, mixed>
+     */
+    private function table(string $name): array
+    {
+        $table = ['name' => $name, 'size' => 20];
+        $table['dir'] ??= 'asc';
+
+        return $table;
     }
 
     /**
