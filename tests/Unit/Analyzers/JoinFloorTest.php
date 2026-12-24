@@ -1407,7 +1407,11 @@ it('joins a local written in each statement that branches', function (string $ke
 })->with([
     'J1: a try and its catch' => ['tried', '{ a: number | string; z: number }', ['{"a":"x","z":1}', '{"a":1,"z":1}']],
     'J2: a loop' => ['looped', '{ a: number | string; z: number }', ['{"a":"x","z":1}', '{"a":1,"z":1}']],
-    'J3: a switch' => ['switched', '{ a: number | string; z: number }', ['{"a":"x","z":1}', '{"a":1,"z":1}']],
+    'J3: a switch past an earlier write' => [
+        'switched',
+        '{ a: number | string; z: number }',
+        ['{"a":"x","z":1}', '{"a":1,"z":1}'],
+    ],
     'J4: an elseif' => [
         'elseIf',
         '{ a: number | string | boolean; z: number }',

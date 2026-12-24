@@ -354,6 +354,11 @@ cases follow, not all; `$d` holds a ternary that would join:
 - A property's array, a ternary, or one in a local given no key, spread beside `$d`:
   `return [...$this->resource->labels, 'n' => [...$d]];` publishes the same `n`.
 - An arm that is a `self::` or `static::` helper, or has an int key or a `merge()`.
+- An arm that is a local given a key after its first write, a `+`, a call such as `array_filter()` or a literal that
+  holds a spread: `$r = ['a' => 1]; $r['z'] = 's'; return $c ? $r : ['b' => 1];` publishes no key. Spread the ternary,
+  `return [...($c ? $r : ['b' => 1])];`, and every key publishes.
+- A local that only the cases of a `switch` write, one a `default`: `[...$b]` adds no key, and `'v' => $b` publishes
+  `v: unknown`. Assign it from a `match`, or give it a first value before the `switch`, and it joins.
 - An `array_merge()` that takes a ternary or a `match`, spread in place, held by a local given no key, or read as a
   value: `['id' => 0, ...array_merge(['z' => 1], $c ? ['by' => 's'] : [])]` publishes `id` alone, and a `by` before the
   spread keeps its own type. Return the call from a helper and spread that, `...$this->row()`, and its keys publish.
