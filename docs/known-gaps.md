@@ -265,7 +265,10 @@ A method that builds an array in a variable and returns it publishes the keys it
 An `Inertia::render()` props local is read by the same walk, from its writes before the render call, unless every
 write the render call sees assigns it a literal whole. It publishes no props where the walk declines, where a `+=`, a
 `try`, a `switch` or a loop with a `continue` or `break` writes it first, where a value written to it reads a key of it
-the engine cannot type, or where a callback holds the render call.
+the engine cannot type, or where a callback holds the render call. Where an action renders one page from two calls and
+one call's props cannot be read, as a `+` with a helper's call on its right, the page publishes the other call's keys
+alone, each optional: `count?: number`, where the call left out sends `'many'`. Spread the helper,
+`[...$this->shared(), 'count' => 'many']`, and both read.
 
 A local read inside the block that writes it, as `if (…) { $m['k'] = …; return ['row' => $m]; }`, reads the writes
 on its path into that block. It keeps the reading it had where a condition, loop head or case evaluated first may write
