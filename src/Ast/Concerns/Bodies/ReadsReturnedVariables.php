@@ -1621,9 +1621,22 @@ trait ReadsReturnedVariables
     private function untypedOnPath(?MethodAnalysis $branch, bool $belowKeys = false): bool
     {
         return $branch !== null && array_any(
-            $branch->properties,
-            static fn (array $property): bool => ! ($belowKeys && $property['type'] === 'unknown')
-                && ShadowedArms::namesUnknown($property['type']),
+            $this->typesWithoutGaps($branch),
+            static fn (string $type): bool => ! ($belowKeys && $type === 'unknown') && ShadowedArms::namesUnknown($type),
+        );
+    }
+
+    /**
+     * Each key's type a walk holds, as printed out of the gap mode, so a block read is set aside in it only as out of
+     * it: the mode's open marker spells an `unknown` no value holds, and its gaps set two like types apart.
+     *
+     * @return array<array-key, string>
+     */
+    private function typesWithoutGaps(MethodAnalysis $walk): array
+    {
+        return array_map(
+            static fn (string $type): string => VisibleGaps::stripped($type)[0],
+            array_column($walk->properties, 'type', 'name'),
         );
     }
 
@@ -1703,9 +1716,12 @@ trait ReadsReturnedVariables
             return false;
         }
 
-        $types = array_column($whole->properties, 'type', 'name');
+        $types = $this->typesWithoutGaps($whole);
 
-        return array_all($branch->properties, static fn (array $property): bool => ($types[$property['name']] ?? null) === $property['type']);
+        return array_all(
+            $this->typesWithoutGaps($branch),
+            static fn (string $type, int|string $name): bool => ($types[$name] ?? null) === $type,
+        );
     }
 
     /**

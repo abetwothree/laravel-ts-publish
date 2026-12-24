@@ -2018,6 +2018,72 @@ class BlockRowResource extends JsonResource
     }
 }
 
+// A `@return` that types a key has it read in the gap mode, where an open object spells an `unknown` no value holds and
+// a union a gap for the arm it left out. Neither is a reason to set a block read aside.
+it('keeps the keys a block writes where a @return types the key that holds them', function (string $key, string $type, array $sent) {
+    expect(joinFloorKey(TypedBlockRowResource::class, $key))->toBe([$type, $sent]);
+})->with([
+    'a row that spreads labels a join reads' => [
+        'row',
+        '{ a: number; m: { page: number } } | { a: number }',
+        ['{"a":1,"m":{"kind":"a","b":2,"note":null,"page":1}}', '{"a":1,"m":{"kind":"a","note":null,"page":1}}', '{"a":1}'],
+    ],
+    'that row spread' => [
+        'laid',
+        '{ a: number; m: { page: number }; z: number } | { a: number; z: number }',
+        [
+            '{"a":1,"m":{"kind":"a","b":2,"note":null,"page":1},"z":1}',
+            '{"a":1,"m":{"kind":"a","note":null,"page":1},"z":1}',
+            '{"a":1,"z":1}',
+        ],
+    ],
+    'a helper whose write past the block leaves an arm out' => [
+        'seen',
+        '{ a: number; note: unknown; m: number }',
+        ['{"a":1,"note":null,"m":1}', '{"a":1,"note":null,"m":3}', '{"a":1,"note":null,"m":null}'],
+    ],
+]);
+
+/**
+ * Builds each row in steps, one key of it in a block that returns it, under a `@return` that types the rows.
+ *
+ * @property-read CreditLine $resource
+ */
+class TypedBlockRowResource extends JsonResource
+{
+    /** @return array{row: array<string, mixed>, laid: array<string, mixed>, seen: array<string, mixed>} */
+    public function toArray(Request $request): array
+    {
+        $labels = array_merge(['kind' => 'a'], $this->resource->flag ? ['b' => 2] : []);
+        $labels['note'] = $request->input('note');
+        $row = ['a' => 1];
+
+        if ($request->has('c')) {
+            $row['m'] = [...$labels, 'page' => 1];
+
+            return ['row' => $row, 'laid' => [...$row, 'z' => 1], 'seen' => $this->seen($request)];
+        }
+
+        return ['row' => $row, 'laid' => [...$row, 'z' => 1], 'seen' => $this->seen($request)];
+    }
+
+    /** @return array<string, mixed> */
+    private function seen(Request $request): array
+    {
+        $seen = ['a' => 1, 'note' => $request->input('note')];
+
+        if ($request->has('c')) {
+            $seen['m'] = 3;
+
+            return $seen;
+        }
+
+        $seen['m'] = $this->resource->flag ? 1 : $request->input('other');
+
+        return $seen;
+    }
+}
+
 // PR #192 round 5, T5: a write that lands past a `??=` takes its claim over, so a read whose claims reach no result
 // keeps the local's keys where none is left, as develop reads them. An empty merge() there still renumbers.
 it('keeps the keys of a local whose default a later write replaces, where no claim may stand', function (string $key, string $type, array $sent) {
