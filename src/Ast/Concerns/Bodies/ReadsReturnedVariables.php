@@ -1908,7 +1908,7 @@ trait ReadsReturnedVariables
         resolve(ShapeObserver::class)->observed($analysis);
         // A value left out with a warning leaves no trace in the record: a join drops it, or `??` or `+=` does.
         $record = $walk->provenance();
-        $complete = $walk->readsEveryKey() && DroppedUnionArms::warningMark() === $warned && ! $record->voids($walk->shape());
+        $complete = $walk->readsEveryKey() && DroppedUnionArms::warningsSince($warned) === [] && ! $record->voids($walk->shape());
         $this->walkedRecords ??= new WeakMap;
         $this->walkedRecords[$analysis] = $record;
 

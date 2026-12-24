@@ -203,7 +203,7 @@ final class ArmJoin
         $warnings = AnalysisWarnings::mark();
         $read = $readArm($arm);
 
-        $unchanged = DroppedUnionArms::dropped() === $dropped && DroppedUnionArms::warningMark() === $dropWarnings
+        $unchanged = DroppedUnionArms::dropped() === $dropped && DroppedUnionArms::warningsSince($dropWarnings) === []
             && AnalysisWarnings::mark() === $warnings;
 
         return $unchanged && $read !== null && self::readWhole($read) && self::typed($read) && self::keyedByNames($read)

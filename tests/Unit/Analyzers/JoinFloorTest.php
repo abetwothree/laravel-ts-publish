@@ -2110,6 +2110,114 @@ class ReplacedDefaultResource extends JsonResource
     }
 }
 
+// PR #192 round 6, T1: a join that fails takes its warning back, so the walk that met it still reads every key: a
+// default lands on it, as on develop, and another join takes it as an arm.
+it('reads every key of a helper\'s local past a join that took its warning back', function (string $resource, string $members, array $sent) {
+    [$read, , , $payloads] = joinFloorReading($resource);
+
+    expect([$read, $payloads])->toBe([$members, $sent]);
+})->with([
+    'under a key' => [
+        FilledSummaryRowResource::class,
+        'id: number; row: { id: number; count: number; cur: string }',
+        ['{"id":1,"row":{"id":1,"count":2,"cur":"usd"}}'],
+    ],
+    'returned' => [
+        FilledSummaryResource::class,
+        'id: number; count: number; cur: string',
+        ['{"id":1,"count":2,"cur":"usd"}'],
+    ],
+    'spread' => [
+        FilledSummarySpreadResource::class,
+        'id: number; count: number; cur: string; w: number',
+        ['{"id":1,"count":2,"cur":"usd","w":1}'],
+    ],
+    'as an arm of a join' => [
+        JoinedSummaryResource::class,
+        'row: { id?: number; count?: number; b?: number; k: number }',
+        ['{"row":{"b":1,"k":1}}', '{"row":{"id":1,"count":2,"k":1}}'],
+    ],
+]);
+
+/**
+ * Sums up a page's filters through a local that a second helper counts, one arm of which no reading types.
+ *
+ * @property-read CreditLine $resource
+ */
+abstract class FilterSummaryResource extends JsonResource
+{
+    /** @return array<string, mixed> */
+    protected function summary(): array
+    {
+        $filters = $this->resource->flag ? ['page' => session('page') ?? 1] : ['page' => 1];
+        $filters['active'] = true;
+        $data = ['id' => 1, ...$this->totals($filters)];
+
+        return $data;
+    }
+
+    /**
+     * @param  array<string, mixed>  $filters
+     * @return array<string, mixed>
+     */
+    private function totals(array $filters): array
+    {
+        return ['count' => count($filters)];
+    }
+}
+
+/** Sends the filled summary under a key. */
+class FilledSummaryRowResource extends FilterSummaryResource
+{
+    /** @return array<string, mixed> */
+    public function toArray(Request $request): array
+    {
+        $summary = $this->summary();
+        $summary['cur'] ??= 'usd';
+
+        return ['id' => 1, 'row' => $summary];
+    }
+}
+
+/** Sends the filled summary whole. */
+class FilledSummaryResource extends FilterSummaryResource
+{
+    /** @return array<string, mixed> */
+    public function toArray(Request $request): array
+    {
+        $summary = $this->summary();
+        $summary['cur'] ??= 'usd';
+
+        return $summary;
+    }
+}
+
+/** Spreads the filled summary beside a key. */
+class FilledSummarySpreadResource extends FilterSummaryResource
+{
+    /** @return array<string, mixed> */
+    public function toArray(Request $request): array
+    {
+        $summary = $this->summary();
+        $summary['cur'] ??= 'usd';
+
+        return [...$summary, 'w' => 1];
+    }
+}
+
+/** Joins the summary with a literal. */
+class JoinedSummaryResource extends FilterSummaryResource
+{
+    /** @return array<string, mixed> */
+    public function toArray(Request $request): array
+    {
+        $row = $this->resource->pick === 'x' ? $this->summary() : ['b' => 1];
+        $row['k'] = 1;
+
+        return ['row' => $row];
+    }
+}
+
 // PR #192 round 3, fix round 2: develop fills no key past a guard, so a unit that loses such a fill, wherever it is
 // lost, reads again at its floor, which makes none and keeps the fill beside it.
 it('keeps the fill beside a value that loses one filled past a guard', function (string $key, string $type, array $sent) {
