@@ -244,7 +244,7 @@ trait BindsMapCallbacks
             $element = (string) ArrayArms::elementOf($arm);
 
             if (! isset($bodies[$element])) {
-                $value = ValueResult::elementOf($input, $element);
+                $value = ValueResult::eachArmOnce(ValueResult::elementOf($input, $element));
                 $carried = $value['modelFqcn'] ?? null;
                 // An element that may be null binds as its value, keeping the `null` a bound model would drop.
                 $model = $elementModel ?? ($carried !== null && VisibleGaps::aside($element)[0] === class_basename($carried)

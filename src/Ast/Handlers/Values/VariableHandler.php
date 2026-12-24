@@ -277,7 +277,7 @@ final class VariableHandler implements ExpressionHandler, KeepsHeldObjects
             ? ValueResult::retypedByClass($receiverResult, ArrayArms::valuesList(...))
             : $receiverResult;
 
-        return $listed === null || $listed['type'] === 'unknown' ? null : $listed;
+        return $listed === null || $listed['type'] === 'unknown' ? null : ValueResult::eachArmOnce($listed);
     }
 
     /**

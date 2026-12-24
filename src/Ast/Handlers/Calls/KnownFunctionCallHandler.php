@@ -336,7 +336,7 @@ final class KnownFunctionCallHandler implements ExpressionHandler
                 return $arms === null || $arms === [] ? null : RedundantArms::joined($arms);
             });
 
-            return $listed === null ? null : [...$listed, 'optional' => false, 'listKeys' => true];
+            return $listed === null ? null : [...ValueResult::eachArmOnce($listed), 'optional' => false, 'listKeys' => true];
         });
     }
 

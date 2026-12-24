@@ -283,6 +283,24 @@ describe('ValueResult::arrayWrapType()', function () {
 
 // GH-76: a keyed list spells its element twice, so each per-token queue reads twice and the Record arm keeps its
 // classes.
+describe('ValueResult::eachArmOnce()', function () {
+    test('keeps the first of the arms alike, unless two classes print alike', function (array $result, string $type, array $models) {
+        $once = ValueResult::eachArmOnce(['optional' => false, ...$result]);
+
+        expect($once['type'])->toBe($type)
+            ->and($once['embeddedModelFqcns'] ?? [])->toBe($models);
+    })->with([
+        'one class' => [['type' => '(User | null | User)[]', 'embeddedModelFqcns' => [User::class, User::class]], '(User | null)[]', [User::class]],
+        'two classes' => [
+            ['type' => '(User | User | User)[]', 'embeddedModelFqcns' => [User::class, CrmUser::class, User::class]],
+            '(User | User)[]',
+            [User::class, CrmUser::class],
+        ],
+        'no class' => [['type' => 'string | number | string'], 'string | number', []],
+        'nothing alike' => [['type' => 'User | null', 'embeddedModelFqcns' => [User::class]], 'User | null', [User::class]],
+    ]);
+});
+
 describe('ValueResult::keyedList()', function () {
     test('reads each per-token queue twice, a single channel leading each copy, and leaves a single class as it is', function () {
         $pair = ValueResult::keyedList([

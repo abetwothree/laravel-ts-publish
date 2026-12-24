@@ -9,6 +9,7 @@ use AbeTwoThree\LaravelTsPublish\ModelAttributeResolver;
 use AbeTwoThree\LaravelTsPublish\Support\AnalysisWarnings;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\CoverReindexedResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\CoverShelfResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\CoverValuesResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\EnumThenStringSignatureResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\ExtendedNotesResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\IndexSignatureConflictResource;
@@ -306,6 +307,15 @@ describe('a covered key whose class no file can import leaves the signature its 
                 array_column(AnalysisWarnings::all(), 'message'),
             ))->toBe(['text.x_latest', 'owner.x_latest', 'text_and_owner.x_latest', 'two_patterns.x_latest', 'cast.latest', 'imported.x_latest']);
     });
+});
+
+test('the values of an array whose signature took in a key print each class once', function () {
+    $data = new ResourceTransformer(CoverValuesResource::class)->data();
+
+    expect(array_column($data->properties, 'type'))->toBe([
+        '(WorkbenchUser | CrmUser | undefined)[]',
+        '(WorkbenchUser | CrmUser | undefined)[]',
+    ]);
 });
 
 test('a filter override read without imports keeps the type a signature\'s own runtime key has', function (string $accessor, string $expected) {

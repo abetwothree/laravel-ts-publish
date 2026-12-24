@@ -198,6 +198,20 @@ final class ValueResult
     }
 
     /**
+     * A result with each arm of a union once per class, as the values of an array whose signature took in the keys it
+     * covers spell them again; as it is where a token's class cannot be told.
+     *
+     * @param  ValueExpressionResult  $result
+     * @return ValueExpressionResult
+     */
+    public static function eachArmOnce(array $result): array
+    {
+        $once = static fn (string $type): string => RedundantArms::absorbed($type, dedupesAlike: true);
+
+        return $once($result['type']) === $result['type'] ? $result : ClassIdentity::retyped($result, $once) ?? $result;
+    }
+
+    /**
      * A result retyped by a text spelling its type's tokens twice, as `X[] | Record<string, X>` spells `X[]`'s: each
      * queue of the classes behind its tokens reads twice, or the second copy would take the last class of each name.
      *
