@@ -93,7 +93,7 @@ classes, the read flags, the flat type alias, variants and each channel map's or
   no such spread the `+` publishes that arm's keys, as on develop. An arm that throws is not left out, and an operand
   read from a local's walk leaves none out, whatever the local held before a block replaced it.
   A write that spreads the whole local into itself, `$props = [...$props, 'n' => 1]`, counts as such a write though it
-  hides nothing, and a ternary's local given a key makes that `+` alone read again with joins refused. So `$props + [...]`
+  hides nothing, and a ternary's local given a key makes that `+` alone read again, joins refused. So `$props + [...]`
   past either publishes no prop, while `[...$props, ...]` publishes each.
 - **Who reads it.** [`ShapeLowering::into()`](../../src/Ast/Arrays/Print/ShapeLowering.php) writes a shape back into
   the `MethodAnalysis` publishers read; `BranchJoin::joinInto()` lifts its branches, joins and lowers them.

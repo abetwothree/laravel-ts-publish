@@ -434,7 +434,7 @@ writes stay outside that reading:
 - An `unset()` of a key the literal spells and its `merge()` lays too publishes the spelled type, though Laravel sends
   the merged value: `$r = ['a' => 's', $this->merge(['a' => 5])]; if ($c) { unset($r['a']); }` publishes `a?: string`.
   Where the merged array is a ternary, a spread of the local does too.
-- Where a local's merged array is a ternary, a `match`, or a helper's that a `??=` gave a key, a statement that writes or
+- Where a local's merged array is a ternary, a `match` or a helper's that a `??=` gave a key, a statement that writes or
   removes a merged key of the local loses the merged keys, and so does one on any key where the merged array has no key
   it always sends, as past a `[]` arm, arms that share no key or a `return [];` guard. The local read as a value is
   `unknown`, its spread adds no key, save past that `unset()`, and returned whole it publishes only its other keys,
