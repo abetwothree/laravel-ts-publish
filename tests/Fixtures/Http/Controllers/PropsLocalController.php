@@ -1054,6 +1054,15 @@ class PropsLocalController
         return Inertia::render('PropsLocal/PlusTakenBelowKey', $props + ['k' => 1]);
     }
 
+    /** Adds a key to props that replace themselves with the value of a key whose every key is read. */
+    public function plusTakenClosedKey(): Response
+    {
+        $props = ['heading' => 'x', 'filters' => ['page' => 1]];
+        $props = [...$props['filters'], 'a' => 1];
+
+        return Inertia::render('PropsLocal/PlusTakenClosedKey', $props + ['k' => 1]);
+    }
+
     /** Writes a prop in the block that renders it, off filters a request value is in (GH-161 PR #192 round 5). */
     public function filtersWrittenInBlock(Request $request): Response
     {

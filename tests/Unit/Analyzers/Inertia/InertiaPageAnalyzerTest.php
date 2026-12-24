@@ -280,6 +280,11 @@ it('reads a + past a spread below a key, and none past one beside its keys', fun
         'Inertia.SharedData & { query: { page: number }, a: number, k: number }',
         ['query' => (object) ['k' => 's', 'page' => 1], 'a' => 1, 'k' => 1],
     ],
+    'where the value the props replace themselves with holds none' => [
+        'plusTakenClosedKey',
+        'Inertia.SharedData & { page: number, a: number, k: number }',
+        ['page' => 1, 'a' => 1, 'k' => 1],
+    ],
 ]);
 
 // Each oracle is what Inertia sends for one request; the render call copies the array, so a later write never lands.
