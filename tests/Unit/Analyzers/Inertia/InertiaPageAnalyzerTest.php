@@ -384,6 +384,52 @@ it('reads no + past an unread spread of the left where an operand leaves out a t
     ],
 ]);
 
+// PR #192 round 6, fix round 3: a block's walk holds each key of a local it replaces whole, so an arm that the value
+// before it lost is not left out of the `+`.
+it('reads a + of a local its block replaces whole, past a ternary arm the value before it lost', function (string $action, string $type, array $sent) {
+    session(['filters' => ['k' => 's']]);
+    $request = Request::create('/', 'GET', ['x' => 1]);
+
+    expect(pageData(PropsLocalController::class.'@'.$action)['pageType'])->toBe([$type, 'Inertia.SharedData & { heading: string }'])
+        ->and((array) inertiaProps(new PropsLocalController()->{$action}($request), $request))->toEqual($sent);
+})->with([
+    'on the right, past the left\'s spread' => [
+        'plusReplacedOnRight',
+        'Inertia.SharedData & { filters: { page: number }, z: number, n: number }',
+        ['filters' => (object) ['x' => 1, 'page' => 1], 'z' => 1, 'n' => 1],
+    ],
+    'on the left' => [
+        'plusReplacedOnLeft',
+        'Inertia.SharedData & { z: number, n: number, filters: { page: number } }',
+        ['z' => 1, 'n' => 1, 'filters' => (object) ['x' => 1, 'page' => 1]],
+    ],
+    'first of three operands' => [
+        'plusReplacedFirst',
+        'Inertia.SharedData & { z: number, n: number, filters: { page: number }, k: number }',
+        ['z' => 1, 'n' => 1, 'filters' => (object) ['x' => 1, 'page' => 1], 'k' => 1],
+    ],
+    'on the left, a spread below its own key' => [
+        'plusReplacedHolding',
+        'Inertia.SharedData & { z: number, own: { page: number }, n: number, m: number }',
+        ['z' => 1, 'own' => (object) ['k' => 's', 'page' => 1], 'n' => 1, 'm' => 1],
+    ],
+    'on the right, a spread below its own key' => [
+        'plusReplacedHoldingOnRight',
+        'Inertia.SharedData & { m: number, z: number, own: { page: number }, n: number }',
+        ['m' => 1, 'z' => 1, 'own' => (object) ['k' => 's', 'page' => 1], 'n' => 1],
+    ],
+]);
+
+// A claim the declined read left behind would cost the other page its join, and no page publishes what it warned about.
+it('keeps the other page\'s joins and warns of nothing where a + declines past its right side', function () {
+    AnalysisWarnings::reset();
+
+    expect(pageData(PropsLocalController::class.'@plusDeclinedLate')['pageType'])->toBe([
+        'Inertia.SharedData',
+        'Inertia.SharedData & { page?: number, search?: string, heading: string }',
+    ])->and(AnalysisWarnings::all())->toBe([]);
+});
+
 // Each oracle is what Inertia sends for one request; the render call copies the array, so a later write never lands.
 it('reads a props local through its writes', function (string $action, string $type, array $queries, array $sent) {
     $props = array_map(function (array $query) use ($action): array {

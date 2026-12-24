@@ -1181,6 +1181,95 @@ class PropsLocalController
         return Inertia::render('PropsLocal/PlusThrowingArm', $props + ['k' => 1]);
     }
 
+    /** Adds a local its block replaces whole, past a helper's props, to the filters (PR #192 round 6, fix round 3). */
+    public function plusReplacedOnRight(Request $request): Response
+    {
+        $props = $request->boolean('y') ? $this->memberProps() : ['guest' => true];
+
+        if ($request->boolean('x')) {
+            $props = ['z' => 1];
+            $props['n'] = 1;
+
+            return Inertia::render('PropsLocal/PlusReplacedOnRight', ['filters' => [...$request->all(), 'page' => 1]] + $props);
+        }
+
+        return Inertia::render('PropsLocal/Plain', ['heading' => 'y']);
+    }
+
+    /** Adds the filters to such a local. */
+    public function plusReplacedOnLeft(Request $request): Response
+    {
+        $props = $request->boolean('y') ? $this->memberProps() : ['guest' => true];
+
+        if ($request->boolean('x')) {
+            $props = ['z' => 1];
+            $props['n'] = 1;
+
+            return Inertia::render('PropsLocal/PlusReplacedOnLeft', $props + ['filters' => [...$request->all(), 'page' => 1]]);
+        }
+
+        return Inertia::render('PropsLocal/Plain', ['heading' => 'y']);
+    }
+
+    /** Adds the filters, then a key, to such a local. */
+    public function plusReplacedFirst(Request $request): Response
+    {
+        $props = $request->boolean('y') ? $this->memberProps() : ['guest' => true];
+
+        if ($request->boolean('x')) {
+            $props = ['z' => 1];
+            $props['n'] = 1;
+
+            return Inertia::render('PropsLocal/PlusReplacedFirst', $props + ['filters' => [...$request->all(), 'page' => 1]] + ['k' => 1]);
+        }
+
+        return Inertia::render('PropsLocal/Plain', ['heading' => 'y']);
+    }
+
+    /** Adds a key to such a local that holds the session's filters. */
+    public function plusReplacedHolding(Request $request): Response
+    {
+        $props = $request->boolean('y') ? $this->memberProps() : ['guest' => true];
+
+        if ($request->boolean('x')) {
+            $props = ['z' => 1, 'own' => [...$this->saved(), 'page' => 1]];
+            $props['n'] = 1;
+
+            return Inertia::render('PropsLocal/PlusReplacedHolding', $props + ['m' => 1]);
+        }
+
+        return Inertia::render('PropsLocal/Plain', ['heading' => 'y']);
+    }
+
+    /** Adds such a local to a key. */
+    public function plusReplacedHoldingOnRight(Request $request): Response
+    {
+        $props = $request->boolean('y') ? $this->memberProps() : ['guest' => true];
+
+        if ($request->boolean('x')) {
+            $props = ['z' => 1, 'own' => [...$this->saved(), 'page' => 1]];
+            $props['n'] = 1;
+
+            return Inertia::render('PropsLocal/PlusReplacedHoldingOnRight', ['m' => 1] + $props);
+        }
+
+        return Inertia::render('PropsLocal/Plain', ['heading' => 'y']);
+    }
+
+    /** Adds a helper's props, or a spread of the remembered page, to the filters; another page spreads it too. */
+    public function plusDeclinedLate(Request $request): Response
+    {
+        if ($request->boolean('x')) {
+            return Inertia::render('PropsLocal/PlusDeclinedLate', ['filters' => [...$request->all(), 'page' => 1]] + (
+                $request->boolean('y')
+                    ? $this->memberProps()
+                    : [...$this->remembered($request), 'size' => $request->boolean('z') ? $request->input('w') : 1]
+            ));
+        }
+
+        return Inertia::render('PropsLocal/Remembered', [...$this->remembered($request), 'heading' => 'x']);
+    }
+
     /** Adds a key to a ternary of two literals, one of which holds the session's filters below a key. */
     public function plusLiteralArms(Request $request): Response
     {

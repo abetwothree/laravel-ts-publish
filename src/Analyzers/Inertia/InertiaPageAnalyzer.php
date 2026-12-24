@@ -82,6 +82,7 @@ use WeakMap;
  * @phpstan-type PagePropEntry = SentEntry
  * @phpstan-type PagePropMap = array<array-key, PagePropEntry>
  * @phpstan-type RenumberedAnalyses = array{list<ResourceAnalysis>, array<array-key, list<string>>}
+ * @phpstan-type PlusOperand = array{props: ResourceAnalysis, lacksArm: bool, hidesSpread: bool}
  */
 class InertiaPageAnalyzer
 {
@@ -976,7 +977,6 @@ class InertiaPageAnalyzer
      * The props a local walked from its writes before the render call, or a `+`, holds, its paths joined.
      *
      * @param  (Closure(list<string>): bool)|null  $keepsUntypedKeys
-     * @param  bool|null  $lacksArm  whether an operand of the whole `+` leaves an arm out, null where this is the whole
      */
     private function pathProps(
         Expr $propsArg,
@@ -984,7 +984,6 @@ class InertiaPageAnalyzer
         ResourceAstAnalyzer $analyzer,
         AnalysisScope $scope,
         ?Closure $keepsUntypedKeys = null,
-        ?bool $lacksArm = null,
     ): ?ResourceAnalysis {
         if ($propsArg instanceof Variable) {
             return $analyzer->variableAnalysis($propsArg, $context->method->stmts ?? [], $keepsUntypedKeys);
@@ -994,81 +993,108 @@ class InertiaPageAnalyzer
             return null;
         }
 
-        $lacksArm ??= $this->leavesArmOut($propsArg, $scope);
-        // `+` keeps each key its left side holds, so a key the left may hold unread, or a signature may stand for, may
-        // take the right's place. Where an operand lacks an arm's keys, one unread at any depth of the left declines.
-        $unread = static fn (): int => $lacksArm ? UnreadSpreads::count() : UnreadSpreads::atLevel();
-        $before = $unread();
-        $whole = static fn (?ResourceAnalysis $left): bool => $left !== null && $left->readsCompletely
-            && $unread() === $before
-            && ! array_any($left->properties, fn (array $prop): bool => JsEmitter::isIndexSignatureKey($prop['name']));
-        $left = SealLedger::declinable(
-            fn (): ?ResourceAnalysis => $this->operandProps($propsArg->left, $context, $analyzer, $scope, $keepsUntypedKeys, $lacksArm),
-            $whole,
+        // An operand that lacks an arm's keys publishes the other arm's as always sent, so any spread a left hides
+        // declines the `+`. Only the read tells: a local its block replaces whole lacks none its earlier value lost.
+        // The read's warnings and claims go with it, as a claim left behind costs the action's other pages their joins.
+        [$props, $stands] = SealLedger::declinable(
+            fn (): array => DroppedUnionArms::provisional(
+                function () use ($propsArg, $context, $analyzer, $scope, $keepsUntypedKeys): array {
+                    $sum = $this->plusOperand($propsArg, $context, $analyzer, $scope, $keepsUntypedKeys);
+
+                    return [$sum['props'] ?? null, $sum === null || ! $sum['lacksArm'] || ! $sum['hidesSpread']];
+                },
+                static fn (array $read): bool => $read[1],
+            ),
+            static fn (array $read): bool => $read[1],
         );
 
-        if ($left === null || ! $whole($left)) {
+        return $stands ? $props : null;
+    }
+
+    /**
+     * A `+` as one operand: its operands' props joined, with what either side lacks or hides.
+     *
+     * @param  (Closure(list<string>): bool)|null  $keepsUntypedKeys
+     * @return PlusOperand|null
+     */
+    private function plusOperand(
+        Plus $plus,
+        MethodContext $context,
+        ResourceAstAnalyzer $analyzer,
+        AnalysisScope $scope,
+        ?Closure $keepsUntypedKeys,
+    ): ?array {
+        [$anywhere, $atLevel] = [UnreadSpreads::count(), UnreadSpreads::atLevel()];
+        // `+` keeps each key its left side holds, so a key the left may hold unread, or a signature may stand for, may
+        // take the right's place.
+        $whole = static fn (?ResourceAnalysis $left): bool => $left !== null && $left->readsCompletely
+            && UnreadSpreads::atLevel() === $atLevel
+            && ! array_any($left->properties, fn (array $prop): bool => JsEmitter::isIndexSignatureKey($prop['name']));
+        $left = SealLedger::declinable(
+            fn (): ?array => $this->operand($plus->left, $context, $analyzer, $scope, $keepsUntypedKeys),
+            static fn (?array $left): bool => $whole($left['props'] ?? null),
+        );
+
+        if ($left === null || ! $whole($left['props'])) {
             return null;
         }
 
-        $right = $this->operandProps($propsArg->right, $context, $analyzer, $scope, $keepsUntypedKeys, $lacksArm);
+        $hidesSpread = UnreadSpreads::count() !== $anywhere;
+        $right = $this->operand($plus->right, $context, $analyzer, $scope, $keepsUntypedKeys);
 
-        return $right === null ? null : ArrayUnion::plusAnalyses($left, $right, new ResourceAnalysis);
+        return $right === null ? null : [
+            'props' => ArrayUnion::plusAnalyses($left['props'], $right['props'], new ResourceAnalysis),
+            'lacksArm' => $left['lacksArm'] || $right['lacksArm'],
+            'hidesSpread' => $hidesSpread || $right['hidesSpread'],
+        ];
     }
 
     /**
      * An operand of `+` as one analysis: its literals joined, else the local or `+` it holds.
      *
      * @param  (Closure(list<string>): bool)|null  $keepsUntypedKeys
+     * @return PlusOperand|null
      */
-    private function operandProps(
+    private function operand(
         Expr $operand,
         MethodContext $context,
         ResourceAstAnalyzer $analyzer,
         AnalysisScope $scope,
         ?Closure $keepsUntypedKeys,
-        bool $lacksArm,
-    ): ?ResourceAnalysis {
-        $walked = $analyzer->walkedFirstAnalysis($operand, $context->method->stmts ?? [], $keepsUntypedKeys);
-
-        if ($walked !== null) {
-            return $walked;
+    ): ?array {
+        if ($operand instanceof Plus) {
+            return $this->plusOperand($operand, $context, $analyzer, $scope, $keepsUntypedKeys);
         }
 
-        $literals = $this->propsArrayLiterals($operand, $scope);
+        $props = $analyzer->walkedFirstAnalysis($operand, $context->method->stmts ?? [], $keepsUntypedKeys);
+        $literals = $props === null ? $this->propsArrayLiterals($operand, $scope) : [];
 
-        if ($literals === []) {
-            return $this->pathProps($operand, $context, $analyzer, $scope, $keepsUntypedKeys, $lacksArm);
+        if ($literals !== []) {
+            $analyses = $this->literalProps($literals, $analyzer);
+            $props = $analyses[0];
+
+            // Each literal the operand may hold is a branch, so every one is read.
+            if (count($analyses) > 1) {
+                $props = $analyzer->droppingReturnJoin($analyses, $literals);
+                KeyMarks::joined($analyses, $props, true);
+            }
         }
 
-        $analyses = $this->literalProps($literals, $analyzer);
+        $props ??= $this->pathProps($operand, $context, $analyzer, $scope, $keepsUntypedKeys);
 
-        if (count($analyses) === 1) {
-            return $analyses[0];
-        }
-
-        // Each literal the operand may hold is a branch, so every one is read.
-        $join = $analyzer->droppingReturnJoin($analyses, $literals);
-        KeyMarks::joined($analyses, $join, true);
-
-        return $join;
+        return $props === null ? null : [
+            'props' => $props,
+            'lacksArm' => $literals !== [] && $this->leavesArmOut($operand, $scope),
+            'hidesSpread' => false,
+        ];
     }
 
     /**
-     * Whether the literals propsArrayLiterals() gives for an operand, or for either side of a `+`, leave out an arm of
-     * a ternary: one it cannot re-express, or the condition a `?:` sends. An arm that throws sends nothing.
+     * Whether the literals propsArrayLiterals() gives for an operand leave out an arm of a ternary: one it cannot
+     * re-express, or the condition a `?:` sends. An arm that throws sends nothing.
      */
     private function leavesArmOut(Expr $operand, AnalysisScope $scope, int $hops = 0): bool
     {
-        if ($operand instanceof Plus) {
-            return $this->leavesArmOut($operand->left, $scope, $hops) || $this->leavesArmOut($operand->right, $scope, $hops);
-        }
-
-        // No literal is given, so none leaves an arm out. Past the hop limit none is either, which ends the recursion.
-        if ($this->propsArrayLiterals($operand, $scope, $hops) === []) {
-            return false;
-        }
-
         if ($operand instanceof Ternary) {
             return $operand->if === null || array_any(
                 BranchArms::of($operand) ?? [],

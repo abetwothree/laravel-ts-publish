@@ -1389,7 +1389,7 @@ describe('the page unit (C-B)', function () {
         $pages = new SealedPagesAnalyzer;
         SealLedger::publishing(fn (): ?array => $pages->action(InertiaPropsWalkController::class, 'plusOperator'));
 
-        expect(SealLedger::stats())->toMatchArray(['fallbacks' => [], 'passes' => ['part' => 2, 'page' => 1], 'delivered' => 1]);
+        expect(SealLedger::stats())->toMatchArray(['fallbacks' => [], 'passes' => ['part' => 3, 'page' => 1], 'delivered' => 1]);
     });
 
     // An app's override keeps the released signature, so it hands seals over only by calling the parent.
@@ -1403,8 +1403,8 @@ describe('the page unit (C-B)', function () {
             ->and($pages->built)->toHaveCount($builds)
             ->and(AnalysisWarnings::all())->toBe([]);
     })->with([
-        'through the parent' => [false, ['fallbacks' => [], 'passes' => ['part' => 2, 'page' => 1], 'delivered' => 1], 1],
-        'without the parent' => [true, ['fallbacks' => ['page' => 1], 'joinless' => [], 'passes' => ['part' => 2]], 4],
+        'through the parent' => [false, ['fallbacks' => [], 'passes' => ['part' => 3, 'page' => 1], 'delivered' => 1], 1],
+        'without the parent' => [true, ['fallbacks' => ['page' => 1], 'joinless' => [], 'passes' => ['part' => 3]], 4],
     ]);
 
     // An override that collects without the parent proves nothing, whatever an earlier read of the analyzer proved.
@@ -1450,7 +1450,7 @@ describe('the page unit (C-B)', function () {
         $pages->skipsParent = true;
         SealLedger::publishing(fn (): ?array => $pages->analyze($uses));
 
-        expect(SealLedger::stats())->toMatchArray(['fallbacks' => ['page' => 1], 'passes' => ['part' => 4, 'page' => 1]])
+        expect(SealLedger::stats())->toMatchArray(['fallbacks' => ['page' => 1], 'passes' => ['part' => 6, 'page' => 1]])
             ->and(AnalysisWarnings::all())->toBe([]);
     });
 });
