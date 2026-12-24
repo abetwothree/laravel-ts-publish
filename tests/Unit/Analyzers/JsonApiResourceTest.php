@@ -8,7 +8,9 @@ use AbeTwoThree\LaravelTsPublish\Ast\AstEngine;
 use AbeTwoThree\LaravelTsPublish\Ast\Resources\JsonApiResources;
 use AbeTwoThree\LaravelTsPublish\Cache\DependencyRecorder;
 use AbeTwoThree\LaravelTsPublish\ModelAttributeResolver;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JsonApi\CastSignatureAttributesApiResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JsonApi\ConstantResolverApiResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JsonApi\CoveredAttributesApiResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JsonApi\InheritedToAttributesSpreadApiResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JsonApi\JsonApiValueReadsResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JsonApi\KeylessToArrayApiResource;
@@ -166,6 +168,13 @@ test('a model #[TsCasts] key lays over the attributes member', function () {
         ],
     ]);
 });
+
+test('an attribute a class-level cast types joins the signature that covers it, whose own cast keeps its text', function (string $class, string $attributes) {
+    expect(new ResourceTransformer($class)->data()->properties['attributes']['type'] ?? null)->toBe($attributes);
+})->with([
+    'a cast on the covered key' => [CoveredAttributesApiResource::class, '{ x_total?: number; [key: `x_${string}`]: string | number | undefined }'],
+    'a cast on the signature' => [CastSignatureAttributesApiResource::class, '{ x_total: number; [key: `x_${string}`]: string | number }'],
+]);
 
 // GH-157: the attributes' objects are replayed from the fold, which no cast laid after it reaches, so a cast that keeps
 // a member's text would lose its import and class there.

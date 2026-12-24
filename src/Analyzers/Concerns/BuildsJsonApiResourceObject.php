@@ -7,6 +7,7 @@ namespace AbeTwoThree\LaravelTsPublish\Analyzers\Concerns;
 use AbeTwoThree\LaravelTsPublish\Analyzers\ResourceAnalysis;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\MethodAnalysis;
+use AbeTwoThree\LaravelTsPublish\Ast\Composition\IndexSignatureReconciler;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionHandler;
 use AbeTwoThree\LaravelTsPublish\Ast\Members\SubjectPropertyTypeResolver;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\MethodContext;
@@ -375,7 +376,8 @@ trait BuildsJsonApiResourceObject
 
     /**
      * Lay the model's #[TsCasts] over the attribute keys no method cast retypes, then the resource's own over all of
-     * them, as ResourceTransformer lays both over a plain resource's top-level keys.
+     * them, as ResourceTransformer lays both over a plain resource's top-level keys, and settle each signature again
+     * over the types they give the keys it covers.
      */
     private function layJsonApiAttributeCasts(ResourceAnalysis $attributes): void
     {
@@ -391,6 +393,21 @@ trait BuildsJsonApiResourceObject
         foreach ($this->tsCastsAttributes($this->scope->runtime->class) as $casts) {
             $this->layTsCasts($casts->types, $attributes);
         }
+
+        $laid = array_filter(
+            $attributes->casts,
+            static fn (array $cast, int|string $key): bool => $cast !== ($methodCasts[$key] ?? null),
+            ARRAY_FILTER_USE_BOTH,
+        );
+
+        if ($laid === []) {
+            return;
+        }
+
+        $reconciler = resolve(IndexSignatureReconciler::class);
+        // Printing the object would do this after the casts, whose text a later reconcile cannot tell from a method's.
+        $reconciler->overOwnValues($attributes, static fn () => InlineObjectResult::readFillsClassLess($attributes));
+        $reconciler->reconcile($attributes, array_map(static fn (array $cast): string => $cast['type'], $laid));
     }
 
     /**
