@@ -387,6 +387,11 @@ purpose: that says more than one object of optional keys.
 Instead, return each literal from its own branch of an `if`, in a helper of its own, spread under the key:
 `'n' => [...$this->row()]`. That joins beside every case above.
 
+A page's props join `$d`, once given a key, only where the action returns the render call itself, at its top or in an
+`if` or a loop. Chained, as `Inertia::render(…)->withViewData(…)`, held in a variable, in an arm of a ternary or a
+`match`, or inside a `try` or a `switch`, it reads `$d` as one not joined: spread it with the key,
+`[...$d, 'sort' => 'x']`, and it joins.
+
 Only an API resource and an Inertia page's props join. An event's `broadcastWith()` and the middleware's `share()` read
 each such array as one not joined. A render call joins a ternary of literals it is given. Where an arm is a helper's
 call, as in `$c ? $this->member() : ['guest' => true]`, it publishes the literal's keys alone, as if always sent: spread
