@@ -2682,6 +2682,10 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
                 ['type' => $type, 'optional' => $optional] = JsEmitter::signatureSafeMember($property, $type, true);
             }
 
+            if (JsEmitter::isIndexSignatureKey($property)) {
+                resolve(IndexSignatureReconciler::class)->gatherOwnClasses($analysis, $property);
+            }
+
             $found = false;
 
             // Every entry of a key written twice: the last one publishes, and the reconciler reads them all.

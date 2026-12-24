@@ -533,6 +533,81 @@ test('a signature a cast retypes takes in no class, as its channels are fit to t
         ->and($analysis->hasFqcnChannel('[key: string]'))->toBeFalse();
 });
 
+// A method's cast is one more value of its key, so a signature it types joins like any other and one answer stands
+// whichever reconcile first can join it; only a publisher's own cast is the text that publishes.
+describe('a signature a method casts', function () {
+    $castOver = fn (string $type, ?string $import = null): Closure => function (MethodAnalysis $a) use ($type, $import): void {
+        $a->casts['[key: string]'] = ['type' => $type, 'import' => $import];
+        $a->modelFqcns['owner'] = User::class;
+    };
+
+    test('takes in a class key, in this reconcile or a later one', function () use ($castOver) {
+        $analysis = reconciled([['[key: string]', 'number'], ['owner', 'User'], ['total', 'unknown']], $castOver('number'));
+
+        expect(reconciledTypes($analysis)['[key: string]'])->toBe('number');
+
+        resolve(IndexSignatureReconciler::class)->reconcile($analysis, ['total' => 'string']);
+
+        expect(reconciledTypes($analysis)['[key: string]'])->toBe('number | User | string')
+            ->and($analysis->channelFqcns('[key: string]'))->toBe([User::class])
+            ->and($analysis->casts)->toBe([])
+            ->and($analysis->methodCasts())->toBe(['[key: string]' => ['type' => 'number', 'import' => null]]);
+    });
+
+    test('joins no class behind a name the cast\'s text does not spell', function () {
+        $analysis = reconciled(
+            [['[key: string]', 'number'], ['owner', 'User']],
+            function (MethodAnalysis $a): void {
+                $a->casts['[key: string]'] = ['type' => 'number', 'import' => null];
+                $a->modelFqcns = ['[key: string]' => CrmUser::class, 'owner' => User::class];
+            },
+        );
+
+        expect($analysis->channelFqcns('[key: string]'))->toBe([User::class])
+            ->and($analysis->carried['models'] ?? [])->toBe([CrmUser::class]);
+    });
+
+    test('keeps the cast\'s text over two entries of its pattern', function () {
+        $analysis = reconciled(
+            [[TAG_SIGNATURE, 'User | null'], ['id', 'number'], [TAG_SIGNATURE, 'User | null']],
+            function (MethodAnalysis $a): void {
+                $a->casts[TAG_SIGNATURE] = ['type' => 'User | null', 'import' => null];
+                $a->modelFqcns[TAG_SIGNATURE] = User::class;
+            },
+        );
+
+        expect(reconciledTypes($analysis))->toBe([TAG_SIGNATURE => 'User | null', 'id' => 'number'])
+            ->and($analysis->channelFqcns(TAG_SIGNATURE))->toBe([User::class]);
+    });
+});
+
+test('a publisher\'s cast over a signature keeps every class its entries hold, for its text to spell', function () {
+    $analysis = reconciled(
+        [[TAG_SIGNATURE, 'User | undefined'], [TAG_SIGNATURE, UNTYPED_SIGNATURE_VALUE], ['main_tag', 'PostResource']],
+        function (MethodAnalysis $a): void {
+            $a->modelFqcns[TAG_SIGNATURE] = User::class;
+            $a->nestedResources['main_tag'] = PostResource::class;
+        },
+        [TAG_SIGNATURE => 'User | null'],
+    );
+
+    expect($analysis->channelFqcns(TAG_SIGNATURE))->toBe([User::class]);
+});
+
+test('a publisher\'s cast that makes a covered key optional admits undefined', function (array $optional, string $expected) {
+    $analysis = new MethodAnalysis;
+    $analysis->addProperty('[key: string]', ['type' => 'string', 'optional' => false]);
+    $analysis->addProperty('total', ['type' => 'number', 'optional' => true]);
+
+    resolve(IndexSignatureReconciler::class)->reconcile($analysis, optionalCasts: $optional);
+
+    expect(reconciledTypes($analysis)['[key: string]'])->toBe($expected);
+})->with([
+    'the analysis\'s own flag' => [[], 'string | number | undefined'],
+    'a cast that requires the key' => [['total' => false], 'string | number'],
+    'a cast that makes it optional' => [['total' => true], 'string | number | undefined'],
+]);
+
 test('overOwnValues() shows its pass each signature\'s own value and class, then joins what the pass left', function () {
     $analysis = reconciled(
         [[TAG_SIGNATURE, 'User | undefined'], ['main_tag', 'PostResource'], ['id', 'number']],

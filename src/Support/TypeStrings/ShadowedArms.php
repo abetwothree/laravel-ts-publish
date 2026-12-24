@@ -104,6 +104,14 @@ final class ShadowedArms
     }
 
     /**
+     * Whether a type admits every value another may hold, as far as their texts say; a name admits only itself.
+     */
+    public static function admits(string $type, string $value): bool
+    {
+        return self::assigns($type, $value, false);
+    }
+
+    /**
      * The first path at which a value holds `unknown` where each of its arms is a typing arm or one a typing arm
      * admits; null where an arm is neither.
      *

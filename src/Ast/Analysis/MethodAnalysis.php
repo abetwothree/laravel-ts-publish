@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace AbeTwoThree\LaravelTsPublish\Ast\Analysis;
 
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Ops\ShapeWrites;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Print\ShapeLowering;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyValue;
 use AbeTwoThree\LaravelTsPublish\Ast\Composition\TokenSlots;
@@ -698,6 +699,24 @@ class MethodAnalysis
     }
 
     /**
+     * The cast a method declares for each key, by name: a signature that took other keys in holds its own beside them.
+     *
+     * @return CastMap
+     */
+    public function methodCasts(): array
+    {
+        $casts = $this->casts;
+
+        foreach ($this->properties as $property) {
+            if (isset($property['ownChannels']['casts'])) {
+                $casts[$property['name']] ??= $property['ownChannels']['casts'];
+            }
+        }
+
+        return $casts;
+    }
+
+    /**
      * Forget every import channel entry and cast entry keyed by this property name, when another value takes the key
      * over: an import channel entry left behind would alias the new type by the old one's classes or keep an import
      * nothing spells, and a cast entry would fit the new value to a text the key no longer publishes.
@@ -968,6 +987,8 @@ class MethodAnalysis
     /**
      * Two analyses' rows in order. Each entry of a pattern both hold carries its own channels where one names a class,
      * as the one set merged maps keep for the pattern cannot say which entry a class is behind.
+     *
+     * @see ShapeWrites::apart() the same rule over a shape's entries, which a change here must keep to
      *
      * @return AnalyzedPropertyList
      */

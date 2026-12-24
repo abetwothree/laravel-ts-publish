@@ -476,6 +476,8 @@ final class ShapeWrites
      * One side's entries as MethodAnalysis::merge() lays them beside the other's: each of a pattern both sides hold
      * carries its own channels where one of its values names a class, as the pattern keeps one set for them all.
      *
+     * @see MethodAnalysis::sideBySide() the same rule over an analysis's rows, which a change here must keep to
+     *
      * @param  array<int, Entry>  $entries
      * @param  array<int, Entry>  $others
      * @return array<int, Entry>

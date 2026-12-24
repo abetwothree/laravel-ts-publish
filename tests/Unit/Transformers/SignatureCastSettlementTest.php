@@ -6,9 +6,14 @@ use AbeTwoThree\LaravelTsPublish\Analyzers\Inertia\InertiaSharedDataAnalyzer;
 use AbeTwoThree\LaravelTsPublish\Ast\AstEngine;
 use AbeTwoThree\LaravelTsPublish\Support\AnalysisWarnings;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Analyzers\Inertia\Fixtures\MiddlewareWithOptionalSignatureCast;
+use AbeTwoThree\LaravelTsPublish\Tests\Unit\Analyzers\Inertia\Fixtures\OptionalCastUnderSignatureController;
+use AbeTwoThree\LaravelTsPublish\Tests\Unit\Analyzers\Inertia\Fixtures\OptionalCastUnderSignatureMiddleware;
+use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\CastKeysUnderSignatureResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\ClassCastSignatureResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\MethodCastFillBroadcastEvent;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\MethodCastFillResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\ModelCastFillResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\OptionalCastUnderSignatureResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\OptionalSignatureCastBroadcastEvent;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\OptionalSignatureModelCastResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\SamePatternDeclinedResource;
@@ -97,3 +102,36 @@ test('a key a cast makes joinable warns about nothing', function (string $resour
     'a model-level cast' => [ModelCastFillResource::class],
     'a method cast over a resource-typed key' => [MethodCastFillResource::class],
 ]);
+
+test('a method-cast signature joins every key, a class too, once a class-level cast types the last untyped one', function () {
+    $transformer = new ResourceTransformer(CastKeysUnderSignatureResource::class);
+
+    expect(array_column($transformer->properties, 'type'))->toBe(['string', 'User', 'string', 'number | string | User'])
+        ->and(array_merge(...array_values($transformer->typeImports)))->toBe(['User'])
+        ->and(AnalysisWarnings::all())->toBe([]);
+});
+
+test('a class-level cast that makes a covered key optional adds undefined to the signature', function () {
+    $properties = new ResourceTransformer(OptionalCastUnderSignatureResource::class)->properties;
+
+    expect($properties['total'])->toMatchArray(['type' => 'number', 'optional' => true])
+        ->and($properties['[key: string]'])->toMatchArray(['type' => 'number | undefined', 'optional' => false]);
+});
+
+test('an action\'s or a middleware\'s cast that makes a covered key optional adds undefined to the signature', function () {
+    expect(pageData(OptionalCastUnderSignatureController::class.'@show')['pageType'] ?? null)
+        ->toBe('Inertia.SharedData & { total?: number, [key: string]: number | undefined }')
+        ->and(analyzeSharedDataFor(OptionalCastUnderSignatureMiddleware::class)['sharedPageProps'] ?? null)
+        ->toBe('{ total?: number, [key: string]: number | undefined }');
+});
+
+test('a class-level cast\'s signature publishes its own text and warns about each key that text does not admit', function () {
+    $properties = new ResourceTransformer(ClassCastSignatureResource::class)->properties;
+
+    expect($properties['[key: string]']['type'])->toBe('string | number | boolean')
+        ->and(array_column(AnalysisWarnings::all(), 'message'))->toBe(array_map(
+            static fn (string $key): string => 'The key "'.$key.'" does not fit the type a #[TsCasts] gives the index signature '
+                .'"[key: string]" it matches; widen that cast to admit the key, or rename the key out of the pattern.',
+            ['owner', 'untyped', 'cast'],
+        ));
+});

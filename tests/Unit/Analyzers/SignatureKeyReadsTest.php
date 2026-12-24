@@ -5,6 +5,7 @@ declare(strict_types=1);
 use AbeTwoThree\LaravelTsPublish\Analyzers\ResourceAnalysis;
 use AbeTwoThree\LaravelTsPublish\Analyzers\ResourceAstAnalyzer;
 use AbeTwoThree\LaravelTsPublish\Cache\PublishedModelRegistry;
+use AbeTwoThree\LaravelTsPublish\Support\AnalysisWarnings;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\CoverShelfResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\EnumThenStringSignatureResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\ExtendedNotesResource;
@@ -292,4 +293,14 @@ describe('a covered key whose class no file can import leaves the signature its 
         'no registered models' => [null, 'unknown'],
         'the app\'s models registered' => [[Post::class, User::class], 'unknown | undefined'],
     ]);
+
+    test('each such key warns, by its path, that the signature cannot take it', function () {
+        new ResourceTransformer(CoverShelfResource::class);
+
+        expect(array_column(AnalysisWarnings::all(), 'message'))->each->toContain('cannot share the index signature')
+            ->and(array_map(
+                static fn (string $message): string => explode('"', $message)[1],
+                array_column(AnalysisWarnings::all(), 'message'),
+            ))->toBe(['text.x_latest', 'owner.x_latest', 'text_and_owner.x_latest', 'two_patterns.x_latest', 'cast.latest', 'imported.x_latest']);
+    });
 });

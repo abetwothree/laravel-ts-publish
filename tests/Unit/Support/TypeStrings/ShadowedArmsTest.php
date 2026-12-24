@@ -121,3 +121,14 @@ test('printed() spells a path as a warning names it', function (array $path, str
     'a list\'s element' => [[null], '[]'],
     'a key of a list\'s element' => [['rows', null, 'k'], 'rows[].k'],
 ]);
+
+test('admits() says whether a type takes every value another may hold', function (string $type, string $value, bool $admits) {
+    expect(ShadowedArms::admits($type, $value))->toBe($admits);
+})->with([
+    'the same name' => ['User | null', 'User', true],
+    'another name' => ['User', 'Post', false],
+    'an object with a wider key' => ['{ id: number | string }', '{ id: number }', true],
+    'an object with a narrower key' => ['{ id: number }', '{ id: number | string }', false],
+    'a list of a wider element' => ['(string | number)[]', 'string[]', true],
+    'an arm it lacks' => ['string', 'string | null', false],
+]);

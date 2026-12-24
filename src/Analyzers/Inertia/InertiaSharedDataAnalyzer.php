@@ -149,6 +149,7 @@ class InertiaSharedDataAnalyzer
             $analysis,
             array_map(fn (array $override): string => $override['type'], $mergedOverrides),
             subject: $middlewareClass,
+            optionalCasts: array_map(fn (array $override): bool => $override['optional'], $mergedOverrides),
         );
         $analysis->absorbRedundantArms();
 

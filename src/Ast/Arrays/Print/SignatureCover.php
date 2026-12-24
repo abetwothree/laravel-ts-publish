@@ -37,6 +37,24 @@ final class SignatureCover
     }
 
     /**
+     * The members TypeScript checks against a signature, by name.
+     *
+     * @template TMember
+     *
+     * @param  array<array-key, TMember>  $members
+     * @return array<array-key, TMember>
+     */
+    public static function coveredBy(string $signature, array $members): array
+    {
+        return array_filter(
+            $members,
+            static fn (int|string $key): bool => (string) $key !== $signature
+                && (self::covers($signature, (string) $key) || self::coversSignature($signature, (string) $key)),
+            ARRAY_FILTER_USE_KEY,
+        );
+    }
+
+    /**
      * The value an index takes to admit each member it covers, every class each brings kept; null where one of them
      * holds `unknown`, which no other value admits. It admits `undefined` only where a member may be absent or hold it.
      *

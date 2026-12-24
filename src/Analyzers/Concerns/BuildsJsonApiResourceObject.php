@@ -379,7 +379,7 @@ trait BuildsJsonApiResourceObject
      */
     private function layJsonApiAttributeCasts(ResourceAnalysis $attributes): void
     {
-        $methodCasts = $attributes->casts;
+        $methodCasts = $attributes->methodCasts();
         $modelClass = $this->scope->modelClass;
 
         if ($modelClass !== null && class_exists($modelClass)) {

@@ -245,6 +245,17 @@ it('publishes unknown for a pattern where any of its entries holds an unpublishe
     expect(array_column($analysis->properties, 'type'))->toBe(['unknown', 'unknown']);
 });
 
+it('reads a signature\'s own cast once it took in the keys it covers', function () {
+    $cast = ['type' => 'number', 'import' => null];
+    $analysis = new MethodAnalysis(properties: [
+        ['name' => '[key: string]', 'type' => 'number | string', 'optional' => false, 'description' => '', 'bodyType' => 'number', 'ownChannels' => ['casts' => $cast]],
+        ['name' => 'title', 'type' => 'string', 'optional' => false, 'description' => ''],
+    ]);
+    $analysis->casts['title'] = ['type' => 'string', 'import' => null];
+
+    expect($analysis->methodCasts())->toBe(['title' => ['type' => 'string', 'import' => null], '[key: string]' => $cast]);
+});
+
 // The key holding these members aliases every token of a name alike, so the enum would take the composed class's.
 it('publishes unknown for a member whose class publishes under a name a custom import brings, its siblings kept', function () {
     $analysis = new MethodAnalysis;
