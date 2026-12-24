@@ -18,6 +18,7 @@ use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\OptionalCastUnderSignat
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\OptionalSignatureCastBroadcastEvent;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\OptionalSignatureModelCastResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\SamePatternDeclinedResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\TwoCastsOnSignatureResource;
 use AbeTwoThree\LaravelTsPublish\Transformers\BroadcastEventTransformer;
 use AbeTwoThree\LaravelTsPublish\Transformers\ResourceTransformer;
 use Workbench\App\Http\Resources\CastRestoredFillResource;
@@ -135,6 +136,13 @@ test('a class-level cast\'s signature publishes its own text and warns about eac
                 .'"[key: string]" it matches; widen that cast to admit the key, or rename the key out of the pattern.',
             ['owner', 'untyped', 'cast'],
         ));
+});
+
+test('a signature two methods cast apart takes in both types and admits an absent key', function () {
+    expect(array_column(new ResourceTransformer(TwoCastsOnSignatureResource::class)->properties, 'type'))->toBe([
+        '{ id: number; [key: `x_${string}`]: number | string | undefined }',
+        'number | string | undefined',
+    ]);
 });
 
 test('an event\'s signature takes in each model as the event presents it', function () {

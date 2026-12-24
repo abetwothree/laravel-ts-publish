@@ -273,6 +273,20 @@ final readonly class KeyValue
     }
 
     /**
+     * Whether the entries of one pattern must each hold their own channels: one names a class, or their casts differ,
+     * and the one set an analysis keeps for the pattern cannot say which entry either is behind.
+     *
+     * @param  list<self>  $values
+     */
+    public static function mustHoldApart(array $values): bool
+    {
+        $casts = array_map(static fn (self $value): ?array => $value->channels['casts'] ?? null, $values);
+
+        return array_any($values, static fn (self $value): bool => $value->namesClass())
+            || array_any($casts, static fn (?array $cast): bool => $cast !== $casts[0]);
+    }
+
+    /**
      * The value's printed type.
      */
     public function type(): string

@@ -474,7 +474,7 @@ final class ShapeWrites
 
     /**
      * One side's entries as MethodAnalysis::merge() lays them beside the other's: each of a pattern both sides hold
-     * carries its own channels where one of its values names a class, as the pattern keeps one set for them all.
+     * carries its own channels where the one set the pattern keeps cannot stand for all (KeyValue::mustHoldApart()).
      *
      * @see MethodAnalysis::sideBySide() the same rule over an analysis's rows, which a change here must keep to
      *
@@ -485,18 +485,19 @@ final class ShapeWrites
     private static function apart(array $entries, array $others): array
     {
         $held = [];
-        $classed = [];
+        $values = [];
 
         foreach ([$entries, $others] as $side => $laid) {
             foreach ($laid as $entry) {
                 if ($entry instanceof ShapeSignature) {
                     $held[$side][$entry->pattern] = true;
-                    $classed[$entry->pattern] = ($classed[$entry->pattern] ?? false) || $entry->value->namesClass();
+                    $values[$entry->pattern][] = $entry->value;
                 }
             }
         }
 
-        $apart = array_intersect_key($held[0] ?? [], $held[1] ?? [], array_filter($classed));
+        $shared = array_intersect_key($values, $held[0] ?? [], $held[1] ?? []);
+        $apart = array_filter($shared, KeyValue::mustHoldApart(...));
 
         return array_map(static fn (ShapeKey|ShapeSignature $entry): ShapeKey|ShapeSignature => isset($apart[$entry->writtenName()])
             ? new ShapeSignature($entry->writtenName(), $entry->value->heldApart())

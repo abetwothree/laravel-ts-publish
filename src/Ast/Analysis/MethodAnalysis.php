@@ -985,8 +985,8 @@ class MethodAnalysis
     }
 
     /**
-     * Two analyses' rows in order. Each entry of a pattern both hold carries its own channels where one names a class,
-     * as the one set merged maps keep for the pattern cannot say which entry a class is behind.
+     * Two analyses' rows in order, each entry of a pattern both hold with its own channels where the one set merged
+     * maps keep for the pattern cannot stand for both (KeyValue::mustHoldApart()).
      *
      * @see ShapeWrites::apart() the same rule over a shape's entries, which a change here must keep to
      *
@@ -994,10 +994,13 @@ class MethodAnalysis
      */
     private static function sideBySide(self $first, self $second): array
     {
-        $apart = array_flip(array_filter(
-            array_intersect(array_column($first->properties, 'name'), array_column($second->properties, 'name')),
-            static fn (string $name): bool => $first->hasFqcnChannel($name) || $second->hasFqcnChannel($name),
-        ));
+        $others = array_column($second->properties, null, 'name');
+        $apart = array_filter(
+            array_intersect_key(array_column($first->properties, null, 'name'), $others),
+            static fn (array $row): bool => KeyValue::mustHoldApart([
+                KeyValue::of($first, $row), KeyValue::of($second, $others[$row['name']]),
+            ]),
+        );
         $rows = [];
 
         foreach ([$first, $second] as $analysis) {

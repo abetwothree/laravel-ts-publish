@@ -278,10 +278,10 @@ final class IndexSignatureReconciler
         )) : null;
 
         if ($joined === null) {
-            $sharesClasses = count($bodies) > 1 && array_any($bodies, static fn (KeyValue $body): bool => $body->namesClass());
+            $apart = count($bodies) > 1 && KeyValue::mustHoldApart($bodies);
 
             foreach ($bodies as $position => $body) {
-                $this->lay($analysis, $name, $indexes[$position], $sharesClasses ? $body->heldApart() : $body);
+                $this->lay($analysis, $name, $indexes[$position], $apart ? $body->heldApart() : $body);
             }
 
             return [];
