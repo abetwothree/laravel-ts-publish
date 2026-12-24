@@ -88,8 +88,8 @@ classes, the read flags, the flat type alias, variants and each channel map's or
   ([`UnreadSpreads::atLevel()`](../../src/Ast/Analysis/UnreadSpreads.php)). One below a key hides none beside that key
   (`belowKey()`), unless a value read takes that key's value out (`inValue()`), or a local's own write takes it out of
   the keys its walk holds (`ArrayWalk::leftUnreadBelowKey()`), as its type does not say what it hides.
-  Where an operand's ternary leaves an arm out, as a helper's call, one at any depth declines the `+`: its props are one
-  arm's alone (`InertiaPageAnalyzer::leavesArmOut()`).
+  Where either operand's ternary leaves an arm out, as a helper's call, one at any depth of the left declines the `+`:
+  that operand's props are one arm's alone (`InertiaPageAnalyzer::leavesArmOut()`). An arm that throws is not left out.
   A write that spreads the whole local into itself, `$props = [...$props, 'n' => 1]`, counts as such a write though it
   hides nothing, and a ternary's local given a key makes the page read again with joins refused. So `$props + [...]`
   past either publishes no prop, while `[...$props, ...]` publishes each.

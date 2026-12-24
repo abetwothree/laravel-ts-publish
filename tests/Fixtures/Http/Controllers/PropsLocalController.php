@@ -1131,6 +1131,56 @@ class PropsLocalController
         return Inertia::render('PropsLocal/PlusHelperArmBesideFilters', $props + ['filters' => [...$this->saved()]] + ['k' => 1]);
     }
 
+    /** Adds a helper's props or a guest's to the request's filters (GH-161 PR #192 round 6, fix round 2). */
+    public function plusHelperArmAdded(Request $request): Response
+    {
+        return Inertia::render('PropsLocal/PlusHelperArmAdded', ['filters' => [...$request->all(), 'page' => 1]]
+            + ($request->boolean('x') ? $this->memberProps() : ['guest' => true]));
+    }
+
+    /** Adds a local that holds such a ternary to a local that holds the session's filters. */
+    public function plusHelperArmAddedLocal(Request $request): Response
+    {
+        $props = ['heading' => 'x', 'filters' => [...$this->saved()]];
+        $member = $request->boolean('x') ? $this->memberProps() : ['guest' => true];
+
+        return Inertia::render('PropsLocal/PlusHelperArmAddedLocal', $props + $member);
+    }
+
+    /** Adds the session's filters and a key, as one operand, to such a ternary. */
+    public function plusHelperArmBeforeSum(Request $request): Response
+    {
+        $props = $request->boolean('x') ? $this->memberProps() : ['guest' => true];
+
+        return Inertia::render('PropsLocal/PlusHelperArmBeforeSum', $props + (['filters' => [...$this->saved()]] + ['k' => 1]));
+    }
+
+    /** Adds such a ternary, then a key, to the session's filters. */
+    public function plusHelperArmMiddle(Request $request): Response
+    {
+        $props = $request->boolean('x') ? $this->memberProps() : ['guest' => true];
+
+        return Inertia::render('PropsLocal/PlusHelperArmMiddle', ['filters' => [...$this->saved()]] + $props + ['k' => 1]);
+    }
+
+    /** Adds a key, then such a ternary, to the session's filters. */
+    public function plusHelperArmLast(Request $request): Response
+    {
+        $props = $request->boolean('x') ? $this->memberProps() : ['guest' => true];
+
+        return Inertia::render('PropsLocal/PlusHelperArmLast', ['filters' => [...$this->saved()]] + ['k' => 1] + $props);
+    }
+
+    /** Adds a key to a guest's props, where a member's request throws. */
+    public function plusThrowingArm(): Response
+    {
+        $props = request()->boolean('x')
+            ? throw new RuntimeException('No member here.')
+            : ['guest' => true, 'filters' => [...$this->saved(), 'page' => 1]];
+
+        return Inertia::render('PropsLocal/PlusThrowingArm', $props + ['k' => 1]);
+    }
+
     /** Adds a key to a ternary of two literals, one of which holds the session's filters below a key. */
     public function plusLiteralArms(Request $request): Response
     {

@@ -24,6 +24,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Composition\TsCastsReader;
 use AbeTwoThree\LaravelTsPublish\Ast\Concerns\InspectsAstNodes;
 use AbeTwoThree\LaravelTsPublish\Ast\Enums\EnumNames;
 use AbeTwoThree\LaravelTsPublish\Ast\Handlers\Inertia\InertiaTableHandler;
+use AbeTwoThree\LaravelTsPublish\Ast\Parsing\BranchArms;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\CallMatcher;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\InertiaRenderLocator;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\MethodContext;
@@ -98,9 +99,6 @@ class InertiaPageAnalyzer
 
     /** @var WeakMap<ResourceAnalysis, true>|null the read's analyses of components only own returns render */
     private ?WeakMap $returnedPages = null;
-
-    /** @var WeakMap<ResourceAnalysis, true>|null the props of each `+` operand that lack a ternary's arm */
-    private ?WeakMap $partialOperands = null;
 
     /** @var list<int> each seal the page under way prints from; not a parameter, as apps override buildPageData() */
     private array $pageSeals = [];
@@ -978,6 +976,7 @@ class InertiaPageAnalyzer
      * The props a local walked from its writes before the render call, or a `+`, holds, its paths joined.
      *
      * @param  (Closure(list<string>): bool)|null  $keepsUntypedKeys
+     * @param  bool|null  $lacksArm  whether an operand of the whole `+` leaves an arm out, null where this is the whole
      */
     private function pathProps(
         Expr $propsArg,
@@ -985,6 +984,7 @@ class InertiaPageAnalyzer
         ResourceAstAnalyzer $analyzer,
         AnalysisScope $scope,
         ?Closure $keepsUntypedKeys = null,
+        ?bool $lacksArm = null,
     ): ?ResourceAnalysis {
         if ($propsArg instanceof Variable) {
             return $analyzer->variableAnalysis($propsArg, $context->method->stmts ?? [], $keepsUntypedKeys);
@@ -994,14 +994,16 @@ class InertiaPageAnalyzer
             return null;
         }
 
-        [$anywhere, $atLevel] = [UnreadSpreads::count(), UnreadSpreads::atLevel()];
+        $lacksArm ??= $this->leavesArmOut($propsArg, $scope);
         // `+` keeps each key its left side holds, so a key the left may hold unread, or a signature may stand for, may
-        // take the right's place. A left that lacks an arm's keys publishes none past an unread spread at any depth.
-        $whole = fn (?ResourceAnalysis $left): bool => $left !== null && $left->readsCompletely
-            && (isset($this->partialOperands[$left]) ? UnreadSpreads::count() === $anywhere : UnreadSpreads::atLevel() === $atLevel)
+        // take the right's place. Where an operand lacks an arm's keys, one unread at any depth of the left declines too.
+        $unread = static fn (): int => $lacksArm ? UnreadSpreads::count() : UnreadSpreads::atLevel();
+        $before = $unread();
+        $whole = static fn (?ResourceAnalysis $left): bool => $left !== null && $left->readsCompletely
+            && $unread() === $before
             && ! array_any($left->properties, fn (array $prop): bool => JsEmitter::isIndexSignatureKey($prop['name']));
         $left = SealLedger::declinable(
-            fn (): ?ResourceAnalysis => $this->operandProps($propsArg->left, $context, $analyzer, $scope, $keepsUntypedKeys),
+            fn (): ?ResourceAnalysis => $this->operandProps($propsArg->left, $context, $analyzer, $scope, $keepsUntypedKeys, $lacksArm),
             $whole,
         );
 
@@ -1009,15 +1011,9 @@ class InertiaPageAnalyzer
             return null;
         }
 
-        $right = $this->operandProps($propsArg->right, $context, $analyzer, $scope, $keepsUntypedKeys);
+        $right = $this->operandProps($propsArg->right, $context, $analyzer, $scope, $keepsUntypedKeys, $lacksArm);
 
-        if ($right === null) {
-            return null;
-        }
-
-        $props = ArrayUnion::plusAnalyses($left, $right, new ResourceAnalysis);
-
-        return isset($this->partialOperands[$left]) || isset($this->partialOperands[$right]) ? $this->partial($props) : $props;
+        return $right === null ? null : ArrayUnion::plusAnalyses($left, $right, new ResourceAnalysis);
     }
 
     /**
@@ -1031,6 +1027,7 @@ class InertiaPageAnalyzer
         ResourceAstAnalyzer $analyzer,
         AnalysisScope $scope,
         ?Closure $keepsUntypedKeys,
+        bool $lacksArm,
     ): ?ResourceAnalysis {
         $walked = $analyzer->walkedFirstAnalysis($operand, $context->method->stmts ?? [], $keepsUntypedKeys);
 
@@ -1041,30 +1038,40 @@ class InertiaPageAnalyzer
         $literals = $this->propsArrayLiterals($operand, $scope);
 
         if ($literals === []) {
-            return $this->pathProps($operand, $context, $analyzer, $scope, $keepsUntypedKeys);
+            return $this->pathProps($operand, $context, $analyzer, $scope, $keepsUntypedKeys, $lacksArm);
         }
 
         $analyses = $this->literalProps($literals, $analyzer);
-        $props = $analyses[0];
 
-        // Each literal the operand may hold is a branch, so every one is read.
-        if (count($analyses) > 1) {
-            $props = $analyzer->droppingReturnJoin($analyses, $literals);
-            KeyMarks::joined($analyses, $props, true);
+        if (count($analyses) === 1) {
+            return $analyses[0];
         }
 
-        return $this->leavesArmOut($operand, $scope) ? $this->partial($props) : $props;
+        // Each literal the operand may hold is a branch, so every one is read.
+        $join = $analyzer->droppingReturnJoin($analyses, $literals);
+        KeyMarks::joined($analyses, $join, true);
+
+        return $join;
     }
 
     /**
-     * Whether the literals propsArrayLiterals() gives for an operand leave out an arm of a ternary: one it cannot
-     * re-express, or the condition a `?:` sends.
+     * Whether the literals propsArrayLiterals() gives for an operand, or for either side of a `+`, leave out an arm of
+     * a ternary: one it cannot re-express, or the condition a `?:` sends. An arm that throws sends nothing.
      */
     private function leavesArmOut(Expr $operand, AnalysisScope $scope, int $hops = 0): bool
     {
+        if ($operand instanceof Plus) {
+            return $this->leavesArmOut($operand->left, $scope, $hops) || $this->leavesArmOut($operand->right, $scope, $hops);
+        }
+
+        // No literal is given, so none leaves an arm out. Past the hop limit none is either, which ends the recursion.
+        if ($this->propsArrayLiterals($operand, $scope, $hops) === []) {
+            return false;
+        }
+
         if ($operand instanceof Ternary) {
             return $operand->if === null || array_any(
-                [$operand->if, $operand->else],
+                BranchArms::of($operand) ?? [],
                 fn (Expr $arm): bool => $this->propsArrayLiterals($arm, $scope, $hops + 1) === []
                     || $this->leavesArmOut($arm, $scope, $hops + 1),
             );
@@ -1074,17 +1081,6 @@ class InertiaPageAnalyzer
             $this->spelledWrites($operand, $scope) ?? [],
             fn (Expr $write): bool => $this->leavesArmOut($write, $scope, $hops + 1),
         );
-    }
-
-    /**
-     * The props of a `+` operand, marked as lacking the keys of an arm the operand may hold.
-     */
-    private function partial(ResourceAnalysis $props): ResourceAnalysis
-    {
-        $this->partialOperands ??= new WeakMap;
-        $this->partialOperands[$props] = true;
-
-        return $props;
     }
 
     /**

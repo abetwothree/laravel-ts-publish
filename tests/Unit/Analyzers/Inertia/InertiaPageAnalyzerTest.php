@@ -290,11 +290,16 @@ it('reads a + past a spread below a key, and none past one beside its keys', fun
         'Inertia.SharedData',
         ['k' => 's', 'page' => 1, 'n' => 1, 'filters' => (object) ['k' => 's', 'page' => 1]],
     ],
+    'below a key, beside a ternary arm that throws' => [
+        'plusThrowingArm',
+        'Inertia.SharedData & { guest: boolean, filters: { page: number }, k: number }',
+        ['guest' => true, 'filters' => (object) ['k' => 's', 'page' => 1], 'k' => 1],
+    ],
 ]);
 
 // PR #192 round 6, T3: the literals read for such an operand leave out an arm no literal spells, so an unread spread at
-// any depth in it declines the `+`, which would publish the other arm's keys as always sent.
-it('reads no + past an unread spread in an operand that leaves out a ternary arm', function (string $action, string $type, array $sent) {
+// any depth of the left declines the `+`, which would publish the other arm's keys as always sent.
+it('reads no + past an unread spread of the left where an operand leaves out a ternary arm', function (string $action, string $type, array $sent) {
     session(['filters' => ['k' => 's']]);
     $props = array_map(function (array $query) use ($action): array {
         $request = Request::create('/', 'GET', $query);
@@ -337,6 +342,40 @@ it('reads no + past an unread spread in an operand that leaves out a ternary arm
             ['member' => 1, 'k' => 'member', 'filters' => (object) ['k' => 's']],
             ['guest' => true, 'filters' => (object) ['k' => 's'], 'k' => 1],
         ],
+    ],
+    'on the right, past the left\'s spread' => [
+        'plusHelperArmAdded',
+        'Inertia.SharedData',
+        [['filters' => (object) ['x' => 1, 'page' => 1], 'member' => 1, 'k' => 'member'], ['filters' => (object) ['page' => 1], 'guest' => true]],
+    ],
+    'in a local on the right' => [
+        'plusHelperArmAddedLocal',
+        'Inertia.SharedData',
+        [
+            ['heading' => 'x', 'filters' => (object) ['k' => 's'], 'member' => 1, 'k' => 'member'],
+            ['heading' => 'x', 'filters' => (object) ['k' => 's'], 'guest' => true],
+        ],
+    ],
+    'on the left of a + whose own left holds the spread' => [
+        'plusHelperArmBeforeSum',
+        'Inertia.SharedData',
+        [
+            ['member' => 1, 'k' => 'member', 'filters' => (object) ['k' => 's']],
+            ['guest' => true, 'filters' => (object) ['k' => 's'], 'k' => 1],
+        ],
+    ],
+    'between two operands' => [
+        'plusHelperArmMiddle',
+        'Inertia.SharedData',
+        [
+            ['filters' => (object) ['k' => 's'], 'member' => 1, 'k' => 'member'],
+            ['filters' => (object) ['k' => 's'], 'guest' => true, 'k' => 1],
+        ],
+    ],
+    'last of three operands' => [
+        'plusHelperArmLast',
+        'Inertia.SharedData',
+        [['filters' => (object) ['k' => 's'], 'k' => 1, 'member' => 1], ['filters' => (object) ['k' => 's'], 'k' => 1, 'guest' => true]],
     ],
     'no arm, each a literal' => [
         'plusLiteralArms',
