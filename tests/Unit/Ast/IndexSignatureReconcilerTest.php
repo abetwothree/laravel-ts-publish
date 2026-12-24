@@ -596,6 +596,17 @@ test('a publisher\'s cast over a signature keeps every class its entries hold, f
     expect($analysis->channelFqcns(TAG_SIGNATURE))->toBe([User::class]);
 });
 
+test('a plain signature takes in the class a publisher casts a template signature it covers to', function () {
+    $analysis = reconciled(
+        [['[key: string]', 'string'], [TAG_SIGNATURE, 'User | undefined']],
+        fn (MethodAnalysis $a) => $a->modelFqcns[TAG_SIGNATURE] = User::class,
+        [TAG_SIGNATURE => 'User | null'],
+    );
+
+    expect(reconciledTypes($analysis)['[key: string]'])->toBe('string | User | null')
+        ->and($analysis->channelFqcns('[key: string]'))->toBe([User::class]);
+});
+
 test('a publisher\'s cast that makes a covered key optional admits undefined', function (array $optional, string $expected) {
     $analysis = new MethodAnalysis;
     $analysis->addProperty('[key: string]', ['type' => 'string', 'optional' => false]);
