@@ -21,8 +21,8 @@ function literalItem(bool $complete, array $seals = []): array
 }
 
 /**
- * The mark a literal's items give it, as [complete, seals]: each item is a keyed, unspelled, spread, attributes spread or
- * merged value, complete or not, with its seals, or a keyless or unreached item. Keyed items spell distinct keys.
+ * The mark a literal's items give it, as [complete, seals]: each item is a keyed, unspelled, spread, attributes spread
+ * or merged value, complete or not, with its seals, or a keyless or unreached item. Keyed items spell distinct keys.
  *
  * @param  list<array{0: string, 1?: bool, 2?: list<int>}>  $items
  * @return array{bool, list<int>}
@@ -51,7 +51,7 @@ function literalMarkOf(array $items, bool $liftsMerges = false): array
     return [KeyMarks::complete($analysis), KeyMarks::seals($analysis)];
 }
 
-// PHP lets a later item write over an earlier key; a resource's merge() keeps the keys before it and wins over the rest.
+// A later item writes over an earlier key; a resource's merge() keeps the keys before it and wins over the rest.
 test('a literal carries an item\'s seals only where no later item may write over its key', function (array $items, bool $complete, array $seals) {
     expect(literalMarkOf($items))->toBe([$complete, $seals]);
 })->with([
@@ -85,8 +85,8 @@ test('where merges are lifted, a spread\'s seals stand only past no key it holds
 
 /**
  * What a resource literal's items leave the merge after them, as [beaten, openTo, seals]: each item is a keyed or
- * unspelled value, an attributes spread or a merge, complete or not, with its seals and the types a key it does not name
- * may hold, null for any.
+ * unspelled value, an attributes spread or a merge, complete or not, with its seals and the types a key it does not
+ * name may hold, null for any.
  *
  * @param  list<array{0: string, 1?: bool, 2?: list<int>, 3?: list<string>|null}>  $items
  * @return array{bool, list<string>, list<int>}

@@ -630,6 +630,14 @@ it('reads a props local set aside for a join\'s keys again, and no page beside i
     ]);
 });
 
+// The spread's value is read in the block too, where the filters a join reads hold a key no reading types.
+it('keeps a prop written in the block that renders it, off a local a join reads', function () {
+    expect(pageData(PropsLocalController::class.'@filtersWrittenInBlock')['pageType'])->toBe([
+        'Inertia.SharedData & { heading: string, total: number, filters: { per: number }, k: number }',
+        'Inertia.SharedData & { heading: string }',
+    ]);
+});
+
 // A walk set aside past a `??=` leaves its claim to the page, which reads again unsealed, where that walk stands.
 it('reads a props local set aside past a default as the page around it reads again', function () {
     expect(pageData(PropsLocalController::class.'@previewedFilters')['pageType'])->toBe([

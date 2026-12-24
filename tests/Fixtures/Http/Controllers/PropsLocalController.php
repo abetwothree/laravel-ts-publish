@@ -903,6 +903,22 @@ class PropsLocalController
         return Inertia::render('PropsLocal/PlusReplacedFilters', $props + ['k' => 1]);
     }
 
+    /** Writes a prop in the block that renders it, off filters a request value is in (GH-161 PR #192 round 5). */
+    public function filtersWrittenInBlock(Request $request): Response
+    {
+        $filters = $this->remembered($request);
+        $filters['sort'] = $request->input('sort');
+        $props = ['heading' => 'x', 'total' => 1];
+
+        if ($request->boolean('x')) {
+            $props['filters'] = [...$filters, 'per' => 10];
+
+            return Inertia::render('PropsLocal/FiltersWrittenInBlock', [...$props, 'k' => 1]);
+        }
+
+        return Inertia::render('PropsLocal/Plain', ['heading' => 'y']);
+    }
+
     /** Renders a local a loop writes twice, the first write kept by a `continue`. */
     public function continued(Request $request): Response
     {

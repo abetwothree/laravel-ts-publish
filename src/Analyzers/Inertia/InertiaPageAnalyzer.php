@@ -99,7 +99,7 @@ class InertiaPageAnalyzer
     /** @var WeakMap<ResourceAnalysis, true>|null the read's analyses of components only own returns render */
     private ?WeakMap $returnedPages = null;
 
-    /** @var list<int> each seal the page under way is printed from; not a parameter, as apps override buildPageData() */
+    /** @var list<int> each seal the page under way prints from; not a parameter, as apps override buildPageData() */
     private array $pageSeals = [];
 
     /**

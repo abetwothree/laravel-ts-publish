@@ -540,7 +540,7 @@ describe('the floor (§14.1)', function () {
             ->and(SealLedger::stats()['joinless'])->toBe(['part' => 1]);
     });
 
-    // The unit around it may read again unsealed, where all of it stands; a unit that hid the loss would keep that from it.
+    // The unit around it may read again unsealed, where all of it stands; hiding the loss would keep that from it.
     it('leaves a claim that a read its caller may decline loses for the unit around it to miss', function () {
         $read = static function (): bool {
             if (SealLedger::sealing()) {
@@ -1241,7 +1241,7 @@ describe('a cache outside the memo (G2)', function () {
         'its missing table' => [static fn (): mixed => resolve(ModelAttributeResolver::class)->resolveAttribute(MissingTableModel::class, 'anything'), MissingTableModel::class],
     ]);
 
-    // M-A (P5): the re-read raises the plain warnings again but not the cached one, which goes back where it was raised.
+    // M-A (P5): the re-read raises the plain warnings again but not the cached one, which goes back where it stood.
     it('prints a durable warning a fallen-back unit raised between two plain ones in develop\'s order', function () {
         $raised = false;
         $read = function () use (&$raised): string {

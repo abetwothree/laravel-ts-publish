@@ -1976,6 +1976,44 @@ class ParentRowSpreadResource extends ParentRowsResource
     }
 }
 
+// PR #192 round 5, N1: a value read in a block is set aside for an `unknown`, which here only a join read.
+it('keeps the keys of a row written in a block that returns it, off a local a join reads', function () {
+    expect(joinFloorKey(BlockRowResource::class, 'row'))->toBe([
+        '{ a: number; m: { page: number } } | { a: number }',
+        ['{"a":1,"m":{"kind":"a","b":2,"note":null,"page":1}}', '{"a":1,"m":{"kind":"a","note":null,"page":1}}', '{"a":1}'],
+    ]);
+});
+
+/**
+ * Builds a row in steps, one key of it in a block that returns it, off labels that hold a value no reading types.
+ *
+ * @property-read CreditLine $resource
+ */
+class BlockRowResource extends JsonResource
+{
+    /** @return array<string, mixed> */
+    public function toArray(Request $request): array
+    {
+        $labels = $this->labels();
+        $labels['note'] = $request->input('note');
+        $row = ['a' => 1];
+
+        if ($request->has('c')) {
+            $row['m'] = [...$labels, 'page' => 1];
+
+            return ['row' => $row];
+        }
+
+        return ['row' => $row];
+    }
+
+    /** @return array<string, mixed> */
+    private function labels(): array
+    {
+        return array_merge(['kind' => 'a'], $this->resource->flag ? ['b' => 2] : []);
+    }
+}
+
 // PR #192 round 5, T5: a write that lands past a `??=` takes its claim over, so a read whose claims reach no result
 // keeps the local's keys where none is left, as develop reads them. An empty merge() there still renumbers.
 it('keeps the keys of a local whose default a later write replaces, where no claim may stand', function (string $key, string $type, array $sent) {

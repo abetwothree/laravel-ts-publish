@@ -1121,7 +1121,7 @@ test('a helper\'s ??= of a key its argument lacks writes the default only where 
 });
 
 // A sealed `??=` stands only where each return its value reaches is one the join reads whole; past a helper, property,
-// merge, `+` or ternary return, or one inside `declare`, the key reads as before, though a literal guard keeps the gain.
+// merge, `+` or ternary return, or one inside `declare`, the key reads as before; a literal guard keeps the gain.
 test('a helper\'s sealed ??= reads as before beside a return its value union does not read whole', function () {
     $sent = array_map(function (int $id): array {
         $tag = new Tag;

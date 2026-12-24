@@ -1256,8 +1256,8 @@ final class ArrayWalk
         foreach ($laid as $entry) {
             $name = $entry->writtenName();
             $before = isset($types[$name]) ? WalkKeyState::in($this->paths, $name, $types[$name]) : WalkKeyState::neverSet();
-            // A path that held the key keeps its value, and one that lacked it holds the right's, unless the right lacks
-            // it too.
+            // A path that held the key keeps its value, and one that lacked it holds the right's, unless that lacks it
+            // too.
             $paths = WalkKeyState::ofValue(
                 $entry->value->channels['heldObjectKeys'] ?? null,
                 $entry->value->type(),

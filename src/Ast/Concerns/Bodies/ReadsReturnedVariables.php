@@ -296,16 +296,18 @@ trait ReadsReturnedVariables
             return $this->inlineValue($walk());
         }
 
-        $keeps = null;
-        $branch = DroppedUnionArms::provisional(
-            fn (): ?MethodAnalysis => $this->walkingToBlockRead($stmts, $walk),
-            function (?MethodAnalysis $branch) use (&$keeps, $read, $stmts): bool {
-                return $keeps ??= $branch !== null && $branch->readsCompletely && $branch->properties !== []
-                    && (! $this->untypedOnPath($branch) || $this->readsApart($read, $branch, $stmts));
-            },
-        );
+        return SealLedger::declinable(function () use ($read, $stmts, $walk): ?array {
+            $keeps = null;
+            $branch = DroppedUnionArms::provisional(
+                fn (): ?MethodAnalysis => $this->walkingToBlockRead($stmts, $walk),
+                function (?MethodAnalysis $branch) use (&$keeps, $read, $stmts): bool {
+                    return $keeps ??= $branch !== null && $branch->readsCompletely && $branch->properties !== []
+                        && (! $this->untypedOnPath($branch) || $this->readsApart($read, $branch, $stmts));
+                },
+            );
 
-        return $keeps === true ? $this->inlineValue($branch, mayBeEmpty: true) : null;
+            return $keeps === true ? $this->inlineValue($branch, mayBeEmpty: true) : null;
+        }, static fn (?array $value): bool => $value !== null);
     }
 
     /**

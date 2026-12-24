@@ -551,7 +551,7 @@ it('releases an unclaimed parameter from every name-keyed table, then restores e
         ->and($scope->nameBindings())->toBe($before);
 });
 
-// C8: a closure's body reads what it imports with the template's claim, but never with the proof that it was read whole.
+// C8: a closure's body reads what it imports with the template's claim, never with the proof that it was read whole.
 it('reads an imported binding with its template, not complete, and leaves the enclosing template as it was', function () {
     $scope = closureHandlerTestScope();
     $value = ['type' => '{ a: number }', 'optional' => false];
