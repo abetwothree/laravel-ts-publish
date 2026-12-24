@@ -995,7 +995,7 @@ class InertiaPageAnalyzer
 
         // An operand that lacks an arm's keys publishes the other arm's as always sent, so any spread a left hides
         // declines the `+`. Only the read tells: a local its block replaces whole lacks none its earlier value lost.
-        // The read's warnings and claims go with it, as a claim left behind costs the action's other pages their joins.
+        // Its claims and left-out-arm warnings go with it: a claim left behind costs other pages their joins.
         [$props, $stands] = SealLedger::declinable(
             fn (): array => DroppedUnionArms::provisional(
                 function () use ($propsArg, $context, $analyzer, $scope, $keepsUntypedKeys): array {
