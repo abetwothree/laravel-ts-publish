@@ -6,6 +6,7 @@ namespace AbeTwoThree\LaravelTsPublish\Support\TypeStrings;
 
 use AbeTwoThree\LaravelTsPublish\Facades\JsEmitter;
 use AbeTwoThree\LaravelTsPublish\Facades\TsTypeString;
+use AbeTwoThree\LaravelTsPublish\Support\ModelInterfaceKeys;
 use AbeTwoThree\LaravelTsPublish\Support\TsTypeShape;
 
 /**
@@ -21,20 +22,25 @@ use AbeTwoThree\LaravelTsPublish\Support\TsTypeShape;
  *     resources: list<string>,
  *     enums: AliasLiterals,
  * }
- * @phpstan-type Shape = 'string'|'number'|'boolean'|'bigint'|'symbol'|'null'|'undefined'|'list'|'model'|'date'|'record'
+ * @phpstan-type Shape = 'string'|'number'|'boolean'|'bigint'|'symbol'|'null'|'undefined'|'Date'|'list'|'model'|'record'
  *     |'literal'|'partial'|'object'|'opaque'
+ * @phpstan-type LiteralMember = array{type: string, optional: bool}
  *
  * @internal
  */
-final class CertainMisfit
+final readonly class CertainMisfit
 {
-    private const array PRIMITIVES = ['string', 'number', 'boolean', 'bigint', 'symbol', 'null', 'undefined'];
-
-    /** What has no key of data but `length`, and what no method fits. */
-    private const array KEYLESS = [...self::PRIMITIVES, 'list', 'date'];
+    /** The types whose name says it all. */
+    private const array NAMED = ['string', 'number', 'boolean', 'bigint', 'symbol', 'null', 'undefined', 'Date'];
 
     /** An arm that is one generic object, and the name it reads the keys of. */
-    private const string GENERIC_OBJECT = '/^(?:(?:Partial|Pick|Omit)<(\w+)\b|AsEnum<)[^&]*>$/D';
+    private const string GENERIC_OBJECT = '/^(?|Partial<(\w+)>|(?:Pick|Omit)<(\w+),[^&]*>|AsEnum<[^&]*>)$/D';
+
+    /**
+     * @param  SpelledNames  $valueNames
+     * @param  SpelledNames  $expectedNames
+     */
+    private function __construct(private array $valueNames, private array $expectedNames) {}
 
     /**
      * Whether some arm of a value fits no arm of the type expected.
@@ -44,148 +50,7 @@ final class CertainMisfit
      */
     public static function between(string $value, array $valueNames, string $expected, array $expectedNames): bool
     {
-        $held = self::arms($value, $valueNames['enums']);
-        $taken = self::arms($expected, $expectedNames['enums']);
-
-        if (in_array('any', $held, true) || array_intersect(['any', 'unknown'], $taken) !== []) {
-            return false;
-        }
-
-        if (in_array('unknown', $held, true)) {
-            // Together these three are every value.
-            return array_diff(['{}', 'null', 'undefined'], $taken) !== [];
-        }
-
-        // TypeScript splits a literal's own unions over several expected literals, so none of them alone rejects it.
-        $splits = count(array_filter($taken, static fn (string $arm): bool => self::plainMembers($arm) !== null)) > 1;
-
-        return array_any(
-            $held,
-            static fn (string $arm): bool => ! ($splits && self::plainMembers($arm) !== null) && array_all(
-                $taken,
-                static fn (string $other): bool => self::armMisfits($arm, $valueNames, $other, $expectedNames),
-            ),
-        );
-    }
-
-    /**
-     * Whether one arm of a value cannot be one arm of the type expected.
-     *
-     * @param  SpelledNames  $valueNames
-     * @param  SpelledNames  $expectedNames
-     */
-    private static function armMisfits(string $value, array $valueNames, string $expected, array $expectedNames): bool
-    {
-        $from = self::shape($value, $valueNames);
-        $to = self::shape($expected, $expectedNames);
-
-        if ($from === null || $to === null) {
-            return false;
-        }
-
-        return match ($to) {
-            // A resource may publish as an alias of a list, and a tuple may be a list.
-            'opaque' => false,
-            'list' => $from === 'list' ? self::between(
-                (string) TsTypeShape::elementType($value),
-                $valueNames,
-                (string) TsTypeShape::elementType($expected),
-                $expectedNames,
-            ) : $from !== 'opaque',
-            'model' => $from === 'model'
-                ? self::unrelated($valueNames['models'][$value], $expectedNames['models'][$expected])
-                : in_array($from, [...self::KEYLESS, 'record', 'partial'], true),
-            'date' => $from !== 'date',
-            'record' => self::entryMisfits($from, $value, $valueNames, (string) self::entryType($expected), $expectedNames),
-            'literal' => self::memberMisfits($from, $value, $valueNames, $expected, $expectedNames),
-            // Its keys may all be optional, or ones another object or a scalar has.
-            'object', 'partial' => $from === 'null' || $from === 'undefined',
-            default => $from !== $to || self::isAnotherLiteral($value, $expected),
-        };
-    }
-
-    /**
-     * Whether some key of a value cannot be an entry of a record: TypeScript reads the entries of a literal or another
-     * record, and gives an interface's keys to no record but one of `any`.
-     *
-     * @param  Shape  $from
-     * @param  SpelledNames  $valueNames
-     * @param  SpelledNames  $expectedNames
-     */
-    private static function entryMisfits(
-        string $from,
-        string $value,
-        array $valueNames,
-        string $entry,
-        array $expectedNames,
-    ): bool {
-        return match ($from) {
-            'opaque', 'object', 'partial' => false,
-            'record' => self::between((string) self::entryType($value), $valueNames, $entry, $expectedNames),
-            'literal' => array_any(
-                self::plainMembers($value) ?? [],
-                static fn (array $member): bool => self::between($member[0], $valueNames, $entry, $expectedNames),
-            ),
-            'list', 'model', 'date' => ! in_array('any', self::arms($entry, $expectedNames['enums']), true),
-            default => true,
-        };
-    }
-
-    /**
-     * Whether a value lacks a key an object literal requires, or holds one that does not fit there.
-     *
-     * @param  Shape  $from
-     * @param  SpelledNames  $valueNames
-     * @param  SpelledNames  $expectedNames
-     */
-    private static function memberMisfits(
-        string $from,
-        string $value,
-        array $valueNames,
-        string $expected,
-        array $expectedNames,
-    ): bool {
-        if ($from === 'null' || $from === 'undefined') {
-            return true;
-        }
-
-        $held = $from === 'literal' ? self::plainMembers($value) ?? [] : [];
-
-        return ! in_array($from, ['opaque', 'object', 'model'], true) && array_any(
-            self::plainMembers($expected) ?? [],
-            static function (array $member, int|string $key) use ($from, $held, $valueNames, $expectedNames): bool {
-                [$type, $optional] = $member;
-
-                if (isset($held[$key])) {
-                    return self::between(
-                        $held[$key][1] ? TsTypeString::orUndefined($held[$key][0]) : $held[$key][0],
-                        $valueNames,
-                        $optional ? TsTypeString::orUndefined($type) : $type,
-                        $expectedNames,
-                    );
-                }
-
-                if ($from === 'partial') {
-                    return ! $optional;
-                }
-
-                // Every value has methods, whose names a key may repeat, and a string and a list have a `length`.
-                return ! $optional && $key !== 'length' && self::holdsNoMethod($type, $expectedNames);
-            },
-        );
-    }
-
-    /**
-     * Whether a type is made only of scalars, lists, models and dates, none of which a method fits.
-     *
-     * @param  SpelledNames  $names
-     */
-    private static function holdsNoMethod(string $type, array $names): bool
-    {
-        return array_all(
-            self::arms($type, $names['enums']),
-            static fn (string $arm): bool => in_array(self::shape($arm, $names), [...self::KEYLESS, 'model'], true),
-        );
+        return new self($valueNames, $expectedNames)->misfits($value, $expected);
     }
 
     /**
@@ -203,14 +68,15 @@ final class CertainMisfit
             is_string($literal), str_starts_with($arm, '`') => 'string',
             is_bool($literal) => 'boolean',
             $literal !== null => 'number',
-            in_array($arm, self::PRIMITIVES, true) => $arm,
+            in_array($arm, self::NAMED, true) => $arm,
             isset($names['models'][$arm]) => 'model',
             in_array($arm, $names['resources'], true), TsTypeShape::isWrapped($arm, '[', ']') => 'opaque',
-            $arm === 'Date' => 'date',
             self::entryType($arm) !== null => 'record',
             self::plainMembers($arm) !== null => 'literal',
-            self::isObject($arm, $names) => str_starts_with($arm, 'Partial<') ? 'partial' : 'object',
-            default => null,
+            TsTypeShape::members($arm) !== null, TsTypeShape::recordArguments($arm) !== null => 'object',
+            preg_match(self::GENERIC_OBJECT, $arm, $generic) !== 1,
+            isset($generic[1]) && ! isset($names['models'][$generic[1]]) => null,
+            default => str_starts_with($arm, 'Partial<') ? 'partial' : 'object',
         };
     }
 
@@ -231,10 +97,9 @@ final class CertainMisfit
     }
 
     /**
-     * Each key of an object literal with its type and whether it is optional; null for any other arm, and for a literal
-     * with a member that is no plain key.
+     * Each key of an object literal; null for any other arm, and for a literal with a member that is no plain key.
      *
-     * @return array<array-key, array{string, bool}>|null
+     * @return array<array-key, LiteralMember>|null
      */
     private static function plainMembers(string $arm): ?array
     {
@@ -247,39 +112,22 @@ final class CertainMisfit
                 return null;
             }
 
-            $plain[$key] = [$type, str_ends_with($printed, '?')];
+            $plain[$key] = ['type' => $type, 'optional' => str_ends_with($printed, '?')];
         }
 
         return $plain;
     }
 
     /**
-     * Whether an arm is another object literal, another record, a wrapped enum, or a generic object over a known model.
+     * The arms of a literal's member, `undefined` among them where it may be absent.
      *
+     * @param  LiteralMember  $member
      * @param  SpelledNames  $names
+     * @return list<string>
      */
-    private static function isObject(string $arm, array $names): bool
+    private static function memberArms(array $member, array $names): array
     {
-        if (TsTypeShape::members($arm) !== null || TsTypeShape::recordArguments($arm) !== null) {
-            return true;
-        }
-
-        return preg_match(self::GENERIC_OBJECT, $arm, $generic) === 1
-            && (! isset($generic[1]) || isset($names['models'][$generic[1]]));
-    }
-
-    /**
-     * Whether no model of one list is, extends or is extended by one of the other.
-     *
-     * @param  list<class-string>  $models
-     * @param  list<class-string>  $others
-     */
-    private static function unrelated(array $models, array $others): bool
-    {
-        return array_all($models, static fn (string $model): bool => array_all(
-            $others,
-            static fn (string $other): bool => ! is_a($model, $other, true) && ! is_a($other, $model, true),
-        ));
+        return [...self::arms($member['type'], $names), ...($member['optional'] ? ['undefined'] : [])];
     }
 
     /**
@@ -303,22 +151,150 @@ final class CertainMisfit
      * A type's arms with each parenthesized union opened, `boolean` as its two literals and an enum's alias as the
      * literals it stands for.
      *
-     * @param  AliasLiterals  $enums
+     * @param  SpelledNames  $names
      * @return list<string>
      */
-    private static function arms(string $type, array $enums): array
+    private static function arms(string $type, array $names): array
     {
         $arms = [];
 
         foreach (TsTypeString::splitTopLevelUnion($type) as $arm) {
             array_push($arms, ...match (true) {
-                TsTypeShape::isWrapped($arm, '(', ')') => self::arms(substr($arm, 1, -1), $enums),
+                TsTypeShape::isWrapped($arm, '(', ')') => self::arms(substr($arm, 1, -1), $names),
                 $arm === 'boolean' => ['true', 'false'],
-                ($enums[$arm] ?? []) !== [] => array_map(JsEmitter::toJsLiteral(...), $enums[$arm]),
+                ($names['enums'][$arm] ?? []) !== [] => array_map(JsEmitter::toJsLiteral(...), $names['enums'][$arm]),
                 default => [$arm],
             });
         }
 
         return $arms;
+    }
+
+    /**
+     * Whether some arm of one type fits no arm of another.
+     */
+    private function misfits(string $value, string $expected): bool
+    {
+        return $this->armsMisfit(self::arms($value, $this->valueNames), self::arms($expected, $this->expectedNames));
+    }
+
+    /**
+     * Whether some arm held fits no arm taken.
+     *
+     * @param  array<string>  $held
+     * @param  array<string>  $taken
+     */
+    private function armsMisfit(array $held, array $taken): bool
+    {
+        if (in_array('any', $held, true) || array_intersect(['any', 'unknown'], $taken) !== []) {
+            return false;
+        }
+
+        if (in_array('unknown', $held, true)) {
+            // Together these three are every value.
+            return array_diff(['{}', 'null', 'undefined'], $taken) !== [];
+        }
+
+        // TypeScript splits a literal's own unions over several expected literals, so none of them alone rejects it.
+        $splits = count(array_filter($taken, static fn (string $arm): bool => self::plainMembers($arm) !== null)) > 1;
+
+        return array_any($held, fn (string $arm): bool => ! ($splits && self::plainMembers($arm) !== null)
+            && array_all($taken, fn (string $other): bool => $this->armMisfits($arm, $other)));
+    }
+
+    /**
+     * Whether one arm of a value cannot be one arm of the type expected.
+     */
+    private function armMisfits(string $value, string $expected): bool
+    {
+        $from = self::shape($value, $this->valueNames);
+        $to = self::shape($expected, $this->expectedNames);
+
+        return match (true) {
+            // A resource may publish as an alias of a list, and a tuple may be a list.
+            $from === null, $to === null, $to === 'opaque' => false,
+            $from === 'null', $from === 'undefined' => $from !== $to,
+            // Its keys may all be optional, or ones another object or a scalar has.
+            $to === 'object', $to === 'partial' => false,
+            $to === 'list' => $from === 'list'
+                ? $this->misfits((string) TsTypeShape::elementType($value), (string) TsTypeShape::elementType($expected))
+                : $from !== 'opaque',
+            $to === 'record' => $this->entryMisfits($from, $value, (string) self::entryType($expected)),
+            $to === 'literal' => $this->memberMisfits($from, $value, $expected),
+            $to === 'model' => $this->columnMisfits($from, $value, $expected),
+            default => $from !== $to || self::isAnotherLiteral($value, $expected),
+        };
+    }
+
+    /**
+     * Whether some key of a value cannot be an entry of a record: TypeScript reads the entries of a literal or another
+     * record, and gives an interface's keys to no record but one of `any`.
+     *
+     * @param  Shape  $from
+     */
+    private function entryMisfits(string $from, string $value, string $entry): bool
+    {
+        $taken = self::arms($entry, $this->expectedNames);
+
+        return match ($from) {
+            'opaque', 'object', 'partial' => false,
+            'record' => $this->misfits((string) self::entryType($value), $entry),
+            'literal' => array_any(self::plainMembers($value) ?? [], function (array $member) use ($taken): bool {
+                $held = self::arms($member['type'], $this->valueNames);
+                $defined = $member['optional'] ? array_diff($held, ['undefined']) : $held;
+
+                return $this->armsMisfit($defined === [] ? $held : $defined, $taken);
+            }),
+            'list', 'model', 'Date' => ! in_array('any', $taken, true),
+            default => true,
+        };
+    }
+
+    /**
+     * Whether a value lacks a key an object literal requires, or holds one that does not fit there.
+     *
+     * @param  Shape  $from
+     */
+    private function memberMisfits(string $from, string $value, string $expected): bool
+    {
+        $held = $from === 'literal' ? self::plainMembers($value) ?? [] : [];
+
+        return ! in_array($from, ['opaque', 'object', 'model'], true) && array_any(
+            self::plainMembers($expected) ?? [],
+            // Every value has methods, whose names a key may repeat, and a string and a list have a `length`.
+            fn (array $member, int|string $key): bool => isset($held[$key])
+                ? $this->armsMisfit(self::memberArms($held[$key], $this->valueNames), self::memberArms($member, $this->expectedNames))
+                : ! $member['optional'] && $key !== 'length' && $this->fitsNoMethod($member['type']),
+        );
+    }
+
+    /**
+     * Whether a value lacks a column a model requires.
+     *
+     * @param  Shape  $from
+     */
+    private function columnMisfits(string $from, string $value, string $expected): bool
+    {
+        $keys = resolve(ModelInterfaceKeys::class);
+
+        return array_all($this->expectedNames['models'][$expected], fn (string $model): bool => match ($from) {
+            'opaque', 'object', 'literal' => false,
+            'model' => array_all(
+                $this->valueNames['models'][$value],
+                static fn (string $held): bool => $keys->lacksColumnOf($held, $model),
+            ),
+            default => $keys->required($model) !== [],
+        });
+    }
+
+    /**
+     * Whether an expected type is made only of scalars, lists, models and dates, none of which a method fits.
+     */
+    private function fitsNoMethod(string $type): bool
+    {
+        return array_all(
+            self::arms($type, $this->expectedNames),
+            fn (string $arm): bool => in_array(self::shape($arm, $this->expectedNames), [...self::NAMED, 'list', 'model'], true),
+        );
     }
 }

@@ -5,10 +5,15 @@ declare(strict_types=1);
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\MethodAnalysis;
 use AbeTwoThree\LaravelTsPublish\Ast\Composition\IndexSignatureReconciler;
 use AbeTwoThree\LaravelTsPublish\Support\AnalysisWarnings;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JsonApi\SameColumnsSignatureApiResource;
+use AbeTwoThree\LaravelTsPublish\Transformers\ResourceTransformer;
+use Illuminate\Http\Resources\JsonApi\JsonApiResource;
 use Workbench\App\Enums\Status;
 use Workbench\App\Http\Resources\PostResource;
+use Workbench\App\Models\Artist;
 use Workbench\App\Models\Post;
 use Workbench\App\Models\User;
+use Workbench\App\Models\Venue;
 use Workbench\Crm\Models\User as CrmUser;
 
 /**
@@ -109,6 +114,35 @@ test('a cast that names the signature\'s own model warns about what is no such m
     'another model, where the cast imports its own `User`' => [['type' => 'User', 'import' => '@/types/user'], 'User', [CrmUser::class], []],
 ]);
 
+test('a model whose columns the signature\'s model shares never warns, whichever of the two the signature holds', function (string $shape, bool $cast, string $held, string $own) {
+    $models = ['Venue' => Venue::class, 'Artist' => Artist::class];
+    [$signature, $other] = ['[key: `x_${string}`]', '[key: `${string}_a`]'];
+    $entries = [['x_a', sprintf($shape, $held)], [$signature, sprintf($shape, $own)], ...($cast ? [] : [[$other, sprintf($shape, $own)]])];
+
+    expect(signatureConflicts(
+        $entries,
+        $cast ? [$signature => sprintf($shape, $own).' | null'] : [],
+        static function (MethodAnalysis $analysis) use ($models, $held, $own, $signature, $other): void {
+            $analysis->inlineModelFqcns = ['x_a' => [$models[$held]], $signature => [$models[$own]], $other => [$models[$own]]];
+        },
+    ))->toBe([]);
+})->with([
+    'a cast' => ['%s', true],
+    'a list' => ['%s[]', true],
+    'an object\'s member' => ['{ v: %s }', true],
+    'two signatures and no cast' => ['%s', false],
+])->with([
+    'an Artist under a Venue' => ['Artist', 'Venue'],
+    'a Venue under an Artist' => ['Venue', 'Artist'],
+]);
+
+test('a JSON:API resource never warns about a model whose columns the signature\'s model shares', function () {
+    $attributes = new ResourceTransformer(SameColumnsSignatureApiResource::class)->properties['attributes']['type'];
+
+    expect($attributes)->toBe('{ x_main: Artist; [key: `x_${string}`]: Venue | null; y_main: Venue; [key: `y_${string}`]: Artist | null }')
+        ->and(AnalysisWarnings::all())->toBe([]);
+})->skip(fn (): bool => ! class_exists(JsonApiResource::class), 'JsonApiResource needs Laravel 12.45');
+
 test('a key a cast leaves optional needs undefined in a cast signature', function (string $cast, array $expected) {
     expect(signatureConflicts([['a', 'number', true], [STRING_SIGNATURE, 'number']], [STRING_SIGNATURE => $cast]))->toBe($expected);
 })->with([
@@ -148,6 +182,7 @@ test('a publisher\'s cast whose text may admit a key never warns about it', func
     'an object over a resource' => ['object', 'PostResource', 'nestedResources', PostResource::class],
     'an object over a wrapped enum' => ['object', 'AsEnum<typeof Status>', 'inlineEnumResourceFqcns', Status::class],
     'an object over an object literal' => ['object', '{ id: number }'],
+    'a Record of what an optional member holds' => ['Record<string, string | number>', '{ id: number; note?: string | undefined }'],
     'a key cast to any' => ['string', 'any'],
     'a name that may stand for any type' => ['string', 'Money'],
     'a list of literals' => ['string[]', "('a' | 'b')[]"],

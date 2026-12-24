@@ -3,12 +3,18 @@
 declare(strict_types=1);
 
 use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\CertainMisfit;
+use Workbench\App\Models\Artist;
+use Workbench\App\Models\Laravel13Connection;
 use Workbench\App\Models\Post;
 use Workbench\App\Models\User;
+use Workbench\App\Models\Venue;
 
 const NO_NAMES = ['models' => [], 'resources' => [], 'enums' => []];
 const KNOWN_NAMES = [
-    'models' => ['User' => [User::class], 'Post' => [Post::class]],
+    'models' => [
+        'User' => [User::class], 'Post' => [Post::class], 'Venue' => [Venue::class], 'Artist' => [Artist::class],
+        'Empty' => [Laravel13Connection::class],
+    ],
     'resources' => ['PostResource'],
     'enums' => ['StatusType' => [0, 1]],
 ];
@@ -36,7 +42,10 @@ test('a type tsc is sure to reject is a misfit', function (string $value, string
     'a literal whose key has another type' => ['{ id: string }', '{ id?: number }'],
     'a record under a model' => ['Record<string, unknown>', 'User'],
     'another model' => ['Post', 'User | null'],
+    'a model that lacks a column of another' => ['Venue', 'User'],
     'a model with every key optional under that model' => ['Partial<User>', 'User'],
+    'null under a model with no column' => ['null', 'Empty'],
+    'null under some keys of a model' => ['null', "Omit<User, 'id' | 'name'> | string"],
     'a model with every key optional under a required key' => ['Partial<User>', '{ id: number; name?: string }'],
     'a resource under a date' => ['PostResource', 'Date | null'],
 ]);
@@ -62,6 +71,11 @@ test('a type tsc may take is no certain misfit', function (string $value, string
     'some keys of a model under that model' => ["Omit<User, 'id'>", 'User'],
     'a model with every key optional under optional keys' => ['Partial<User>', '{ id?: number }'],
     'a model with every key optional under itself' => ['Partial<User>', 'Partial<User>'],
+    'a model that holds every column of another' => ['Venue', 'Artist'],
+    'a scalar under a model with no column' => ['number', 'Empty'],
+    'null under the keys of a union that holds it' => ['null', 'Partial<User | null>'],
+    'the keys of a list, which are a list' => ['Partial<User[]>', 'unknown[]'],
+    'an optional member under a record of its other arms' => ['{ a?: string | undefined }', 'Record<string, string>'],
     'a scalar under an object of optional keys' => ['string', '{ id?: number }'],
     'a scalar under a key it has' => ['string', '{ length: number }'],
     'a scalar under a key a method fits' => ['string', '{ at: object }'],
@@ -77,11 +91,11 @@ test('a name no class stands for is no certain misfit, on either side', function
         ->and(CertainMisfit::between('string', NO_NAMES, "{ id: {$name} }", NO_NAMES))->toBeFalse();
 })->with(['Money', 'User', 'Partial<User>', 'User & { pivot: string }', 'keyof User', 'string & {}']);
 
-test('two classes behind one name decide by their own ancestry', function () {
-    $child = new class extends User {};
-    $names = static fn (string $class): array => ['models' => ['User' => [$class]]] + NO_NAMES;
+test('two classes behind one name decide by their own columns', function () {
+    $names = static fn (string ...$classes): array => ['models' => ['Place' => $classes]] + NO_NAMES;
 
-    expect(CertainMisfit::between('User', $names($child::class), 'User', $names(User::class)))->toBeFalse()
-        ->and(CertainMisfit::between('User', $names(User::class), 'User', $names($child::class)))->toBeFalse()
-        ->and(CertainMisfit::between('User', $names(Post::class), 'User', $names(User::class)))->toBeTrue();
+    expect(CertainMisfit::between('Place', $names(Venue::class), 'Place', $names(Artist::class)))->toBeFalse()
+        ->and(CertainMisfit::between('Place', $names(Venue::class), 'Place', $names(User::class)))->toBeTrue()
+        ->and(CertainMisfit::between('Place', $names(Venue::class), 'Place', $names(User::class, Artist::class)))->toBeFalse()
+        ->and(CertainMisfit::between('Place', $names(User::class, Venue::class), 'Place', $names(User::class)))->toBeFalse();
 });
