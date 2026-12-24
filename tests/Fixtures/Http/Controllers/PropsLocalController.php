@@ -1432,7 +1432,7 @@ class PropsLocalController
         );
     }
 
-    /** Renders, in a block, props holding filters with a default and a request's value, beside a page holding neither. */
+    /** Renders, in a block, props holding filters with a default and a request's value; another page holds neither. */
     public function previewedAlone(Request $request): Response
     {
         $filters = ['search' => 'a'];

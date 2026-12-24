@@ -430,8 +430,8 @@ it('keeps the other page\'s joins and warns of nothing where a + declines past i
     ])->and(AnalysisWarnings::all())->toBe([]);
 });
 
-// PR #192 round 7, T1: a sum carries no claim of what it added, so a `+` whose operands claim reads again alone, and the
-// action's other page keeps its own. The first page is the `+`; each oracle is what one request gets from either page.
+// PR #192 round 7, T1: a sum carries no claim of what it added, so a `+` whose operands claim reads again alone, and
+// the action's other page keeps its own. The first page is the `+`; each oracle is what one request gets from a page.
 it('reads a + that loses a claim again, and no page beside it', function (string $action, array $types, array $sent) {
     session(['filters' => ['k' => 's']]);
     $props = array_map(function (array $query) use ($action): array {
@@ -1015,7 +1015,7 @@ it('keeps the filters a join reads in a render beside a + it reads no props of',
     ]);
 });
 
-// A default types the filters, which then hold an `unknown` a block's walk is set aside for; the walk without it stands.
+// A default types the filters, which then hold an `unknown` a block's walk is set aside for; the one without it stands.
 it('reads a props local set aside past a default again without it, whatever the page beside it', function () {
     expect(pageData(PropsLocalController::class.'@previewedFilters')['pageType'])->toBe([
         'Inertia.SharedData & { heading: string, total: number, filters: unknown, late: number }',
