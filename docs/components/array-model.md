@@ -86,7 +86,8 @@ classes, the read flags, the flat type alias, variants and each channel map's or
   warns of it (`plus-union`); Inertia's join keeps such a key `unknown`. Inertia's reads no props where the left may
   hold a key it does not name: under an index signature, or in a spread left unread at the left's own level
   ([`UnreadSpreads::atLevel()`](../../src/Ast/Analysis/UnreadSpreads.php)). One below a key hides none beside that key
-  (`belowKey()`), unless a value read takes that key's value out (`inValue()`), as its type does not say what it hides.
+  (`belowKey()`), unless a value read takes that key's value out (`inValue()`), or a local's own write takes it out of
+  the keys its walk holds (`ArrayWalk::leftUnreadBelowKey()`), as its type does not say what it hides.
 - **Who reads it.** [`ShapeLowering::into()`](../../src/Ast/Arrays/Print/ShapeLowering.php) writes a shape back into
   the `MethodAnalysis` publishers read; `BranchJoin::joinInto()` lifts its branches, joins and lowers them.
   [`ShapePrinter::inline()`](../../src/Ast/Arrays/Print/ShapePrinter.php) prints one as the inline object type it

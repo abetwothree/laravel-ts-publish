@@ -260,6 +260,26 @@ it('reads a + past a spread below a key, and none past one beside its keys', fun
         'Inertia.SharedData',
         ['filters' => (object) ['k' => 's'], 'a' => 1, 'k' => 's'],
     ],
+    'in the value of a key the props replace themselves with' => [
+        'plusTakenKey',
+        'Inertia.SharedData',
+        ['k' => 's', 'page' => 1, 'a' => 1],
+    ],
+    'in the value of a key the props add to themselves' => [
+        'plusTakenKeyAdded',
+        'Inertia.SharedData',
+        ['heading' => 'x', 'filters' => (object) ['k' => 's', 'page' => 1], 'k' => 's', 'page' => 1, 'a' => 1],
+    ],
+    'in such a value taken through a second key' => [
+        'plusTakenSecondKey',
+        'Inertia.SharedData',
+        ['k' => 's', 'page' => 1, 'a' => 1],
+    ],
+    'below a key such a value is taken to' => [
+        'plusTakenBelowKey',
+        'Inertia.SharedData & { query: { page: number }, a: number, k: number }',
+        ['query' => (object) ['k' => 's', 'page' => 1], 'a' => 1, 'k' => 1],
+    ],
 ]);
 
 // Each oracle is what Inertia sends for one request; the render call copies the array, so a later write never lands.

@@ -1020,6 +1020,40 @@ class PropsLocalController
         return Inertia::render('PropsLocal/PlusOpenSpreadLiteral', $props + ['k' => 1]);
     }
 
+    /** Adds a key to props that replace themselves with the value of a key holding those filters (GH-161 PR #192). */
+    public function plusTakenKey(): Response
+    {
+        $props = ['heading' => 'x', 'filters' => [...$this->saved(), 'page' => 1]];
+        $props = [...$props['filters'], 'a' => 1];
+
+        return Inertia::render('PropsLocal/PlusTakenKey', $props + ['k' => 1]);
+    }
+
+    /** Adds a key to props a helper builds, adding such a value to them with `+=`. */
+    public function plusTakenKeyAdded(): Response
+    {
+        return Inertia::render('PropsLocal/PlusTakenKeyAdded', [...$this->opened()] + ['k' => 1]);
+    }
+
+    /** Adds a key to props that take such a value through a second key of theirs. */
+    public function plusTakenSecondKey(): Response
+    {
+        $props = ['heading' => 'x', 'filters' => [...$this->saved(), 'page' => 1]];
+        $props['query'] = $props['filters'];
+        $props = [...$props['query'], 'a' => 1];
+
+        return Inertia::render('PropsLocal/PlusTakenSecondKey', $props + ['k' => 1]);
+    }
+
+    /** Adds a key to props that take such a value to another key, where it hides none. */
+    public function plusTakenBelowKey(): Response
+    {
+        $props = ['heading' => 'x', 'filters' => [...$this->saved(), 'page' => 1]];
+        $props = ['query' => $props['filters'], 'a' => 1];
+
+        return Inertia::render('PropsLocal/PlusTakenBelowKey', $props + ['k' => 1]);
+    }
+
     /** Writes a prop in the block that renders it, off filters a request value is in (GH-161 PR #192 round 5). */
     public function filtersWrittenInBlock(Request $request): Response
     {
@@ -1213,6 +1247,19 @@ class PropsLocalController
     private function loose(): array
     {
         return ['b' => 2, ...$this->saved()];
+    }
+
+    /**
+     * A heading and the session's filters below a key, their keys added beside it.
+     *
+     * @return array<string, mixed>
+     */
+    private function opened(): array
+    {
+        $data = ['heading' => 'x', 'filters' => [...$this->saved(), 'page' => 1]];
+        $data += [...$data['filters'], 'a' => 1];
+
+        return $data;
     }
 
     /**

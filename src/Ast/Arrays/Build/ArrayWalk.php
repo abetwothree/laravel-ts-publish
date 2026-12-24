@@ -6,6 +6,7 @@ namespace AbeTwoThree\LaravelTsPublish\Ast\Arrays\Build;
 
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\MethodAnalysis;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\UnreadSpreads;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Ops\ArrayUnion;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Ops\JoinOptions;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Ops\ShapeJoin;
@@ -48,6 +49,7 @@ use PhpParser\Node\Scalar\String_;
  * @phpstan-import-type HeldNulls from ExpressionHandler
  * @phpstan-import-type Entry from ShapeWrites
  * @phpstan-import-type PlusLeftOut from ArrayUnion
+ * @phpstan-import-type UnreadCounts from UnreadSpreads
  *
  * @phpstan-type UntypedKeyWrite = array{string, Expr}
  *
@@ -79,6 +81,9 @@ final class ArrayWalk
     /** The keys the walk holds and what it holds beside them; its opaque parts are kept apart, in $opaque. */
     private ArrayShape $held;
 
+    /** @var UnreadCounts what stood unread where the walk began */
+    private readonly array $unread;
+
     /**
      * Hold a walk's reads beside the host's. Every branch of the walk shares $vanishing: a mark any path makes stays
      * for the rest of the walk.
@@ -97,6 +102,7 @@ final class ArrayWalk
         private WalkProvenance $provenance,
     ) {
         $this->held = new ArrayShape;
+        $this->unread = UnreadSpreads::mark();
     }
 
     /**
@@ -204,6 +210,14 @@ final class ArrayWalk
     public function holds(string $key): bool
     {
         return ShapeWrites::firstOf($this->held->entries, $key) !== null;
+    }
+
+    /**
+     * Whether a value the walk read left a spread unread below a key, which the type it holds for the key does not say.
+     */
+    public function leftUnreadBelowKey(): bool
+    {
+        return UnreadSpreads::since($this->unread)['below'] > 0;
     }
 
     /**

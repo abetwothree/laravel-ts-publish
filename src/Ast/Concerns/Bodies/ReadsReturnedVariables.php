@@ -12,6 +12,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Analysis\MethodAnalysis;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\MissedSelfReads;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\Reading;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\UnreadSpreads;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\VariableWrites;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Build\ArrayWalk;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Build\DoubtEffect;
@@ -2293,16 +2294,9 @@ trait ReadsReturnedVariables
 
         $assigned = $this->assignedValue($stmt, $varName);
 
-        // $var = [...], or any other whole array analyzeArrayExpression() reads — base array assignment; a whole
-        // write, as a `+=` below, lands its keys at the level of the walk.
+        // $var = [...], or any other whole array analyzeArrayExpression() reads — base array assignment.
         if ($assigned !== null) {
-            $baseAnalysis = $this->analysisScope()->readingLevel(fn (): ?MethodAnalysis => $this->readAgainstWalk(
-                $assigned,
-                $varName,
-                $walk->state(...),
-                fn (Expr $value): ?MethodAnalysis => $this->analyzeArrayExpression($value, $topLevel),
-            ));
-
+            $baseAnalysis = $this->readAtLevel($assigned, $varName, $walk, $topLevel);
             $readsVar = $isConditional || $this->readsVariableIn($assigned, $varName);
 
             if ($baseAnalysis === null) {
@@ -2354,12 +2348,7 @@ trait ReadsReturnedVariables
             && $stmt->expr->var instanceof Variable
             && $stmt->expr->var->name === $varName) {
             $added = $stmt->expr->expr;
-            $addedAnalysis = $this->analysisScope()->readingLevel(fn (): ?MethodAnalysis => $this->readAgainstWalk(
-                $added,
-                $varName,
-                $walk->state(...),
-                fn (Expr $value): ?MethodAnalysis => $this->analyzeArrayExpression($value, $topLevel),
-            ));
+            $addedAnalysis = $this->readAtLevel($added, $varName, $walk, $topLevel);
 
             if ($addedAnalysis === null) {
                 $walk->holdOpaque(new OpaquePart($stmt, OpaqueKind::UnreadWholeWrite));
@@ -2998,6 +2987,40 @@ trait ReadsReturnedVariables
             $stmt,
             fn (Node $node): bool => $node instanceof Break_ || $node instanceof Continue_,
         ) !== null;
+    }
+
+    /**
+     * Read the array a whole write or a `+=` of the variable lands at the level of the walk; null where nothing reads
+     * it. Where it may take a key's value there, a spread left unread below a key counts there, as in inValue().
+     *
+     * @param  ArrayWalk<TAnalysis>  $walk
+     */
+    private function readAtLevel(Expr $value, string $varName, ArrayWalk $walk, bool $topLevel): ?MethodAnalysis
+    {
+        if ($walk->leftUnreadBelowKey() && $this->landsReadOf($value, $varName)) {
+            UnreadSpreads::record();
+        }
+
+        return $this->analysisScope()->readingLevel(fn (): ?MethodAnalysis => $this->readAgainstWalk(
+            $value,
+            $varName,
+            $walk->state(...),
+            fn (Expr $read): ?MethodAnalysis => $this->analyzeArrayExpression($read, $topLevel),
+        ));
+    }
+
+    /**
+     * Whether an array may land keys it reads from the variable at its own level: a literal's item keeps what it reads
+     * below its key, save one the literal unpacks.
+     */
+    private function landsReadOf(Expr $value, string $varName): bool
+    {
+        return $value instanceof Array_
+            ? array_any(
+                $value->items,
+                fn (ArrayItem $item): bool => $item->unpack && $this->landsReadOf($item->value, $varName),
+            )
+            : $this->readsVariableIn($value, $varName);
     }
 
     /**

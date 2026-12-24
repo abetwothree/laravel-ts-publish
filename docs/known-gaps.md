@@ -281,10 +281,12 @@ except as a returned literal's keyed value no other return of its body names, a 
 match the whole-body walk's, or a render's props whose untyped values are whole keys, unless the page's other renders
 type such a key only as a placeholder such as `null`, `[]` or an object of them, or name a dotted key over or under it.
 A block render that itself holds an untyped key counts as sending nothing to the page's other block renders, so a key
-it sends as such a placeholder can still publish `unknown`. A spread or a copy of the local leaves out the keys the
-block writes, and a key the other renders send only as such a placeholder keeps that type. A key a block that always
-exits fills from a helper takes the helper's own reading, so where the helper builds a key from one its own such block
-rewrites, it can carry the value from before that block:
+it sends as such a placeholder can still publish `unknown`. Where such a block write is set aside, a `+` render
+publishes the value the key had before the block, such as `x: null`, as a render of the local on its own does, or the
+right side's default for it. A spread or a copy of the local leaves out the keys the block writes, and a key the other
+renders send only as such a placeholder keeps that type. A key a block that always exits fills from a helper takes the
+helper's own reading, so where the helper builds a key from one its own such block rewrites, it can carry the value
+from before that block:
 `$m['n'] = $this->inner()` publishes `n: { a: number }` where `inner()` sets `a` to `true` and builds `$n['b']` from
 it, and a copy of `$m` does the same though no `n` was published before. Tracked on #161.
 
