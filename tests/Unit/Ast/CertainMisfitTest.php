@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\CertainMisfit;
+use AbeTwoThree\LaravelTsPublish\Ast\Composition\CertainMisfit;
 use Workbench\App\Models\Artist;
 use Workbench\App\Models\Laravel13Connection;
 use Workbench\App\Models\Post;

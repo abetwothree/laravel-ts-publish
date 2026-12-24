@@ -35,6 +35,8 @@ These are the classes a change to resource analysis usually touches:
 | [`DeclaredTypeMerge`](../../src/Ast/Composition/ReturnShape/DeclaredTypeMerge.php) | One typed key's reading merged with its `@return` member, position by position |
 | [`BranchJoin`](../../src/Ast/Composition/BranchJoin.php) | One key's branch types joined into one type beside its token slots, and the casts every branch agrees on |
 | [`IndexSignatureReconciler`](../../src/Ast/Composition/IndexSignatureReconciler.php) | Index signatures against the keys and signatures beside them |
+| [`CertainMisfit`](../../src/Ast/Composition/CertainMisfit.php) | Whether `tsc --strict` is sure to reject one type where another is expected; a rule added here needs an oracle run against `tsc` |
+| [`ModelInterfaceKeys`](../../src/Ast/Composition/ModelInterfaceKeys.php) | The columns a model's interface is sure to require, and whether another model lacks one |
 | [`ReflectedTypeAcceptor`](../../src/Ast/Values/ReflectedTypeAcceptor.php) | A reflected type into the FQCN channels, or a decline |
 | [`MethodAnalysis`](../../src/Ast/Analysis/MethodAnalysis.php) | The property list and the FQCN channels; `ResourceAnalysis` extends it |
 
@@ -1010,11 +1012,11 @@ A publisher passes its subject, so [`SignatureConflicts`](../../src/Ast/Composit
 the keys the settled types still leave beside a signature they do not fit (TS2411, TS2413), at any depth of an object
 type, by path (`row.x_a`, `rows[].x_a`). A signature that kept its own value names only the keys that kept the union
 out; where none did, or a publisher's cast types the signature, a key warns only where
-[`CertainMisfit`](../../src/Support/TypeStrings/CertainMisfit.php) is sure `tsc` rejects it. A cast's text names the
+[`CertainMisfit`](../../src/Ast/Composition/CertainMisfit.php) is sure `tsc` rejects it. A cast's text names the
 classes the signature's own value holds; any other name in it settles nothing. One model is no misfit under another
 whose columns it has, as `tsc` compares the columns and not the class
-([`ModelInterfaceKeys`](../../src/Support/ModelInterfaceKeys.php)). The analyzer passes no subject, since a later write
-or cast may still make a key joinable.
+([`ModelInterfaceKeys`](../../src/Ast/Composition/ModelInterfaceKeys.php)). The analyzer passes no subject, since a later
+write or cast may still make a key joinable.
 
 A key cannot join a union when any of these holds:
 

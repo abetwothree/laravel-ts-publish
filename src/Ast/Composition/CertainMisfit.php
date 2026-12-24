@@ -2,12 +2,14 @@
 
 declare(strict_types=1);
 
-namespace AbeTwoThree\LaravelTsPublish\Support\TypeStrings;
+namespace AbeTwoThree\LaravelTsPublish\Ast\Composition;
 
 use AbeTwoThree\LaravelTsPublish\Facades\JsEmitter;
 use AbeTwoThree\LaravelTsPublish\Facades\TsTypeString;
-use AbeTwoThree\LaravelTsPublish\Support\ModelInterfaceKeys;
 use AbeTwoThree\LaravelTsPublish\Support\TsTypeShape;
+use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\LiteralArm;
+use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\PrintedKey;
+use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\RedundantArms;
 
 /**
  * Whether `tsc --strict` is sure to reject one printed type where another is expected.

@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-use AbeTwoThree\LaravelTsPublish\Support\ModelInterfaceKeys;
+use AbeTwoThree\LaravelTsPublish\Ast\Composition\ModelInterfaceKeys;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
