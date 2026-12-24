@@ -8,7 +8,6 @@ use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\DeclaredArms;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\DroppedUnionArms;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\RuntimeClass;
-use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Print\SignatureCover;
 use AbeTwoThree\LaravelTsPublish\Ast\Calls\CallArguments;
 use AbeTwoThree\LaravelTsPublish\Ast\Calls\CallSite;
 use AbeTwoThree\LaravelTsPublish\Ast\Concerns\Models\FiltersAttributeKeys;
@@ -28,7 +27,6 @@ use AbeTwoThree\LaravelTsPublish\ModelAttributeResolver;
 use AbeTwoThree\LaravelTsPublish\Support\TolkiTypes;
 use AbeTwoThree\LaravelTsPublish\Support\TsTypeShape;
 use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\ArrayArms;
-use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\PrintedKey;
 use Closure;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Database\Eloquent\Model;
@@ -610,8 +608,7 @@ final class ReceiverMethodReturnResolver
 
     /**
      * An object type with each member naming a token spelled `unknown`, a nested object's members alike, since the
-     * scope cannot import it and the members beside it still say what is sent; null for a type that is no object. A
-     * signature keeps its own value where only a key it covers names the token.
+     * scope cannot import it and the members beside it still say what is sent; null for a type that is no object.
      */
     private function tokenMembersUnknown(string $type): ?string
     {
@@ -622,48 +619,14 @@ final class ReceiverMethodReturnResolver
         }
 
         $spelled = [];
-        $values = [];
-
-        foreach ($members as [$key, $value]) {
-            $values[PrintedKey::decode($key) ?? $key] = $value;
-        }
 
         foreach ($members as [$key, $value]) {
             $spelled[] = $key.': '.(TsTypeString::shapeValueHasUnimportableToken($value)
-                ? $this->tokenMembersUnknown($value) ?? $this->tokenFreeOwnValue($key, $value, $values) ?? 'unknown'
+                ? $this->tokenMembersUnknown($value) ?? 'unknown'
                 : $value);
         }
 
         return '{ '.implode('; ', $spelled).' }';
-    }
-
-    /**
-     * A signature's value without the arms the keys it covers end its union with (SignatureCover::covering()), up to the
-     * last that names a token; null where its own value names one, or for any other key.
-     *
-     * @param  array<array-key, string>  $values  each member's type by its key
-     */
-    private function tokenFreeOwnValue(string $key, string $value, array $values): ?string
-    {
-        $covered = array_merge(...array_values(array_map(
-            TsTypeString::splitTopLevelUnion(...),
-            SignatureCover::coveredBy($key, $values),
-        )));
-        $arms = array_values(array_diff(TsTypeString::splitTopLevelUnion($value), ['undefined']));
-
-        while ($arms !== [] && TsTypeString::shapeValueHasUnimportableToken(implode(' | ', $arms))) {
-            if (! in_array(array_pop($arms), $covered, true)) {
-                return null;
-            }
-        }
-
-        $own = implode(' | ', $arms);
-
-        return match (true) {
-            $arms === [] => null,
-            in_array('undefined', TsTypeString::splitTopLevelUnion($value), true) => TsTypeString::orUndefined($own),
-            default => $own,
-        };
     }
 
     /**
