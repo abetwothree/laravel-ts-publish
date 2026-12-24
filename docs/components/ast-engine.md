@@ -890,7 +890,7 @@ body reads its captures as a closure does, incomplete.
   twice doubles with each link. A chain of locals that each spread the one before in a nested literal,
   `['x' => [...$previous]]`, grows about as fast, as a literal is a barrier, and keeps its type. Where each such link is
   a ternary given a key, the chain passes `BaseReadMemo::BUDGET` computed reads in one outermost session at five or six
-  links, or at three where both arms spread: each read past it refuses its join, and its unit re-reads with joins
+  links, or from three where both arms spread: each read past it refuses its join, and its unit re-reads with joins
   refused.
 
 `InlineArrayHandler::planArms()` reads each spread to classify it, and that read registers claims of its own.
