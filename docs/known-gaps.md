@@ -354,6 +354,15 @@ cases follow, not all; `$d` holds a ternary that would join:
 - An `array_merge()` that takes a ternary or a `match`, spread in place, held by a local given no key, or read as a
   value: `['id' => 0, ...array_merge(['z' => 1], $c ? ['by' => 's'] : [])]` publishes `id` alone, and a `by` before the
   spread keeps its own type. Return the call from a helper and spread that, `...$this->row()`, and its keys publish.
+- An `array_merge()` that takes a local given a key after its first write, and in a resource a `+` too:
+  `$r = ['a' => 1]; $r['b'] = 's'; return array_merge($r, ['k' => 1]);` publishes no key. Return `[...$r, 'k' => 1]`,
+  and every key publishes. An `array_merge()` of a local that holds a model resource's `parent::toArray($request)`
+  publishes none either: write the key, `$data['k'] = 1;`, or pass the call itself.
+- An Inertia page's props rewritten by an `array_merge()` of themselves, or a `+` on props that a write spread into
+  themselves, `$props = [...$props, 'n' => 1];`, or on `$d` once given a key. Each publishes no prop: spread instead,
+  `[...$props, 'k' => 1]`.
+- A closure that returns `$d`, such as a lazy prop: `'n' => fn () => $d` publishes `n: unknown`. Give the key `$d`
+  itself.
 - A ternary from a helper with no return type that can end without a value, which counts one ending in an `if`/`else`.
   Declare it `: array`.
 - A helper read as a value: `'row' => $this->card()`, where `card()` returns `['id' => 1, ...$d]`, publishes
