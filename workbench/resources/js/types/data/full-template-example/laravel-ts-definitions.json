@@ -23152,6 +23152,101 @@
                 }
             ]
         },
+        "Workbench\\App\\Http\\Resources\\Spreads\\SeedGuardsResource": {
+            "name": "SeedGuardsResource",
+            "properties": [
+                {
+                    "name": "seed_in_one_ternary_arm",
+                    "type": "unknown",
+                    "optional": false
+                },
+                {
+                    "name": "row_id",
+                    "type": "number",
+                    "optional": false
+                },
+                {
+                    "name": "row_name",
+                    "type": "string",
+                    "optional": false
+                },
+                {
+                    "name": "row_note",
+                    "type": "string",
+                    "optional": false
+                },
+                {
+                    "name": "partly_declared_given_key",
+                    "type": "unknown",
+                    "optional": false
+                },
+                {
+                    "name": "helper_mixed_member_given_key",
+                    "type": "{ a: number; b: number | string; n: number }",
+                    "optional": false
+                },
+                {
+                    "name": "mixed_member_given_key",
+                    "type": "unknown",
+                    "optional": false
+                },
+                {
+                    "name": "map_written_in_loop",
+                    "type": "unknown",
+                    "optional": false
+                },
+                {
+                    "name": "ternary_body_key_unset",
+                    "type": "unknown",
+                    "optional": false
+                },
+                {
+                    "name": "helper_union_given_key",
+                    "type": "unknown",
+                    "optional": false
+                },
+                {
+                    "name": "helper_union_key_unset",
+                    "type": "unknown",
+                    "optional": false
+                }
+            ]
+        },
+        "Workbench\\App\\Http\\Resources\\Spreads\\SignatureCoverResource": {
+            "name": "SignatureCoverResource",
+            "properties": [
+                {
+                    "name": "classes_under_pattern",
+                    "type": "{ x_a: ModelsUser; [key: `x_${string}`]: CrmUser | undefined }",
+                    "optional": false
+                },
+                {
+                    "name": "scalars_under_pattern",
+                    "type": "{ x_a: number; [key: `x_${string}`]: string | number | undefined }",
+                    "optional": false
+                },
+                {
+                    "name": "keys_under_string",
+                    "type": "{ name: string; [key: string]: number }",
+                    "optional": false
+                },
+                {
+                    "name": "class_under_string",
+                    "type": "{ owner: ModelsUser; [key: string]: number }",
+                    "optional": false
+                },
+                {
+                    "name": "pattern_under_string",
+                    "type": "{ [key: `x_${string}`]: boolean | undefined; [key: string]: number }",
+                    "optional": false
+                },
+                {
+                    "name": "same_type_under_string",
+                    "type": "{ total: number; [key: string]: number }",
+                    "optional": false
+                }
+            ]
+        },
         "Workbench\\App\\Http\\Resources\\Spreads\\StatusWrapArmResource": {
             "name": "StatusWrapArmResource",
             "properties": [
@@ -23363,6 +23458,11 @@
                 {
                     "name": "typed_open_local_over_keys",
                     "type": "{ by: { name: string | null; email: string | null }; z: number }",
+                    "optional": false
+                },
+                {
+                    "name": "coalesced_over_map",
+                    "type": "unknown",
                     "optional": false
                 },
                 {

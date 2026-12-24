@@ -27,6 +27,7 @@ export interface TypedSeedSpreadResource
     map_given_number_key_as_value: unknown;
     map_given_number_key_spread: { by: { name: string | null; email: string | null } };
     typed_open_local_over_keys: { by: { name: string | null; email: string | null }; z: number };
+    coalesced_over_map: unknown;
     top_tones_given_key: { by: { name: string | null; email: string | null }; z: number };
     top_map_over_earlier_tone: { tone: { name: string | null; email: string | null } };
     top_shape_method_given_key: { by: { name: string | null; email: string | null } };
