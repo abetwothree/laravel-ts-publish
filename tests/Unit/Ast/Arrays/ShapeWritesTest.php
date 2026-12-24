@@ -160,8 +160,19 @@ function shapeWriteMergeInto(MethodAnalysis $into, MethodAnalysis $write, bool $
         $properties[$at] = $laid;
     }
 
-    $into->properties = [];
+    $isSignature = static fn (array $row): bool => IndexSignatureKey::is($row['name']);
+    $into->properties = array_values(array_filter($into->properties, $isSignature));
+    $held = count($into->properties);
     $into->merge($write);
+    // merge() keeps a repeated pattern's own channels on each of its rows, so those rows are read back from it.
+    $merged = array_values(array_filter($into->properties, $isSignature));
+
+    foreach (array_keys(array_filter($properties, $isSignature)) as $position => $at) {
+        $properties[$at] = $position < $held
+            ? $merged[$position]
+            : KeyPresence::ofRow($properties[$at])->onRow($merged[$position]);
+    }
+
     $into->properties = $properties;
 }
 

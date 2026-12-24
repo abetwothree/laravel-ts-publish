@@ -8,10 +8,10 @@ import type { User as WorkbenchUser } from '../../../models';
  */
 export interface SignatureCoverResource
 {
-    classes_under_pattern: { x_a: WorkbenchUser; [key: `x_${string}`]: CrmUser | undefined };
+    classes_under_pattern: { x_a: WorkbenchUser; [key: `x_${string}`]: CrmUser | WorkbenchUser | undefined };
     scalars_under_pattern: { x_a: number; [key: `x_${string}`]: string | number | undefined };
-    keys_under_string: { name: string; [key: string]: number };
-    class_under_string: { owner: WorkbenchUser; [key: string]: number };
-    pattern_under_string: { [key: `x_${string}`]: boolean | undefined; [key: string]: number };
+    keys_under_string: { name: string; [key: string]: number | string };
+    class_under_string: { owner: WorkbenchUser; [key: string]: number | WorkbenchUser };
+    pattern_under_string: { [key: `x_${string}`]: boolean | undefined; [key: string]: number | boolean | undefined };
     same_type_under_string: { total: number; [key: string]: number };
 }

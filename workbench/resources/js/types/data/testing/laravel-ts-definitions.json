@@ -23217,7 +23217,7 @@
             "properties": [
                 {
                     "name": "classes_under_pattern",
-                    "type": "{ x_a: WorkbenchUser; [key: `x_${string}`]: CrmUser | undefined }",
+                    "type": "{ x_a: WorkbenchUser; [key: `x_${string}`]: CrmUser | WorkbenchUser | undefined }",
                     "optional": false
                 },
                 {
@@ -23227,17 +23227,17 @@
                 },
                 {
                     "name": "keys_under_string",
-                    "type": "{ name: string; [key: string]: number }",
+                    "type": "{ name: string; [key: string]: number | string }",
                     "optional": false
                 },
                 {
                     "name": "class_under_string",
-                    "type": "{ owner: WorkbenchUser; [key: string]: number }",
+                    "type": "{ owner: WorkbenchUser; [key: string]: number | WorkbenchUser }",
                     "optional": false
                 },
                 {
                     "name": "pattern_under_string",
-                    "type": "{ [key: `x_${string}`]: boolean | undefined; [key: string]: number }",
+                    "type": "{ [key: `x_${string}`]: boolean | undefined; [key: string]: number | boolean | undefined }",
                     "optional": false
                 },
                 {

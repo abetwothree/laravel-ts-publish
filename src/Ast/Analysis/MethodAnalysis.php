@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace AbeTwoThree\LaravelTsPublish\Ast\Analysis;
 
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyValue;
 use AbeTwoThree\LaravelTsPublish\Ast\Composition\TokenSlots;
 use AbeTwoThree\LaravelTsPublish\Ast\Concerns\DispatchesFqcnResults;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionHandler;
@@ -39,6 +40,7 @@ use LogicException;
  * @phpstan-import-type ObjectSpreadArm from InlineObjectResult
  * @phpstan-import-type AbsorbRules from EnumValueTypes
  * @phpstan-import-type TokenSpelling from ClassTokenQueue
+ * @phpstan-import-type KeyChannels from KeyValue
  *
  * @phpstan-type ClassMapType = array<array-key, class-string>
  * @phpstan-type ImportMapType = TypesImportMap
@@ -67,6 +69,7 @@ use LogicException;
  *     description: string,
  *     bodyType?: string,
  *     fillType?: string,
+ *     ownChannels?: KeyChannels,
  *     keepsKeys?: bool,
  *     splitOf?: string,
  *     absent?: true,
@@ -161,7 +164,9 @@ class MethodAnalysis
     /**
      * @param  AnalyzedPropertyList  $properties  `bodyType` is set only on an index signature whose value a docblock
      *                                            fill or a same-pattern union changed: the value its body gives it;
-     *                                            `fillType` is that signature's docblock fill, kept through a put-back
+     *                                            `fillType` is that signature's docblock fill, kept through a put-back;
+     *                                            `ownChannels` is what both read their classes from, where a key the
+     *                                            signature covers joined a class of its own to it
      * @param  ClassMapType  $nestedResources  property name => resource FQCN
      * @param  ImportMapType  $customImports  import path => list of type names
      * @param  ClassMapType  $directEnumFqcns  property name => FQCN for direct access; FQCN => FQCN for embedded enums
@@ -359,8 +364,14 @@ class MethodAnalysis
      */
     public function addSignatureEntry(string $name, array $result): void
     {
+        $result = ValueResult::asIndexSignatureValue($result);
+        $written = new self;
+        $written->addProperty($name, $result);
+        $rows = self::sideBySide($this, $written);
+
         unset($this->casts[$name]);
-        $this->addProperty($name, ValueResult::asIndexSignatureValue($result));
+        $this->addProperty($name, $result);
+        $this->properties = $rows;
     }
 
     /**
@@ -380,7 +391,7 @@ class MethodAnalysis
             throw new LogicException('merge() takes only keys the analysis does not hold; a literal\'s fold writes each once.');
         }
 
-        $this->properties = [...$this->properties, ...$source->properties];
+        $this->properties = self::sideBySide($this, $source);
         $this->variants = null;
         $this->readsCompletely = $this->readsCompletely && $source->readsCompletely;
         $this->holdsUnreadKeys = $this->holdsUnreadKeys || $source->holdsUnreadKeys;
@@ -719,7 +730,9 @@ class MethodAnalysis
 
             $spelled[] = $property['type'];
             $this->properties[$index]['type'] = $type;
-            unset($this->properties[$index]['bodyType'], $this->properties[$index]['fillType']);
+            unset(
+                $this->properties[$index]['bodyType'], $this->properties[$index]['fillType'], $this->properties[$index]['ownChannels'],
+            );
         }
 
         $this->forgetChannels($name);
@@ -947,6 +960,31 @@ class MethodAnalysis
             },
             fn (array $property): bool => ! isset($this->casts[$property['name']]),
         );
+    }
+
+    /**
+     * Two analyses' rows in order. Each entry of a pattern both hold carries its own channels where one names a class,
+     * as the one set merged maps keep for the pattern cannot say which entry a class is behind.
+     *
+     * @return AnalyzedPropertyList
+     */
+    private static function sideBySide(self $first, self $second): array
+    {
+        $apart = array_flip(array_filter(
+            array_intersect(array_column($first->properties, 'name'), array_column($second->properties, 'name')),
+            static fn (string $name): bool => $first->hasFqcnChannel($name) || $second->hasFqcnChannel($name),
+        ));
+        $rows = [];
+
+        foreach ([$first, $second] as $analysis) {
+            foreach ($analysis->properties as $row) {
+                $rows[] = isset($apart[$row['name']])
+                    ? ['name' => $row['name'], ...KeyValue::of($analysis, $row)->heldApart()->row]
+                    : $row;
+            }
+        }
+
+        return $rows;
     }
 
     /**

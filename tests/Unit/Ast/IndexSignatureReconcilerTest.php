@@ -3,9 +3,16 @@
 declare(strict_types=1);
 
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\MethodAnalysis;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Ops\ShapeWrites;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Print\ShapeLowering;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\ArrayShapes;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ArrayShape;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyValue;
 use AbeTwoThree\LaravelTsPublish\Ast\Composition\IndexSignatureReconciler;
 use Workbench\App\Enums\Status;
 use Workbench\App\Http\Resources\PostResource;
+use Workbench\App\Models\User;
+use Workbench\Crm\Models\User as CrmUser;
 
 /**
  * Reconcile an analysis built from the given entries, after an optional closure edits its channels. An entry with a
@@ -74,9 +81,99 @@ test('a filled signature goes back to its body value beside a key that cannot jo
     expect($types[TAG_SIGNATURE])->toBe(UNTYPED_SIGNATURE_VALUE);
 })->with([
     'unknown' => ['unknown', null],
-    'a class token' => ['Carbon', null],
-    'an FQCN channel' => ['number', fn (MethodAnalysis $a) => $a->nestedResources['main_tag'] = PostResource::class],
+    'a class token no import brings' => ['Carbon', null],
 ]);
+
+test('a key whose class its channel names joins the signature, its class kept on the signature\'s own channel', function () {
+    $analysis = reconciled(
+        [[TAG_SIGNATURE, 'string | undefined', UNTYPED_SIGNATURE_VALUE], ['main_tag', 'PostResource']],
+        fn (MethodAnalysis $a) => $a->nestedResources['main_tag'] = PostResource::class,
+    );
+
+    expect(reconciledTypes($analysis)[TAG_SIGNATURE])->toBe('string | PostResource | undefined')
+        ->and($analysis->classFqcns(TAG_SIGNATURE))->toBe([PostResource::class]);
+});
+
+test('a covered key brings its class token, whatever prints it', function (string $own, string $named, Closure $channels, string $expected, array $classes) {
+    $analysis = reconciled([[TAG_SIGNATURE, $own], ['main_tag', $named]], $channels);
+
+    expect(reconciledTypes($analysis)[TAG_SIGNATURE])->toBe($expected)
+        ->and([...$analysis->channelFqcns(TAG_SIGNATURE), ...$analysis->wrapConstFqcns(TAG_SIGNATURE)])->toBe($classes);
+})->with([
+    'two models of one name' => ['User | undefined', 'User', function (MethodAnalysis $a): void {
+        $a->modelFqcns = [TAG_SIGNATURE => CrmUser::class, 'main_tag' => User::class];
+    }, 'User | User | undefined', [CrmUser::class, User::class]],
+    'lists of two models of one name' => ['User[] | undefined', 'User[] | null', function (MethodAnalysis $a): void {
+        $a->modelFqcns = [TAG_SIGNATURE => CrmUser::class, 'main_tag' => User::class];
+    }, 'User[] | User[] | null | undefined', [CrmUser::class, User::class]],
+    'one model on both' => ['User | undefined', 'User | null', function (MethodAnalysis $a): void {
+        $a->modelFqcns = [TAG_SIGNATURE => User::class, 'main_tag' => User::class];
+    }, 'User | null | undefined', [User::class]],
+    'an enum wrap beside its enum' => ['StatusType | undefined', 'AsEnum<typeof Status>', function (MethodAnalysis $a): void {
+        $a->directEnumFqcns[TAG_SIGNATURE] = Status::class;
+        $a->inlineEnumResourceFqcns['main_tag'] = $a->wrappedEnums['main_tag'] = [Status::class];
+    }, 'StatusType | AsEnum<typeof Status> | undefined', [Status::class, Status::class]],
+    'columns picked off a model' => ['string | undefined', "Pick<User, 'id'>", function (MethodAnalysis $a): void {
+        $a->inlineModelFqcns['main_tag'] = [User::class];
+    }, "string | Pick<User, 'id'> | undefined", [User::class]],
+    'a key its docblock types' => ['User | undefined', 'User', function (MethodAnalysis $a): void {
+        $a->modelFqcns[TAG_SIGNATURE] = CrmUser::class;
+        $a->inlineModelFqcns['main_tag'] = $a->declaredTokenFqcns['main_tag'] = [User::class];
+    }, 'User | User | undefined', [CrmUser::class, User::class]],
+]);
+
+test('entries of one pattern keep each one\'s class, whether written, merged or folded over a union', function (Closure $build, array $classes) {
+    $analysis = $build();
+    resolve(IndexSignatureReconciler::class)->reconcile($analysis);
+
+    expect(reconciledTypes($analysis)[TAG_SIGNATURE])->toBe(implode(' | ', array_fill(0, count($classes), 'User')).' | undefined')
+        ->and($analysis->channelFqcns(TAG_SIGNATURE))->toBe($classes);
+})->with([
+    'two written entries' => [function (): MethodAnalysis {
+        $analysis = new MethodAnalysis;
+        $analysis->addSignatureEntry(TAG_SIGNATURE, ['type' => 'User', 'optional' => false, 'modelFqcn' => User::class]);
+        $analysis->addSignatureEntry(TAG_SIGNATURE, ['type' => 'User', 'optional' => false, 'modelFqcn' => CrmUser::class]);
+
+        return $analysis;
+    }, [User::class, CrmUser::class]],
+    'an entry written after a union' => [function (): MethodAnalysis {
+        $analysis = reconciled(
+            [['main_tag', 'User'], [TAG_SIGNATURE, 'User | undefined']],
+            fn (MethodAnalysis $a) => $a->modelFqcns = [TAG_SIGNATURE => CrmUser::class, 'main_tag' => User::class],
+        );
+        $analysis->addSignatureEntry(TAG_SIGNATURE, ['type' => 'User', 'optional' => false, 'modelFqcn' => User::class]);
+
+        return $analysis;
+    }, [CrmUser::class, User::class]],
+    'an entry a union is written after, in a shape' => [function (): MethodAnalysis {
+        $union = reconciled(
+            [['main_tag', 'User'], [TAG_SIGNATURE, 'User | undefined']],
+            fn (MethodAnalysis $a) => $a->modelFqcns = [TAG_SIGNATURE => CrmUser::class, 'main_tag' => User::class],
+        );
+        $shape = ShapeWrites::signatureWritten(new ArrayShape, TAG_SIGNATURE, ['type' => 'User', 'optional' => false, 'modelFqcn' => User::class]);
+        $analysis = new MethodAnalysis;
+        ShapeLowering::into($analysis, ShapeWrites::merged($shape, ArrayShapes::ofAnalysis($union), false));
+
+        return $analysis;
+    }, [User::class, CrmUser::class]],
+]);
+
+test('entries that cannot join still know their own classes in a later reconcile', function () {
+    $analysis = new MethodAnalysis;
+    $analysis->addSignatureEntry(TAG_SIGNATURE, ['type' => 'User', 'optional' => false, 'modelFqcn' => User::class]);
+    $analysis->addSignatureEntry(TAG_SIGNATURE, ['type' => 'unknown', 'optional' => false]);
+    resolve(IndexSignatureReconciler::class)->reconcile($analysis);
+
+    expect($analysis->properties)->toHaveCount(2);
+
+    $analysis->properties[1]['type'] = 'PostResource | undefined';
+    $analysis->properties[1]['ownChannels'] = ['nestedResources' => PostResource::class];
+    resolve(IndexSignatureReconciler::class)->reconcile($analysis);
+
+    expect($analysis->properties)->toHaveCount(1)
+        ->and($analysis->properties[0]['type'])->toBe('User | PostResource | undefined')
+        ->and($analysis->channelFqcns(TAG_SIGNATURE))->toBe([User::class, PostResource::class]);
+});
 
 test('a body-typed signature beside a key that cannot join is left as it is', function () {
     $analysis = reconciled([[TAG_SIGNATURE, 'string | undefined'], ['main_tag', 'unknown']]);
@@ -157,14 +254,15 @@ test('a fill is kept beside a pattern whose leading text cannot hold for the sam
     expect($types['[key: `a${string}_tag`]'])->toBe('string | undefined');
 });
 
-test('an FQCN channel on the signature\'s own name puts the fill back', function () {
+test('an FQCN channel on the signature\'s own name joins its entries, the channel kept', function () {
     $analysis = reconciled(
         [[TAG_SIGNATURE, 'string | undefined', UNTYPED_SIGNATURE_VALUE], [TAG_SIGNATURE, "'red' | undefined"]],
         fn (MethodAnalysis $a) => $a->directEnumFqcns[TAG_SIGNATURE] = Status::class,
     );
 
-    expect($analysis->properties)->toHaveCount(2)
-        ->and($analysis->properties[0]['type'])->toBe(UNTYPED_SIGNATURE_VALUE);
+    expect($analysis->properties)->toHaveCount(1)
+        ->and($analysis->properties[0]['type'])->toBe("string | 'red' | undefined")
+        ->and($analysis->directEnumFqcns[TAG_SIGNATURE])->toBe(Status::class);
 });
 
 test('string and number literal types join the union', function () {
@@ -285,4 +383,152 @@ test('a put-back fold keeps the fills of every entry it folds, joined', function
             'type' => 'boolean | number | undefined',
             'fillType' => 'string | boolean | number | undefined',
         ]);
+});
+
+test('a string signature takes in every named key', function () {
+    $types = reconciledTypes(reconciled([['by', 'string'], ['z', 'boolean'], ['[key: string]', 'number']]));
+
+    expect($types['[key: string]'])->toBe('number | string | boolean');
+});
+
+test('a string signature admits undefined only where a key it covers may be absent', function (bool $optional, string $expected) {
+    $types = reconciledTypes(reconciled(
+        [['n', 'number'], ['[key: string]', 'number']],
+        function (MethodAnalysis $a) use ($optional): void {
+            $a->properties[0]['optional'] = $optional;
+        },
+    ));
+
+    expect($types['[key: string]'])->toBe($expected);
+})->with([
+    'a key always sent' => [false, 'number'],
+    'an optional key' => [true, 'number | undefined'],
+]);
+
+test('a number signature takes in the names TypeScript reads as a number\'s', function (string $key, string $expected) {
+    $types = reconciledTypes(reconciled([[$key, 'boolean'], ['[key: number]', 'string']]));
+
+    expect($types['[key: number]'])->toBe($expected);
+})->with([
+    'NaN' => ['NaN', 'string | boolean'],
+    'Infinity' => ['Infinity', 'string | boolean'],
+    '-1' => ['-1', 'string | boolean'],
+    '0.5' => ['0.5', 'string | boolean'],
+    '0.00001' => ['0.00001', 'string | boolean'],
+    '1e-7' => ['1e-7', 'string | boolean'],
+    '1e+21' => ['1e+21', 'string | boolean'],
+    '100000000000000000000' => ['100000000000000000000', 'string | boolean'],
+    '1.0' => ['1.0', 'string'],
+    '1e3' => ['1e3', 'string'],
+    '.5' => ['.5', 'string'],
+    '00' => ['00', 'string'],
+    '-0' => ['-0', 'string'],
+    'a word' => ['total', 'string'],
+]);
+
+test('a string signature takes in a number and a template signature, wherever it stands', function (array $entries) {
+    $types = reconciledTypes(reconciled($entries));
+
+    expect($types['[key: string]'])->toBe('string | boolean | number | undefined')
+        ->and($types['[key: number]'])->toBe('boolean')
+        ->and($types[TAG_SIGNATURE])->toBe('number | undefined');
+})->with([
+    'last' => [[['[key: number]', 'boolean'], [TAG_SIGNATURE, 'number | undefined'], ['[key: string]', 'string']]],
+    'first' => [[['[key: string]', 'string'], ['[key: number]', 'boolean'], [TAG_SIGNATURE, 'number | undefined']]],
+]);
+
+test('a string signature beside a template one takes the value the template settles on', function () {
+    $types = reconciledTypes(reconciled([['[key: string]', 'string'], ['main_tag', 'number'], [TAG_SIGNATURE, 'boolean | undefined']]));
+
+    expect($types)->toMatchArray([
+        TAG_SIGNATURE => 'boolean | number | undefined',
+        '[key: string]' => 'string | number | boolean | undefined',
+    ]);
+});
+
+test('a signature that already admits every value takes in no key', function (string $own, string $named) {
+    expect(reconciledTypes(reconciled([['[key: string]', $own], ['x', $named]]))['[key: string]'])->toBe($own);
+})->with([
+    'any beside an untyped key' => ['any', 'unknown'],
+    'any beside a typed key' => ['any', 'number'],
+    'unknown' => ['unknown', 'number'],
+]);
+
+test('a string signature keeps its own value beside a key nothing types', function () {
+    expect(reconciledTypes(reconciled([['x', 'unknown'], ['y', 'string'], ['[key: string]', 'number']]))['[key: string]'])->toBe('number');
+});
+
+test('a union under a later reconcile that sees unseen keys puts the own value and channels back', function () {
+    $analysis = reconciled(
+        [[TAG_SIGNATURE, 'User | undefined'], ['main_tag', 'PostResource'], ['x_tag', 'User']],
+        function (MethodAnalysis $a): void {
+            $a->modelFqcns = [TAG_SIGNATURE => CrmUser::class, 'x_tag' => User::class];
+            $a->nestedResources['main_tag'] = PostResource::class;
+        },
+    );
+
+    expect(reconciledTypes($analysis)[TAG_SIGNATURE])->toBe('User | PostResource | User | undefined');
+
+    resolve(IndexSignatureReconciler::class)->reconcile($analysis, inheritsUnseenKeys: true);
+
+    expect($analysis->properties[0])->toBe(['name' => TAG_SIGNATURE, 'type' => 'User | undefined', 'optional' => false, 'description' => ''])
+        ->and($analysis->channelFqcns(TAG_SIGNATURE))->toBe([CrmUser::class]);
+});
+
+test('a union merged into another analysis starts again from its own value and class', function () {
+    $inner = reconciled(
+        [['main_tag', 'User'], [TAG_SIGNATURE, 'User | undefined']],
+        fn (MethodAnalysis $a) => $a->modelFqcns = [TAG_SIGNATURE => CrmUser::class, 'main_tag' => User::class],
+    );
+    $outer = new MethodAnalysis;
+    $outer->merge($inner);
+    $outer->properties[0]['type'] = 'number';
+    $outer->forgetChannels('main_tag');
+
+    resolve(IndexSignatureReconciler::class)->reconcile($outer);
+
+    expect(reconciledTypes($outer)[TAG_SIGNATURE])->toBe('User | number | undefined')
+        ->and($outer->channelFqcns(TAG_SIGNATURE))->toBe([CrmUser::class]);
+});
+
+test('unions two branches join keep each branch\'s own class apart from the keys it covered', function () {
+    $branch = fn (string $signed, string $named): KeyValue => (function () use ($signed, $named): KeyValue {
+        $analysis = reconciled(
+            [[TAG_SIGNATURE, 'User | undefined'], ['main_tag', 'User']],
+            fn (MethodAnalysis $a) => $a->modelFqcns = [TAG_SIGNATURE => $signed, 'main_tag' => $named],
+        );
+
+        return KeyValue::of($analysis, $analysis->properties[0]);
+    })();
+    $joined = KeyValue::joined([$branch(CrmUser::class, User::class), $branch(User::class, CrmUser::class)]);
+    $own = $joined->uncovered();
+
+    expect($joined->type())->toBe('User | User | undefined')
+        ->and($joined->channels['inlineModelFqcns'] ?? [])->toBe([CrmUser::class, User::class])
+        ->and($own->type())->toBe('User | undefined | User')
+        ->and($own->channels['inlineModelFqcns'] ?? [])->toBe([CrmUser::class, User::class]);
+});
+
+test('a signature left alone after a union goes back to its own value', function () {
+    $analysis = reconciled(
+        [[TAG_SIGNATURE, 'string | undefined'], ['main_tag', 'PostResource']],
+        fn (MethodAnalysis $a) => $a->nestedResources['main_tag'] = PostResource::class,
+    );
+    $analysis->dropKeys(['main_tag']);
+
+    resolve(IndexSignatureReconciler::class)->reconcile($analysis);
+
+    expect($analysis->properties)->toBe([['name' => TAG_SIGNATURE, 'type' => 'string | undefined', 'optional' => false, 'description' => '']])
+        ->and($analysis->hasFqcnChannel(TAG_SIGNATURE))->toBeFalse();
+});
+
+test('a signature a cast retypes takes in no class, as its channels are fit to the cast\'s text', function () {
+    $analysis = reconciled(
+        [['[key: string]', 'number'], ['owner', 'User'], ['id', 'number']],
+        fn (MethodAnalysis $a) => $a->modelFqcns['owner'] = User::class,
+        ['[key: string]' => 'number'],
+    );
+
+    expect(reconciledTypes($analysis)['[key: string]'])->toBe('number')
+        ->and($analysis->hasFqcnChannel('[key: string]'))->toBeFalse();
 });

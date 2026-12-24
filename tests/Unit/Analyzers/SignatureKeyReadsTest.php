@@ -12,6 +12,7 @@ use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\MergedAddressResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\MergedHeldEnumKeyResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\MergedResourceCollection;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\MergedValueReadsResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\SignatureClassesResource;
 use AbeTwoThree\LaravelTsPublish\Transformers\ResourceTransformer;
 use Workbench\App\Http\Resources\MergedSignatureKeysResource;
 use Workbench\App\Http\Resources\PostResource;
@@ -132,11 +133,26 @@ describe('a runtime key a signature covers reaches the reconcile wherever it is 
         expect(signatureShape(MergedResourceCollection::class, 'toArray'))->toBe(['meta' => 'number']);
     });
 
-    test('a put-back signature folds its entries into one where their body values can join', function () {
+    test('a signature folds its entries and the resource-typed key beside them into one value', function () {
         expect(signatureShape(MergedValueReadsResource::class, 'putBackNotes'))->toMatchArray([
-            '[key: `${string}_note`]' => 'string | number | undefined',
+            '[key: `${string}_note`]' => 'string | number | PostResource | undefined',
             'main_note' => 'PostResource',
         ]);
+    });
+
+    // Both classes are `User`, so a signature that took the other's channel would publish the wrong alias.
+    it('publishes under a signature each class its keys hold, wherever the signature is merged', function (string $key, string $type) {
+        expect(new ResourceTransformer(SignatureClassesResource::class)->properties[$key]['type'])->toBe($type);
+    })->with([
+        'a key after it' => ['key_after', '{ x_a: WorkbenchUser; [key: `x_${string}`]: CrmUser | WorkbenchUser | number | undefined; x_b: number }'],
+        'a class key replaced' => ['key_replaced', '{ x_a: number; [key: `x_${string}`]: CrmUser | number | undefined }'],
+        'another entry after it' => ['entry_after', '{ x_a: WorkbenchUser; [key: `x_${string}`]: CrmUser | WorkbenchUser | undefined }'],
+        'another entry before it' => ['entry_before', '{ [key: `x_${string}`]: WorkbenchUser | CrmUser | undefined; x_a: WorkbenchUser }'],
+        'at the top level' => ['[key: `x_${string}`]', 'CrmUser | WorkbenchUser | undefined'],
+    ]);
+
+    it('keeps an earlier key required under a spread that may leave it unset beside a signature', function () {
+        expect(new ResourceTransformer(SignatureClassesResource::class)->properties['unset_over_earlier']['type'])->toBe('{ a: number | string }');
     });
 
     it('keeps every entry a union folded when an extends clause puts the signature back', function () {

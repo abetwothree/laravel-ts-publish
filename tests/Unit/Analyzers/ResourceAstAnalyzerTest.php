@@ -7007,10 +7007,10 @@ describe('SamePatternKeysResource — an index signature covers every same-patte
     ]);
 });
 
-test('a same-pattern key that names a resource, or that nothing types, leaves the signature as it was', function () {
+test('a same-pattern key that names a resource joins the signature, and one that nothing types leaves it as it was', function () {
     $props = collect(new ResourceAstAnalyzer(new ReflectionClass(SamePatternDeclinedResource::class), Post::class)->analyze()->properties)->keyBy('name');
 
-    expect($props['[key: `${string}_tag`]']['type'])->toBe('string | undefined')
+    expect($props['[key: `${string}_tag`]']['type'])->toBe('string | PostResource | undefined')
         ->and($props['main_tag']['type'])->toBe('PostResource')
         ->and($props['[key: `${string}_note`]']['type'])->toBe('string | undefined')
         ->and($props['main_note']['type'])->toBe('unknown');
@@ -7030,14 +7030,14 @@ describe('IndexSignatureConflictResource — a docblock-filled signature never c
             ->and($props['main_tag']['type'])->toBe('number');
     });
 
-    test('a fill goes back to the body type beside a key the union declines', function (string $method, string $named) {
+    test('a fill goes back to the body type beside a key nothing types, and joins one a resource types', function (string $method, string $named, string $signature) {
         $props = ($this->shape)($method);
 
-        expect($props['[key: `${string}_tag`]']['type'])->toBe('unknown | undefined')
+        expect($props['[key: `${string}_tag`]']['type'])->toBe($signature)
             ->and($props['main_tag']['type'])->toBe($named);
     })->with([
-        'a key nothing types' => ['declinedKey', 'unknown'],
-        'a resource-typed key' => ['declinedResourceKey', 'PostResource'],
+        'a key nothing types' => ['declinedKey', 'unknown', 'unknown | undefined'],
+        'a resource-typed key' => ['declinedResourceKey', 'PostResource', 'string | PostResource | undefined'],
     ]);
 
     test('fills go back to the body type where another pattern may overlap', function () {

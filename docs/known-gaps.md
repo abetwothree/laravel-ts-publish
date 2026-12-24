@@ -964,14 +964,15 @@ signature, which that docblock types ([Interpolated keys](./components/resource-
 
 ### An index signature its body types can fail to compile beside a key it cannot take in
 
-`IndexSignatureReconciler` gives a signature its body's value back wherever a docblock fill or a same-pattern union
-could conflict with a neighboring key, and under any extends clause, including one from `ts_extends.resources` or
-`ts_extends.broadcast_events`, since it cannot see inherited keys. The body value can still fail `tsc`: TS2411 when a
-key the pattern matches cannot take it, such as `main_tag: PostResource` beside
-``[key: `${string}_tag`]: string | undefined``, and TS2413 when the pattern sits inside another signature's that
-rejects its value. Where the union is declined, by this reconcile or a later one, and the entries' body values cannot
-join, the signature publishes the last entry's value alone. A publisher warns about each matched key that keeps the
-union out; type the key, or rename it out of the pattern. The rules are under
+`IndexSignatureReconciler` gives a signature its body's value back where a key it covers cannot join it (one nothing
+types, or one a `#[TsCasts]` types with a class name), where two template patterns may overlap, and under any extends
+clause, including one from `ts_extends.resources` or `ts_extends.broadcast_events`, since it cannot see inherited keys.
+The body value can still fail `tsc`: TS2411 when a covered key cannot take it, such as `main_tag: unknown` beside
+``[key: `${string}_tag`]: string | undefined``, and TS2413 when the pattern sits inside another template's that rejects
+its value. A signature a `#[TsCasts]` retypes keeps the cast's text beside a key that names a class. Where the union is
+declined, by this reconcile or a later one, and the entries' body values cannot join, the signature publishes the last
+entry's value alone. A publisher warns about each covered key that keeps the union out; type the key, or rename it out
+of the pattern. The rules are under
 [Index signatures](./components/resource-ast-analyzer.md#index-signatures-are-reconciled-with-the-keys-beside-them).
 
 ### `Model::toArray()` on a receiver publishes `Record<string, unknown>`, deliberately

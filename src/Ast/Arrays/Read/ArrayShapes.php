@@ -227,10 +227,8 @@ final class ArrayShapes
         $armKeys = [];
 
         foreach ($objects as $object) {
-            $named = self::namedObject($object);
-            $keys = $named === null
-                ? null
-                : ObjectMembers::seededWrittenMembers([...$value, 'type' => $named], $scope->carriesImports);
+            $named = self::namedObject($value, $object);
+            $keys = $named === null ? null : ObjectMembers::seededWrittenMembers($named, $scope->carriesImports);
 
             // PHP renumbers a key it stores as an int, so the spread writes it under another key.
             if ($keys === null || array_any($keys, static fn (array $key): bool => PhpArrayKey::storedInt($key[0]) !== null)) {
@@ -426,10 +424,14 @@ final class ArrayShapes
     }
 
     /**
-     * An object's text with its index-signature members and open marker left out, whose keys no name names; null where
-     * nothing named is left, or the object is no literal object.
+     * A value as one of its objects, the index-signature members and open marker, whose keys no name names, left out of
+     * its text and the presence facts kept under the text left; null where nothing named is left, or for no literal
+     * object.
+     *
+     * @param  ValueExpressionResult  $value
+     * @return ValueExpressionResult|null
      */
-    private static function namedObject(string $object): ?string
+    private static function namedObject(array $value, string $object): ?array
     {
         [$members, $open] = VisibleGaps::members($object) ?? [null, false];
 
@@ -443,9 +445,16 @@ final class ArrayShapes
             return null;
         }
 
-        return count($named) === count($members) && ! $open
-            ? $object
-            : '{ '.implode('; ', array_map(static fn (array $member): string => $member[0].': '.$member[1], $named)).' }';
+        if (count($named) === count($members) && ! $open) {
+            return [...$value, 'type' => $object];
+        }
+
+        $type = '{ '.implode('; ', array_map(static fn (array $member): string => $member[0].': '.$member[1], $named)).' }';
+        $facts = ObjectMembers::keyPresence($value, $object);
+
+        return $facts === []
+            ? [...$value, 'type' => $type]
+            : [...$value, 'type' => $type, 'keyPresence' => [...$value['keyPresence'] ?? [], VisibleGaps::stripped($type)[0] => $facts]];
     }
 
     /**

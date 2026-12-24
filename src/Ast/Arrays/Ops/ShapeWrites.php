@@ -95,13 +95,13 @@ final class ShapeWrites
             throw new LogicException('A whole write holds each named key once; a signature entry is one more runtime key.');
         }
 
-        $entries = $held->entries;
+        $entries = self::apart($held->entries, $write->entries);
         $loose = $held->wide->loose;
         $sets = array_map(array_flip(...), $write->wide->order);
         $removed = [];
         $signatures = [];
 
-        foreach ($write->entries as $entry) {
+        foreach (self::apart($write->entries, $held->entries) as $entry) {
             $name = $entry->writtenName();
             $signature = IndexSignatureKey::is($name);
             // A signature entry is one more runtime key its signature covers, so it replaces no earlier entry.
@@ -232,7 +232,9 @@ final class ShapeWrites
         $embedded = self::embeddedWith($heldEmbedded, $written->embedded);
         $entries = [];
 
-        foreach ([...$shape->entries, $slice->entries[0]] as $entry) {
+        foreach ([
+            ...self::apart($shape->entries, $slice->entries), ...self::apart($slice->entries, $shape->entries),
+        ] as $entry) {
             $entries[] = $entry->writtenName() === $pattern
                 ? self::withValue($entry, new KeyValue($entry->value->row, $channels, $embedded))
                 : $entry;
@@ -468,6 +470,35 @@ final class ShapeWrites
         }
 
         return $loose;
+    }
+
+    /**
+     * One side's entries as MethodAnalysis::merge() lays them beside the other's: each of a pattern both sides hold
+     * carries its own channels where one of its values names a class, as the pattern keeps one set for them all.
+     *
+     * @param  array<int, Entry>  $entries
+     * @param  array<int, Entry>  $others
+     * @return array<int, Entry>
+     */
+    private static function apart(array $entries, array $others): array
+    {
+        $held = [];
+        $classed = [];
+
+        foreach ([$entries, $others] as $side => $laid) {
+            foreach ($laid as $entry) {
+                if ($entry instanceof ShapeSignature) {
+                    $held[$side][$entry->pattern] = true;
+                    $classed[$entry->pattern] = ($classed[$entry->pattern] ?? false) || $entry->value->namesClass();
+                }
+            }
+        }
+
+        $apart = array_intersect_key($held[0] ?? [], $held[1] ?? [], array_filter($classed));
+
+        return array_map(static fn (ShapeKey|ShapeSignature $entry): ShapeKey|ShapeSignature => isset($apart[$entry->writtenName()])
+            ? new ShapeSignature($entry->writtenName(), $entry->value->heldApart())
+            : $entry, $entries);
     }
 
     /**

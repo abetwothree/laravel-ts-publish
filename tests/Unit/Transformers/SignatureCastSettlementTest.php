@@ -84,7 +84,6 @@ test('a named key the signature it matches cannot take warns once, naming both',
     ), 'message');
 
     expect($messages)->toBe([
-        'The key "main_tag" cannot share the index signature "[key: `${string}_tag`]" it matches, so the signature keeps its own value; type the key, or rename it out of the pattern.',
         'The key "main_note" cannot share the index signature "[key: `${string}_note`]" it matches, so the signature keeps its own value; type the key, or rename it out of the pattern.',
     ]);
 });

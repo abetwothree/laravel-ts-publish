@@ -29,6 +29,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Values\ValueResult;
  *     description: string,
  *     bodyType?: string,
  *     fillType?: string,
+ *     ownChannels?: KeyChannels,
  *     keepsKeys?: bool,
  *     splitOf?: string,
  *     absent?: true,
@@ -216,6 +217,19 @@ final readonly class KeyValue
             $fillType = $fillType === null ? null : $type;
         }
 
+        // A covered signature's own value joins by itself, as the text it covers with cannot say which class is whose.
+        $own = array_column($rows, 'ownChannels') === [] ? null : self::joined(
+            array_map(static fn (self $value): self => $value->uncovered(), $values),
+            $dropsUntypedBranches,
+            $keepsLoneNull,
+            $keepsFirstUntyped,
+        );
+
+        if ($own !== null) {
+            $bodyType = $own->row['bodyType'] ?? $own->type();
+            $fillType = $own->row['fillType'] ?? null;
+        }
+
         $unalike = $unalike || ! $bound;
         $description = array_find($rows, static fn (array $row): bool => $row['description'] !== '')['description'] ?? '';
         $presence = KeyPresence::join(array_map(static fn (self $value): KeyPresence => $value->presence(), $values), true);
@@ -225,6 +239,7 @@ final readonly class KeyValue
             'description' => $description,
             ...($bodyType === $type || $unalike ? [] : ['bodyType' => $bodyType]),
             ...($fillType === null || $unalike ? [] : ['fillType' => $fillType]),
+            ...($own === null || $unalike ? [] : ['ownChannels' => $own->ownChannels()]),
             ...(array_all($rows, static fn (array $row): bool => $row['keepsKeys'] ?? false) ? ['keepsKeys' => true] : []),
             ...$presence->facts(),
         ];
@@ -279,9 +294,57 @@ final readonly class KeyValue
     public function untyped(string $type = 'unknown'): self
     {
         $row = ['type' => $type] + $this->row;
-        unset($row['bodyType'], $row['fillType']);
+        unset($row['bodyType'], $row['fillType'], $row['ownChannels']);
 
         return new self($row, self::classless($this->channels), $this->embedded);
+    }
+
+    /**
+     * A signature's own value, without what the keys it covers joined to it (IndexSignatureReconciler): its docblock
+     * fill, else its body's value, with the channels it had before the union.
+     */
+    public function uncovered(): self
+    {
+        $row = $this->row;
+        $body = $row['bodyType'] ?? $row['type'];
+        $row['type'] = $row['fillType'] ?? $body;
+        unset($row['bodyType'], $row['ownChannels']);
+
+        if ($body !== $row['type']) {
+            $row['bodyType'] = $body;
+        }
+
+        return new self($row, $this->row['ownChannels'] ?? $this->channels, $this->embedded);
+    }
+
+    /**
+     * A signature's value with its own channels on its row, where another entry of its pattern shares the ones its
+     * analysis keeps, which cannot say which entry a class is behind.
+     */
+    public function heldApart(): self
+    {
+        return new self($this->row + ['ownChannels' => $this->ownChannels()], $this->channels, $this->embedded);
+    }
+
+    /**
+     * The value's channels as its row keeps them, in one order, since rows compare whole.
+     *
+     * @return KeyChannels
+     */
+    public function ownChannels(): array
+    {
+        $channels = $this->channels;
+        ksort($channels);
+
+        return $channels;
+    }
+
+    /**
+     * Whether an import channel carries a class for the value.
+     */
+    public function namesClass(): bool
+    {
+        return array_intersect_key($this->channels, array_flip([...self::CLASS_MAPS, ...self::QUEUES])) !== [];
     }
 
     /**

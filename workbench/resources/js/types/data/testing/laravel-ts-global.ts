@@ -7142,11 +7142,11 @@ declare global {
         }
         /** Index signatures beside keys and signatures TypeScript checks them against (GH-80, GH-161 C1). */
         export interface SignatureCoverResource {
-            classes_under_pattern: { x_a: workbench.app.models.User; [key: `x_${string}`]: workbench.crm.models.User | undefined };
+            classes_under_pattern: { x_a: workbench.app.models.User; [key: `x_${string}`]: workbench.crm.models.User | workbench.app.models.User | undefined };
             scalars_under_pattern: { x_a: number; [key: `x_${string}`]: string | number | undefined };
-            keys_under_string: { name: string; [key: string]: number };
-            class_under_string: { owner: workbench.app.models.User; [key: string]: number };
-            pattern_under_string: { [key: `x_${string}`]: boolean | undefined; [key: string]: number };
+            keys_under_string: { name: string; [key: string]: number | string };
+            class_under_string: { owner: workbench.app.models.User; [key: string]: number | workbench.app.models.User };
+            pattern_under_string: { [key: `x_${string}`]: boolean | undefined; [key: string]: number | boolean | undefined };
             same_type_under_string: { total: number; [key: string]: number };
         }
         /** An arm holding a number key beside an enum wrap (GH-161 D3). */

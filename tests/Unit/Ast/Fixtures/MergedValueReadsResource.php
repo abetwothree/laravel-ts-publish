@@ -45,7 +45,7 @@ final class MergedValueReadsResource extends JsonResource
         return ['id' => $this->title, $this->mergeWhen($this->id > 0, ['id' => 5])];
     }
 
-    /** Two `_note` entries of different types beside a resource-typed `main_note`, which no union takes in. */
+    /** Two `_note` entries of different types beside a resource-typed `main_note`. */
     public function putBackNotes(): array
     {
         return [...$this->colorNotes(), "{$this->id}_note" => $this->id, 'main_note' => new PostResource($this->resource)];

@@ -2688,7 +2688,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
             foreach ($analysis->properties as &$prop) {
                 if ($prop['name'] === $property) {
                     $prop['type'] = $type;
-                    unset($prop['bodyType'], $prop['fillType']);
+                    unset($prop['bodyType'], $prop['fillType'], $prop['ownChannels']);
 
                     if ($optional !== null) {
                         $prop['optional'] = $optional;

@@ -1518,9 +1518,9 @@ describe('a docblock-filled index signature in page props merged from several br
         );
     });
 
-    test('a resource-typed key from the other ternary arm puts the fill back', function () {
+    test('a resource-typed key from the other ternary arm joins the union', function () {
         expect(pageData(ControllerWithTagSignatureBranches::class.'@ternary')['pageType'])->toBe(
-            'Inertia.SharedData & { [key: `${string}_tag`]: unknown | undefined, price_tag?: { data: PostResource } }',
+            'Inertia.SharedData & { [key: `${string}_tag`]: string | { data: PostResource } | undefined, price_tag?: { data: PostResource } }',
         );
     });
 
