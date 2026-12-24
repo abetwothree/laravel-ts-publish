@@ -581,7 +581,7 @@ it('reads a map spread\'s value past its gap arms and open marker', function (st
     'a signature beside the marker' => ['{ [key: string]: string; #$open: unknown }'],
 ]);
 
-// The facts are recorded under the whole printed text, so reading the named keys without the signature must not lose them.
+// The facts are recorded under the whole printed text, so a read of the named keys without the signature keeps them.
 it('keeps what a member records about its presence where the signature beside it is stripped', function (array $facts, array $read) {
     $type = '{ by: string; note?: string; [key: `x_${string}`]: number | undefined }';
     $value = ['type' => $type, 'optional' => false, 'keyPresence' => [$type => ['note' => $facts]]];

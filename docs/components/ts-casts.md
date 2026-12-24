@@ -74,8 +74,8 @@ published text still needs it.
 
 A method's cast on an index signature is the one exception. It types what the method returns, so where the enclosing
 array sends keys the signature covers, their types join it (`number` publishes `number | User` beside a `User` key). A
-class-level, model, action or middleware cast on a signature publishes its text as written, and a key that text does
-not admit warns; see
+class-level, model, action or middleware cast on a signature publishes its text as written, and a key sure not to fit
+that text warns; see
 [Index signatures](resource-ast-analyzer.md#index-signatures-are-reconciled-with-the-keys-beside-them).
 
 `CastChannels::fit()` applies the rule once, over the casts in force, so no `AsEnum` rewrite, `Partial<>` or alias

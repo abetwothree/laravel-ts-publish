@@ -1009,7 +1009,9 @@ Each signature then gets one outcome:
 A publisher passes its subject, so [`SignatureConflicts`](../../src/Ast/Composition/SignatureConflicts.php) warns about
 the keys the settled types still leave beside a signature they do not fit (TS2411, TS2413), at any depth of an object
 type, by path (`row.x_a`, `rows[].x_a`). A signature that kept its own value names only the keys that kept the union
-out; one a publisher's cast types names each key that text does not admit. The analyzer passes no subject, since a
+out; where none did, or a publisher's cast types the signature, a key warns only where
+[`CertainMisfit`](../../src/Support/TypeStrings/CertainMisfit.php) is sure `tsc` rejects it. A cast's text names the
+classes the signature's own value holds; any other name in it settles nothing. The analyzer passes no subject, since a
 later write or cast may still make a key joinable.
 
 A key cannot join a union when any of these holds:
@@ -1030,7 +1032,8 @@ back. So a pass that judges, retypes or forgets a key by its classes or its text
 `IndexSignatureReconciler::overOwnValues()`, which shows it each signature's own value and joins again after: a
 helper's unpublishable members, a declared fill read class-less, a resource's re-indexed arrays and an event's
 `Partial<>`. A merge of two entries of one pattern, which share one channel set by name, stamps each row with its own
-first (`MethodAnalysis::sideBySide()`, `ShapeWrites::apart()`), so neither's token takes the other's class.
+first (`MethodAnalysis::sideBySide()`, `ShapeWrites::apart()`) where one names a class or their casts differ, so
+neither's token takes the other's class, nor its value the other's cast.
 
 `bodyType` is how a later conflict finds the body value. The refiner sets it on a fill, and a union sets it
 to its entries' body values joined, or to the last entry's where they cannot join. `mergeReturnBranches()` unions it

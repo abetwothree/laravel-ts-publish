@@ -972,10 +972,11 @@ The body value can still fail `tsc`: TS2411 when a covered key cannot take it, s
 its value. A signature a class-level, model, action or middleware `#[TsCasts]` retypes keeps the cast's text beside any
 key. Where the union is declined, by this reconcile or a later one, and the entries' body values cannot join, the
 signature publishes the last entry's value alone. A publisher warns about each covered key that keeps the union out,
-and each one a cast's text does not admit; type the key, widen the cast, or rename the key out of the pattern. Nothing
-warns where two patterns may overlap, under an extends clause, beside a cast naming a type an import of its own brings,
-which may stand for anything but `unknown`, where the cast and the key name two classes alike, or for a class-level
-cast on a signature among a JSON:API resource's attributes. The rules are under
+and each one whose type is sure not to fit the signature's; type the key, widen the cast, or rename the key out of the
+pattern. Where the types cannot settle that, a key that fails `tsc` gets no warning: beside a cast naming a type no
+class of its own value stands for, such as an imported `Money`, on the signature or on a key that kept no union out; a
+resource, which may publish as an alias, or a `Partial<>` or `AsEnum<>`, beside a list or an object type; and an object
+literal beside a model. The rules are under
 [Index signatures](./components/resource-ast-analyzer.md#index-signatures-are-reconciled-with-the-keys-beside-them).
 
 ### `Model::toArray()` on a receiver publishes `Record<string, unknown>`, deliberately
