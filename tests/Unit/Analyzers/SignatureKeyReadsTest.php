@@ -6,6 +6,7 @@ use AbeTwoThree\LaravelTsPublish\Analyzers\ResourceAnalysis;
 use AbeTwoThree\LaravelTsPublish\Analyzers\ResourceAstAnalyzer;
 use AbeTwoThree\LaravelTsPublish\Cache\PublishedModelRegistry;
 use AbeTwoThree\LaravelTsPublish\Support\AnalysisWarnings;
+use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\CoverReindexedResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\CoverShelfResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\EnumThenStringSignatureResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\ExtendedNotesResource;
@@ -303,4 +304,12 @@ describe('a covered key whose class no file can import leaves the signature its 
                 array_column(AnalysisWarnings::all(), 'message'),
             ))->toBe(['text.x_latest', 'owner.x_latest', 'text_and_owner.x_latest', 'two_patterns.x_latest', 'cast.latest', 'imported.x_latest']);
     });
+});
+
+test('a signature over numeric-keyed arrays keeps each class of its own and its cast\'s text once they re-index', function () {
+    expect(array_column(new ResourceTransformer(CoverReindexedResource::class)->data()->properties, 'type'))->toBe([
+        'WorkbenchUser[]',
+        '(CrmUser | WorkbenchUser)[] | WorkbenchUser[] | undefined',
+        'Record<number, string> | WorkbenchUser[] | (CrmUser | WorkbenchUser)[] | undefined',
+    ]);
 });

@@ -268,7 +268,10 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
     public static function reindexNumericKeyedArrays(MethodAnalysis $analysis, ReflectionClass $resource): void
     {
         if (ResourceCollections::reindexesNumericKeys($resource)) {
-            $analysis->rewritePropertyTypes(ResourceReindexing::reindexedType(...));
+            resolve(IndexSignatureReconciler::class)->overOwnValues(
+                $analysis,
+                static fn () => $analysis->rewritePropertyTypes(ResourceReindexing::reindexedType(...)),
+            );
         }
     }
 
