@@ -344,6 +344,10 @@ cases follow, not all; `$d` holds a ternary that would join:
 
 - An `EnumResource`, a `Record`, a value object or a list of objects in the local:
   `$d['k'] = EnumResource::make($this->status); return $d;` publishes `k` alone.
+- A key whose value the package cannot type, an append, or a key that a `switch` or a `try` writes with unlike types:
+  `$d['q'] = $request->input('q'); return $d;` publishes `q: unknown` alone, `'v' => $d` publishes `v: unknown`, and
+  `$d['rows'][] = 1; return $d;` publishes no key. Write the key in a literal past the spread,
+  `[...$d, 'q' => $request->input('q')]`, and `$d` joins.
 - One of those beside `$d` in a returned local:
   `$r = ['status' => EnumResource::make($this->status), 'n' => [...$d]]; return $r;` publishes
   `n: Record<string, unknown>`. Return the literal itself and `$d` joins.
