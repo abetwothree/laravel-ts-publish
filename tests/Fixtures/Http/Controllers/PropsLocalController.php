@@ -1063,6 +1063,71 @@ class PropsLocalController
         return Inertia::render('PropsLocal/PlusTakenClosedKey', $props + ['k' => 1]);
     }
 
+    /** Adds a key to a local that holds a helper's props or a guest's (GH-161 PR #192 round 6). */
+    public function plusHelperArm(Request $request): Response
+    {
+        $props = $request->boolean('x')
+            ? $this->memberProps()
+            : ['guest' => true, 'filters' => [...$request->all(), 'page' => 1]];
+
+        return Inertia::render('PropsLocal/PlusHelperArm', $props + ['k' => 1]);
+    }
+
+    /** Adds a key to such a ternary in place. */
+    public function plusHelperArmInline(Request $request): Response
+    {
+        return Inertia::render('PropsLocal/PlusHelperArmInline', ($request->boolean('x')
+            ? $this->memberProps()
+            : ['guest' => true, 'filters' => [...$request->all(), 'page' => 1]]) + ['k' => 1]);
+    }
+
+    /** Adds a key to such a local whose guest's filters the session holds. */
+    public function plusHelperArmSession(Request $request): Response
+    {
+        $props = $request->boolean('x')
+            ? $this->memberProps()
+            : ['guest' => true, 'filters' => [...$this->saved(), 'page' => 1]];
+
+        return Inertia::render('PropsLocal/PlusHelperArmSession', $props + ['k' => 1]);
+    }
+
+    /** Adds a key to a ternary that holds such a ternary, the helper's props in an `array_merge()`. */
+    public function plusHelperArmNested(Request $request): Response
+    {
+        $props = $request->boolean('y') ? ['tour' => 1] : ($request->boolean('x')
+            ? array_merge($this->memberProps(), ['z' => 1])
+            : ['guest' => true, 'filters' => [...$this->saved(), 'page' => 1]]);
+
+        return Inertia::render('PropsLocal/PlusHelperArmNested', $props + ['k' => 1]);
+    }
+
+    /** Adds a key to a helper's props, or a guest's where it gives none. */
+    public function plusHelperArmShort(Request $request): Response
+    {
+        $props = $this->memberProps($request->boolean('x'))
+            ?: ['guest' => true, 'filters' => [...$this->saved(), 'page' => 1]];
+
+        return Inertia::render('PropsLocal/PlusHelperArmShort', $props + ['k' => 1]);
+    }
+
+    /** Adds a key to a `+` of a ternary that holds a helper's props, whose other side holds the session's filters. */
+    public function plusHelperArmBesideFilters(Request $request): Response
+    {
+        $props = $request->boolean('x') ? $this->memberProps() : ['guest' => true];
+
+        return Inertia::render('PropsLocal/PlusHelperArmBesideFilters', $props + ['filters' => [...$this->saved()]] + ['k' => 1]);
+    }
+
+    /** Adds a key to a ternary of two literals, one of which holds the session's filters below a key. */
+    public function plusLiteralArms(Request $request): Response
+    {
+        $props = $request->boolean('x')
+            ? ['member' => 1]
+            : ['guest' => true, 'filters' => [...$this->saved(), 'page' => 1]];
+
+        return Inertia::render('PropsLocal/PlusLiteralArms', $props + ['k' => 1]);
+    }
+
     /** Writes a prop in the block that renders it, off filters a request value is in (GH-161 PR #192 round 5). */
     public function filtersWrittenInBlock(Request $request): Response
     {
@@ -1246,6 +1311,16 @@ class PropsLocalController
     private function saved(): array
     {
         return session('filters', []);
+    }
+
+    /**
+     * A member's own props, or none for a guest.
+     *
+     * @return array<string, mixed>
+     */
+    private function memberProps(bool $member = true): array
+    {
+        return $member ? ['member' => 1, 'k' => 'member'] : [];
     }
 
     /**

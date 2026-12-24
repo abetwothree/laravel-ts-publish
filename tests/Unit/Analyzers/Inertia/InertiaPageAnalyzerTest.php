@@ -287,6 +287,59 @@ it('reads a + past a spread below a key, and none past one beside its keys', fun
     ],
 ]);
 
+// PR #192 round 6, T3: the literals read for such an operand leave out an arm no literal spells, so an unread spread at
+// any depth in it declines the `+`, which would publish the other arm's keys as always sent.
+it('reads no + past an unread spread in an operand that leaves out a ternary arm', function (string $action, string $type, array $sent) {
+    session(['filters' => ['k' => 's']]);
+    $props = array_map(function (array $query) use ($action): array {
+        $request = Request::create('/', 'GET', $query);
+
+        return (array) inertiaProps(new PropsLocalController()->{$action}($request), $request);
+    }, [['x' => 1], []]);
+
+    expect(pageData(PropsLocalController::class.'@'.$action)['pageType'])->toBe($type)
+        ->and($props)->toEqual($sent);
+})->with([
+    'a helper\'s props, in a local' => [
+        'plusHelperArm',
+        'Inertia.SharedData',
+        [['member' => 1, 'k' => 'member'], ['guest' => true, 'filters' => (object) ['page' => 1], 'k' => 1]],
+    ],
+    'in place' => [
+        'plusHelperArmInline',
+        'Inertia.SharedData',
+        [['member' => 1, 'k' => 'member'], ['guest' => true, 'filters' => (object) ['page' => 1], 'k' => 1]],
+    ],
+    'past the session\'s filters' => [
+        'plusHelperArmSession',
+        'Inertia.SharedData',
+        [['member' => 1, 'k' => 'member'], ['guest' => true, 'filters' => (object) ['k' => 's', 'page' => 1], 'k' => 1]],
+    ],
+    'an array_merge(), in a nested ternary' => [
+        'plusHelperArmNested',
+        'Inertia.SharedData',
+        [['member' => 1, 'k' => 'member', 'z' => 1], ['guest' => true, 'filters' => (object) ['k' => 's', 'page' => 1], 'k' => 1]],
+    ],
+    'the condition of a short ternary' => [
+        'plusHelperArmShort',
+        'Inertia.SharedData',
+        [['member' => 1, 'k' => 'member'], ['guest' => true, 'filters' => (object) ['k' => 's', 'page' => 1], 'k' => 1]],
+    ],
+    'beside a spread on the other side of a nested +' => [
+        'plusHelperArmBesideFilters',
+        'Inertia.SharedData',
+        [
+            ['member' => 1, 'k' => 'member', 'filters' => (object) ['k' => 's']],
+            ['guest' => true, 'filters' => (object) ['k' => 's'], 'k' => 1],
+        ],
+    ],
+    'no arm, each a literal' => [
+        'plusLiteralArms',
+        'Inertia.SharedData & { member?: number, guest?: boolean, filters?: { page: number }, k: number }',
+        [['member' => 1, 'k' => 1], ['guest' => true, 'filters' => (object) ['k' => 's', 'page' => 1], 'k' => 1]],
+    ],
+]);
+
 // Each oracle is what Inertia sends for one request; the render call copies the array, so a later write never lands.
 it('reads a props local through its writes', function (string $action, string $type, array $queries, array $sent) {
     $props = array_map(function (array $query) use ($action): array {

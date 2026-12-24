@@ -99,6 +99,9 @@ class InertiaPageAnalyzer
     /** @var WeakMap<ResourceAnalysis, true>|null the read's analyses of components only own returns render */
     private ?WeakMap $returnedPages = null;
 
+    /** @var WeakMap<ResourceAnalysis, true>|null the props of each `+` operand that lack a ternary's arm */
+    private ?WeakMap $partialOperands = null;
+
     /** @var list<int> each seal the page under way prints from; not a parameter, as apps override buildPageData() */
     private array $pageSeals = [];
 
@@ -991,11 +994,11 @@ class InertiaPageAnalyzer
             return null;
         }
 
-        $unread = UnreadSpreads::atLevel();
+        [$anywhere, $atLevel] = [UnreadSpreads::count(), UnreadSpreads::atLevel()];
         // `+` keeps each key its left side holds, so a key the left may hold unread, or a signature may stand for, may
-        // take the right's place.
-        $whole = static fn (?ResourceAnalysis $left): bool => $left !== null && $left->readsCompletely
-            && UnreadSpreads::atLevel() === $unread
+        // take the right's place. A left that lacks an arm's keys publishes none past an unread spread at any depth.
+        $whole = fn (?ResourceAnalysis $left): bool => $left !== null && $left->readsCompletely
+            && (isset($this->partialOperands[$left]) ? UnreadSpreads::count() === $anywhere : UnreadSpreads::atLevel() === $atLevel)
             && ! array_any($left->properties, fn (array $prop): bool => JsEmitter::isIndexSignatureKey($prop['name']));
         $left = SealLedger::declinable(
             fn (): ?ResourceAnalysis => $this->operandProps($propsArg->left, $context, $analyzer, $scope, $keepsUntypedKeys),
@@ -1008,7 +1011,13 @@ class InertiaPageAnalyzer
 
         $right = $this->operandProps($propsArg->right, $context, $analyzer, $scope, $keepsUntypedKeys);
 
-        return $right === null ? null : ArrayUnion::plusAnalyses($left, $right, new ResourceAnalysis);
+        if ($right === null) {
+            return null;
+        }
+
+        $props = ArrayUnion::plusAnalyses($left, $right, new ResourceAnalysis);
+
+        return isset($this->partialOperands[$left]) || isset($this->partialOperands[$right]) ? $this->partial($props) : $props;
     }
 
     /**
@@ -1036,16 +1045,46 @@ class InertiaPageAnalyzer
         }
 
         $analyses = $this->literalProps($literals, $analyzer);
-
-        if (count($analyses) === 1) {
-            return $analyses[0];
-        }
+        $props = $analyses[0];
 
         // Each literal the operand may hold is a branch, so every one is read.
-        $join = $analyzer->droppingReturnJoin($analyses, $literals);
-        KeyMarks::joined($analyses, $join, true);
+        if (count($analyses) > 1) {
+            $props = $analyzer->droppingReturnJoin($analyses, $literals);
+            KeyMarks::joined($analyses, $props, true);
+        }
 
-        return $join;
+        return $this->leavesArmOut($operand, $scope) ? $this->partial($props) : $props;
+    }
+
+    /**
+     * Whether the literals propsArrayLiterals() gives for an operand leave out an arm of a ternary: one it cannot
+     * re-express, or the condition a `?:` sends.
+     */
+    private function leavesArmOut(Expr $operand, AnalysisScope $scope, int $hops = 0): bool
+    {
+        if ($operand instanceof Ternary) {
+            return $operand->if === null || array_any(
+                [$operand->if, $operand->else],
+                fn (Expr $arm): bool => $this->propsArrayLiterals($arm, $scope, $hops + 1) === []
+                    || $this->leavesArmOut($arm, $scope, $hops + 1),
+            );
+        }
+
+        return array_any(
+            $this->spelledWrites($operand, $scope) ?? [],
+            fn (Expr $write): bool => $this->leavesArmOut($write, $scope, $hops + 1),
+        );
+    }
+
+    /**
+     * The props of a `+` operand, marked as lacking the keys of an arm the operand may hold.
+     */
+    private function partial(ResourceAnalysis $props): ResourceAnalysis
+    {
+        $this->partialOperands ??= new WeakMap;
+        $this->partialOperands[$props] = true;
+
+        return $props;
     }
 
     /**

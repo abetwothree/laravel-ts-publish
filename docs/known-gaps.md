@@ -375,8 +375,12 @@ Instead, return each literal from its own branch of an `if`, in a helper of its 
 `'n' => [...$this->row()]`. That joins beside every case above.
 
 Only an API resource and an Inertia page's props join. An event's `broadcastWith()` and the middleware's `share()` read
-each such array as one not joined. So does a render call or `with()` given the ternary, a helper that returns it, or an
-`array_merge()`: spread the helper in the props literal, `[...$this->props(), 'id' => 1]`, and it joins.
+each such array as one not joined. A render call joins a ternary of literals it is given. Where an arm is a helper's
+call, as in `$c ? $this->member() : ['guest' => true]`, it publishes the literal's keys alone, as if always sent: spread
+the ternary in the props literal, `[...($c ? $this->member() : ['guest' => true]), 'id' => 1]`, and it joins. Given a
+`match`, an `array_merge()` that takes the ternary, or a helper that returns any of the three, a render call publishes
+no prop: spread the helper, `[...$this->props(), 'id' => 1]`, or hold the value in a local first, and it joins. A prop
+given to a render's `with()` publishes nowhere, whatever its form: write it in the props literal.
 
 ### A key an array writes twice follows PHP and `filter()`, except where the write is out of the literal's sight
 
