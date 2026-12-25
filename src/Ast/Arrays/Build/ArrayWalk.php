@@ -26,6 +26,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeSignature;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionHandler;
 use AbeTwoThree\LaravelTsPublish\Ast\Values\ValueResult;
 use AbeTwoThree\LaravelTsPublish\Facades\TsTypeString;
+use AbeTwoThree\LaravelTsPublish\Support\PhpArrayKey;
 use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\IndexSignatureKey;
 use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\VisibleGaps;
 use ArrayObject;
@@ -222,12 +223,17 @@ final class ArrayWalk
 
     /**
      * Whether a write only adds named keys to keys the walk knows: it spreads the variable into itself first, and no
-     * doubt stands but those such writes left. A parameter, or a value read in part, may hold a key no write names.
+     * doubt stands but those such writes left. A parameter, or a value read in part, may hold a key no write names, and
+     * the spread renumbers an int key the walk holds.
      */
     public function growsByNamedKeys(Expr $value): bool
     {
         return $this->addsNamedKeys($value)
-            && array_all($this->provenance->doubts, fn (WalkDoubt $doubt): bool => $this->addsNamedKeys($doubt->site));
+            && array_all($this->provenance->doubts, fn (WalkDoubt $doubt): bool => $this->addsNamedKeys($doubt->site))
+            && array_all(
+                $this->held->entries,
+                static fn (ShapeKey|ShapeSignature $key): bool => PhpArrayKey::storedInt($key->writtenName()) === null,
+            );
     }
 
     /**
@@ -1142,12 +1148,16 @@ final class ArrayWalk
     }
 
     /**
-     * Whether a node is an array literal that spreads the variable first and names every key after it.
+     * Whether a node is an array literal that spreads the variable first and names every key after it. A key a local
+     * holds is not one: the host names it for a key write, but the literal's reader leaves it out of the type.
      */
     private function addsNamedKeys(Node $node): bool
     {
         return $node instanceof Array_ && $node->items !== [] && self::spreadsVariable($node, $this->varName)
-            && array_all(array_slice($node->items, 1), $this->isNamed(...));
+            && array_all(
+                array_slice($node->items, 1),
+                fn (ArrayItem $item): bool => ! $item->key instanceof Variable && $this->isNamed($item),
+            );
     }
 
     /**

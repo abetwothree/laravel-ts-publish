@@ -1155,6 +1155,25 @@ class PropsLocalController
         return Inertia::render('PropsLocal/PlusSpreadTwice', $props + ['k' => 1]);
     }
 
+    /** Adds a key to props spread into themselves beside that key, which a local holds (GH-161 PR #192 round 9). */
+    public function plusOwnSpreadLocalKey(): Response
+    {
+        $key = 'k';
+        $props = ['heading' => 'x'];
+        $props = [...$props, $key => 's'];
+
+        return Inertia::render('PropsLocal/PlusOwnSpreadLocalKey', $props + ['k' => 1]);
+    }
+
+    /** Adds a key to props whose int key a spread into themselves renumbers. */
+    public function plusOwnSpreadIntKey(): Response
+    {
+        $props = ['heading' => 'x', 7 => 1];
+        $props = [...$props, 7 => 's'];
+
+        return Inertia::render('PropsLocal/PlusOwnSpreadIntKey', $props + ['k' => 1]);
+    }
+
     /** Adds a key to a local that holds a helper's props or a guest's (GH-161 PR #192 round 6). */
     public function plusHelperArm(Request $request): Response
     {
