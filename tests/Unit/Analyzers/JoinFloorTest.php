@@ -1905,11 +1905,16 @@ it('keeps the keys of a parent:: spread that holds what a join reads', function 
         ['{"id":1,"meta":{"kind":"a","k":1},"x":1}', '{"id":1,"meta":{"labels":{"o":"v"},"k":1},"x":1}'],
         '{ k: number }',
     ],
-    'a local whose walk only a join admits' => ['replaced', ['{"id":1,"meta":{"kind":"c","n":2,"k":1},"x":1}']],
+    'a local spread into itself, which leaves no spread unread' => [
+        'replaced',
+        ['{"id":1,"meta":{"kind":"c","n":2,"k":1},"x":1}'],
+        '{ kind: string; n: number; k: number }',
+    ],
 ]);
 
 /**
- * Holds rows a child spreads: two whose join a helper's unread spread fails, two with a spread only a join reads.
+ * Holds rows a child spreads: two whose join a helper's unread spread fails, one with a spread only a join reads, and
+ * one a write spreads into itself.
  *
  * @property-read CreditLine $resource
  */

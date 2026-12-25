@@ -3009,7 +3009,8 @@ trait ReadsReturnedVariables
 
     /**
      * Read the array a whole write or a `+=` of the variable lands at the level of the walk; null where nothing reads
-     * it. Where it may take a key's value there, a spread left unread below a key counts there, as in inValue().
+     * it. Where it may take a key's value there, a spread left unread below a key counts there, as in inValue(), while a
+     * literal's spread of the variable, first in it, counts as none.
      *
      * @param  ArrayWalk<TAnalysis>  $walk
      */
@@ -3023,7 +3024,16 @@ trait ReadsReturnedVariables
             $value,
             $varName,
             $walk->state(...),
-            fn (Expr $read): ?MethodAnalysis => $this->analyzeArrayExpression($read, $topLevel),
+            function (Expr $read) use ($topLevel): ?MethodAnalysis {
+                $first = $read instanceof Array_ ? $read->items[0] ?? null : null;
+
+                // The walk lays the literal over the keys it holds, as PHP does where it spreads them first.
+                if ($first !== null && $first->unpack && AnalysisScope::isWalkAlias($first->value)) {
+                    $first->value->setAttribute(UnreadSpreads::HELD, true);
+                }
+
+                return $this->analyzeArrayExpression($read, $topLevel);
+            },
         ));
     }
 

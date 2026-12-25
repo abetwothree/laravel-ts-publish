@@ -681,14 +681,30 @@ it('keeps a claim beside a local that nests one a search is written to', functio
         ->and($props->table)->toEqual((object) ['name' => 'z', 'size' => 20, 'dir' => 'asc']);
 });
 
-// A `+` takes no left local that a write spread into itself. The ternary such a local held first is a join, and without
-// one develop reads the last literal written whole, so its keys stand, though PHP sends `late` and `size` too.
-it('reads the left local of a + as develop where only a join leaves it unread', function () {
-    expect(pageData(PageClaimsController::class.'@addedToRewritten')['pageType'][0])
-        ->toBe('Inertia.SharedData & { sort: string, embed: boolean }')
-        ->and(inertiaPropsJson(new PageClaimsController()->addedToRewritten($request = Request::create('/', 'GET', ['x' => 1])), $request))
-        ->toBe('{"sort":"x","late":1,"size":3,"embed":true}');
-});
+// A write that spreads the left local into itself first lands on keys its walk holds. A spread after a key hides which
+// value stands, so the `+` takes no such local; but where a ternary set it first, which is a join, develop reads the
+// last literal written whole, and its keys stand, though PHP sends `late` and `size` too.
+it('reads the left local of a + that a write spread into itself', function (string $action, string $type, string $sent) {
+    expect(pageData(PageClaimsController::class.'@'.$action)['pageType'][0])->toBe("Inertia.SharedData & {$type}")
+        ->and(inertiaPropsJson(new PageClaimsController()->{$action}($request = Request::create('/', 'GET', ['x' => 1])), $request))
+        ->toBe($sent);
+})->with([
+    'spread first' => [
+        'addedToSpread',
+        '{ sort: string, late: number, size: number, embed: boolean }',
+        '{"sort":"x","late":1,"size":3,"embed":true}',
+    ],
+    'spread first, past a ternary' => [
+        'addedToRewritten',
+        '{ sort: string, late: number, size: number, embed: boolean }',
+        '{"sort":"x","late":1,"size":3,"embed":true}',
+    ],
+    'spread after a key, past a ternary' => [
+        'addedToPrepended',
+        '{ sort: string, embed: boolean }',
+        '{"late":1,"sort":"x","size":3,"embed":true}',
+    ],
+]);
 
 // Only the join reads the spread the `+` declines for, so the read without it stands, as on develop.
 it('reads a + declined for what only a join read again without the join', function (string $action) {
@@ -4140,6 +4156,37 @@ class PageClaimsController
         }
 
         return Inertia::render('Held', ['heading' => 'y', 'sorting' => $this->sorting()]);
+    }
+
+    /** Adds a key to a local spread, in the block, into itself. */
+    public function addedToSpread(Request $request): Response
+    {
+        $filters = ['sort' => 'x'];
+
+        if ($request->boolean('x')) {
+            $filters = [...$filters, 'late' => 1];
+            $filters['size'] = 3;
+
+            return Inertia::render('Lost', $filters + ['embed' => true]);
+        }
+
+        return Inertia::render('Held', ['id' => 1]);
+    }
+
+    /** Adds the same to one a ternary set first, then replaced whole and, in the block, spread after a key. */
+    public function addedToPrepended(Request $request): Response
+    {
+        $filters = $request->boolean('y') ? ['size' => 1] : ['page' => 2];
+        $filters = ['sort' => 'x'];
+
+        if ($request->boolean('x')) {
+            $filters = ['late' => 1, ...$filters];
+            $filters['size'] = 3;
+
+            return Inertia::render('Lost', $filters + ['embed' => true]);
+        }
+
+        return Inertia::render('Held', ['id' => 1]);
     }
 
     /** Adds a key to a local a ternary set first, then replaced whole and, in the block, spread into itself. */

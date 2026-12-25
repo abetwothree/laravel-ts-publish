@@ -17,6 +17,9 @@ use Closure;
  */
 final class UnreadSpreads
 {
+    /** The attribute of a spread whose keys the walk that lands its literal holds already, so none goes unread. */
+    public const string HELD = 'spreadKeysHeld';
+
     private static int $count = 0;
 
     /** How many of them stand below a key of the level being read. */
