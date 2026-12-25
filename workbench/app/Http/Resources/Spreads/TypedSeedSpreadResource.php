@@ -96,9 +96,6 @@ class TypedSeedSpreadResource extends JsonResource
 
         $open = [...$this->resource->labels, 'by' => $this->resource->title];
 
-        $defaulted = $this->resource->labels;
-        $defaulted['k'] ??= 5;
-
         return [
             'tones_given_key_under_map_return' => ['by' => $this->resource->author, 'z' => 1, ...$underReturn],
             'shape_method_given_key' => ['by' => $this->resource->author, 'z' => 1, ...$shape],
@@ -122,7 +119,6 @@ class TypedSeedSpreadResource extends JsonResource
             'map_given_number_key_as_value' => $numbered,
             'map_given_number_key_spread' => ['by' => $this->resource->author, ...$numberedSpread],
             'typed_open_local_over_keys' => ['by' => $this->resource->author, 'z' => 1, ...$open],
-            'coalesced_over_map' => $defaulted,
             'top_tones_given_key' => [...$this->topTonesGivenKey()],
             'top_map_over_earlier_tone' => [...$this->topMapOverTone()],
             'top_shape_method_given_key' => [...$this->topShapeGivenKey()],

@@ -7126,20 +7126,6 @@ declare global {
             by?: { name: string | null; email: string | null };
             id?: number;
         }
-        /** Values written whole into a local that no typed seed may start a walk from, each keeping its reading (GH-161 C2). */
-        export interface SeedGuardsResource {
-            seed_in_one_ternary_arm: unknown;
-            row_id: number;
-            row_name: string;
-            row_note: string;
-            partly_declared_given_key: unknown;
-            helper_mixed_member_given_key: { a: number; b: number | string; n: number };
-            mixed_member_given_key: unknown;
-            map_written_in_loop: unknown;
-            ternary_body_key_unset: unknown;
-            helper_union_given_key: unknown;
-            helper_union_key_unset: unknown;
-        }
         /** Index signatures beside keys and signatures TypeScript checks them against (GH-80, GH-161 C1). */
         export interface SignatureCoverResource {
             classes_under_pattern: { x_a: workbench.app.models.User; [key: `x_${string}`]: workbench.crm.models.User | workbench.app.models.User | undefined };
@@ -7202,7 +7188,6 @@ declare global {
             map_given_number_key_as_value: unknown;
             map_given_number_key_spread: { by: { name: string | null; email: string | null } };
             typed_open_local_over_keys: { by: { name: string | null; email: string | null }; z: number };
-            coalesced_over_map: unknown;
             top_tones_given_key: { by: { name: string | null; email: string | null }; z: number };
             top_map_over_earlier_tone: { tone: { name: string | null; email: string | null } };
             top_shape_method_given_key: { by: { name: string | null; email: string | null } };

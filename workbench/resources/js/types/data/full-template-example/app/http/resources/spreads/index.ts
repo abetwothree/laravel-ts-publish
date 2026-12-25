@@ -11,7 +11,6 @@ export * from './list-spreads-resource';
 export * from './map-spreads-resource';
 export * from './null-note-arm-resource';
 export * from './returned-ternary-resource';
-export * from './seed-guards-resource';
 export * from './signature-cover-resource';
 export * from './status-wrap-arm-resource';
 export * from './tag-signature-arm-resource';
