@@ -131,6 +131,8 @@ classes, the read flags, the flat type alias, variants and each channel map's or
   never-empty proof or the keys sent unless the array is `[]`. `ShapePrinter` holds the inline object's as ordered
   private steps (P1–P3, P10, P11), each arm's text and queue entries built in one pass; its `arms()` (P4) joins a
   literal's maps into one arm and drops a map its keys do not fit, called from `LiteralWrites::build()`.
+  [`SignatureCover`](../../src/Ast/Arrays/Print/SignatureCover.php) says which keys and signatures an index signature
+  covers, and joins their values to it.
 - **The guard.** `BranchJoin::joinInto()`, `LiteralWrites::applyTo()`, `ArrayUnion::plusAnalyses()` and the walk hand
   each analysis to the `ShapeObserver`, and `ArrayShapes::carried()` each shape it reads back. The package binds
   `NullShapeObserver`; `tests/Pest.php` binds `RoundTripShapeObserver`, which lifts, lowers and fails on any field that

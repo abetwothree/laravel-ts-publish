@@ -165,7 +165,7 @@ class MethodAnalysis
 
     /**
      * @param  AnalyzedPropertyList  $properties  `bodyType` is set only on an index signature whose value a docblock
-     *                                            fill or a same-pattern union changed: the value its body gives it;
+     *                                            fill or a union changed: the value its body gives it;
      *                                            `fillType` is that signature's docblock fill, kept through a put-back;
      *                                            `ownChannels` is what both read their classes from, where a key the
      *                                            signature covers joined a class of its own to it

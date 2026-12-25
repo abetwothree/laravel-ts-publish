@@ -29,7 +29,7 @@ use Closure;
 final class IndexSignatureReconciler
 {
     /**
-     * Union each signature with what it covers, or put back its body's value where that cannot join or stay sound.
+     * Union each signature with what it covers, or put back its body's value where one cannot join.
      *
      * A method's own cast is one more value a row holds; a publisher's is the text it writes, so it joins nothing.
      *
