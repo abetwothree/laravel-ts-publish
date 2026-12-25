@@ -235,6 +235,17 @@ test('a value of one return keeps its own model where another return\'s cast imp
         ->and($event['[key: `by_${string}`]']['type'])->toBe('CrmUser | undefined | AppUser | null');
 });
 
+test('a signature that takes in a wrapped enum moves no other key\'s wrap to it', function () {
+    $resource = new ResourceTransformer(SignatureEntryClassesResource::class)->properties;
+    $event = app(BroadcastEventTransformer::class, ['findable' => SignatureEntryClassesBroadcastEvent::class])->properties;
+    $covered = 'x_a: AsEnum<typeof WorkbenchStatus>; [key: `x_${string}`]: string | AsEnum<typeof WorkbenchStatus> | undefined; state: AsEnum<typeof CrmStatus>';
+
+    expect($resource['wraps']['type'])->toBe("{ {$covered} }")
+        ->and($resource['wraps_spread']['type'])->toBe("{ b: number; {$covered} }")
+        ->and($resource['wraps_after']['type'])->toBe('{ [key: `x_${string}`]: string | AsEnum<typeof WorkbenchStatus> | undefined; state: AsEnum<typeof CrmStatus>; x_a: AsEnum<typeof WorkbenchStatus> }')
+        ->and($event['wraps']['type'])->toBe('{ '.str_replace('Workbench', 'App', $covered).' }');
+});
+
 test('an entry a docblock types joins another of its pattern by the class both name', function () {
     $resource = new ResourceTransformer(SignatureEntryClassesResource::class)->properties;
     $event = app(BroadcastEventTransformer::class, ['findable' => SignatureEntryClassesBroadcastEvent::class])->properties;

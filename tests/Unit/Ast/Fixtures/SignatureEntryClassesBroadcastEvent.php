@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures;
 
 use AbeTwoThree\LaravelTsPublish\Attributes\TsCasts;
+use AbeTwoThree\LaravelTsPublish\EnumResource;
 use Illuminate\Contracts\Broadcasting\ShouldBroadcast;
 use Workbench\App\Models\User;
 use Workbench\App\Support\Opaque;
 use Workbench\App\ValueObjects\Spreads\ArmShelf;
+use Workbench\Crm\Enums\Status as CrmStatus;
 
 /** One signature two returns send, one a class of its own and one a cast that imports the name, and a written map. */
 final class SignatureEntryClassesBroadcastEvent implements ShouldBroadcast
@@ -24,7 +26,7 @@ final class SignatureEntryClassesBroadcastEvent implements ShouldBroadcast
     public function broadcastWith(): array
     {
         if ($this->shelf->flag) {
-            return ["by_{$this->shelf->title}" => $this->shelf->contact];
+            return ["by_{$this->shelf->title}" => $this->shelf->contact, 'wraps' => $this->wraps()];
         }
 
         $users = [...$this->castBy(), ...$this->lead()];
@@ -40,6 +42,12 @@ final class SignatureEntryClassesBroadcastEvent implements ShouldBroadcast
     private function castBy(): array
     {
         return ["by_{$this->shelf->title}" => $this->shelf->owner];
+    }
+
+    /** Two enums of one name wrapped, one under a key the signature between them covers. */
+    private function wraps(): array
+    {
+        return ['x_a' => EnumResource::make($this->shelf->status), "x_{$this->shelf->title}" => 'text', 'state' => EnumResource::make(CrmStatus::Lead)];
     }
 
     /** @return array<string, User> */

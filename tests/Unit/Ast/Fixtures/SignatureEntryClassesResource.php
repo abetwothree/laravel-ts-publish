@@ -5,11 +5,13 @@ declare(strict_types=1);
 namespace AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures;
 
 use AbeTwoThree\LaravelTsPublish\Attributes\TsCasts;
+use AbeTwoThree\LaravelTsPublish\EnumResource;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Workbench\App\Models\User;
 use Workbench\App\Support\Opaque;
 use Workbench\App\ValueObjects\Spreads\ArmShelf;
+use Workbench\Crm\Enums\Status as CrmStatus;
 
 /**
  * Entries of one pattern, and keys two returns send, whose classes a docblock, a cast's import and a body name.
@@ -26,6 +28,9 @@ final class SignatureEntryClassesResource extends JsonResource
             'spread' => ['b' => 2, ...($request->boolean('all') ? $this->pair($request) : [])],
             'spread_variable' => $this->spreadVariable($request),
             'spread_namesake' => ['b' => 2, ...$this->namesake($request)],
+            'wraps' => $this->wraps($request),
+            'wraps_spread' => ['b' => 2, ...$this->wraps($request)],
+            'wraps_after' => ["x_{$request->input('id')}" => 'text', 'state' => EnumResource::make(CrmStatus::Lead), 'x_a' => EnumResource::make($this->resource->status)],
             ...$this->castKey($request),
         ];
     }
@@ -81,6 +86,12 @@ final class SignatureEntryClassesResource extends JsonResource
     private function namesake(Request $request): array
     {
         return ['x_a' => $this->resource->owner, "x_{$request->input('id')}" => $this->resource->contact];
+    }
+
+    /** Two enums of one name wrapped, one under a key the signature between them covers. */
+    private function wraps(Request $request): array
+    {
+        return ['x_a' => EnumResource::make($this->resource->status), "x_{$request->input('id')}" => 'text', 'state' => EnumResource::make(CrmStatus::Lead)];
     }
 
     /** @return array<string, User> */
