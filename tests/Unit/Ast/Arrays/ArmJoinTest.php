@@ -357,6 +357,23 @@ describe('the join', function () {
         ]))->toBe(['a?: number; k: string; b?: string', [[1], [2], true, MergeHold::None, []], []]);
     });
 
+    it('joins every arm of a match and folds every argument of a closed merge', function (string $source, string $members) {
+        $arm = static fn (array $rows): Closure => static fn (): MethodAnalysis => armJoinArm($rows);
+
+        expect(armJoinRead($source, [
+            'a' => $arm(['a' => 'number', 'k' => 'number']),
+            'b' => $arm(['b' => 'number', 'k' => 'number']),
+            'd' => $arm(['d' => 'number', 'k' => 'number']),
+            'e' => $arm(['e' => 'number', 'k' => 'string']),
+        ])[0])->toBe($members);
+    })->with([
+        'a match of four arms' => [
+            'match ($c) { 1 => $a, 2 => $b, 3 => $d, default => $e }',
+            'a?: number; k: number | string; b?: number; d?: number; e?: number',
+        ],
+        'a closed merge of four arguments' => ['array_merge($a, $b, $d, $e)', 'a: number; k: string; b: number; d: number; e: number'],
+    ]);
+
     // §2.5, §14.3 R2: every join owes a second id, as a later write may empty it; its stamp pays it where every arm is
     // never empty, and leaves it unpaid where one may be empty, so the unit that delivers it falls back.
     it('owes for every branched join, paid where no arm may be empty', function (array $b, string $members, array $mark, array $fallbacks) {
@@ -475,17 +492,17 @@ describe('the join', function () {
 
     // §2.4: the join carries its arms' seals and plain seals; its own seal is never plain.
     it('carries each arm\'s seals and plain seals beside its own, which is never plain', function () {
-        $sealed = static function (): MethodAnalysis {
+        $sealed = static fn (string $type): Closure => static function () use ($type): MethodAnalysis {
             $seal = SealLedger::seal();
             SealLedger::register([$seal]);
-            $analysis = armJoinArm(['a' => 'number']);
+            $analysis = armJoinArm(['a' => $type]);
             KeyMarks::onAnalysis($analysis, true, [$seal], plain: [$seal], merges: MergeHold::None, unsure: false);
 
             return $analysis;
         };
 
-        expect(armJoinRead('$c ? $a : $b', ['a' => $sealed, 'b' => static fn (): MethodAnalysis => armJoinArm(['a' => 'string'])]))
-            ->toBe(['a: number | string', [[1, 2], [3], true, MergeHold::None, [1]], []]);
+        expect(armJoinRead('$c ? $a : $b', ['a' => $sealed('number'), 'b' => $sealed('string')]))
+            ->toBe(['a: number | string', [[1, 2, 3], [4], true, MergeHold::None, [1, 2]], []]);
     });
 
     // J4: an arm A1 admits but whose read is not whole (A2), typed at every depth (A3), or free of drops and warnings
