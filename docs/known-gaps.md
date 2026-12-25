@@ -392,14 +392,12 @@ cases follow, not all; `$d` holds a ternary that would join:
   `$r = ['a' => 1]; $r['b'] = 's'; return array_merge($r, ['k' => 1]);` publishes no key. Return `[...$r, 'k' => 1]`,
   and every key publishes. An `array_merge()` of a local that holds a model resource's `parent::toArray($request)`
   publishes none either: write the key, `$data['k'] = 1;`, or pass the call itself.
-- An Inertia page's props rewritten from themselves by an `array_merge()`, a `+` or a `+=`, or passed to an
-  `array_merge()` or a `+` in the render call. Rewritten, `$props = array_merge($props, ['k' => 1]);`, they publish no
-  prop, or, in an `if` that holds the render call, at most the keys they held before it. In the render call it depends
-  on what wrote them: `$props + ['k' => 1]` reads props a literal set, but publishes none on `$d` once given a key, and
-  none with a helper's call on either side, `$props + $this->shared()`. In place of each, and of a write that spreads
-  the props into themselves, spread them once in the render call, `[...$props, 'n' => 1, 'k' => 1]`, or, as a `+` keeps
-  the left's value, `[...$this->shared(), ...$props]`, and every key publishes. Where the props hold an int key, or a
-  local, a call or an interpolated string names a key, write each key by its name instead, `$props['w'] = 1;`.
+- An Inertia page's props rewritten from themselves by an `array_merge()`, a `+`, a `+=` or a spread, or passed to an
+  `array_merge()` or a `+` in the render call. The page may publish none of its props, or only the ones held before the
+  rewrite, and a page rendered after an `if` that rewrites them may lose them too. No warning names it, so check the
+  page's type. One spread in the render call, `[...$props, 'k' => 1]`, reads most props, but not those that `compact()`
+  set; in place of a `+`, whose left side wins, spread the right side first. A literal there that names each key,
+  `['user' => $user, 'k' => 1]`, publishes every key.
 - A closure that returns `$d` once given a key, such as a lazy prop: `'n' => fn () => $d` publishes `n: unknown`. Give
   the key `$d` itself.
 - A ternary from a helper with no return type that can end without a value, which counts one ending in an `if`/`else`.
