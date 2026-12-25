@@ -257,6 +257,13 @@ test('an entry a docblock types joins another of its pattern by the class both n
         ->and($event['[key: `user_${string}`]']['type'])->toBe('Partial<AppUser> | undefined');
 });
 
+test('a signature that goes back to its body\'s type leaves its docblock\'s class to no other key', function () {
+    $properties = new ResourceTransformer(SignatureEntryClassesResource::class)->properties;
+
+    expect($properties['restored']['type'])->toBe('{ [key: `x_${string}`]: unknown | undefined | number; x_a: unknown; owner: WorkbenchUser }')
+        ->and($properties['restored_pair']['type'])->toBe('{ id: number; x_a?: unknown; [key: `x_${string}`]: unknown | undefined }');
+});
+
 test('an entry a docblock types joins one of another type a condition writes', function () {
     $resource = new ResourceTransformer(SignatureEntryClassesResource::class)->properties;
     $event = app(BroadcastEventTransformer::class, ['findable' => SignatureEntryClassesBroadcastEvent::class])->properties;

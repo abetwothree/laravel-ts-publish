@@ -12,6 +12,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionHandler;
 use AbeTwoThree\LaravelTsPublish\Ast\Values\ClassIdentity;
 use AbeTwoThree\LaravelTsPublish\Ast\Values\TokenKind;
 use AbeTwoThree\LaravelTsPublish\Ast\Values\ValueResult;
+use AbeTwoThree\LaravelTsPublish\Facades\TsTypeString;
 
 /**
  * One key's value: its row less its name, which the entry holding it keeps, and each channel map's entry under that
@@ -218,7 +219,7 @@ final readonly class KeyValue
         if (self::keepsClassesApart($type, $slots, $rows, $classed)) {
             $apart = ValueResult::unionResults($classed);
             $type = $apart['type'];
-            $bodyType = $type;
+            $bodyType = TsTypeString::shapeValueHasUnimportableToken($bodyType) ? $type : $bodyType;
             $fillType = $fillType === null ? null : $type;
         }
 

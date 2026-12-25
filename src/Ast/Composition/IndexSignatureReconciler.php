@@ -377,8 +377,12 @@ final class IndexSignatureReconciler
         $row = $entry->row;
         $row['type'] = $row['bodyType'] ?? $row['type'];
         unset($row['bodyType']);
+        $body = new KeyValue($row, $entry->channels, $entry->embedded);
 
-        return new KeyValue($row, $entry->channels, $entry->embedded);
+        // A body that spells no class holds none of its docblock's, which its row keeps for a later reconcile's fill.
+        return isset($entry->row['bodyType']) && $body->namesClass() && ! TsTypeString::shapeValueHasUnimportableToken($body->type())
+            ? new KeyValue($body->heldApart()->row, KeyValue::classless($entry->channels), $entry->embedded)
+            : $body;
     }
 
     /**

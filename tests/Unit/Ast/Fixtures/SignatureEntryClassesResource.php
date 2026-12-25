@@ -12,6 +12,7 @@ use Workbench\App\Models\User;
 use Workbench\App\Support\Opaque;
 use Workbench\App\ValueObjects\Spreads\ArmShelf;
 use Workbench\Crm\Enums\Status as CrmStatus;
+use Workbench\Crm\Models\User as CrmUser;
 
 /**
  * Entries of one pattern, and keys two returns send, whose classes a docblock, a cast's import and a body name.
@@ -28,6 +29,8 @@ final class SignatureEntryClassesResource extends JsonResource
             'written_enum' => $this->writtenEnum($request),
             'written_wrap' => $this->writtenWrap($request),
             'written_cast' => $this->writtenCast($request),
+            'restored' => $this->restored($request),
+            'restored_pair' => $this->restoredPair($request),
             'spread' => ['b' => 2, ...($request->boolean('all') ? $this->pair($request) : [])],
             'spread_variable' => $this->spreadVariable($request),
             'spread_namesake' => ['b' => 2, ...$this->namesake($request)],
@@ -96,6 +99,24 @@ final class SignatureEntryClassesResource extends JsonResource
         return $users;
     }
 
+    /** An untyped key keeps the signature from its docblock's class, and the app's `User` stands beside it. */
+    private function restored(Request $request): array
+    {
+        $users = [...$this->contacts(), 'x_a' => Opaque::value(1), 'owner' => $this->resource->owner];
+
+        if ($request->boolean('all')) {
+            $users["x_{$request->input('id')}"] = 1;
+        }
+
+        return $users;
+    }
+
+    /** The docblock's classes share one name, and the keys may be left out. */
+    private function restoredPair(Request $request): array
+    {
+        return ['id' => 1, $this->mergeWhen($request->boolean('all'), ['x_a' => Opaque::value(1), ...$this->people()])];
+    }
+
     /** One return's cast imports the name of the other's own model. */
     private function castKey(Request $request): array
     {
@@ -135,6 +156,18 @@ final class SignatureEntryClassesResource extends JsonResource
     private function wraps(Request $request): array
     {
         return ['x_a' => EnumResource::make($this->resource->status), "x_{$request->input('id')}" => 'text', 'state' => EnumResource::make(CrmStatus::Lead)];
+    }
+
+    /** @return array<string, User|CrmUser> */
+    private function people(): array
+    {
+        return ["x_{$this->resource->title}" => Opaque::value(1)];
+    }
+
+    /** @return array<string, CrmUser> */
+    private function contacts(): array
+    {
+        return ["x_{$this->resource->title}" => Opaque::value(1)];
     }
 
     /** @return array<string, User> */
