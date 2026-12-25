@@ -51,12 +51,13 @@ test('a type tsc is sure to reject is a misfit', function (string $value, string
     'a resource under a date' => ['PostResource', 'Date | null'],
 ]);
 
-test('a type tsc may take is no certain misfit', function (string $value, string $expected) {
+test('a type tsc takes, or one these rules leave in doubt, is no certain misfit', function (string $value, string $expected) {
     expect(CertainMisfit::between($value, KNOWN_NAMES, $expected, KNOWN_NAMES))->toBeFalse();
 })->with([
     'any' => ['any', 'string'],
     'a value under unknown' => ['unknown', 'unknown'],
     'a value under every value' => ['unknown', '{} | null | undefined'],
+    'a value under every value, its empty object spaced' => ['unknown', '{ } | null | undefined'],
     'an enum under its literals' => ['StatusType', '0 | 1'],
     'a boolean under both literals' => ['boolean', 'true | false'],
     'a number in another spelling' => ['1', '1.0'],

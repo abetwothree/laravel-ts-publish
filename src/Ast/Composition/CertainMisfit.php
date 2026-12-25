@@ -150,8 +150,8 @@ final readonly class CertainMisfit
     }
 
     /**
-     * A type's arms with each parenthesized union opened, `boolean` as its two literals and an enum's alias as the
-     * literals it stands for.
+     * A type's arms with each parenthesized union opened, `boolean` as its two literals, an enum's alias as the
+     * literals it stands for, and an empty object as `{}`, whatever the space in it.
      *
      * @param  SpelledNames  $names
      * @return list<string>
@@ -164,6 +164,7 @@ final readonly class CertainMisfit
             array_push($arms, ...match (true) {
                 TsTypeShape::isWrapped($arm, '(', ')') => self::arms(substr($arm, 1, -1), $names),
                 $arm === 'boolean' => ['true', 'false'],
+                self::plainMembers($arm) === [] => ['{}'],
                 ($names['enums'][$arm] ?? []) !== [] => array_map(JsEmitter::toJsLiteral(...), $names['enums'][$arm]),
                 default => [$arm],
             });
