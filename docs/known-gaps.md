@@ -852,8 +852,8 @@ A page whose props read makes a claim `develop` never made publishes that readin
 page; otherwise that page is read again without it. An override that builds the page without calling the parent
 cannot hand the claim over, so it runs again and any state its first call changed stays changed. An override that calls
 the parent and then replaces the page is published as it returns, even where its own join of the branches drops the
-claim. An action's components are read one by one, so each call is given one component's branches, not every page's. No
-public subclass of the analyzer was found, so keep an override safe to repeat and build on the parent's page.
+claim. It is given every page of the action at once, so a claim one page loses may cost the others theirs. No public
+subclass of the analyzer was found, so keep an override safe to repeat and build on the parent's page.
 
 ### A `#[TsCasts]` value that spells an imported name inside a string, template or comment keeps the import
 

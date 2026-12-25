@@ -1649,48 +1649,138 @@ it('publishes through a buildPageData() override with the six parameters it was 
         ->and(AnalysisWarnings::all())->toBe([]);
 });
 
-// An action's pages are read one by one, while an override may still collect as it did when one call read them all.
-it('publishes each page once through an override that collects every page itself, adds one or gives one no type', function () {
-    $pages = new class extends InertiaPageAnalyzer
-    {
-        /** @return array<string, list<ResourceAnalysis>> */
-        #[Override]
-        protected function collectComponentBranches(MethodContext $context, ResourceAstAnalyzer $analyzer, AnalysisScope $scope): array
+// Both were released as called once an action, with every component in sight, so an override of either has the action
+// read as one. One that collects without the parent proves no render returned, so it loses its claims and reads again.
+it('calls an override of collectComponentBranches() or buildPageData() for every page of an action at once', function (InertiaPageAnalyzer $pages, array $published, int $calls = 1) {
+    $uses = ['uses' => PageClaimsController::class.'@versioned'];
+    $data = SealLedger::publishing(fn (): ?array => $pages->analyze($uses));
+
+    expect(array_replace($published, array_intersect_key($data, $published)))->toBe($published)
+        ->and($pages->calls)->toBe($calls);
+})->with(function (): array {
+    $index = 'Inertia.SharedData & { total: number, sorting: { page: number; dir: string } }';
+    $second = 'Inertia.SharedData & { heading: string, sorting: { page: number; dir: string } }';
+
+    return [
+        'an extra component' => [new class extends InertiaPageAnalyzer
         {
-            $branches = ['Added' => [new ResourceAnalysis]];
+            public int $calls = 0;
 
-            foreach (resolve(InertiaRenderLocator::class)->findRenderCalls($context->method) as $call) {
-                $branches[$call->nameArg->value] = $this->analyzeProps($call->propsArg, $context, $analyzer, $scope);
+            /** @return array<string, list<ResourceAnalysis>> */
+            #[Override]
+            protected function collectComponentBranches(MethodContext $context, ResourceAstAnalyzer $analyzer, AnalysisScope $scope): array
+            {
+                $this->calls++;
+                $branches = parent::collectComponentBranches($context, $analyzer, $scope);
+
+                return [...$branches, 'Added' => [new ResourceAnalysis]];
             }
+        }, [
+            'component' => ['Users/Index', 'Users/Index@v2', 'Added'],
+            'pageType' => [$index, $second, 'Inertia.SharedData'],
+        ]],
+        'two names folded onto one page' => [new class extends InertiaPageAnalyzer
+        {
+            public int $calls = 0;
 
-            return $branches;
-        }
+            /** @return array<string, list<ResourceAnalysis>> */
+            #[Override]
+            protected function collectComponentBranches(MethodContext $context, ResourceAstAnalyzer $analyzer, AnalysisScope $scope): array
+            {
+                $this->calls++;
+                $pages = [];
 
-        /** @return InertiaPageData */
-        #[Override]
-        protected function buildPageData(
-            array $branches,
-            ResourceAstAnalyzer $analyzer,
-            array $overrides,
-            array $importPaths,
-            array $optionalOverrides = [],
-            string $subject = '',
-        ): array {
-            $page = parent::buildPageData($branches, $analyzer, $overrides, $importPaths, $optionalOverrides, $subject);
+                foreach (parent::collectComponentBranches($context, $analyzer, $scope) as $name => $branches) {
+                    $page = explode('@', $name)[0];
+                    $pages[$page] = [...$pages[$page] ?? [], ...$branches];
+                }
 
-            return isset($branches['Lost']) ? ['pageType' => null] + $page : $page;
-        }
-    };
+                return $pages;
+            }
+        }, [
+            'component' => 'Users/Index',
+            'pageType' => 'Inertia.SharedData & { total?: number, sorting: { page: number; dir: string }, heading?: string }',
+        ]],
+        'every page collected without the parent' => [new class extends InertiaPageAnalyzer
+        {
+            public int $calls = 0;
+
+            /** @return array<string, list<ResourceAnalysis>> */
+            #[Override]
+            protected function collectComponentBranches(MethodContext $context, ResourceAstAnalyzer $analyzer, AnalysisScope $scope): array
+            {
+                $this->calls++;
+                $pages = [];
+
+                foreach (resolve(InertiaRenderLocator::class)->findRenderCalls($context->method) as $call) {
+                    $pages[$call->nameArg->value] = $this->analyzeProps($call->propsArg, $context, $analyzer, $scope);
+                }
+
+                return $pages;
+            }
+        }, [
+            'component' => ['Users/Index', 'Users/Index@v2'],
+            'pageType' => str_replace('dir: string', '[key: string]: unknown', [$index, $second]),
+        ], 4],
+        'one page given no type' => [new class extends InertiaPageAnalyzer
+        {
+            public int $calls = 0;
+
+            /** @return InertiaPageData */
+            #[Override]
+            protected function buildPageData(
+                array $branches,
+                ResourceAstAnalyzer $analyzer,
+                array $overrides,
+                array $importPaths,
+                array $optionalOverrides = [],
+                string $subject = '',
+            ): array {
+                $this->calls++;
+                $page = parent::buildPageData($branches, $analyzer, $overrides, $importPaths, $optionalOverrides, $subject);
+
+                return ['pageType' => [null, $page['pageType'][1]]] + $page;
+            }
+        }, [
+            'component' => ['Users/Index', 'Users/Index@v2'],
+            'pageType' => [null, $second],
+        ]],
+        'a key the override adds' => [new class extends InertiaPageAnalyzer
+        {
+            public int $calls = 0;
+
+            /** @return InertiaPageData */
+            #[Override]
+            protected function buildPageData(
+                array $branches,
+                ResourceAstAnalyzer $analyzer,
+                array $overrides,
+                array $importPaths,
+                array $optionalOverrides = [],
+                string $subject = '',
+            ): array {
+                $this->calls++;
+                $page = parent::buildPageData($branches, $analyzer, $overrides, $importPaths, $optionalOverrides, $subject);
+
+                return $page + ['names' => array_keys($branches)];
+            }
+        }, [
+            'component' => ['Users/Index', 'Users/Index@v2'],
+            'pageType' => [$index, $second],
+            'names' => ['Users/Index', 'Users/Index@v2'],
+        ]],
+    ];
+});
+
+// Read as one, an action's pages share a unit, so the claim one of them loses costs the other its own.
+it('publishes no claim of an action read as one where one of its pages loses a claim', function () {
+    $pages = new SixParameterPageDataAnalyzer;
     $uses = PageClaimsController::class.'@listed';
-    $untyped = new SixParameterPageDataAnalyzer;
-    $untyped->skipsParent = true;
 
-    $published = $pages->analyze(['uses' => $uses]);
-
-    expect($published['component'])->toBe(['Added', 'Lost', 'Held'])
-        ->and(array_slice($published['pageType'], 0, 2))->toBe(['Inertia.SharedData', 'Inertia.SharedData'])
-        ->and($published['pageType'][2])->toContain('heading: string')
-        ->and($untyped->analyze(['uses' => $uses]))->toMatchArray(['component' => ['Lost', 'Held'], 'pageType' => null]);
+    expect(SealLedger::publishing(fn (): ?array => $pages->analyze(['uses' => $uses]))['pageType'])->toBe([
+        'Inertia.SharedData & { keys: unknown }',
+        'Inertia.SharedData & { heading: string, sorting: { page: number; [key: string]: unknown } }',
+    ])->and($pages->built)->toHaveCount(4);
 });
 
 it('collects every page for an analyzeAction() override that asks outside a page', function () {
@@ -4066,6 +4156,16 @@ class PageClaimsController
         }
 
         return Inertia::render('Held', ['id' => 1]);
+    }
+
+    /** Renders two pages by names an app's resolver may read as versions of one. */
+    public function versioned(Request $request): Response
+    {
+        if ($request->boolean('x')) {
+            return Inertia::render('Users/Index', ['total' => 1, 'sorting' => $this->sorting()]);
+        }
+
+        return Inertia::render('Users/Index@v2', ['heading' => 'y', 'sorting' => $this->sorting()]);
     }
 
     /** Nests a local of eight tables a search is written to in another, beside a table of its own. */
