@@ -140,7 +140,7 @@ test('a class a docblock or a class-level cast names for its own key joins the s
     expect(array_column($transformer->properties, 'type'))->toBe(['User | null', 'string | User | null | undefined'])
         ->and(array_merge(...array_values($transformer->typeImports)))->toBe(['User'])
         ->and(analyzeSharedDataFor(DocblockKeyUnderSignatureMiddleware::class)['sharedPageProps'] ?? null)
-        ->toBe('{ owner: User, total: number, [key: string]: number | User }')
+        ->toBe('{ owner: User, total: number, [key: string]: number | User | Post | null, latest: Post | null }')
         ->and(AnalysisWarnings::all())->toBe([]);
 });
 

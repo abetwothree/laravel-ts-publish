@@ -212,11 +212,11 @@ final class IndexSignatureReconciler
 
         foreach (array_keys($signature === null ? $held : SignatureCover::coveredBy($signature, $held)) as $key) {
             $optional = $optionalCasts[$key] ?? $rows[$key]['optional'] ?? false;
-            $member = match (true) {
-                ! isset($casts[$key]) => KeyValue::of($analysis, $rows[$key]),
-                isset($rows[$key]) => $this->castValue($casts[$key], KeyValue::of($analysis, $rows[$key])),
-                default => new KeyValue(['type' => $casts[$key]['type'], 'optional' => $optional, 'description' => '']),
-            };
+            // A docblock names the classes of a key it adds, which has no value of its own.
+            $own = isset($rows[$key])
+                ? KeyValue::of($analysis, $rows[$key])
+                : new KeyValue(['type' => 'unknown', 'optional' => false, 'description' => '']);
+            $member = isset($casts[$key]) ? $this->castValue($casts[$key], $own) : $own;
 
             // A signature takes no `?`, so an optional one publishes `undefined` in its value.
             $members[$key] = $optional && $isSignature($key)
