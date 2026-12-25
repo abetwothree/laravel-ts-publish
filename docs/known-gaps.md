@@ -366,18 +366,18 @@ cases follow, not all; `$d` holds a ternary that would join:
   `n?: number` alone; given a key after it, `'v' => $d` publishes `v: unknown`; and as an Inertia page's whole props it
   publishes none, or, in an `if` that holds the render call, at most the keys held before it. Write the key,
   `$d['n'] = 1;`, and `$d` joins.
-- One of those beside `$d` in a returned local:
+- One of those beside `$d`, once given a key, in a returned local:
   `$r = ['status' => EnumResource::make($this->status), 'n' => [...$d]]; return $r;` publishes
   `n: Record<string, unknown>`. Return the literal itself and `$d` joins.
 - `$d` once given a key, spread in a literal that a closure returns, a list holds or a ternary's arm is:
   `'rows' => $items->map(fn ($i): array => ['id' => $i->id, ...$d])` publishes `rows: { id: number }[]`, and a key
   before the spread keeps its own type. Write the key in that literal, `['id' => $i->id, ...$d, 'q' => 1]`, and `$d`
   joins. A helper that returns the ternary, spread there, reads the same: return each literal from its own `if` branch.
-- A statement that writes it under another local's key: `$r['n'] = $d;` publishes `n: unknown`, and
-  `$r['n'] = [...$d];` the same `n` as above. Write it in the literal, `$r = ['n' => $d];`, and `$d` joins.
-- An early `return [];` in `toArray()`: `if ($x) { return []; } return ['id' => 1, ...$d];` publishes `id` alone. Spread
-  `$d` under a key, `'n' => [...$d]`, and it joins.
-- A property's array, a ternary, or one in a local given no key, spread beside `$d`:
+- A statement that writes `$d`, once given a key, under another local's key: `$r['n'] = $d;` publishes `n: unknown`,
+  and `$r['n'] = [...$d];` the same `n` as above. Write it in the literal, `$r = ['n' => $d];`, and `$d` joins.
+- An early `return [];` in `toArray()`, with `$d` once given a key: `if ($x) { return []; } return ['id' => 1, ...$d];`
+  publishes `id` alone. Spread `$d` under a key, `'n' => [...$d]`, and it joins.
+- A property's array, a ternary, or one in a local given no key, spread beside `$d` once given a key:
   `return [...$this->resource->labels, 'n' => [...$d]];` publishes the same `n`.
 - An arm that is a `self::` or `static::` helper, or has an int key or a `merge()`.
 - An arm that is a local given a key after its first write, a `+`, a call such as `array_filter()` or a literal that
@@ -404,8 +404,8 @@ cases follow, not all; `$d` holds a ternary that would join:
   the key `$d` itself.
 - A ternary from a helper with no return type that can end without a value, which counts one ending in an `if`/`else`.
   Declare it `: array`.
-- A helper read as a value: `'row' => $this->card()`, where `card()` returns `['id' => 1, ...$d]`, publishes
-  `row: { id: number }`. Spread it, `'row' => [...$this->card()]`, and `$d` joins.
+- A helper read as a value: `'row' => $this->card()`, where `card()` returns `['id' => 1, ...$d]` with `$d` given a
+  key, publishes `row: { id: number }`. Spread it, `'row' => [...$this->card()]`, and `$d` joins.
 
 A ternary read as a value, as `'row' => $this->h()`, keeps the union of its arms, `{ a: number } | { b: string }`, on
 purpose: that says more than one object of optional keys.
