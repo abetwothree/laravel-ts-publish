@@ -9,6 +9,9 @@ use Closure;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\Array_;
 use PhpParser\Node\Expr\BinaryOp\Plus;
+use PhpParser\Node\Expr\FuncCall;
+use PhpParser\Node\Expr\Match_;
+use PhpParser\Node\Expr\Ternary;
 use PhpParser\Node\Expr\Variable;
 
 /**
@@ -20,18 +23,28 @@ use PhpParser\Node\Expr\Variable;
 final class BaseForms
 {
     /**
-     * The form of a base: a literal or a `+` by syntax, none for a local whose read is under way, which would read
-     * itself without end, and any other form as the host reads it.
+     * The form of a base: by syntax for a literal or a `+`, as ArmJoin's gates admit it for a branched base, a merge or
+     * a local the host does not read, and as the host reads it for any other. None for a local whose read is under way,
+     * which would read itself without end.
      *
      * @param  Closure(Expr): ?BaseForm  $host  the forms only the host classifies: a local, a merge, a host base
+     * @param  Closure(Expr): bool  $readsBase  whether the host reads a local or own helper arm as a base
+     * @param  Closure(Variable): ?list<Expr>  $writesOf  the writes a local's read sees, where their syntax spells it
      */
-    public static function classify(Expr $expr, AnalysisScope $scope, Closure $host): ?BaseForm
-    {
+    public static function classify(
+        Expr $expr,
+        AnalysisScope $scope,
+        Closure $host,
+        Closure $readsBase,
+        Closure $writesOf,
+    ): ?BaseForm {
         return match (true) {
             $expr instanceof Array_ => BaseForm::Literal,
             $expr instanceof Plus => BaseForm::Plus,
-            $expr instanceof Variable && (! is_string($expr->name) || isset($scope->readingLocals[$expr->name])) => null,
-            default => $host($expr),
+            $expr instanceof Variable && (! is_string($expr->name) || $scope->readsLocal($expr->name)) => null,
+            $expr instanceof Ternary, $expr instanceof Match_ => ArmJoin::form($expr, $scope, $readsBase),
+            $expr instanceof Variable => $host($expr) ?? ArmJoin::localForm($writesOf($expr), $scope, $readsBase),
+            default => $host($expr) ?? ($expr instanceof FuncCall ? ArmJoin::form($expr, $scope, $readsBase) : null),
         };
     }
 }

@@ -242,8 +242,12 @@ _Avoid_: completeness flag
 A run-unique id for a claim that rests on a complete key mark, which the unsealed read, one that mints no seal, never makes. Unrelated to a sealed array shape, which is one with no opaque part.
 _Avoid_: claim id, token
 
+**Owe**:
+A run-unique id saying that a read may be empty, which every join carries. It reaches a seal unit's result only where it is paid: by a key that is always sent, or by a join whose every arm is never empty.
+_Avoid_: debt
+
 **Seal unit**:
-A read, such as a method, closure, spread, merge or Inertia page, that publishes its claims only where every seal it registered reaches its result, and otherwise reads again unsealed: [AST engine § Seal units](docs/components/ast-engine.md#seal-units).
+A read, such as a method, closure, spread, merge or Inertia page, that publishes its claims only where every seal it registered reaches its result, and otherwise reads again with joins refused, then at its floor, where no read past a `return [];` guard or of a key a hidden constant spells counts as whole, then unsealed: [AST engine § Seal units](docs/components/ast-engine.md#seal-units).
 _Avoid_: transaction, sealed read
 
 **Seal ledger**:

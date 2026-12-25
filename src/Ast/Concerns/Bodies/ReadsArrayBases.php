@@ -7,9 +7,11 @@ namespace AbeTwoThree\LaravelTsPublish\Ast\Concerns\Bodies;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\DroppedUnionArms;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\MethodAnalysis;
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\VariableWrites;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Ops\ArrayUnion;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Ops\JoinOptions;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\ArmJoin;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\BaseForm;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\BaseForms;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
@@ -24,6 +26,8 @@ use PhpParser\Node\Expr\ArrowFunction;
 use PhpParser\Node\Expr\BinaryOp\Plus;
 use PhpParser\Node\Expr\Closure as ClosureExpr;
 use PhpParser\Node\Expr\FuncCall;
+use PhpParser\Node\Expr\Match_;
+use PhpParser\Node\Expr\Ternary;
 use PhpParser\Node\Expr\Variable;
 use PhpParser\Node\Stmt\ClassLike;
 
@@ -81,6 +85,13 @@ trait ReadsArrayBases
     ): ?MethodAnalysis;
 
     /**
+     * A new, empty analysis of the host's own type, for a join of arms to fill.
+     *
+     * @return TAnalysis
+     */
+    abstract protected function newVariableAnalysis(): MethodAnalysis;
+
+    /**
      * The body of the walk under way to one read inside a block, which only the walk may type, where it holds a node.
      *
      * @return array<Node\Stmt>|null
@@ -105,13 +116,31 @@ trait ReadsArrayBases
             return $walked;
         }
 
-        return $walked ?? match ($this->baseForm($expr, $local)) {
-            BaseForm::Literal => $expr instanceof Array_ ? $this->arrayLiteralAnalysis($expr, $topLevel) : null,
+        $form = $walked === null ? $this->baseForm($expr, $local, $writes) : null;
+
+        return $walked ?? match ($form) {
+            BaseForm::Literal => $expr instanceof Array_
+                ? $this->apart(fn (): MethodAnalysis => $this->arrayLiteralAnalysis($expr, $topLevel))
+                : null,
             BaseForm::Local => $local === null ? null : $this->localBase($expr, $local, $topLevel),
+            BaseForm::JoinedLocal => $writes === null ? null : $this->joinedLocal($expr, $writes, $topLevel),
             BaseForm::Plus => $expr instanceof Plus ? $this->plusBase($expr, $topLevel) : null,
-            BaseForm::Merge, BaseForm::Host => $this->hostArrayBase($expr, $topLevel),
+            BaseForm::Merge, BaseForm::Host => $this->apart(
+                fn (): ?MethodAnalysis => $this->hostArrayBase($expr, $topLevel),
+            ),
+            BaseForm::Branches, BaseForm::ClosedMerge => $this->joinedArms($expr, $form, $topLevel),
             null => null,
         };
+    }
+
+    /**
+     * Whether analyzeArrayExpression() reads an expression as the join of its arms: a branched base or an
+     * `array_merge()` no host reads, while a join may be read.
+     */
+    protected function joinsArms(Expr $expr): bool
+    {
+        return ($expr instanceof Ternary || $expr instanceof Match_ || $expr instanceof FuncCall)
+            && in_array($this->baseForm($expr, $local, $writes), [BaseForm::Branches, BaseForm::ClosedMerge], true);
     }
 
     /**
@@ -120,11 +149,14 @@ trait ReadsArrayBases
      */
     protected function readsAsArray(Expr $expr): bool
     {
-        return match ($this->baseForm($expr, $local)) {
-            BaseForm::Plus => $expr instanceof Plus && $this->readsAsArray($expr->left) && $this->readsAsArray($expr->right),
+        return match ($this->baseForm($expr, $local, $writes)) {
+            // plusBase() reads the right with no join.
+            BaseForm::Plus => $expr instanceof Plus && $this->readsAsArray($expr->left)
+                && SealLedger::suspended(fn (): bool => $this->readsAsArray($expr->right)),
             BaseForm::Local => $local !== null
                 && $this->analysisScope()->readingLocal($local[0], fn (): bool => $this->readsAsArray($local[1])),
-            BaseForm::Literal, BaseForm::Merge, BaseForm::Host => true,
+            BaseForm::Literal, BaseForm::Merge, BaseForm::Host, BaseForm::Branches, BaseForm::ClosedMerge,
+            BaseForm::JoinedLocal => true,
             null => false,
         };
     }
@@ -198,7 +230,7 @@ trait ReadsArrayBases
     {
         $scope = $this->analysisScope();
 
-        return $expr instanceof Variable && is_string($expr->name) && ! isset($scope->readingLocals[$expr->name])
+        return $expr instanceof Variable && is_string($expr->name) && ! $scope->readsLocal($expr->name)
             && $scope->walksFirst($expr) && isset($scope->keyBuiltLocals[$expr->name]);
     }
 
@@ -266,7 +298,10 @@ trait ReadsArrayBases
 
         $stmts = $scope->keyBuiltLocals[$expr->name];
 
-        return $scope->readingLocal($expr->name, fn (): ?MethodAnalysis => $this->walkedAnalysis($expr, $stmts));
+        return $scope->readingLocal(
+            $expr->name,
+            fn (): ?MethodAnalysis => $this->apart(fn (): ?MethodAnalysis => $this->walkedAnalysis($expr, $stmts)),
+        );
     }
 
     /**
@@ -288,7 +323,7 @@ trait ReadsArrayBases
 
     /**
      * A local read through the one write its read sees, with no claim where a write no scan records may run before the
-     * read: the write is what was assigned, not what the read sees.
+     * read (clearedPastUnreadWrite()).
      *
      * @param  WrittenLocal  $local
      * @return TAnalysis|null
@@ -300,8 +335,66 @@ trait ReadsArrayBases
             fn (): ?MethodAnalysis => $this->analyzeArrayExpression($local[1], $topLevel),
         );
 
+        return $this->clearedPastUnreadWrite($base, $read, $local[0]);
+    }
+
+    /**
+     * A branched base read as the exclusive join of its arms, or a closed merge as the fold of its arguments.
+     *
+     * @return TAnalysis|null
+     */
+    private function joinedArms(Expr $expr, BaseForm $form, bool $topLevel): ?MethodAnalysis
+    {
+        return $this->remembered('arms'.(int) $topLevel, [$expr], fn () => ArmJoin::read(
+            $expr,
+            $form,
+            $this->analysisScope(),
+            fn (Expr $arm): ?MethodAnalysis => $this->analyzeArrayExpression($arm, $topLevel),
+            $this->newVariableAnalysis(),
+        ));
+    }
+
+    /**
+     * A local read as the exclusive join of the writes its read sees, with no claim where a write no scan records may
+     * run before the read (clearedPastUnreadWrite()).
+     *
+     * @param  list<Expr>  $writes
+     * @return TAnalysis|null
+     */
+    private function joinedLocal(Expr $read, array $writes, bool $topLevel): ?MethodAnalysis
+    {
+        if (! $read instanceof Variable || ! is_string($read->name)) {
+            return null;
+        }
+
+        $scope = $this->analysisScope();
+        $base = $scope->readingLocal($read->name, fn (): ?MethodAnalysis => $this->remembered(
+            'writes'.(int) $topLevel,
+            $writes,
+            fn () => ArmJoin::read(
+                $read,
+                BaseForm::JoinedLocal,
+                $scope,
+                fn (Expr $write): ?MethodAnalysis => $this->analyzeArrayExpression($write, $topLevel),
+                $this->newVariableAnalysis(),
+                $writes,
+            ),
+        ));
+
+        return $this->clearedPastUnreadWrite($base, $read, $read->name);
+    }
+
+    /**
+     * A local's base with no claim where a write no scan records may run before the read, which localBase() and
+     * joinedLocal() share: the writes they read are what was assigned, not what the read sees.
+     *
+     * @param  TAnalysis|null  $base
+     * @return TAnalysis|null
+     */
+    private function clearedPastUnreadWrite(?MethodAnalysis $base, Expr $read, string $name): ?MethodAnalysis
+    {
         if ($base !== null && $read instanceof Variable && KeyMarks::ofAnalysis($base) !== null
-            && VariableWrites::unreadWriteReaches($read, $local[0], $this->analysisScope())) {
+            && VariableWrites::unreadWriteReaches($read, $name, $this->analysisScope())) {
             KeyMarks::cleared($base);
         }
 
@@ -320,39 +413,95 @@ trait ReadsArrayBases
 
     /**
      * The one classification the gate and the reader read: a literal or a `+` by syntax, a local through its one
-     * write, and a merge or a host base as the host's gate admits it.
+     * write or the writes its read sees, and a merge or a host base as the host's gate admits it.
      *
      * @param  WrittenLocal|null  $local  set to the local a `Local` base names
+     * @param  list<Expr>|null  $writes  set to the writes a `JoinedLocal` base joins
      */
-    private function baseForm(Expr $expr, ?array &$local): ?BaseForm
+    private function baseForm(Expr $expr, ?array &$local, ?array &$writes): ?BaseForm
     {
         $local = null;
+        $writes = null;
 
-        return BaseForms::classify($expr, $this->analysisScope(), function (Expr $base) use (&$local): ?BaseForm {
-            $local = $this->writtenLocal($base);
+        return BaseForms::classify(
+            $expr,
+            $this->analysisScope(),
+            function (Expr $base) use (&$local): ?BaseForm {
+                $local = $this->writtenLocal($base);
 
-            return match (true) {
-                $local !== null => BaseForm::Local,
-                ! $this->hostReadsArrayBase($base) => null,
-                default => $base instanceof FuncCall ? BaseForm::Merge : BaseForm::Host,
-            };
-        });
+                return match (true) {
+                    $local !== null => BaseForm::Local,
+                    ! $this->hostReadsArrayBase($base) => null,
+                    default => $base instanceof FuncCall ? BaseForm::Merge : BaseForm::Host,
+                };
+            },
+            fn (Expr $arm): bool => $arm instanceof Variable ? $this->readsAsArray($arm) : $this->hostReadsArrayBase($arm),
+            function (Variable $read) use (&$writes): ?array {
+                $writes = $this->spelledWrites($read, $this->analysisScope());
+
+                return $writes;
+            },
+        );
+    }
+
+    /**
+     * A join's read the base read under way remembers (BaseReadMemo), so a chain of locals each of whose writes reads
+     * the one before reads each join once.
+     *
+     * @param  list<Expr>  $nodes  the nodes the join reads
+     * @param  Closure(): (TAnalysis|null)  $read
+     * @return TAnalysis|null
+     */
+    private function remembered(string $key, array $nodes, Closure $read): ?MethodAnalysis
+    {
+        $scope = $this->analysisScope();
+
+        return $scope->baseReads()->remembered($key, $nodes, $scope->readingLocals, $read, declined: null);
+    }
+
+    /**
+     * A call out of the base read under way into the host's readers, whose answers the read does not remember.
+     *
+     * @template T
+     *
+     * @param  Closure(): T  $read
+     * @return T
+     */
+    private function apart(Closure $read): mixed
+    {
+        return $this->analysisScope()->baseReads()->barrier($read);
     }
 
     /**
      * `$a + $b`, which keeps every key $a sets and takes $b's where $a may lack it, joined as `+=` joins it; null
-     * unless both sides read.
+     * unless both sides read, after refusing the join on the left the gate counted on.
      *
      * @return TAnalysis|null
      */
     private function plusBase(Plus $expr, bool $topLevel): ?MethodAnalysis
     {
-        $left = $this->readsAsArray($expr) ? $this->analyzeArrayExpression($expr->left, $topLevel) : null;
-        $right = $left === null ? null : $this->analyzeArrayExpression($expr->right, $topLevel);
+        $read = function () use ($expr, $topLevel): ?MethodAnalysis {
+            $left = $this->readsAsArray($expr) ? $this->analyzeArrayExpression($expr->left, $topLevel) : null;
+            $right = $left === null ? null : SealLedger::unclaimed(
+                fn (): ?MethodAnalysis => $this->analyzeArrayExpression($expr->right, $topLevel),
+            );
 
-        return $left === null || $right === null
-            ? null
-            : ArrayUnion::plusAnalyses($left, $right, $left, JoinOptions::union(), $this->plusLeftOut($expr->right));
+            return $left === null || $right === null
+                ? null
+                : ArrayUnion::plusAnalyses($left, $right, $left, JoinOptions::union(), $this->plusLeftOut($expr->right));
+        };
+
+        // The left's mark ends once the right adds a key, so the sum carries none of the right's claims, and the left's
+        // only where it adds none: where one is lost, this base alone reads again. Within a floor the loss costs the
+        // body it is in.
+        $sum = SealLedger::withinFloor() ? $read() : SealLedger::unit('plus', $read, KeyMarks::passedIn(...), $read);
+
+        // readsAsArray() told the caller's gate a join on the left reads, so where that fails, the caller's unit does.
+        if ($sum === null && SealLedger::joining() && $this->readsAsArray($expr)) {
+            SealLedger::refuse();
+        }
+
+        return $sum;
     }
 
     /**

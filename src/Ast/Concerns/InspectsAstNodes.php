@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace AbeTwoThree\LaravelTsPublish\Ast\Concerns;
 
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\Fold\LiteralArms;
 use AbeTwoThree\LaravelTsPublish\Support\AnalysisWarnings;
 use AbeTwoThree\LaravelTsPublish\Support\PhpArrayKey;
 use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\IndexSignatureKey;
@@ -154,12 +155,11 @@ trait InspectsAstNodes
     }
 
     /**
-     * The class whose constant a fetch reads, as scopeClassName() names it, or null for a `parent` the declaring class
-     * lacks: defined() and constant() would read a name left as written against the calling class.
+     * The class whose constant a fetch reads, as AnalysisScope::constantClassName() names it.
      */
     protected function constantClassName(Name $class, AnalysisScope $scope): ?string
     {
-        return $class->isSpecialClassName() ? $scope->relativeClass($class)?->getName() : $class->toString();
+        return $scope->constantClassName($class);
     }
 
     /**
@@ -200,31 +200,13 @@ trait InspectsAstNodes
         }
 
         if ($key instanceof ClassConstFetch) {
-            $value = $this->constantKeyValue($key, $scope);
+            $value = $scope->constantKeyValue($key);
             $value = is_string($value) ? $this->literalKeyName($value, $scope->subjectReflection) : $value;
 
             return $value === null ? null : (string) $value;
         }
 
         return $this->interpolatedKeyName($key);
-    }
-
-    /**
-     * The int or string a class-constant key holds, or null when it holds neither or cannot be read.
-     *
-     * @param  AnalysisScope  $scope  resolves `self`, `static` and `parent`
-     */
-    protected function constantKeyValue(ClassConstFetch $key, AnalysisScope $scope): int|string|null
-    {
-        if (! $key->class instanceof Name || ! $key->name instanceof Identifier) {
-            return null;
-        }
-
-        $class = $this->constantClassName($key->class, $scope);
-        $constant = $class !== null ? $class.'::'.$key->name->toString() : null;
-        $value = $constant !== null && defined($constant) ? constant($constant) : null;
-
-        return is_int($value) || is_string($value) ? $value : null;
     }
 
     /**
@@ -377,7 +359,7 @@ trait InspectsAstNodes
             if ($value instanceof Array_) {
                 foreach ($value->items as $item) {
                     $constant = $item->key instanceof ClassConstFetch
-                        ? $this->constantKeyValue($item->key, $scope)
+                        ? $scope->constantKeyValue($item->key)
                         : null;
                     $intKey = match (true) {
                         $item->key === null => null,
@@ -424,14 +406,9 @@ trait InspectsAstNodes
     }
 
     /**
-     * Re-express PHP's array union `$left + $right` as one literal. A literal operand gives its items; a nested `+` its
-     * own; anything else one spread.
-     *
-     * With every key a literal, the items run as PHP builds them: the left's, then each right one under a key the left
-     * lacks, a keyless item under the int key PHP gives it.
-     *
-     * A spread hides its keys, so the literal is then `[...$right, ...$left]`, whose later spread wins a key as the
-     * left operand does, though an int key can land out of PHP's order.
+     * PHP's array union `$left + $right` as one literal: its items as PHP stores them where it names every key, else
+     * `[...$right, ...$left]`, whose later spread wins a key as the left does, though an int key may land out of order.
+     * Each spread of the right then says which of the left's items PHP lays before it (LiteralArms::laidBefore()).
      */
     protected function arrayUnionLiteral(Plus $union): Array_
     {
@@ -440,9 +417,16 @@ trait InspectsAstNodes
         $storedLeft = $this->itemsByStoredKey($left);
         $storedRight = $this->itemsByStoredKey($right);
 
-        return new Array_($storedLeft === null || $storedRight === null
-            ? [...$right, ...$left]
-            : array_values($storedLeft + $storedRight));
+        if ($storedLeft !== null && $storedRight !== null) {
+            return new Array_(array_values($storedLeft + $storedRight));
+        }
+
+        $laid = array_values(array_filter($left, static fn (ArrayItem $item): bool => $item->key === null));
+
+        return new Array_([
+            ...array_map(static fn (ArrayItem $item): ArrayItem => $item->unpack ? LiteralArms::lay($item, $laid) : $item, $right),
+            ...$left,
+        ]);
     }
 
     /**

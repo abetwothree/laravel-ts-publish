@@ -6,16 +6,20 @@ namespace AbeTwoThree\LaravelTsPublish\Ast\Analysis;
 
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyMark;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\MergeHold;
 use AbeTwoThree\LaravelTsPublish\Ast\Calls\ByReferenceEffect;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionEngine;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionHandler;
+use AbeTwoThree\LaravelTsPublish\Ast\Docblocks\DeclaringFile;
 use AbeTwoThree\LaravelTsPublish\Ast\Docblocks\PropertyDocblockTypeReader;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\ReadPath;
+use AbeTwoThree\LaravelTsPublish\Ast\Receivers\DeclaredClasses;
 use AbeTwoThree\LaravelTsPublish\Ast\Receivers\PaginatorSteps;
 use AbeTwoThree\LaravelTsPublish\Ast\Receivers\ReceiverType;
 use AbeTwoThree\LaravelTsPublish\Ast\Resources\ProxyDeclaration;
 use AbeTwoThree\LaravelTsPublish\Ast\Resources\ResourceCollections;
 use AbeTwoThree\LaravelTsPublish\Ast\Values\ValueResolver;
+use AbeTwoThree\LaravelTsPublish\Cache\DependencyRecorder;
 use AbeTwoThree\LaravelTsPublish\Facades\JsEmitter;
 use AbeTwoThree\LaravelTsPublish\Facades\LaravelTsPublish;
 use AbeTwoThree\LaravelTsPublish\Support\TsTypeString;
@@ -32,6 +36,7 @@ use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\Array_;
 use PhpParser\Node\Expr\ArrowFunction;
 use PhpParser\Node\Expr\CallLike;
+use PhpParser\Node\Expr\ClassConstFetch;
 use PhpParser\Node\Expr\Closure as ClosureExpr;
 use PhpParser\Node\Expr\FuncCall;
 use PhpParser\Node\Expr\MethodCall;
@@ -49,7 +54,9 @@ use PhpParser\Node\Scalar\MagicConst\Line;
 use PhpParser\Node\Scalar\String_;
 use PhpParser\NodeFinder;
 use ReflectionClass;
+use ReflectionClassConstant;
 use ReflectionMethod;
+use Throwable;
 
 /**
  * The mutable state threaded through one ResourceAstAnalyzer::analyze() call: the subject under
@@ -594,6 +601,9 @@ final class AnalysisScope
      */
     public bool $trustsThis = false;
 
+    /** What the base read under way remembers (BaseReadMemo), made at the first base read in the scope. */
+    private ?BaseReadMemo $baseReads = null;
+
     /**
      * The bodies seeded around the read under way, outermost first: a method's, then each closure's read inside it.
      *
@@ -932,6 +942,52 @@ final class AnalysisScope
     }
 
     /**
+     * The class whose constant a fetch reads: relativeClass() for `self`, `static` and `parent`, else the name as
+     * written. Null for a `parent` the declaring class lacks.
+     */
+    public function constantClassName(Name $class): ?string
+    {
+        return $class->isSpecialClassName() ? $this->relativeClass($class)?->getName() : $class->toString();
+    }
+
+    /**
+     * The int or string a class constant used as an array key holds, or null when it holds neither or cannot be read.
+     * Read by reflection, since constant() hides a private or protected one, which is read only for a name it holds.
+     */
+    public function constantKeyValue(ClassConstFetch $key): int|string|null
+    {
+        $constant = $this->keyConstant($key);
+
+        if ($constant === null) {
+            return null;
+        }
+
+        try {
+            $value = $constant->getValue();
+        } catch (Throwable) {
+            // PHP evaluates an initializer only here, so one naming a missing constant or class throws.
+            return null;
+        }
+
+        if (! is_int($value) && ! is_string($value)) {
+            return null;
+        }
+
+        // A numeric key beside named ones may be sent renumbered. A public constant's publishes all the same
+        // (docs/known-gaps.md); one constant() hides was never read, so it stays unread.
+        return $constant->isPublic() || ! is_numeric($value) ? $value : null;
+    }
+
+    /**
+     * Whether an array key is a private or protected class constant, which constant() hides: what stands on one rests
+     * (KeyMarks::rests()).
+     */
+    public function hidesKey(Expr $key): bool
+    {
+        return $key instanceof ClassConstFetch && ($this->keyConstant($key)?->isPublic() ?? true) === false;
+    }
+
+    /**
      * The class each of `self`, `static` and `parent` names in the body under analysis, keyed by that name; a `parent`
      * the declaring class lacks names none.
      *
@@ -1135,6 +1191,18 @@ final class AnalysisScope
     }
 
     /**
+     * Whether an item spreads a value its name was bound to before this body, as an argument is.
+     */
+    public function spreadsBinding(ArrayItem $item): bool
+    {
+        return $item->unpack
+            && $item->value instanceof Variable
+            && is_string($item->value->name)
+            && isset($this->varValueBindings[$item->value->name])
+            && $this->holdsBinding($item->value);
+    }
+
+    /**
      * Whether a read of a key-built local lies past its write in a block that always exits, where it walks first.
      */
     public function walksFirst(Variable $read): bool
@@ -1325,7 +1393,7 @@ final class AnalysisScope
     /**
      * Run a key's value read in the gap mode where the frame's `@return` types the key, so a merge can fill each arm
      * the read drops in place, and under a declaration where one declares it with a member that tells something; any
-     * other read keeps the mode it is in.
+     * other read keeps the mode it is in. No spread it leaves unread counts at the level the key stands at.
      *
      * @template TRead
      *
@@ -1337,12 +1405,13 @@ final class AnalysisScope
         $declares = $this->declaresKey($name);
 
         if (! $declares && ! $this->typesKey($name)) {
-            return $read();
+            return UnreadSpreads::belowKey($read);
         }
 
         $memo = resolve(AnalysisMemo::class);
+        $marked = $declares ? static fn (): mixed => $memo->markingDeclared($read) : $read;
 
-        return $memo->showingGaps($declares ? static fn (): mixed => $memo->markingDeclared($read) : $read);
+        return UnreadSpreads::belowKey(static fn (): mixed => $memo->showingGaps($marked));
     }
 
     /**
@@ -1487,6 +1556,25 @@ final class AnalysisScope
     }
 
     /**
+     * Whether a base read is reading a local's written value (readingLocal()), noted for the answer it is part of.
+     */
+    public function readsLocal(string $name): bool
+    {
+        $underWay = isset($this->readingLocals[$name]);
+        $this->baseReads?->asked($name, $underWay);
+
+        return $underWay;
+    }
+
+    /**
+     * What the scope's base reads remember while one is under way.
+     */
+    public function baseReads(): BaseReadMemo
+    {
+        return $this->baseReads ??= new BaseReadMemo;
+    }
+
+    /**
      * Whether a variable's binding to an expression is mid-resolution, so reading it again would recurse.
      */
     public function resolvesBinding(string $name, Expr $bound): bool
@@ -1553,7 +1641,7 @@ final class AnalysisScope
     /**
      * The value a name is bound to, as a walk of it starts from it: with its template's mark while the binding's
      * text is the one it was stamped for, whatever the body writes, since the walk reads those writes itself. Its
-     * seals are the template's own: the walk that starts from it re-mints them as one fresh id of its own.
+     * ids are the template's own: the walk that starts from it re-mints one fresh seal and a fresh unpaid owe of each.
      *
      * @return ValueExpressionResult|null
      */
@@ -2024,11 +2112,47 @@ final class AnalysisScope
     }
 
     /**
-     * A template as a closure captures it: what it claims crosses, the proof that its keys were read whole does not.
+     * Record the class a constant is read off and, through each constant its initializer names, every class its value
+     * comes from, as a change to any of them changes the key the output holds.
+     *
+     * @param  array<string, true>  $seen  the constants recorded so far, since two may name each other
+     */
+    private static function recordConstant(string $class, ReflectionClassConstant|false $constant, array &$seen = []): void
+    {
+        DependencyRecorder::recordClass($class);
+
+        if ($constant === false || ! DependencyRecorder::isRecording()) {
+            return;
+        }
+
+        $declaring = $constant->getDeclaringClass();
+        $id = $declaring->getName().'::'.$constant->getName();
+
+        if (isset($seen[$id])) {
+            return;
+        }
+
+        $seen[$id] = true;
+        $value = DeclaringFile::constantValue($constant);
+
+        foreach ($value === null ? [] : new NodeFinder()->findInstanceOf($value, ClassConstFetch::class) as $named) {
+            $holder = $named->class instanceof Name
+                ? self::relativeClassOf($named->class, $declaring, $declaring)?->getName() ?? $named->class->toString()
+                : '';
+
+            if ($named->name instanceof Identifier && DeclaredClasses::isValueClass($holder)) {
+                $next = new ReflectionClass($holder)->getReflectionConstant($named->name->toString());
+                self::recordConstant($holder, $next, $seen);
+            }
+        }
+    }
+
+    /**
+     * A template as a closure captures it: what it claims and owes crosses, what else it proves of its keys does not.
      */
     private static function captured(KeyMark $template): KeyMark
     {
-        return KeyMarks::mark($template->of, false, $template->seals, $template->openTo);
+        return KeyMarks::copy($template, complete: false, plain: [], paid: false, merges: MergeHold::Any, unsure: true);
     }
 
     /**
@@ -2082,6 +2206,23 @@ final class AnalysisScope
         }
 
         return $latest;
+    }
+
+    /**
+     * The class constant an array key fetches, its classes recorded; null where the fetch names none that exists.
+     */
+    private function keyConstant(ClassConstFetch $key): ?ReflectionClassConstant
+    {
+        $class = $key->class instanceof Name ? $this->constantClassName($key->class) : null;
+
+        if ($class === null || ! $key->name instanceof Identifier || ! DeclaredClasses::isValueClass($class)) {
+            return null;
+        }
+
+        $constant = new ReflectionClass($class)->getReflectionConstant($key->name->toString());
+        self::recordConstant($class, $constant);
+
+        return $constant === false ? null : $constant;
     }
 
     /**

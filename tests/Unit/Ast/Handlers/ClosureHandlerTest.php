@@ -551,7 +551,7 @@ it('releases an unclaimed parameter from every name-keyed table, then restores e
         ->and($scope->nameBindings())->toBe($before);
 });
 
-// C8: a closure's body reads what it imports with the template's claim, but never with the proof that it was read whole.
+// C8: a closure's body reads what it imports with the template's claim, never with the proof that it was read whole.
 it('reads an imported binding with its template, not complete, and leaves the enclosing template as it was', function () {
     $scope = closureHandlerTestScope();
     $value = ['type' => '{ a: number }', 'optional' => false];
@@ -773,19 +773,21 @@ it('reads a captured template not complete with a fresh id per read, and retires
     $retired = null;
     $result = SealLedger::publishing(function () use ($scope, $closure, $engine, &$retired): array|string {
         return SealLedger::unit('test', function () use ($scope, $closure, $engine, &$retired): array {
+            $before = SealLedger::stats()['retired'];
             $seal = SealLedger::seal();
             SealLedger::register([$seal]);
             $scope->bindValue('m', KeyMarks::onValue(['type' => '{ a: number }', 'optional' => false], true, [$seal]), template: true);
             $values = [(new ClosureHandler)->resolve($closure, $scope, $engine), (new ClosureHandler)->resolve($closure, $scope, $engine)];
-            $retired = SealLedger::stats()['retired'];
+            $retired = SealLedger::stats()['retired'] - $before;
 
             return $values;
         }, KeyMarks::sealsIn(...), static fn (): string => 'develop');
     });
 
-    expect(array_map(KeyMarks::sealsIn(...), $engine->reads))->toBe([[2], [3]])
-        ->and(array_map(KeyMarks::complete(...), $engine->reads))->toBe([false, false])
+    // The unit reads three times sealed, with joins, with none and at its floor, before it reads unsealed.
+    expect(array_map(KeyMarks::sealsIn(...), $engine->reads))->toBe([[2], [3], [5], [6], [8], [9]])
+        ->and(array_map(KeyMarks::complete(...), $engine->reads))->toBe(array_fill(0, 6, false))
         ->and($retired)->toBe(0)
-        ->and(SealLedger::stats())->toMatchArray(['passes' => ['closure' => 2], 'fallbacks' => ['test' => 1]])
+        ->and(SealLedger::stats())->toMatchArray(['passes' => ['closure' => 6], 'fallbacks' => ['test' => 1], 'joinless' => []])
         ->and($result)->toBe('develop');
 });

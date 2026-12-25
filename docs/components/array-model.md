@@ -40,22 +40,24 @@ classes, the read flags, the flat type alias, variants and each channel map's or
   the observer and the host's drop recorder, which may retype a key, then read back. Every cause of unread keys the
   walk meets itself records an `OpaquePart` with its site; an unnamed `unset()` records none. A compound write or an
   increment of a key it holds lands the operator's result, an array's `+=` through `ArrayUnion::plus()`. A join of
-  bodies that each hold a key proves the walk holds one until an `unset()`, a whole write or a loosening; the lowering
-  drops that proof, so `ReadsReturnedVariables` keeps it beside the walk's analysis for an in-block read's `| never[]`.
-  A join beside `[]` names each key every other path sends, its row still optional; every write lands a shape that names
-  none, and each join, the walk's own `??=` and `+=` joins too, names them again. A join of bodies a `break` or
-  `continue` may leave names none, and past a loop only a key its body sends on every path is named, since the walk
-  reads the body once while a later pass may enter it holding keys. An in-block read prints them required beside the
-  `| never[]`, as PHPStan reads `array{}|array{k: 1}`.
+  bodies that each hold a key, or a whole value whose mark is paid written unconditionally, proves the walk holds one
+  until an `unset()`, a whole write or a loosening; the lowering drops that proof, so `ReadsReturnedVariables` keeps it
+  beside the walk's analysis for an in-block read's `| never[]`. A join beside `[]` names each key every other path
+  sends, its row still optional; every write lands a shape that names none, and each join, the walk's own `??=` and `+=`
+  joins too, names them again. A join of bodies a `break` or `continue` may leave names none, and past a loop only a key
+  its body sends on every path is named, since the walk reads the body once while a later pass may enter it holding
+  keys. An in-block read prints them required beside the `| never[]`, as PHPStan reads `array{}|array{k: 1}`.
 - **The walk's provenance.** [`WalkProvenance`](../../src/Ast/Arrays/Build/WalkProvenance.php), from
   `ArrayWalk::provenance()`, records what the walk could not read: a `WalkDoubt` per cause, with its site, its
-  `DoubtEffect`, the key it may touch and the keys it spares, and each key whose value was not read whole (`$open`).
-  Only the walk's [key mark](ast-engine.md#key-marks) reads it, and no seal is minted. A walk starts
-  with a `Whole` doubt, which the first unconditional replacement ends; a reference or an unseen write makes a sticky
-  one, which no later write ends, as do a by-reference parameter and an `&` item in any array of the body. The default
-  is doubt: each plain write `unreadWrites()` sorts out that no arm marks with `landed()` records `Whole` at its
-  statement (`VariableWrites::unreadSites()`), so a new arm marks the writes it reads. A whole write of a call whose
-  value's `keysWithin` ([`KeptKeys`](../../src/Ast/Values/KeptKeys.php)) names the variable, as `array_filter($m)` or
+  `DoubtEffect`, the key it may touch and the keys it spares, and each key whose value was not read whole, or rests on a
+  guard or a join (`$open`). It also holds the seals and owes of each value the walk took, and what their marks say of a
+  `merge()` and of a key that may be missing. The walk's [key mark](ast-engine.md#key-marks), its `??=` fill and its
+  refusals past a `merge()` read it, and only that fill mints a seal into it. A walk starts with a `Whole` doubt, which
+  the first unconditional replacement ends; a reference or an unseen write makes a sticky one, which no later write
+  ends, as do a by-reference parameter and an `&` item in any array of the body. The default is doubt: each plain write
+  `unreadWrites()` sorts out that no arm marks with `landed()` records `Whole` at its statement
+  (`VariableWrites::unreadSites()`), so a new arm marks the writes it reads. A whole write of a call whose value's
+  `keysWithin` ([`KeptKeys`](../../src/Ast/Values/KeptKeys.php)) names the variable, as `array_filter($m)` or
   `collect($m)->except(['a'])->all()` does, records `Removes` instead: it keeps some keys, each as it was. Where the
   record is complete, or a doubt spares a key, no write the walk missed or dropped can have changed that key. A doubt
   spares a key held on every path that no doubt may have taken, or one written whole after it, from a value that cannot
@@ -81,7 +83,26 @@ classes, the read flags, the flat type alias, variants and each channel map's or
   right's new ones; a left key some path may leave unset joins the right's value, and a key held on every path, a
   `when()` value included, keeps its own. The `+` base, the walk's `+=` and Inertia's `+` props all go through it. The
   first two join with `JoinOptions::union()`, which leaves an untypable right value out beside the left's typed one and
-  warns of it (`plus-union`); Inertia's join keeps such a key `unknown`.
+  warns of it (`plus-union`); Inertia's join keeps such a key `unknown`. Inertia's reads no props where the left may
+  hold a key it does not name: under an index signature, or in a spread left unread at the left's own level
+  ([`UnreadSpreads::atLevel()`](../../src/Ast/Analysis/UnreadSpreads.php)). One below a key hides none beside that key
+  (`belowKey()`), unless a value read takes that key's value out (`inValue()`), or a local's own write takes it out of
+  the keys its walk holds (`ArrayWalk::leftUnreadBelowKey()`), as its type does not say what it hides. A spread of the
+  whole local takes none out.
+  Where either operand's ternary leaves an arm out, as a helper's call, one at any depth of the left declines the `+`,
+  even one a walk held the keys of (`UnreadSpreads::held()`): that operand's props are one arm's alone
+  (`InertiaPageAnalyzer::leavesArmOut()`). With no such spread the `+` publishes that arm's keys. An arm that throws is
+  not left out, and an operand read from a local's walk leaves none out, whatever the local held before a block replaced
+  it.
+  A write that spreads the whole local into itself first and names each key it adds, `$props = [...$props, 'n' => 1]`,
+  lands on the keys its walk holds; `$key => 1` names none, as a literal's reader leaves out a key a local holds. That
+  spread is none left unread (`UnreadSpreads::HELD`) where the walk knows every key it holds
+  (`ArrayWalk::growsByNamedKeys()`): it has no doubt but those such writes left, so not where a parameter's caller, or a
+  value read in part, may have given the local more, and the local holds no int key, which the spread renumbers. Any
+  other spread of it counts as unread, and a ternary's local given a key makes that `+` alone read again, joins refused.
+  So `$props + [...]` past either publishes no prop, or in an `if` the keys a ternary set before it. A spread in its
+  place, `[...$props, ...]`, publishes each, but a key a local holds, any key of props that spread an int key, and those
+  held before a spread into themselves that is the last write of props given a key first.
 - **Who reads it.** [`ShapeLowering::into()`](../../src/Ast/Arrays/Print/ShapeLowering.php) writes a shape back into
   the `MethodAnalysis` publishers read; `BranchJoin::joinInto()` lifts its branches, joins and lowers them.
   [`ShapePrinter::inline()`](../../src/Ast/Arrays/Print/ShapePrinter.php) prints one as the inline object type it

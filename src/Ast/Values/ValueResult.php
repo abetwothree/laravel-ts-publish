@@ -9,6 +9,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Analysis\DroppedUnionArms;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\MethodAnalysis;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyMark;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\MergeHold;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionEngine;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionHandler;
 use AbeTwoThree\LaravelTsPublish\Ast\Enums\EnumNames;
@@ -763,7 +764,7 @@ final class ValueResult
 
     /**
      * A union's mark from its arms': arms of one text keep their seals, complete only where every arm is marked
-     * complete; arms of different texts, or an arm left out, give none.
+     * complete, holding the merges any may; arms of different texts, or an arm left out, give none.
      *
      * @param  ValueExpressionResult  $union
      * @param  list<ValueExpressionResult>  $arms
@@ -785,6 +786,8 @@ final class ValueResult
             $union,
             count($marked) === count($marks) && array_all($marked, static fn (KeyMark $mark): bool => $mark->complete),
             array_merge(...array_map(static fn (KeyMark $mark): array => $mark->seals, array_values($marked))),
+            merges: MergeHold::most(...array_map(KeyMarks::merges(...), $arms)),
+            rests: array_any($arms, KeyMarks::rests(...)),
         );
     }
 
@@ -827,6 +830,17 @@ final class ValueResult
                 foreach ($keys as $name => $facts) {
                     $presence[$object][$name] = [...$presence[$object][$name] ?? [], ...$facts];
                 }
+            }
+        }
+
+        foreach ($arms as $arm) {
+            $object = VisibleGaps::stripped($arm['type'])[0];
+
+            // A print records no key that may be either, so an arm read whole that is silent on one says both.
+            foreach (KeyMarks::ofValue($arm)?->complete ? array_keys($presence[$object] ?? []) : [] as $name) {
+                $presence[$object][$name] = isset($arm['keyPresence'][$object][$name])
+                    ? $presence[$object][$name]
+                    : MethodAnalysis::presenceFacts(absent: true, removed: true);
             }
         }
 

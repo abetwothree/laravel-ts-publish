@@ -7,6 +7,7 @@ namespace AbeTwoThree\LaravelTsPublish\Tests\Fixtures\TsPublish\Analyzers;
 use AbeTwoThree\LaravelTsPublish\Analyzers\ResourceAstAnalyzer;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Build\ArrayWalk;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Build\WalkProvenance;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
 use PhpParser\Node;
 use PhpParser\Node\Expr\Variable;
 use PhpParser\PrettyPrinter\Standard;
@@ -21,6 +22,9 @@ final class WalkProvenanceHost extends ResourceAstAnalyzer
 
     /** Whether the walk runs sealing, so each `??=` of a key it lacks fills it and mints a seal. */
     public bool $mints = false;
+
+    /** Whether the walk's result, as its stamp says, may hold a merge() item at an int key. */
+    public bool $lifts = true;
 
     /** @var list<string> each call read as a value, printed, in the order read */
     public array $calls = [];
@@ -37,7 +41,7 @@ final class WalkProvenanceHost extends ResourceAstAnalyzer
     public function walk(array $body, ?array $walked = null): void
     {
         $this->seedVarBindings(null, $body);
-        $this->resolveVariableReturnAnalysis($walked ?? $body, 'm');
+        $this->lifts = KeyMarks::mayLift($this->resolveVariableReturnAnalysis($walked ?? $body, 'm'));
         $this->records[] = $this->walk->provenance();
     }
 

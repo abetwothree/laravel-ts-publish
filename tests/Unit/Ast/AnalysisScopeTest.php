@@ -7,10 +7,13 @@ use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisMemo;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\RuntimeClass;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\UnreadSpreads;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
 use AbeTwoThree\LaravelTsPublish\Ast\Calls\ByReferenceEffect;
 use AbeTwoThree\LaravelTsPublish\Ast\Concerns\Bodies\CollectsLocalVarBindings;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\AstParser;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\JoinArmFormsResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\MergeClosureReturnedThereResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\PageItemCollection;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\StaticSyntaxResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Models\DraftPost;
@@ -19,12 +22,16 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use PhpParser\Node;
+use PhpParser\Node\ArrayItem;
 use PhpParser\Node\Expr;
+use PhpParser\Node\Expr\Array_;
 use PhpParser\Node\Expr\ArrayDimFetch;
 use PhpParser\Node\Expr\ArrowFunction;
+use PhpParser\Node\Expr\ClassConstFetch;
 use PhpParser\Node\Expr\Closure;
 use PhpParser\Node\Expr\ConstFetch;
 use PhpParser\Node\Expr\Variable;
+use PhpParser\Node\Identifier;
 use PhpParser\Node\Name;
 use PhpParser\Node\Param;
 use PhpParser\Node\Scalar\Int_;
@@ -32,6 +39,8 @@ use PhpParser\Node\Stmt;
 use PhpParser\Node\Stmt\Return_;
 use PhpParser\NodeFinder;
 use PhpParser\PrettyPrinter\Standard;
+use Workbench\App\Enums\Priority;
+use Workbench\App\Http\Resources\AbstractVersionedResource;
 use Workbench\App\Http\Resources\BareFuncCallResource;
 use Workbench\App\Http\Resources\Concerns\IncludesMorphValue;
 use Workbench\App\Http\Resources\PostResource;
@@ -41,6 +50,7 @@ use Workbench\App\Models\Post;
 use Workbench\App\Models\SubscribedTeam;
 use Workbench\App\Models\Team;
 use Workbench\App\Models\User;
+use Workbench\App\Services\ChannelDefaults;
 use Workbench\App\ValueObjects\BasePanelPayload;
 use Workbench\App\ValueObjects\PanelPayload;
 use Workbench\App\ValueObjects\PostStats;
@@ -314,6 +324,41 @@ it('passes a closure the templates it captures without their completeness, an ar
         ->and($scope->sealTemplates['m']->complete)->toBeTrue();
 });
 
+// The binding retired the argument's owe, so a capture that dropped it would leave a read of the parameter owing
+// nothing.
+it('passes a closure the owes of a template it captures, so each read in its body owes a fresh id', function (
+    Closure|ArrowFunction $function,
+) {
+    $read = static function () use ($function): array {
+        $scope = new AnalysisScope(new ReflectionClass(stdClass::class));
+        $seal = SealLedger::seal();
+        $owe = SealLedger::seal();
+        SealLedger::register([$seal, $owe]);
+        $value = KeyMarks::onValue(['type' => '{ a: number }', 'optional' => false], true, [$seal], owes: [$owe]);
+        $scope->bindValue('m', $value, template: true);
+
+        return $scope->within(
+            fn (AnalysisScope $entered) => $entered->enterClosureBody($function),
+            fn (): array => [$scope->sealTemplates['m'], $scope->boundValue('m')],
+        );
+    };
+    [$template, $bound] = SealLedger::publishing(static fn (): array => SealLedger::unit(
+        'test',
+        $read,
+        static fn (): array => [1, 2, 3, 4],
+        static fn (): array => [],
+    ));
+    $marks = [KeyMarks::seals($bound), KeyMarks::owes($bound), KeyMarks::ofValue($bound)?->paid];
+
+    expect([$template->seals, $template->owes, $template->complete])->toBe([[1], [2], false])
+        ->and($marks)->toBe([[3], [4], false]);
+})->with([
+    'a closure\'s import' => [fn (): Closure => new Closure(['uses' => [new Node\ClosureUse(new Variable('m'))]])],
+    'an arrow function\'s enclosing scope' => [fn (): ArrowFunction => new ArrowFunction([
+        'expr' => new Variable('m'),
+    ])],
+]);
+
 // Every writer of a value binding goes through bindValue(), so a name it rebinds keeps no template of an earlier value.
 it('drops a name\'s template where an unpassed closure parameter binds it to its default', function () {
     $scope = new AnalysisScope(new ReflectionClass(PostResource::class), Post::class);
@@ -336,6 +381,21 @@ it('holds a binding for a read up to its end, and always for a name with no end 
         ->and($scope->holdsBinding(new Variable('post')))->toBeTrue()
         ->and($scope->holdsBinding($at('other', 11)))->toBeTrue()
         ->and($scope->holdsBinding(new Variable(new Variable('post'), ['startFilePos' => 11])))->toBeTrue();
+});
+
+it('says an item spreads a binding where it spreads a bound name whose binding still holds', function () {
+    $scope = new AnalysisScope(new ReflectionClass(stdClass::class));
+    $scope->bindValue('post', ['type' => '{ a: number }', 'optional' => false]);
+    $scope->bindingEnds['post'] = 10;
+    $spread = fn (Expr $value, bool $unpack = true): ArrayItem => new ArrayItem($value, unpack: $unpack);
+    $at = fn (string $name, int $offset): Variable => new Variable($name, ['startFilePos' => $offset]);
+
+    expect($scope->spreadsBinding($spread($at('post', 10))))->toBeTrue()
+        ->and($scope->spreadsBinding($spread($at('post', 11))))->toBeFalse()
+        ->and($scope->spreadsBinding($spread($at('post', 10), unpack: false)))->toBeFalse()
+        ->and($scope->spreadsBinding($spread($at('other', 10))))->toBeFalse()
+        ->and($scope->spreadsBinding($spread(new Variable($at('post', 10)))))->toBeFalse()
+        ->and($scope->spreadsBinding($spread(new Array_([]))))->toBeFalse();
 });
 
 it('holds no binding inside a gap, and holds it again past the gap', function () {
@@ -1055,6 +1115,39 @@ it('reads a key in the gap mode only where the frame types it, never an index si
     'an index signature under every key' => [true, '[key: `${string}_tag`]', false],
 ])->group('gap-mode');
 
+it('counts a spread a key\'s value leaves unread at any depth, and not at the key\'s own level', function (array $typed, bool $throws) {
+    $mark = UnreadSpreads::mark();
+    $read = function () use ($throws): void {
+        UnreadSpreads::record();
+
+        if ($throws) {
+            throw new RuntimeException('The read failed.');
+        }
+    };
+
+    try {
+        scopeTyping($typed)->readingKey('body', $read);
+    } catch (RuntimeException) {
+    }
+
+    expect(UnreadSpreads::since($mark))->toBe(['all' => 1, 'below' => 1, 'held' => 0]);
+})->with([
+    'an untyped key' => [[], false],
+    'a typed key' => [['body'], false],
+    'a read that throws' => [[], true],
+]);
+
+it('counts a spread a value leaves unread below a key of it at the level that takes the value', function () {
+    $mark = UnreadSpreads::mark();
+    $value = UnreadSpreads::inValue(fn (): string => scopeTyping([])->readingKey('body', function (): string {
+        UnreadSpreads::record();
+
+        return '{ page: number }';
+    }));
+
+    expect([$value, UnreadSpreads::since($mark)])->toBe(['{ page: number }', ['all' => 1, 'below' => 0, 'held' => 0]]);
+});
+
 it('reads a level in the gap mode where the set given, else the frame\'s own, types a key', function (array|bool $typed, array|bool|null $given, bool $shows) {
     $memo = resolve(AnalysisMemo::class);
 
@@ -1149,6 +1242,36 @@ it('re-mints a written name\'s template as it strips the mark, so the unit aroun
         return [$scope->boundValue('row')];
     }, KeyMarks::sealsIn(...), static fn (): string => 'develop'));
 
+    // Each of the three sealed reads, with joins, with none and at the floor, registers its own re-mint.
     expect($result)->toBe('develop')
-        ->and(SealLedger::stats())->toMatchArray(['registered' => 1, 'fallbacks' => ['test' => 1]]);
+        ->and(SealLedger::stats())->toMatchArray(['registered' => 3, 'fallbacks' => ['test' => 1], 'joinless' => []]);
 });
+
+// PR #192 round 2, T6: visibility hides only a numeric key, and a constant that names no key, or throws, reads as none.
+// Fix round 3: a key constant() hides is one no read with constant() names, so what stands on it rests.
+it('reads the int or string a class constant keys an array by, and whether visibility hides it', function (
+    string $class,
+    string $constant,
+    int|string|null $key,
+    bool $hidden = false,
+) {
+    $scope = new AnalysisScope(new ReflectionClass(JoinArmFormsResource::class));
+    $fetch = new ClassConstFetch(new Name($class), new Identifier($constant));
+
+    expect([$scope->constantKeyValue($fetch), $scope->hidesKey($fetch)])->toBe([$key, $hidden]);
+})->with([
+    'a public one' => ['self', 'BY', 'by'],
+    'a private one' => ['self', 'OWN', 'by', true],
+    'a protected one' => ['static', 'HELD', 'by', true],
+    'a public int' => ['self', 'FIVE', 5],
+    'a private int' => ['self', 'OWN_INT', null, true],
+    'a protected int' => [AbstractVersionedResource::class, 'BASE_VERSION', null, true],
+    'a private string PHP stores as an int' => ['self', 'OWN_NUMERIC', null, true],
+    'a private numeric string PHP stores as it is' => ['self', 'OWN_FLOAT', null, true],
+    'another class\'s' => [ChannelDefaults::class, 'MAX_RETRIES', 3],
+    'one whose initializer throws' => [ChannelDefaults::class, 'BROKEN', null],
+    'a bool' => [MergeClosureReturnedThereResource::class, 'SWITCH', null],
+    'an enum case' => [Priority::class, 'High', null],
+    'a missing constant' => ['self', 'NOWHERE', null],
+    'a missing class' => ['Missing\\Nowhere', 'BY', null],
+]);

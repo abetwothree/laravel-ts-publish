@@ -51,24 +51,7 @@ final class ObjectMembers
     {
         $value = ValueResult::unsplit($value);
 
-        $members = self::members($value);
-
-        if ($members === null) {
-            return null;
-        }
-
-        $analysis = new MethodAnalysis;
-
-        foreach ($members as [$name, $member]) {
-            $analysis->addProperty($name, $member);
-        }
-
-        $analysis->customImports = $value['customImports'] ?? [];
-        $analysis->carry($value['carriedFqcns'] ?? []);
-        // A literal holding a key no name names reads as no closed object, which a seed must not start from as one.
-        $analysis->holdsUnnamedKeys = $value['unnamedKeys'] ?? false;
-
-        return $analysis;
+        return self::analysisOf(self::members($value), $value);
     }
 
     /**
@@ -160,12 +143,16 @@ final class ObjectMembers
      * model no generated file exports, which addProperty() types `unknown`, or any class an import-less analysis holds.
      *
      * @param  ValueExpressionResult  $value
+     * @param  bool  $readWhole  whether every key was read, so the record of why a `?` key may be missing is its
+     *                           writer's; a declared shape's says "unset" of a `when()` value too
      */
-    public static function seed(array $value, bool $carriesImports): ?MethodAnalysis
+    public static function seed(array $value, bool $carriesImports, bool $readWhole = false): ?MethodAnalysis
     {
         $value = ValueResult::unsplit($value);
 
-        return self::keepsText($value, $carriesImports) ? self::analysis($value) : null;
+        return self::keepsText($value, $carriesImports)
+            ? self::analysisOf($readWhole ? self::writtenMembers($value) : self::members($value), $value)
+            : null;
     }
 
     /**
@@ -270,7 +257,7 @@ final class ObjectMembers
     /**
      * The keys a spread of a value writes, as members() reads them, each `?` member with the facts a literal's fold
      * reads: those recorded for it, else "may be unset and may be removed". members() itself keeps a bare `?` removed,
-     * for a seed whose `??=` no removed value takes: two callers, two answers.
+     * for a seed not read whole, whose `??=` no removed value takes.
      *
      * @param  ValueExpressionResult  $value
      * @return KeyedValues|null
@@ -331,6 +318,32 @@ final class ObjectMembers
         }
 
         return $presence === [] ? $value : [...$value, 'keyPresence' => $presence];
+    }
+
+    /**
+     * A new analysis of the keys read off a value, beside its custom imports and carried classes; null for no keys.
+     *
+     * @param  KeyedValues|null  $members
+     * @param  ValueExpressionResult  $value
+     */
+    private static function analysisOf(?array $members, array $value): ?MethodAnalysis
+    {
+        if ($members === null) {
+            return null;
+        }
+
+        $analysis = new MethodAnalysis;
+
+        foreach ($members as [$name, $member]) {
+            $analysis->addProperty($name, $member);
+        }
+
+        $analysis->customImports = $value['customImports'] ?? [];
+        $analysis->carry($value['carriedFqcns'] ?? []);
+        // A literal holding a key no name names reads as no closed object, which a seed must not start from as one.
+        $analysis->holdsUnnamedKeys = $value['unnamedKeys'] ?? false;
+
+        return $analysis;
     }
 
     /**

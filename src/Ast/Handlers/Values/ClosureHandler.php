@@ -94,7 +94,7 @@ final class ClosureHandler implements ExpressionHandler, KeepsHeldObjects
             }
         }, fn (): array => $this->resolveBody($expr, $closureReturns, $scope, $engine)));
 
-        return SealLedger::unit('closure', $read, KeyMarks::sealsIn(...), $read);
+        return SealLedger::unit('closure', $read, KeyMarks::deliveredIn(...), $read);
     }
 
     /**

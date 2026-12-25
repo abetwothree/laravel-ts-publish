@@ -120,7 +120,7 @@ final class AstEngine
         };
 
         // A caller that passes arguments resolved them in a unit of its own, which this read belongs to.
-        return $passed === [] ? SealLedger::unit('method', $read, KeyMarks::sealsIn(...), $read) : $read();
+        return $passed === [] ? SealLedger::unit('method', $read, KeyMarks::deliveredIn(...), $read) : $read();
     }
 
     /**
@@ -159,7 +159,7 @@ final class AstEngine
             return $this->returnsValue($context->method, $analyzer, $scope);
         };
 
-        return SealLedger::unit('value', $read, KeyMarks::sealsIn(...), $read);
+        return SealLedger::unit('value', $read, KeyMarks::deliveredIn(...), $read);
     }
 
     /**

@@ -107,7 +107,7 @@ final class MethodReturnTypeResolver
             return $value;
         };
 
-        return SealLedger::unit('method-value', $read, KeyMarks::sealsIn(...), $read);
+        return SealLedger::unit('method-value', $read, KeyMarks::deliveredIn(...), $read);
     }
 
     /**
@@ -311,11 +311,17 @@ final class MethodReturnTypeResolver
         }
 
         $complete = $mark !== null && $mark->complete && array_all($otherArms, KeyMarks::closedByText(...));
+        // A body that can end without a value sends `null` in place of its keys, so none of them is sure.
+        $unsure = ($mark->unsure ?? true) || $this->canEndWithoutValue($context->method);
 
-        // A mark neither complete nor sealed reads as none, so only one that says something is kept.
-        return $complete || ($mark->seals ?? []) !== []
-            ? KeyMarks::onValue($object, $complete, $mark->seals ?? [], plain: $mark->plain ?? [])
-            : $object;
+        // A mark neither complete nor sealed reads as none, so only one that says something is kept, without its owes.
+        return $mark === null || (! $complete && $mark->seals === [])
+            ? $object
+            : KeyMarks::onValueAs(
+                $object,
+                KeyMarks::copy($mark, complete: $complete, owes: [], unsure: $unsure),
+                paid: false,
+            );
     }
 
     /**

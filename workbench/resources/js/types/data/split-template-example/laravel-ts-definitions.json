@@ -22442,87 +22442,87 @@
             "properties": [
                 {
                     "name": "ternary_local_coalesced",
-                    "type": "{ id: number; by: { name: string | null; email: string | null } }",
+                    "type": "{ id: number; by: string }",
                     "optional": false
                 },
                 {
                     "name": "ternary_local_given_key",
-                    "type": "{ id: number; by: { name: string | null; email: string | null } }",
+                    "type": "{ id: number; by: { name: string | null; email: string | null } | string; tone: string }",
                     "optional": false
                 },
                 {
                     "name": "match_local_given_key",
-                    "type": "{ id: number; by: { name: string | null; email: string | null } }",
+                    "type": "{ id: number; by: { name: string | null; email: string | null } | string; tone: string }",
                     "optional": false
                 },
                 {
                     "name": "elvis_local_given_key",
-                    "type": "{ id: number; by: { name: string | null; email: string | null } }",
+                    "type": "{ id: number; by: { name: string | null; email: string | null } | string; tone: string }",
                     "optional": false
                 },
                 {
                     "name": "elvis_base_helper",
-                    "type": "{ id: number; by: { name: string | null; email: string | null } }",
+                    "type": "{ id: number; by: { name: string | null; email: string | null } | string }",
                     "optional": false
                 },
                 {
                     "name": "plus_assigned_ternary_helper",
-                    "type": "{ id: number; by: { name: string | null; email: string | null }; n: number }",
+                    "type": "{ id: number; by: string; n: number }",
                     "optional": false
                 },
                 {
                     "name": "ternary_base_in_if_helper",
-                    "type": "{ id: number; by: { name: string | null; email: string | null }; n?: number }",
+                    "type": "{ id: number; by: { name: string | null; email: string | null } | string; n?: number }",
                     "optional": false
                 },
                 {
                     "name": "merged_ternary_helper",
-                    "type": "{ id: number; by: { name: string | null; email: string | null } }",
+                    "type": "{ id: number; by: string; n: number }",
                     "optional": false
                 },
                 {
                     "name": "copied_ternary_helper",
-                    "type": "{ id: number; by: { name: string | null; email: string | null } }",
+                    "type": "{ id: number; by: string }",
                     "optional": false
                 },
                 {
                     "name": "nested_coalesced_helper",
-                    "type": "{ row: { id: number; by: { name: string | null; email: string | null } } }",
+                    "type": "{ row: { id: number; by: string } }",
                     "optional": false
                 },
                 {
                     "name": "static_coalesced_helper",
-                    "type": "{ id: number; by: { name: string | null; email: string | null } }",
+                    "type": "{ id: number; by: string }",
                     "optional": false
                 },
                 {
                     "name": "flag_then_coalesced_helper",
-                    "type": "{ id: number; by: boolean }",
+                    "type": "{ id: number; by: string }",
                     "optional": false
                 },
                 {
                     "name": "coalesced_under_exact_return",
-                    "type": "{ id: number; by: { name: string | null; email: string | null } }",
+                    "type": "{ id: number; by: string }",
                     "optional": false
                 },
                 {
                     "name": "documented_coalesced_helper",
-                    "type": "{ id: number; by: { name: string | null; email: string | null } }",
+                    "type": "{ id: number; by: string }",
                     "optional": false
                 },
                 {
                     "name": "ternary_only_helper",
-                    "type": "{ id: number; by: { name: string | null; email: string | null } }",
+                    "type": "{ id: number; by: { name: string | null; email: string | null } | string }",
                     "optional": false
                 },
                 {
                     "name": "match_base_helper",
-                    "type": "{ id: number; by: { name: string | null; email: string | null } }",
+                    "type": "{ id: number; by: { name: string | null; email: string | null } | string }",
                     "optional": false
                 },
                 {
                     "name": "returned_ternary_helper",
-                    "type": "{ id: number; by: { name: string | null; email: string | null } }",
+                    "type": "{ id: number; by: { name: string | null; email: string | null } | string }",
                     "optional": false
                 },
                 {
@@ -22537,17 +22537,17 @@
                 },
                 {
                     "name": "joined_local_base",
-                    "type": "{ c: number }",
+                    "type": "{ a: number | string; c: number }",
                     "optional": false
                 },
                 {
                     "name": "returned_whole_ternary",
-                    "type": "Record<string, unknown>",
+                    "type": "{ by?: { name: string | null; email: string | null }; id?: number }",
                     "optional": false
                 },
                 {
                     "name": "ternary_base_unheld_coalesce",
-                    "type": "{ id: number; by: { name: string | null; email: string | null } }",
+                    "type": "{ id: number; by: string; n?: number }",
                     "optional": false
                 },
                 {
@@ -22567,12 +22567,12 @@
                 },
                 {
                     "name": "match_throw_arm_helper",
-                    "type": "{ id: number; by: { name: string | null; email: string | null } }",
+                    "type": "{ id: number; by: { name: string | null; email: string | null } | string }",
                     "optional": false
                 },
                 {
                     "name": "elvis_when_only_under_id",
-                    "type": "{ id: number }",
+                    "type": "{ id: number; by?: string }",
                     "optional": false
                 },
                 {
@@ -22907,7 +22907,7 @@
                 },
                 {
                     "name": "by",
-                    "type": "{ name: string | null; email: string | null }",
+                    "type": "string",
                     "optional": false
                 }
             ]
@@ -23139,7 +23139,18 @@
         },
         "Workbench\\App\\Http\\Resources\\Spreads\\ReturnedTernaryResource": {
             "name": "ReturnedTernaryResource",
-            "properties": []
+            "properties": [
+                {
+                    "name": "by",
+                    "type": "{ name: string | null; email: string | null }",
+                    "optional": true
+                },
+                {
+                    "name": "id",
+                    "type": "number",
+                    "optional": true
+                }
+            ]
         },
         "Workbench\\App\\Http\\Resources\\Spreads\\StatusWrapArmResource": {
             "name": "StatusWrapArmResource",

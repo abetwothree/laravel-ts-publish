@@ -7,6 +7,16 @@ use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Build\DoubtEffect;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Build\WalkDoubt;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Build\WalkProvenance;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Ops\ShapeWrites;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\ArrayShapes;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ArrayShape;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyValue;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ListPart;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\MergeHold;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\OpaqueKind;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\OpaquePart;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeArm;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeSignature;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\AstParser;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\WalkProvenanceChainResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\WalkProvenanceResource;
@@ -38,6 +48,27 @@ function walkedRecord(string $body, bool $mints = false): WalkProvenance
     $records = provenanceHost($body, $mints)->records;
 
     return $records[array_key_last($records)];
+}
+
+/**
+ * Whether the walk of `$m` over a body ends with a result its stamp says may hold a merge() item at an int key.
+ */
+function walkedLifts(string $body): bool
+{
+    return provenanceHost($body)->lifts;
+}
+
+/**
+ * A shape of number keys under the names given.
+ *
+ * @param  list<string>  $names
+ */
+function numberKeys(array $names): ArrayShape
+{
+    return ArrayShapes::ofKeys(array_map(
+        static fn (string $name): array => [$name, ['type' => 'number', 'optional' => false]],
+        $names,
+    ));
 }
 
 /**
@@ -169,19 +200,20 @@ describe('the record', function () {
     it('drops the seals of the key a write fixes, and every seal at a replacement', function () {
         $record = new WalkProvenance()->sealed(1, 'k', false)->sealed(2, 'j', false)->sealed(3, 'k', true);
 
-        expect($record->seals)->toBe([1 => 'k', 2 => 'j', 3 => 'k'])
+        expect($record->claims)->toBe([1 => ['k'], 2 => ['j'], 3 => ['k']])
             ->and($record->minted)->toBe([1, 2])
             ->and($record->inherited)->toBe([3])
-            ->and($record->sparing('k', false)->seals)->toBe([2 => 'j'])
-            ->and($record->sparing('other', false)->seals)->toBe($record->seals)
-            ->and($record->replaced(false)->seals)->toBe([]);
+            ->and($record->sparing('k', false)->claims)->toBe([2 => ['j']])
+            ->and($record->sparing('other', false)->claims)->toBe($record->claims)
+            ->and($record->replaced(false)->claims)->toBe([]);
     });
 
     it('keeps a seal on the whole value past a key write, which leaves every other key it claims', function () {
         $record = new WalkProvenance()->sealed(1, '*', true);
 
-        expect($record->sparing('k', false)->seals)->toBe([1 => '*'])
-            ->and($record->replaced(false)->seals)->toBe([]);
+        expect($record->sparing('k', false)->claims)->toBe([1 => ['*']])
+            ->and($record->sparing('*', false)->claims)->toBe([1 => ['*']])
+            ->and($record->replaced(false)->claims)->toBe([]);
     });
 
     it('registers a dropped seal only where the statement that dropped it may have read it', function () {
@@ -189,7 +221,7 @@ describe('the record', function () {
 
         expect($record->toRegister())->toBe([1, 2])
             ->and($record->replaced(true)->toRegister())->toBe([1, 2])
-            ->and($record->replaced(true)->seals)->toBe([])
+            ->and($record->replaced(true)->claims)->toBe([])
             ->and($record->replaced(false)->toRegister())->toBe([])
             ->and($record->sparing('k', true)->toRegister())->toBe([1, 2])
             ->and($record->sparing('k', false)->toRegister())->toBe([2]);
@@ -212,11 +244,275 @@ describe('the record', function () {
         $before = new WalkProvenance()->sealed(1, 'k', false);
         $joined = WalkProvenance::joined($before->sparing('k', false), $before, $before->sealed(2, 'j', false));
 
-        expect($joined->seals)->toBe([1 => 'k', 2 => 'j'])
+        expect($joined->claims)->toBe([1 => ['k'], 2 => ['j']])
             ->and($joined->toRegister())->toBe([1, 2])
             ->and(WalkProvenance::joined($before->sparing('k', true), $before->sparing('k', false))->toRegister())->toBe([1]);
     });
+
+    // C3 and C4: what a value the walk consumed claims stands on the keys it lays, so it lays none past a held key.
+    it('inherits a consumed value\'s seals and owes, tied to the keys it lays, and drops them where it lays none', function () {
+        $record = new WalkProvenance()->inheriting([1], [2], ['a', 'k']);
+        $none = new WalkProvenance()->inheriting([1], [2], []);
+
+        expect($record->claims)->toBe([1 => ['a', 'k'], 2 => ['a', 'k']])
+            ->and([$record->minted, $record->inherited, $record->owes])->toBe([[], [1, 2], [2]])
+            ->and([$record->heldSeals(), $record->heldOwes()])->toBe([[1], [2]])
+            ->and($record->toRegister())->toBe([])
+            ->and($record->toRetire())->toBe([])
+            ->and($none->claims)->toBe([])
+            ->and([$none->heldSeals(), $none->heldOwes()])->toBe([[], []])
+            ->and($none->toRetire())->toBe([1, 2])
+            ->and(new WalkProvenance()->inheriting([], [], ['a']))->toEqual(new WalkProvenance);
+    });
+
+    it('drops a claim tied to several keys once a write fixes each, carried where the last write reads the variable', function () {
+        $record = new WalkProvenance()->inheriting([1], [2], ['a', 'k']);
+        $past = $record->sparing('a', true);
+
+        expect($past->claims)->toBe([1 => ['k'], 2 => ['k']])
+            ->and($past->carried)->toBe([])
+            ->and($past->sparing('k', false)->claims)->toBe([])
+            ->and($past->sparing('k', false)->owes)->toBe([2])
+            ->and($past->sparing('k', false)->toRetire())->toBe([1, 2])
+            ->and($past->sparing('k', true)->toRetire())->toBe([])
+            ->and($record->replaced(false)->toRetire())->toBe([1, 2])
+            ->and($record->replaced(true)->toRetire())->toBe([]);
+    });
+
+    it('joins the keys a claim stands on across paths, the whole value over any key', function () {
+        $left = new WalkProvenance()->inheriting([1], [2], ['a']);
+        $joined = WalkProvenance::joined($left, new WalkProvenance()->inheriting([1], [2], ['k']));
+        $whole = WalkProvenance::joined($left, new WalkProvenance()->inheriting([1], [], ['*']));
+
+        expect($joined->claims)->toBe([1 => ['a', 'k'], 2 => ['a', 'k']])
+            ->and($joined->sparing('a', false)->claims)->toBe([1 => ['k'], 2 => ['k']])
+            ->and($whole->claims)->toBe([1 => ['*'], 2 => ['a']])
+            ->and($whole->sparing('a', false)->claims)->toBe([1 => ['*']])
+            ->and($whole->owes)->toBe([2]);
+    });
+
+    it('keeps its owes past a doubt, an opened key and a body that repeats', function () {
+        $record = new WalkProvenance()->inheriting([], [2], ['*']);
+
+        expect($record->doubted(new WalkDoubt(new Variable('m'), DoubtEffect::Whole))->owes)->toBe([2])
+            ->and($record->opened('k')->owes)->toBe([2])
+            ->and($record->repeating(new WalkProvenance, [])->owes)->toBe([2])
+            ->and($record->replaced(false)->owes)->toBe([2]);
+    });
+
+    // A fill's seal sits under a key the variable spells itself; a claim it took in may sit under any.
+    it('names plain only the seals it minted on a key', function () {
+        $record = new WalkProvenance()->sealed(1, 'k', false)->sealed(2, '*', false)->sealed(3, 'k', true)
+            ->inheriting([4], [5], ['j']);
+
+        expect($record->plain())->toBe([1])
+            ->and($record->heldSeals())->toBe([1, 2, 3, 4])
+            ->and($record->heldOwes())->toBe([5]);
+    });
+
+    // §13 G1b: a seal plain in the value the walk consumed sits under a key that value spells, which the walk now
+    // holds.
+    it('names plain a held seal plain in the value it consumed, and no other it took in', function () {
+        $record = new WalkProvenance()->sealed(1, 'k', false)->inheriting([4, 6], [5], ['*'], [4, 5, 9]);
+
+        expect($record->inheritedPlain)->toBe([4])
+            ->and($record->plain())->toBe([1, 4])
+            ->and($record->replaced(false)->plain())->toBe([]);
+    });
+
+    it('keeps the seals it took in plain past a doubt, a write, an opened key, a body that repeats and a join', function () {
+        $record = new WalkProvenance()->inheriting([4], [], ['*'], [4]);
+        $other = new WalkProvenance()->inheriting([7], [], ['*'], [7]);
+
+        expect($record->doubted(new WalkDoubt(new Variable('m'), DoubtEffect::Whole))->inheritedPlain)->toBe([4])
+            ->and($record->sparing('k', false)->inheritedPlain)->toBe([4])
+            ->and($record->opened('k')->inheritedPlain)->toBe([4])
+            ->and($record->repeating(new WalkProvenance, [])->inheritedPlain)->toBe([4])
+            ->and(WalkProvenance::joined($record, $other)->inheritedPlain)->toBe([4, 7])
+            ->and(WalkProvenance::joined($record, $other)->plain())->toBe([4, 7]);
+    });
+
+    // §2.7 and §13 C-1: no write sets the bit. It is read off the start and each value taken in whole, by their marks,
+    // and off each doubt, which is every write the walk could not read; a replacement ends all but a sticky doubt.
+    it('may lift a merge where its start or a value it took in may, or a doubt is not merge-free', function () {
+        $record = new WalkProvenance;
+        $lifted = $record->merging(MergeHold::Any);
+        $start = WalkProvenance::unknownStart(new Variable('m'));
+        $sticky = $record->doubted(new WalkDoubt(new Variable('m'), DoubtEffect::Whole, sticky: true));
+
+        expect($record->merges())->toBe(MergeHold::None)
+            ->and($record->merging(MergeHold::None)->merges())->toBe(MergeHold::None)
+            ->and($lifted->merges())->toBe(MergeHold::Any)
+            ->and($lifted->merging(MergeHold::None)->merges())->toBe(MergeHold::Any)
+            ->and($start->merges())->toBe(MergeHold::Any)
+            ->and($start->replaced(false)->merges())->toBe(MergeHold::None)
+            ->and($start->replaced(true)->merges())->toBe(MergeHold::Any)
+            ->and($sticky->replaced(false)->merges())->toBe(MergeHold::Any)
+            ->and(WalkProvenance::joined($record, $lifted)->merges())->toBe(MergeHold::Any)
+            ->and(WalkProvenance::joined($record, $sticky)->merges())->toBe(MergeHold::Any)
+            ->and(WalkProvenance::joined($record, $record->sealed(1, 'k', false))->merges())->toBe(MergeHold::None);
+    });
+
+    // PR #192 round 2: a named merge() renumbers no key and overrules only the keys it may lay.
+    it('says a merge() may void any key where it may be empty, and where it is named only a key it may lay', function () {
+        $named = new WalkProvenance()->merging(MergeHold::Named, ['c']);
+        $any = $named->merging(MergeHold::Any);
+
+        expect(new WalkProvenance()->mayVoid('c'))->toBeFalse()
+            ->and([$named->mayVoid('c'), $named->mayVoid('q')])->toBe([true, false])
+            ->and([$any->mayVoid('c'), $any->mayVoid('q')])->toBe([true, true])
+            ->and($named->merging(MergeHold::Named, ['c']))->toBe($named)
+            ->and($named->merging(MergeHold::Named, ['q'])->mayVoid('q'))->toBeTrue()
+            ->and(WalkProvenance::joined(new WalkProvenance, $named)->mayVoid('c'))->toBeTrue()
+            ->and($named->replaced(false)->mayVoid('c'))->toBeFalse()
+            ->and($named->replaced(true)->mayVoid('c'))->toBeTrue();
+    });
+
+    it('voids a held fill a merge() may void beside a value that rests on a guard or a join', function () {
+        SealLedger::unproven([1]);
+        $filled = new WalkProvenance()->sealed(1, 'k', false);
+        $proven = new WalkProvenance()->sealed(2, 'k', false);
+        $held = numberKeys(['k', 'y']);
+
+        expect($filled->voids($held))->toBeFalse()
+            ->and($filled->resting(true)->voids($held))->toBeTrue()
+            ->and($filled->opened('y', false)->voids($held))->toBeTrue()
+            ->and($proven->resting(true)->voids($held))->toBeFalse()
+            ->and(WalkProvenance::joined($filled, new WalkProvenance()->resting(true))->voids($held))->toBeTrue()
+            ->and($filled->resting(true)->replaced(false)->rests)->toBeFalse()
+            ->and($filled->resting(true)->sparing('k', false)->voids($held))->toBeFalse()
+            ->and([$filled->heldFills(), $filled->inherits()])->toBe([[1], false]);
+    });
+
+    it('keeps a key open where one path wrote it an unread value and another one that rests', function () {
+        $held = numberKeys(['y']);
+        $unread = new WalkProvenance()->opened('y');
+        $resting = new WalkProvenance()->opened('y', false);
+
+        expect([$unread->opensAny($held), $unread->restsIn($held)])->toBe([true, false])
+            ->and([$resting->opensAny($held), $resting->restsIn($held)])->toBe([false, true])
+            ->and($unread->opened('y', false))->toBe($unread)
+            ->and($resting->opened('y')->opensAny($held))->toBeTrue()
+            ->and(WalkProvenance::joined($unread, $resting)->opensAny($held))->toBeTrue()
+            ->and(WalkProvenance::joined($resting, $unread)->opensAny($held))->toBeTrue()
+            ->and($resting->sparing('y', false)->restsIn($held))->toBeFalse();
+    });
+
+    it('inherits a claim a value brought, save a fill a merge() may void', function () {
+        SealLedger::unproven([1]);
+
+        expect(new WalkProvenance()->inheriting([1], [], ['*'])->inherits())->toBeFalse()
+            ->and(new WalkProvenance()->inheriting([2], [], ['*'])->inherits())->toBeTrue()
+            ->and(new WalkProvenance()->inheriting([1], [3], ['*'])->inherits())->toBeTrue();
+    });
+
+    it('keeps the merges it says past a doubt, a write, an opened key and a body that repeats', function () {
+        $record = new WalkProvenance()->merging(MergeHold::Any);
+
+        expect($record->doubted(new WalkDoubt(new Variable('m'), DoubtEffect::Removes))->merges())->toBe(MergeHold::Any)
+            ->and($record->sparing('k', false)->merges())->toBe(MergeHold::Any)
+            ->and($record->opened('k')->merges())->toBe(MergeHold::Any)
+            ->and($record->repeating(new WalkProvenance, [])->merges())->toBe(MergeHold::Any)
+            ->and($record->inheriting([1], [], ['*'])->merges())->toBe(MergeHold::Any);
+    });
 });
+
+// §13 C-1, fix round 1: the one list of what can lay no merge() item where Laravel's filter() lifts one, at a key
+// `is_numeric()` holds. Anything off it may lift, so a write path no one listed fails closed.
+describe('the merge-free list', function () {
+    it('holds a key filter() never lifts a merge from', function (string $key, bool $free) {
+        expect(MergeHold::isName($key))->toBe($free);
+    })->with([
+        'a name' => ['k', true],
+        'a name ending in a digit' => ['k0', true],
+        'an int' => ['0', false],
+        'a negative int' => ['-3', false],
+        'a zero-led number PHP stores as a string' => ['03', false],
+        'a decimal' => ['1.5', false],
+        'a signature' => ['[key: string]', false],
+    ]);
+
+    it('holds a doubt that only removes, or touches one name, and the record reads its bit so', function (WalkDoubt $doubt, bool $free) {
+        expect(WalkProvenance::mergeFreeDoubt($doubt))->toBe($free)
+            ->and(new WalkProvenance()->doubted($doubt)->merges())->toBe($free ? MergeHold::None : MergeHold::Any);
+    })->with([
+        'a removal of any key' => [new WalkDoubt(new Variable('m'), DoubtEffect::Removes), true],
+        'a removal of an int key' => [new WalkDoubt(new Variable('m'), DoubtEffect::Removes, '0'), true],
+        'a retype of a name' => [new WalkDoubt(new Variable('m'), DoubtEffect::Retypes, 'k'), true],
+        'an add of a name' => [new WalkDoubt(new Variable('m'), DoubtEffect::Adds, 'k'), true],
+        'a retype of an int key' => [new WalkDoubt(new Variable('m'), DoubtEffect::Retypes, '0'), false],
+        'an add of a decimal key' => [new WalkDoubt(new Variable('m'), DoubtEffect::Adds, '1.5'), false],
+        'a retype of a signature' => [new WalkDoubt(new Variable('m'), DoubtEffect::Retypes, '[key: string]'), false],
+        'an add of any key' => [new WalkDoubt(new Variable('m'), DoubtEffect::Adds, spares: ['k']), false],
+        'a numbered add' => [new WalkDoubt(new Variable('m'), DoubtEffect::Adds, numbered: true), false],
+        'a typed store under any key' => [new WalkDoubt(new Variable('m'), DoubtEffect::Retypes, stored: 'string'), false],
+        'a write it could not read' => [new WalkDoubt(new Variable('m'), DoubtEffect::Whole), false],
+        'a reference' => [new WalkDoubt(new Variable('m'), DoubtEffect::Whole, sticky: true), false],
+    ]);
+
+    it('holds a shape that names every key it may hold, each merge-free', function (Closure $shape, bool $free) {
+        expect(WalkProvenance::mergeFreeShape($shape()))->toBe($free);
+    })->with([
+        'no key' => [static fn (): ArrayShape => new ArrayShape, true],
+        'names' => [static fn (): ArrayShape => numberKeys(['a', 'k']), true],
+        'an int key' => [static fn (): ArrayShape => numberKeys(['a', '0']), false],
+        'a decimal key' => [static fn (): ArrayShape => numberKeys(['1.5']), false],
+        'a signature' => [static fn (): ArrayShape => new ArrayShape([
+            new ShapeSignature('[key: string]', KeyValue::ofResult('k', ['type' => 'number', 'optional' => false])),
+        ]), false],
+        'a list part' => [static fn (): ArrayShape => new ArrayShape(
+            list: new ListPart(KeyValue::ofResult('0', ['type' => 'number', 'optional' => false])),
+        ), false],
+        'typed keys beside its names' => [static fn (): ArrayShape => new ArrayShape(
+            numberKeys(['a'])->entries,
+            KeyValue::ofResult('k', ['type' => 'string', 'optional' => false]),
+        ), false],
+        'a part held unread' => [static fn (): ArrayShape => new ArrayShape(
+            opaque: [new OpaquePart(new Variable('m'), OpaqueKind::UnreadSpread)],
+        ), false],
+        'keys read nowhere' => [static fn (): ArrayShape => ShapeWrites::withFlags(numberKeys(['a']), holdsUnreadKeys: true), false],
+        'a printed arm' => [static fn (): ArrayShape => new ArrayShape(
+            arms: [new ShapeArm(['type' => '{ a: number }', 'optional' => false])],
+        ), false],
+    ]);
+});
+
+// §13 C-1: Laravel lifts a merge() a spread of the walked array holds only at an int key of it, so a write that may
+// lay one, or that the walk cannot read, lets the walk's result lift; one under a string name holds any merge inside
+// its own value. The bit is the one the walk's stamp carries.
+it('may lift past a write that may lay an int key or that it cannot read, and never past one it reads under a string name', function (string $write, bool $lifts) {
+    expect(walkedLifts('$m = [\'a\' => 1]; '.$write.' return $m;'))->toBe($lifts);
+})->with([
+    'no write' => ['', false],
+    'a string key' => ['$m[\'k\'] = $this->merge([\'b\' => 5]);', false],
+    'a constant key' => ['$m[self::K] = 1;', false],
+    '??= of a key it lacks, held unread unsealed' => ['$m[\'q\'] ??= 1;', true],
+    'an append' => ['$m[] = $this->merge([\'b\' => 5]);', true],
+    'an int key' => ['$m[0] = 1;', true],
+    'a numeric string key' => ['$m[\'0\'] = 1;', true],
+    'a key it cannot name' => ['$m[$this->resource->pick] = 1;', true],
+    'a key spelled around a value' => ['$m["p_{$this->resource->pick}"] = 1;', true],
+    'array_push()' => ['array_push($m, 1);', true],
+    'a += it cannot read' => ['$m += $this->resource->toArray();', true],
+    'a whole write of a literal holding a merge' => ['$m = [\'n\' => 1, $this->merge([\'b\' => 5])];', true],
+    'a whole write of a literal of string keys' => ['$m = [\'n\' => 1];', false],
+    'an int key then unset' => ['$m[0] = 1; unset($m[0]);', false],
+    'an unset of a key it cannot name' => ['unset($m[$this->resource->pick]);', false],
+    'an append past &&' => ['$this->resource->flag && $m[] = $this->merge([\'b\' => 5]);', true],
+    'an append past ||' => ['$this->resource->flag || $m[] = $this->merge([\'b\' => 5]);', true],
+    'an append as a ternary statement' => ['$this->resource->flag ? $m[] = $this->merge([\'b\' => 5]) : null;', true],
+    'an append assigned on' => ['$x = ($m[] = $this->merge([\'b\' => 5]));', true],
+    'an int key assigned on' => ['$x = ($m[0] = $this->merge([\'b\' => 5]));', true],
+    'an append in a chained assignment' => ['$e = []; $e[] = $m[] = $this->merge([\'b\' => 5]);', true],
+    'an append as an argument' => ['$this->noop($m[] = $this->merge([\'b\' => 5]));', true],
+    'an append in a condition' => ['if (($m[] = $this->merge([\'b\' => 5])) !== null) { $x = 1; }', true],
+    'an append in a loop condition' => ['while (count($m) < 2 && ($m[] = $this->merge([\'b\' => 5]))) { $x = 1; }', true],
+    'an append in a block a throw skips, in a try' => [
+        'try { if ($this->resource->flag) { $m[] = $this->merge([\'b\' => 5]); throw new \\RuntimeException; } } catch (\\RuntimeException $e) { $x = 1; }',
+        true,
+    ],
+    'a write under a name it cannot read' => ['$this->resource->flag && $m[\'k\'] = 1;', true],
+]);
 
 // One row per write form: what the walk records where the statement stands at the top level, then inside an `if` with
 // no `else`, whose other path keeps the record from before it.
@@ -579,11 +875,11 @@ it('carries a seal past a write that reads the variable or is not read, and drop
     $record = walkedRecord('$m = [\'a\' => 1]; $m[\'k\'] ??= \'z\'; '.$write.' return $m;', mints: true);
 
     expect($record->minted)->toBe([1])
-        ->and($record->seals)->toBe($seals)
+        ->and($record->claims)->toBe($seals)
         ->and($record->toRegister())->toBe($registers)
         ->and($record->toRetire())->toBe([]);
 })->with([
-    'no write' => ['', [1 => 'k'], [1]],
+    'no write' => ['', [1 => ['k']], [1]],
     'array_merge() on the variable' => ['$m = array_merge($m, $this->cfg);', [], [1]],
     'a spread of the variable' => ['$m = [...$m, ...$this->cfg];', [], [1]],
     'a value it cannot read, on the variable' => ['$m = $this->handBack($m);', [], [1]],
@@ -592,9 +888,9 @@ it('carries a seal past a write that reads the variable or is not read, and drop
     'a property' => ['$m = $this->cfg;', [], [1]],
     'a value it cannot read' => ['$m = $this->resource->toArray();', [], [1]],
     'a literal at the key it claims' => ['$m[\'k\'] = \'y\';', [], []],
-    'a literal at another key' => ['$m[\'j\'] = \'y\';', [1 => 'k'], [1]],
-    'a compound write of the key it claims' => ['$m[\'k\'] .= \'y\';', [1 => 'k'], [1]],
-    'a literal at the key on one path' => ['if ($this->resource->on) { $m[\'k\'] = \'y\'; }', [1 => 'k'], [1]],
+    'a literal at another key' => ['$m[\'j\'] = \'y\';', [1 => ['k']], [1]],
+    'a compound write of the key it claims' => ['$m[\'k\'] .= \'y\';', [1 => ['k']], [1]],
+    'a literal at the key on one path' => ['if ($this->resource->on) { $m[\'k\'] = \'y\'; }', [1 => ['k']], [1]],
     'a literal at the key on every path' => ['if ($this->resource->on) { $m[\'k\'] = \'y\'; } else { $m[\'k\'] = \'x\'; }', [], []],
 ]);
 

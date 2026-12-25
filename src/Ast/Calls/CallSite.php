@@ -101,8 +101,8 @@ final readonly class CallSite
     }
 
     /**
-     * Retire the ids the passed values carry as bound, as ParameterBinder::bindPassed() does where it binds them, for a
-     * memo hit that binds none: the reused reading holds no re-mint of these arguments.
+     * Retire the seals and owes the passed values carry as bound, as ParameterBinder::bindPassed() does where it binds
+     * them, for a memo hit that binds none: the reused reading holds no re-mint of these arguments.
      *
      * @param  array<string, PassedBinding>  $passed
      */
@@ -114,7 +114,10 @@ final readonly class CallSite
 
         foreach ($passed as $binding) {
             if ($binding['value'] !== null) {
-                SealLedger::retire(KeyMarks::seals($binding['value']), bound: true);
+                SealLedger::retire(
+                    [...KeyMarks::seals($binding['value']), ...KeyMarks::owes($binding['value'])],
+                    bound: true,
+                );
             }
         }
     }

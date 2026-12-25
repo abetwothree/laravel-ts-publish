@@ -9,6 +9,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisMemo;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\DroppedUnionArms;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\MergeHold;
 use AbeTwoThree\LaravelTsPublish\Ast\AstEngine;
 use AbeTwoThree\LaravelTsPublish\Ast\Members\MethodReturnTypeResolver;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\AstParser;
@@ -38,6 +39,7 @@ use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CoalesceJoins\Coa
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\CoalesceJoins\CoalesceSpreadRequestResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\EmptyBranchBlockReadResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ExitingBlockReadResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinedWhenLooseDefaultResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\KeyBuiltLocalBlockPathResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\KeyBuiltLocalGapResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\KeyBuiltLocalScopesResource;
@@ -52,6 +54,9 @@ use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\MergeClosureRetur
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\MergeClosureShadowedValueResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\MergeClosureUnimportedLocalResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\MergedLocalResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\MergeLift\AppendedMergeBeforeFillResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\MergeLift\FilledThenAppendedMergeResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\MergeLift\ShortCircuitAppendedMergeResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\PlusThenCoalesceResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ReadLocalHelperLocalsResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\ReturnedBodylessParentChildResource;
@@ -162,6 +167,7 @@ use AbeTwoThree\LaravelTsPublish\Transformers\ResourceTransformer;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
 use PhpParser\Node;
+use PhpParser\NodeFinder;
 use Workbench\App\Enums\Status;
 use Workbench\App\Events\ManifestAssembled;
 use Workbench\App\Http\Resources\CategoryBranchesResource;
@@ -170,6 +176,7 @@ use Workbench\App\Http\Resources\ReturnedParentVariableResource;
 use Workbench\App\Http\Resources\ReturnedVariableBranchesResource;
 use Workbench\App\Http\Resources\ReturnedVariableResource;
 use Workbench\App\Http\Resources\Spreads\BaseFormsSpreadResource;
+use Workbench\App\Http\Resources\Spreads\BranchedBaseFallbackResource;
 use Workbench\App\Http\Resources\Spreads\ClosureCollectReadsResource;
 use Workbench\App\Http\Resources\TagDefaultsResource;
 use Workbench\App\Http\Resources\TagParentDefaultsResource;
@@ -269,7 +276,7 @@ function walkedMembers(string $body, string $subject = ReturnedHelperVariableRes
 function sealedWalkedMembers(string $body, string $subject = ReturnedHelperVariableResource::class): string
 {
     $walk = fn (): ResourceAnalysis => walkedVariable($body, $subject);
-    $analysis = SealLedger::publishing(fn (): ResourceAnalysis => SealLedger::unit('subject', $walk, KeyMarks::sealsIn(...), $walk));
+    $analysis = SealLedger::publishing(fn (): ResourceAnalysis => SealLedger::unit('subject', $walk, KeyMarks::deliveredIn(...), $walk));
 
     return implode('; ', array_map(
         fn (array $p): string => $p['name'].($p['optional'] ? '?' : '').': '.$p['type'],
@@ -1063,8 +1070,8 @@ test('a helper\'s ??= of a key its argument lacks writes the default only where 
         .'local_spread: { id: number; n: number; [key: string]: unknown }; '
         ."nested: {$open}; returned_early: { id: number }; concatenated: { id: number; href: string }; merged: {$open}; "
         ."merged_local: {$open}; merged_literal: { id: number; a: number; [key: string]: unknown }; declared: {$open}; "
-        ."merged_built: {$open}; keyless: {$open}; constant_key: {$open}; computed_key: {$open}; "
-        ."variable_key: {$open}; merged_constant_key: {$open}; overlaid: {$open}; "
+        ."merged_built: {$open}; keyless: {$open}; constant_key: { id: number; href: number }; computed_key: {$open}; "
+        ."variable_key: {$open}; merged_constant_key: { id: number; href: number }; overlaid: {$open}; "
         .'replaced: { id?: number; [key: string]: unknown }; '
         ."plus_after_branch: {$open}; aliased_local: {$open}; handed_local: {$open}; "
         ."chained_local: { id: number; n: unknown; [key: string]: unknown }; extracted_local: {$open}; "
@@ -1114,7 +1121,7 @@ test('a helper\'s ??= of a key its argument lacks writes the default only where 
 });
 
 // A sealed `??=` stands only where each return its value reaches is one the join reads whole; past a helper, property,
-// merge, `+` or ternary return, or one inside `declare`, the key reads as before, though a literal guard keeps the gain.
+// merge, `+` or ternary return, or one inside `declare`, the key reads as before; a literal guard keeps the gain.
 test('a helper\'s sealed ??= reads as before beside a return its value union does not read whole', function () {
     $sent = array_map(function (int $id): array {
         $tag = new Tag;
@@ -1394,7 +1401,7 @@ test('a helper\'s ??= default reaches a helper or closure the local is passed to
         .'transformed: { row: unknown }; unless_null: { row?: { a: number; k: string } }; '
         .'returned_and_passed: { row: { a: number; k: string }; m: { a: number; k: string } }; '
         .'stored_and_passed: { r: { a: number; k: string }; s: { a: number; k: string } }; '
-        .'key_rewritten: { data: unknown }; key_kept: { data: unknown }; '
+        .'key_rewritten: { data: unknown }; key_kept: { data: { a: number; k: string } }; '
         .'helper_twice: { row: { a: number; [key: string]: unknown }; u: unknown }; '
         .'captured_whole: { f?: { a: number; k: string } }; captured_body: { f?: { a: number; k: string } }; '
         .'captured_written: { label?: unknown }; captured_written_set: { label?: unknown }; '
@@ -2074,6 +2081,7 @@ test('a merge past a class-constant key the analysis reads keeps its claims', fu
 })->with([
     'self::, then a `??=` fill' => ['self::KQ', MERGED_FILL, '{ id: number; q: number; a: number; t: string }'],
     'static::, then a `??=` fill' => ['static::KQ', MERGED_FILL, '{ id: number; q: number; a: number; t: string }'],
+    'a constant that is not public, then a `??=` fill' => ['self::HIDDEN', MERGED_FILL, '{ id: number; q: number; a: number; t: string }'],
     'another class\'s constant, then a `??=` fill' => ['\Illuminate\Http\Request::METHOD_GET', MERGED_FILL, '{ id: number; GET: number; a: number; t: string }'],
     'self::, then a variable read per return' => [
         'self::KQ',
@@ -2095,7 +2103,7 @@ test('a merge past a key the analysis cannot name reads as the bases do', functi
     ],
     'a computed key, then a `??=` fill' => ['$this->resource->pick', MERGED_FILL, '{ id: number; a: number }', ['subject' => 1]],
     'a local, then a `??=` fill' => ['$k', MERGED_FILL, '{ id: number; a: number }', ['subject' => 1]],
-    'a constant that is not public, then a `??=` fill' => ['self::HIDDEN', MERGED_FILL, '{ id: number; a: number }', ['subject' => 1]],
+    'a constant that holds a bool, then a `??=` fill' => ['self::SWITCH', MERGED_FILL, '{ id: number; a: number }', ['subject' => 1]],
     'an enum case\'s value, then a `??=` fill' => ['\Workbench\App\Enums\PaymentMethod::CreditCard->value', MERGED_FILL, '{ id: number; a: number }', ['subject' => 1]],
     'a global constant, then a `??=` fill' => ['PHP_EOL', MERGED_FILL, '{ id: number; a: number }', ['subject' => 1]],
 ]);
@@ -2875,3 +2883,539 @@ test('a compound write the walk reads in sequence publishes the operator\'s resu
     'a ++ of null past an early return (F08)' => ['$d = []; $d["k"] = null; if ($x) { return $d; } $d["k"]++;', 'k: number | null'],
     'a .= past an early return (Y10)' => ['$d = []; $d["k"] = 0; if ($x) { return $d; } $d["k"] .= "x";', 'k: number | string'],
 ]);
+
+/**
+ * The walk of `$d` read as a sealed subject unit reads it, each read on an analyzer of its own.
+ *
+ * @param  Closure(): ResourceAstAnalyzer  $analyzer  a fresh analyzer for each read, whose walkD() walks `$d`
+ * @return array{string, list<array{list<int>, list<int>, bool}>, array<string, int>} the members published, each read's
+ *                                                                                    seals, owes and paid bit, and the
+ *                                                                                    units that fell back
+ */
+function sealedWalk(string $body, Closure $analyzer): array
+{
+    $stmts = resolve(AstParser::class)->parseSource('<?php '.$body);
+    $marks = [];
+    $walk = static function () use ($analyzer, $stmts, &$marks): ResourceAnalysis {
+        $analysis = $analyzer()->walkD($stmts);
+        $mark = KeyMarks::ofAnalysis($analysis);
+        $marks[] = [$mark->seals ?? [], $mark->owes ?? [], $mark->paid ?? false];
+
+        return $analysis;
+    };
+    $analysis = SealLedger::publishing(static fn (): ResourceAnalysis => SealLedger::unit('subject', $walk, KeyMarks::deliveredIn(...), $walk));
+
+    return [
+        implode('; ', array_map(
+            static fn (array $p): string => $p['name'].($p['optional'] ? '?' : '').': '.$p['type'],
+            $analysis->properties,
+        )),
+        $marks,
+        SealLedger::stats()['fallbacks'],
+    ];
+}
+
+/**
+ * The sealed walk of `$d`, whose helpers each owe an id: `basics()` as a join that may be empty, `paidBasics()` as one
+ * that never is, and `unsureBasics()` as a helper that can end without a value. With $row, the read of the body's first
+ * returned literal, which reads `$d` as a value.
+ *
+ * @return array{string, list<array{list<int>, list<int>, bool}>, array<string, int>}
+ */
+function owedWalk(string $body, bool $row = false): array
+{
+    return sealedWalk($body, static fn (): ResourceAstAnalyzer => new class($row, new ReflectionClass(OwedHelpersResource::class), Post::class) extends ResourceAstAnalyzer
+    {
+        /**
+         * Read a body's returned literal where $row says so, and walk `$d` otherwise.
+         *
+         * @param  ReflectionClass<object>  $class
+         * @param  class-string  $model
+         */
+        public function __construct(private bool $row, ReflectionClass $class, string $model)
+        {
+            parent::__construct($class, $model);
+        }
+
+        /**
+         * The walk of `$d` over a body, or the read of its first returned literal.
+         *
+         * @param  array<Node\Stmt>  $stmts
+         */
+        public function walkD(array $stmts): ResourceAnalysis
+        {
+            if (! $this->row) {
+                return $this->resolveVariableReturnAnalysis($stmts, 'd');
+            }
+
+            $this->seedVarBindings(null, $stmts);
+            $return = new NodeFinder()->findFirst($stmts, static fn (Node $node): bool => $node instanceof Node\Stmt\Return_
+                && $node->expr instanceof Node\Expr\Array_);
+            assert($return instanceof Node\Stmt\Return_ && $return->expr instanceof Node\Expr\Array_);
+
+            return $this->analyzeReturnArray($return->expr);
+        }
+
+        /**
+         * Read `basics()` as an owing join, `paidBasics()` as one its stamp found never empty and `unsureBasics()` as
+         * the read of a helper that can end without a value, and any other method as the resource does.
+         *
+         * @param  ReflectionClass<object>|null  $on
+         */
+        protected function analyzeThisMethodSpread(
+            string $methodName,
+            bool $topLevel = true,
+            ?Node\Expr $call = null,
+            ?ReflectionClass $on = null,
+        ): ?ResourceAnalysis {
+            if (! in_array($methodName, ['basics', 'paidBasics', 'unsureBasics'], true)) {
+                return parent::analyzeThisMethodSpread($methodName, $topLevel, $call, $on);
+            }
+
+            $unsure = $methodName === 'unsureBasics';
+            $analysis = new ResourceAnalysis;
+            $analysis->addProperty('a', ['type' => 'number', 'optional' => ! $unsure]);
+            $owes = SealLedger::sealing() ? [SealLedger::seal()] : [];
+            SealLedger::register($owes);
+            KeyMarks::onAnalysis($analysis, true, [], owes: $owes, armsPaid: $methodName === 'paidBasics', merges: MergeHold::None, unsure: $unsure);
+
+            return $analysis;
+        }
+    });
+}
+
+/**
+ * The sealed walk of `$d` bound on entry to `{ a?: number }` by a template that, while the read seals, holds a seal and
+ * an owe the binding took over and retired, as ParameterBinder::bindPassed() binds a parameter.
+ *
+ * @param  list<int>  $template  set to the template's own ids
+ * @param  bool  $sealed  whether the template holds a seal beside its owe
+ * @param  bool  $complete  whether the template says every key of the value was read
+ * @return array{string, list<array{list<int>, list<int>, bool}>, array<string, int>}
+ */
+function templatedWalk(string $body, array &$template, bool $sealed = true, bool $complete = true): array
+{
+    return sealedWalk($body, static function () use (&$template, $sealed, $complete): ResourceAstAnalyzer {
+        $analyzer = new class(new ReflectionClass(ReturnedHelperVariableResource::class), Post::class) extends ResourceAstAnalyzer
+        {
+            /** @var array<string, mixed> the value `$d` is bound to on entry */
+            public array $bound = [];
+
+            /**
+             * The walk of `$d` over a body, `$d` bound to its template first.
+             *
+             * @param  array<Node\Stmt>  $stmts
+             */
+            public function walkD(array $stmts): ResourceAnalysis
+            {
+                $this->analysisScope()->bindValue('d', $this->bound, template: true);
+
+                return $this->resolveVariableReturnAnalysis($stmts, 'd');
+            }
+        };
+        $ids = SealLedger::sealing() ? array_map(static fn (): int => SealLedger::seal(), range(0, (int) $sealed)) : [];
+        SealLedger::register($ids);
+        SealLedger::retire($ids, bound: true);
+        $template = $ids === [] ? $template : $ids;
+        $analyzer->bound = KeyMarks::onValue(
+            ['type' => '{ a?: number }', 'optional' => false],
+            $complete,
+            array_slice($ids, 0, (int) $sealed),
+            owes: array_slice($ids, (int) $sealed),
+            merges: MergeHold::None,
+            unsure: false,
+        );
+
+        return $analyzer;
+    });
+}
+
+// C3 and C4: the helper's fill claims `k`, which the walk carries to its result where it reads every write; where it
+// does not, or the value assigned was not read whole, the subject falls back to develop's reading.
+test('a sealed walk keeps the claims of a whole write or a += read whole', function (string $body, string $members, array $fallbacks) {
+    expect(sealedWalkedMembers($body, CoalesceMarkCarryResource::class))->toBe($members)
+        ->and(SealLedger::stats()['fallbacks'])->toBe($fallbacks);
+})->with([
+    'a whole write' => ['$d = $this->filled();', 'a: number; k: string', []],
+    'a whole write, then a key' => ['$d = $this->filled(); $d["n"] = 1;', 'a: number; k: string; n: number', []],
+    'a whole write on one path' => ['$d = ["x" => 0]; if ($x) { $d = $this->filled(); }', 'x?: number; a?: number; k?: string', []],
+    'a whole write, then a key it cannot name' => ['$d = $this->filled(); $d[$q] = 1;', 'a: number', ['subject' => 1]],
+    'a += of new keys' => ['$d = ["x" => 0]; $d += $this->filled();', 'x: number; a: number; k: string', []],
+    'a += of a key it holds and one it lays' => ['$d = ["a" => 0]; $d += $this->filled();', 'a: number; k: string', []],
+    'a += of keys it holds' => ['$d = ["a" => 0, "k" => "q"]; $d += $this->filled();', 'a: number; k: string', []],
+    // P2g: the spread of `$d` reads a value no mark covers, so the spread after it claims nothing: its fill is lost,
+    // and it alone reads again unsealed.
+    'a whole write spreading itself beside a key it cannot type' => [
+        '$d = ["a" => $this->resource->loose]; $d = [...$d, ...$this->filled()];',
+        'a: number',
+        ['unclaimed' => 1],
+    ],
+]);
+
+test('a sealed walk exports no seal of a whole write spreading itself beside a key it cannot type (P2g)', function () {
+    [, $marks] = sealedWalk(
+        '$d = ["a" => $this->resource->loose]; $d = [...$d, ...$this->filled()];',
+        static fn (): ResourceAstAnalyzer => new class(new ReflectionClass(CoalesceMarkCarryResource::class), Tag::class) extends ResourceAstAnalyzer
+        {
+            /**
+             * The walk of `$d` over a body.
+             *
+             * @param  array<Node\Stmt>  $stmts
+             */
+            public function walkD(array $stmts): ResourceAnalysis
+            {
+                return $this->resolveVariableReturnAnalysis($stmts, 'd');
+            }
+        },
+    );
+
+    expect($marks[0][0])->toBe([]);
+});
+
+// An owe rides the walk unpaid, and only the walk's last stamp pays it: a key the walk later takes away, or overwrites
+// with a value Laravel may leave out, pays nothing, so the subject falls back (O1, O3b, O5b).
+test('a sealed walk pays an owe it carries only where its result holds a required key', function (string $body, string $members, array $marks, array $fallbacks) {
+    expect(owedWalk($body))->toBe([$members, $marks, $fallbacks]);
+})->with([
+    'a whole write, then a key' => ['$d = $this->basics(); $d["n"] = 2;', 'a?: number; n: number', [[[], [1], true]], []],
+    'a += onto a key' => ['$d = ["n" => 1]; $d += $this->basics();', 'n: number; a?: number', [[[], [1], true]], []],
+    // T2 review m3: a += that lays no key ties its claims to the whole walk, so they stand only on a complete walk.
+    'a += of keys it holds' => ['$d = ["a" => 1]; $d += $this->basics();', 'a: number', [[[], [1], true]], []],
+    'a += of keys it holds, then a key it cannot name' => [
+        '$d = ["a" => 1]; $d += $this->basics(); $d[$q] = 1;',
+        'a: number',
+        [[[], [], false], [[], [], false], [[], [], false], [[], [], false]],
+        ['subject' => 1],
+    ],
+    'the paying key unset (O1)' => [
+        '$d = ["n" => 2, ...$this->basics()]; unset($d["n"]);',
+        'a?: number',
+        [[[], [1], false], [[], [2], false], [[], [3], false], [[], [], false]],
+        ['subject' => 1],
+    ],
+    'the paying key unset on a path (O3b)' => [
+        '$d = $this->basics(); $d["n"] = 2; if ($x) { unset($d["n"]); }',
+        'a?: number; n?: number',
+        [[[], [1], false], [[], [2], false], [[], [3], false], [[], [], false]],
+        ['subject' => 1],
+    ],
+    'the paying key overwritten by when() (O5b)' => [
+        '$d = $this->basics(); $d["n"] = 2; $d["n"] = $this->when($x, 3);',
+        'a?: number; n?: number',
+        [[[], [1], false], [[], [2], false], [[], [3], false], [[], [], false]],
+        ['subject' => 1],
+    ],
+    'a key it cannot name' => [
+        '$d = $this->basics(); $d["n"] = 2; $d[$q] = 1;',
+        'a?: number; n: number',
+        [[[], [], false], [[], [], false], [[], [], false], [[], [], false]],
+        ['subject' => 1],
+    ],
+]);
+
+// §14.3 R2: a whole paid value starts the walk's proof, which its last stamp reads, so the owe is paid; a write that
+// may leave the value's key unsent, or a branch that lacks the proof, ends it, and the subject falls back.
+test('a sealed walk pays a whole paid value\'s owe while the walk keeps its proof', function (string $body, string $members, array $marks, array $fallbacks) {
+    expect(owedWalk($body))->toBe([$members, $marks, $fallbacks]);
+})->with([
+    'the value alone' => ['$d = $this->paidBasics();', 'a?: number', [[[], [1], true]], []],
+    'an optional key past it' => ['$d = $this->paidBasics(); $d["b"] = $this->when($x, 1);', 'a?: number; b?: number', [[[], [1], true]], []],
+    'an unset() past it' => [
+        '$d = $this->paidBasics(); unset($d["a"]);',
+        '',
+        [[[], [1], false], [[], [2], false], [[], [3], false], [[], [], false]],
+        ['subject' => 1],
+    ],
+    'its key overwritten by when()' => [
+        '$d = $this->paidBasics(); $d["a"] = $this->when($x, 3);',
+        'a?: number',
+        [[[], [1], false], [[], [2], false], [[], [3], false], [[], [], false]],
+        ['subject' => 1],
+    ],
+    'a branch that lacks it' => [
+        'if ($x) { $d = $this->paidBasics(); } else { $d = $this->basics(); }',
+        'a?: number',
+        [[[], [1, 2], false], [[], [3, 4], false], [[], [5, 6], false], [[], [], false]],
+        ['subject' => 1],
+    ],
+    'branches that each hold it' => [
+        'if ($x) { $d = $this->paidBasics(); } else { $d = ["n" => 1]; }',
+        'a?: number; n?: number',
+        [[[], [1], true]],
+        [],
+    ],
+]);
+
+// §14.4 R4: a helper that can end without a value may give `null` in place of its keys, so a walk that took its read
+// whole pays no owe, a key written past it included, until a sure value replaces it; a join takes that read's keys as
+// optional, and the join itself is sure, so a required key written past the join pays (QH13).
+test('a sealed walk of an unsure value pays no owe until a sure value replaces it', function (string $body, string $members, array $marks, array $fallbacks) {
+    expect(owedWalk($body))->toBe([$members, $marks, $fallbacks]);
+})->with([
+    'the value alone' => [
+        '$d = $this->unsureBasics();',
+        'a: number',
+        [[[], [1], false], [[], [2], false], [[], [3], false], [[], [], false]],
+        ['subject' => 1],
+    ],
+    'a required key past it' => [
+        '$d = $this->unsureBasics(); $d["n"] = 2;',
+        'a: number; n: number',
+        [[[], [1], false], [[], [2], false], [[], [3], false], [[], [], false]],
+        ['subject' => 1],
+    ],
+    'a sure value past it' => [
+        '$d = $this->unsureBasics(); $d = $this->basics(); $d["n"] = 2;',
+        'a?: number; n: number',
+        [[[], [1], true]],
+        [],
+    ],
+    'a join with it as an arm, then a required key (QH13)' => [
+        '$d = $x ? $this->unsureBasics() : ["b" => 2]; $d["n"] = 1;',
+        'a?: number; b?: number; n: number',
+        [[[2], [1, 3], true]],
+        [],
+    ],
+]);
+
+// §13 G4: a walked local read as a value carries its owe, paid only where the walk's own rows pay it and no `never[]`
+// stands beside it; the keyed item delivers it then, and drops it otherwise, so the subject falls back.
+test('a walked local read as a keyed value carries its owe, delivered only where the walk pays it', function (string $body, string $members, array $marks, array $fallbacks) {
+    expect(owedWalk($body, row: true))->toBe([$members, $marks, $fallbacks]);
+})->with([
+    'paid by a later required key' => [
+        '$d = $this->basics(); $d["n"] = 2; return ["row" => $d];',
+        'row: { a?: number; n: number }',
+        [[[1], [], false]],
+        [],
+    ],
+    'paid in a block read' => [
+        'if ($x) { $d = $this->basics(); $d["n"] = 2; return ["row" => $d]; } return ["n" => 1];',
+        'row: { a?: number; n: number }',
+        [[[1], [], false]],
+        [],
+    ],
+    'unpaid, its key written on one path' => [
+        '$d = $this->basics(); if ($x) { $d["n"] = 2; } return ["row" => $d];',
+        'row: { a?: number; n?: number }',
+        [[[], [], false], [[], [], false], [[], [], false], [[], [], false]],
+        ['subject' => 1],
+    ],
+    'unpaid, beside never[]' => [
+        'if ($x) { $d = $this->basics(); if ($y) { $d["n"] = 2; } return ["row" => $d]; } return ["n" => 1];',
+        'row: { a?: number; n?: number } | never[]',
+        [[[], [], false], [[], [], false], [[], [], false], [[], [], false]],
+        ['subject' => 1],
+    ],
+]);
+
+// §6.7 TA1: the appended merge() may lift a `b`, so the spread after it claims no `b` it fills, and alone reads again
+// unsealed; without that, `b: string` published while every run sends `b: 5`.
+it('passes no claim past a spread a merge() is appended to, so a later fill of its key claims nothing', function () {
+    expect(returnedVariableMembers(AppendedMergeBeforeFillResource::class))->toBe('id: number; a: number')
+        ->and(SealLedger::stats()['fallbacks'])->toBe(['unclaimed' => 1]);
+});
+
+// §13 C-1, fix round 1: an append the walk cannot read is a doubt, which may lift, so the later fill claims nothing and
+// the subject reads as develop does; every run where the line is flagged sends `b: 5`.
+it('passes no claim past a spread a merge() may be appended to inside an expression, so a later fill claims nothing', function () {
+    expect(returnedVariableMembers(ShortCircuitAppendedMergeResource::class))->toBe('id: number; a: number')
+        ->and(SealLedger::stats()['fallbacks'])->toBe(['unclaimed' => 1]);
+});
+
+// develop's reading, a known gap (§13 M-3): PHP sends `by: "q"`, the merge's `by` losing to the fill before it. See
+// docs/known-gaps.md, "A key an array writes twice follows PHP and `filter()`, except where the write is out of the
+// literal's sight".
+it('publishes develop\'s reading of a spread a key fill and then an appended merge() write', function () {
+    expect(returnedVariableMembers(FilledThenAppendedMergeResource::class))
+        ->toBe('filled_then_appended_merge: { id: number; by: { name: string | null; email: string | null }; n: number }')
+        ->and(SealLedger::stats()['fallbacks'])->toBe(['spread' => 1]);
+});
+
+// The binding took the template's ids over, so each walk from it owes and seals afresh, and the template's are never
+// delivered (SealLedger::delivers() would throw on one).
+// Each sealed re-read of a failed walk binds the template afresh, so its ids and the walk's are the next ones.
+test('a sealed walk from a templated seed owes a fresh id of each owe the template holds', function (string $body, string $members, array $marks, array $fallbacks, array $ids) {
+    $template = [];
+
+    expect(templatedWalk($body, $template))->toBe([$members, $marks, $fallbacks])
+        ->and($template)->toBe($ids);
+})->with([
+    'a key it pays with' => ['$d["n"] = 1;', 'a?: number; n: number', [[[3], [4], true]], [], [1, 2]],
+    'a key on one path' => [
+        'if ($x) { $d["n"] = 1; }',
+        'a?: number; n?: number',
+        [[[3], [4], false], [[7], [8], false], [[11], [12], false], [[], [], false]],
+        ['subject' => 1],
+        [9, 10],
+    ],
+]);
+
+// A template of an owe alone is re-minted as any other, so the walk owes afresh and mints no seal; one whose keys were
+// not all read starts the walk unknown, which exports nothing, so the subject falls back. Such a start may hold a
+// merge(), so the write past it also refuses, which takes the ids before the next template's.
+test('a sealed walk from a templated seed of an owe alone owes afresh, and from one not read completely falls back', function (bool $sealed, bool $complete, array $ids, string $members, array $marks, array $fallbacks) {
+    $template = [];
+
+    expect(templatedWalk('$d["n"] = 1;', $template, $sealed, $complete))->toBe([$members, $marks, $fallbacks])
+        ->and($template)->toBe($ids);
+})->with([
+    'an owe alone' => [false, true, [1], 'a?: number; n: number', [[[], [2], true]], []],
+    'keys not all read' => [true, false, [11, 12], 'a?: number; n: number', [[[], [], false], [[], [], false], [[], [], false], [[], [], false]], ['subject' => 1]],
+]);
+
+/**
+ * The sealed walk of `$d` over a body on a resource whose helpers join their arms as written, or with $row the read of
+ * the body's first returned literal, and the units that fell back.
+ *
+ * @param  class-string  $subject
+ * @param  class-string|null  $model
+ * @return array{string, array<string, int>}
+ */
+function joinedWalk(string $body, string $subject = BaseFormsSpreadResource::class, bool $row = false, ?string $model = null): array
+{
+    [$members, , $fallbacks] = sealedWalk($body, static fn (): ResourceAstAnalyzer => new class($row, new ReflectionClass($subject), $model) extends ResourceAstAnalyzer
+    {
+        /**
+         * Read a body's returned literal where $row says so, and walk `$d` otherwise.
+         *
+         * @param  ReflectionClass<object>  $class
+         * @param  class-string|null  $model
+         */
+        public function __construct(private bool $row, ReflectionClass $class, ?string $model)
+        {
+            parent::__construct($class, $model);
+        }
+
+        /**
+         * The walk of `$d` over a body, or the read of its first returned literal.
+         *
+         * @param  array<Node\Stmt>  $stmts
+         */
+        public function walkD(array $stmts): ResourceAnalysis
+        {
+            if (! $this->row) {
+                return $this->resolveVariableReturnAnalysis($stmts, 'd');
+            }
+
+            $this->seedVarBindings(null, $stmts);
+            $return = new NodeFinder()->findFirst($stmts, static fn (Node $node): bool => $node instanceof Node\Stmt\Return_
+                && $node->expr instanceof Node\Expr\Array_);
+            assert($return instanceof Node\Stmt\Return_ && $return->expr instanceof Node\Expr\Array_);
+
+            return $this->analyzeReturnArray($return->expr);
+        }
+    });
+
+    return [$members, $fallbacks];
+}
+
+// §6.4, T2 concern 3: review 1's cells through real joins. A join that may be empty owes; a key the walk takes away
+// or a when() overwrites pays nothing, and a keyed value drops an unpaid owe, so each reads as develop does.
+test('a join that may be empty reads as develop does where nothing that is always sent pays its owe', function (string $body, string $subject, bool $row, ?string $model, string $members, array $fallbacks) {
+    expect(joinedWalk($body, $subject, $row, $model))->toBe([$members, $fallbacks]);
+})->with([
+    'the paying key unset (O1)' => [
+        '$d = ["n" => 2, ...$this->returnedTernary()]; unset($d["n"]); return $d;',
+        BaseFormsSpreadResource::class, false, null, '', ['subject' => 1],
+    ],
+    'the paying key unset, read as a keyed value (O1c)' => [
+        '$d = ["n" => 2, ...$this->returnedTernary()]; unset($d["n"]); return ["k" => 1, "row" => $d];',
+        BaseFormsSpreadResource::class, true, null, 'k: number; row: unknown', ['subject' => 1],
+    ],
+    'the paying key unset after a self-spread (O1f)' => [
+        '$d = ["n" => 2]; $d = [...$d, ...$this->returnedTernary()]; unset($d["n"]); return $d;',
+        BaseFormsSpreadResource::class, false, null, '', [],
+    ],
+    'the paying key unset on a path (O3b)' => [
+        '$d = ["n" => 2, ...$this->returnedTernary()]; if ($this->resource->pick === "x") { unset($d["n"]); } return ["k" => 1, "row" => $d];',
+        BaseFormsSpreadResource::class, true, null, 'k: number; row: unknown', ['subject' => 1],
+    ],
+    'a key always sent unset beside the join (O4h)' => [
+        '$d = ["secret" => $this->resource->title, ...$this->returnedTernary()]; unset($d["secret"]); return ["k" => 1, "row" => $d];',
+        BaseFormsSpreadResource::class, true, null, 'k: number; row: unknown', ['subject' => 1],
+    ],
+    'the paying key overwritten by when() (O5)' => [
+        '$d = ["n" => 2, ...$this->returnedTernary()]; $d["n"] = $this->when($this->resource->flag, 2); return $d;',
+        BaseFormsSpreadResource::class, false, null, 'n?: number', ['subject' => 1],
+    ],
+    'the same, read as a keyed value (O5b)' => [
+        '$d = ["n" => 2, ...$this->returnedTernary()]; $d["n"] = $this->when($this->resource->flag, 2); return ["k" => 1, "row" => $d];',
+        BaseFormsSpreadResource::class, true, null, 'k: number; row: unknown', ['subject' => 1],
+    ],
+    'a spread of a helper keying its argument (O6)' => [
+        'return ["k" => 1, ...$this->wrapRow([...$this->ternaryOnly()])];',
+        BranchedBaseFallbackResource::class, true, null, 'k: number; template_row: Record<string, unknown>', ['spread' => 1],
+    ],
+    'a helper passing its argument through, keyed (O6b)' => [
+        'return ["k" => 1, "row" => $this->same([...$this->maybeKeyed()])];',
+        JoinedWhenLooseDefaultResource::class, true, null, 'k: number; row: Record<string, unknown>', [],
+    ],
+    'the same, spread (O6c)' => [
+        'return [...$this->same([...$this->maybeKeyed()])];',
+        JoinedWhenLooseDefaultResource::class, true, null, '', ['spread' => 1],
+    ],
+    'a self-spread beside a key it cannot type (P2g)' => [
+        '$d = ["a" => $loose]; $d = [...$d, ...$this->wholeTernary()]; return $d;',
+        BaseFormsSpreadResource::class, false, null, 'a: unknown', [],
+    ],
+]);
+
+// §6.4 R6 and §13 G4: a ternary local a later key pays for reads as the join of its arms, read as a keyed value too.
+test('a ternary local a later required key pays for reads as the join of its arms', function (string $body, string $members) {
+    expect(joinedWalk($body, row: true))->toBe([$members, []]);
+})->with([
+    'R6' => [
+        '$d = $this->resource->flag ? ["a" => 1] : ["b" => "x"]; $d["n"] = 1; return ["k" => 1, "row" => $d];',
+        'k: number; row: { a?: number; b?: string; n: number }',
+    ],
+    'G4, an empty arm' => [
+        '$d = $this->resource->flag ? ["a" => 1] : []; $d["b"] = 1; return ["row" => $d];',
+        'row: { a?: number; b: number }',
+    ],
+]);
+
+// T2 review m3: a join every key of which `$d` already holds lays no key, so its claims stand on the whole walk.
+test('a += of a join whose keys the walk holds keeps its claims only on a complete walk (XB2)', function (string $body, string $members, array $fallbacks) {
+    expect(joinedWalk($body))->toBe([$members, $fallbacks]);
+})->with([
+    'a complete walk' => [
+        '$d = ["by" => "q"]; $d += $this->resource->flag ? ["by" => $this->resource->title] : ["by" => "z"]; return $d;',
+        'by: string',
+        [],
+    ],
+    'then a key it cannot name' => [
+        '$d = ["by" => "q"]; $d += $this->resource->flag ? ["by" => $this->resource->title] : ["by" => "z"]; $d[$q] = 1; return $d;',
+        'by: string',
+        ['part' => 1],
+    ],
+]);
+
+// §6.3: a refused join in a helper's local falls back in that local's walk alone (`pastGate()`), so the helper's spread
+// passes and a fill beside it keeps its claim. The spread sits under a key of its own: at the top level, an unread
+// spread may hold a merge() that beats every key.
+test('a refused join in a spread helper\'s local falls back alone, beside a fill that keeps its claim', function () {
+    expect(joinedWalk(
+        '$d = ["a" => 1]; $d["k"] ??= "z"; return ["row" => $d, "other" => [...$this->looseRow()]];',
+        JoinedWhenLooseDefaultResource::class,
+        true,
+    ))->toBe(['row: { a: number; k: string }; other: Record<string, unknown>', ['part' => 1]]);
+});
+
+/**
+ * ReturnedHelperVariableResource with two more helpers of the same keys, which owedWalk() reads as joins.
+ */
+class OwedHelpersResource extends ReturnedHelperVariableResource
+{
+    /** @return array<string, mixed> */
+    protected function paidBasics(): array
+    {
+        return $this->basics();
+    }
+
+    /** @return array<string, mixed> */
+    protected function unsureBasics(): array
+    {
+        return $this->basics();
+    }
+}

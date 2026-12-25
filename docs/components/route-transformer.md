@@ -30,11 +30,13 @@ true when `getRouteKeyName()`, `getKeyName()` or `$primaryKey` is declared below
 `#[RouteKey]` first ships in Laravel 13.21.0, so the check names it by string behind `class_exists()`. Its guard is
 recorded in [Version-guarded Laravel classes](../laravel-version-guards.md).
 
-## An action's pages are one publish root
+## Each of an action's pages is a publish root
 
-`analyze()` reads each Inertia action inside `SealLedger::publishing()`, so the page unit checks a `??=` default its
-props carry past the render join, a `with()` and the rewrites after it. A page that does not deliver it publishes the
-props read unsealed, without the fill ([Seal units](ast-engine.md#seal-units)).
+`analyze()` reads each Inertia action inside `SealLedger::publishing()`, and the page analyzer each component the action
+renders in a root and a page unit of its own (`InertiaPageAnalyzer::readPage()`), so the unit checks a `??=` default its
+props carry past the render join, a `with()` and the rewrites after it. A page that does not deliver every claim is
+read again with joins refused, then at its floor, each of which can keep the fill, and only where those fail too
+unsealed, without it; the action's other pages are not ([Seal units](ast-engine.md#seal-units)).
 
 ## Related
 

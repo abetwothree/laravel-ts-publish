@@ -23,6 +23,7 @@ use LogicException;
  * @phpstan-import-type EmittedWarning from DroppedUnionArms
  * @phpstan-import-type DroppedUnionArm from DroppedUnionArms
  * @phpstan-import-type JoinedDrops from DroppedUnionArms
+ * @phpstan-import-type UnreadCounts from UnreadSpreads
  *
  * @phpstan-type MemoFrame = array{
  *     footprint: array<string, true>,
@@ -36,7 +37,7 @@ use LogicException;
  *     warningMark: int,
  *     auditMark: int,
  *     gapMark: int,
- *     unreadSpreads: int,
+ *     unreadSpreads: UnreadCounts,
  *     reentries: int,
  *     cuts: array<string, int>,
  *     resources: int,
@@ -44,6 +45,8 @@ use LogicException;
  *     enums: int,
  *     sealMark: int,
  *     sealables: int,
+ *     capped: int,
+ *     joinables: int,
  * }
  * @phpstan-type MemoEntry = array{
  *     value: mixed,
@@ -58,7 +61,7 @@ use LogicException;
  *     audit: list<DroppedUnionArm>,
  *     gaps: list<int>,
  *     fills: list<int>,
- *     unreadSpreads: int,
+ *     unreadSpreads: UnreadCounts,
  *     reentries: int|null,
  *     cuts: array<string, int>,
  *     resources: int,
@@ -66,6 +69,7 @@ use LogicException;
  *     enums: int,
  *     seals: list<int>,
  *     sealable: bool,
+ *     joinable: bool,
  *     root: int,
  *     generation: int,
  * }
@@ -400,9 +404,8 @@ final class AnalysisMemo
 
     /**
      * A stored answer for a key when computing it again could not differ, else a fresh one, stored with the guards it
-     * found held, since only those can cut a fresh computation short somewhere else; one a seed shaped is kept apart.
-     * So is one computed while a read needs enum cases as their enums, shows gaps or marks declared arms, each under
-     * its own key; the gap mode brings the marks, so its key says both, and an outer declaration too where one is.
+     * found held, as only those can cut a fresh one short somewhere else. A read in another mode, with joins refused or
+     * at a unit's floor has its own key: see docs/components/ast-engine.md § The run memo replays what it recorded.
      *
      * @template T
      *
@@ -418,8 +421,13 @@ final class AnalysisMemo
             default => '',
         };
         $enums = PublishedEnums::version();
+        $sealing = SealLedger::sealing();
 
-        return SealLedger::sealing()
+        if ($sealing && SealLedger::joinsRefused()) {
+            $key .= SealLedger::atFloor() ? '@floor' : '@joinsRefused';
+        }
+
+        return $sealing
             ? $this->rememberSealing($key, $compute, $enums)
             : $this->rememberPlain($key, $compute, $enums);
     }
@@ -536,7 +544,7 @@ final class AnalysisMemo
     /**
      * A key's answer while sealing: the sealing slot's where it holds no seal, or its ids may be registered in this
      * root; else the plain slot's where it holds none and noted none; else a fresh sealing computation, until
-     * the key is past SealLedger::RECOMPUTE_CAP in this root, from where it reads as a read outside sealing does.
+     * the key is past the cap of this root (SealLedger::recompute()), from where it reads as one outside sealing does.
      *
      * @template T
      *
@@ -677,7 +685,7 @@ final class AnalysisMemo
             'warningMark' => DroppedUnionArms::warningMark(),
             'auditMark' => DroppedUnionArms::auditMark(),
             'gapMark' => DroppedUnionArms::gapMark(),
-            'unreadSpreads' => UnreadSpreads::count(),
+            'unreadSpreads' => UnreadSpreads::mark(),
             'reentries' => $this->reentries,
             'cuts' => $this->cuts,
             'resources' => PublishedResourceRegistry::version(),
@@ -685,6 +693,8 @@ final class AnalysisMemo
             'enums' => $enums,
             'sealMark' => SealLedger::mark(),
             'sealables' => SealLedger::sealables(),
+            'capped' => SealLedger::capped(),
+            'joinables' => SealLedger::joinables(),
         ];
 
         try {
@@ -774,6 +784,10 @@ final class AnalysisMemo
             SealLedger::noteSealable();
         }
 
+        if ($entry['joinable']) {
+            SealLedger::noteJoinable();
+        }
+
         $this->reentries += $entry['reentries'] ?? count(array_intersect_key($entry['footprint'], $this->lifted));
         foreach ($entry['cuts'] as $guard => $count) {
             $this->cuts[$guard] = ($this->cuts[$guard] ?? 0) + $count;
@@ -836,6 +850,11 @@ final class AnalysisMemo
      */
     private function store(string $key, mixed $value, array $frame, bool $sealing): void
     {
+        // It holds a read made past the cap, which lacks its claim, so no page or root after this one may replay it.
+        if ($sealing && SealLedger::capped() !== $frame['capped']) {
+            return;
+        }
+
         $paths = $frame['recording'] ? DependencyRecorder::since($frame['pathMark']) : [];
         $held = array_intersect_key($frame['held'], $frame['footprint']);
         // A guard a cut read entered held is in its footprint uncounted, so such an answer replays its own count.
@@ -862,7 +881,7 @@ final class AnalysisMemo
             'audit' => DroppedUnionArms::auditSince($frame['auditMark']),
             'gaps' => DroppedUnionArms::gapsSince($frame['gapMark']),
             'fills' => DroppedUnionArms::filledSince($frame['gapMark']),
-            'unreadSpreads' => UnreadSpreads::count() - $frame['unreadSpreads'],
+            'unreadSpreads' => UnreadSpreads::since($frame['unreadSpreads']),
             'reentries' => $cut ? $this->reentries - $frame['reentries'] : null,
             'cuts' => $this->cutsSince($frame['cuts']),
             'resources' => $frame['resources'],
@@ -870,6 +889,7 @@ final class AnalysisMemo
             'enums' => $frame['enums'],
             'seals' => $seals,
             'sealable' => $sealable,
+            'joinable' => SealLedger::joinables() !== $frame['joinables'],
             'root' => SealLedger::root(),
             'generation' => ++$this->generation,
         ];

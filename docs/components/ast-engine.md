@@ -708,15 +708,14 @@ These shapes stay unbound on purpose, so they resolve as `unknown` rather than a
   that walk holds `unknown`, a join may lay it beside another return's typed value, so such a read keeps its reading
   only as a returned literal's keyed value no other return of its body names, or as a whole `return` whose walk holds
   only the whole-body walk's keys, typed alike; a caller's join is not seen, and can keep the arm (#162). A render's
-  props keep a key whose whole value is `unknown` only where the component's other renders, as first read, type it
-  with more than a placeholder, beside which the render join leaves it out, or where no other render's first read
-  names it or a dotted key over or under it, so it stays `unknown` (`InertiaPageAnalyzer`); a declined block read's
-  warnings do not stand, a `+` render's second read declined on a later operand included. A local a reference can
-  write through, made by `=&`, `use (&$x)`, `global`, `static` or `foreach (… as &$x)`, stays unbound past every
-  write. A member or key write on a local holding only models, such as `$p->title = 'x'`, is no write of it, since
-  Laravel stores the value in that model, where the scan shows the column holds it (a constant, `.=`, `+=` or `++`) and
-  no key write lands on a local that may be `null`. Neither is the key a variable reads, `$k` in `$a[$k] = …`, nor a
-  variable variable's write.
+  props keep a key whose whole value is `unknown` unless one of the component's other renders, as first read, names a
+  dotted key over or under it, or those that type it give it only a placeholder, which the render join does not keep
+  beside `unknown` (`InertiaPageAnalyzer::untypedStands()`); a declined block read's warnings do not stand, a `+`
+  render's second read declined on a later operand included. A local a reference can write through, made by `=&`,
+  `use (&$x)`, `global`, `static` or `foreach (… as &$x)`, stays unbound past every write. A member or key write on a
+  local holding only models, such as `$p->title = 'x'`, is no write of it, since Laravel stores the value in that model,
+  where the scan shows the column holds it (a constant, `.=`, `+=` or `++`) and no key write lands on a local that may
+  be `null`. Neither is the key a variable reads, `$k` in `$a[$k] = …`, nor a variable variable's write.
 - **A first-class callable**, such as `->map(...)`: there is no closure body to bind a parameter into.
 - **A `map()` whose argument is no callable form**, such as a variable holding a closure: the same reason.
 - **A parameter past a write that names another class**: its binding ends there. A write whose value names no class,
@@ -749,21 +748,170 @@ text that names every key it may hold (`KeyMarks::closedByText()`) is complete w
   (`seedValue()`) takes it whatever the body writes, since the walk reads those writes. A closure capture
   copies it as incomplete. A memo key reads `KeyMarks::fingerprint()`, never the object
   (`CallSite::signature()`), and a fixpoint seed is stored without its mark.
+- **May lift.** `KeyMark::$merges` ([`MergeHold`](../../src/Ast/Arrays/Shape/MergeHold.php)) says what a read may hold
+  of `merge()` items at an int key: none, named ones alone, or any. A resource's `filter()` keeps the keys before a
+  spread of it, sends its values over the keys after it, and renumbers those keys where the merged array is
+  empty or a list, which a named one never is. A read with no mark, or a mark that does not say, may hold any
+  (`KeyMarks::merges()`); `KeyMarks::mayLift()` is "not none". `LiteralMark::unpacked()` treats a spread over an earlier
+  name as beaten, passing only plain seals, only where that spread may lift; a value's text lists its names
+  (`shownBy()`), and past any key it passes no merged fill that is unproven; `mergeBeats` still follows whether the
+  literal lifts merges at all.
+  - A literal holds any at an unread item, an item that writes any key and a key under a numeric name. A merge item is
+    named only by proof (`KeyMarks::mergeOf()`): each array the call may merge is read whole, sure, holds no `merge()`
+    and has a key under a name that is always set, a `when()` value's too, as Laravel tests the array before it removes
+    one. A spread holds what its read and classifying read do, a named one any where another item lays a key it may lay.
+    A value under a string name keeps its merge inside it.
+  - A join (`KeyMarks::joined()`, `joinedValues()`) holds the most any branch does; a copy or re-mint keeps it.
+  - The walk's (`ArrayWalk::merges()`) is never set by a write; it is read off what the walk ends with, so a write path
+    it misses holds any. It is what the start and each value taken whole hold, by their marks (`ArrayWalk::assign()`,
+    `plus()`, `$valueMerges`), unless a doubt, which is every write it could not read (`mergeFreeDoubt()`), or the shape
+    a path holds, the walk's own or an early exit's (`mergeFreeShape()`, `WalkExit::within()`), is off the merge-free
+    list in `WalkProvenance`. A whole write that never reads the variable drops the start's
+    (`WalkProvenance::replaced()`).
+- **Rests.** `KeyMark::$rests` says a read is complete only as something in it reads as whole: a `return [];` guard
+  (`emptyBranch()`), a join, or a key a private or protected constant spells (`AnalysisScope::hidesKey()`). A literal or
+  a walk rests where a value under a key it holds does; the walk's record marks that key in `$open`, until a write that
+  always runs replaces the value (`WalkProvenance::restsIn()`).
+- **Past a merge.** `WalkProvenance::mayVoid()` says a `merge()` the walk holds may void a write of a key: any may, a
+  named one only at a key it may lay (`$mergedKeys`). There `ArrayWalk::touched()` refuses the claims a value brought,
+  and a `??=` fill (`fillLacking()`) is unproven (`SealLedger::unproven()`), and not made at all where a whole value the
+  walk took in, or the default, rests. A write or `unset()` of a key a named one may lay makes the walk's fills unproven
+  too, and what it holds any. The claims a walk starts with are unproven past any `merge()`, unless that start rests,
+  and so is a re-mint of an unproven one. An unproven seal stands only where the same read with no guard and no join
+  passes it on: not in a join or a walk's result beside a read that rests (`voids()`), not where such an item of a
+  literal may write over it (`LiteralMark::restsOn()`, which spares the item's own seals), not from a spread's
+  classifying read, and not past a whole write or a `+=` (`ArrayWalk::inherit()`).
+- **Spreads past a merge.** Past a merge item that may be empty, `filter()` may renumber the keys a spread brings, so a
+  spread claims there only what a read with no guard and no join claims. `LiteralMark::spreadClaims()` says so
+  ([`SpreadClaims`](../../src/Ast/Arrays/Shape/SpreadClaims.php)) before the spread is read, and
+  `ResourceAstAnalyzer::spreadRead()` reads it as a unit of its own, so a claim it may not make costs no sibling its
+  own. It claims nothing past an item that rests or a spread that holds a merge, nor where
+  it is a value bound before the body or one `InlineArrayHandler::planArms()` classified. The plan reads before the item
+  loop does, so it reads the keyless items before such a spread ahead (`ResourceAstAnalyzer::claimsPast()`), where
+  the spread claims or stands on a `+`'s right, and keeps the answer for its later spreads
+  (`InlineArrayHandler::askedOnce()`). The literal a `+` equals puts the right's spreads first, each with the left's
+  items PHP lays before it (`LiteralArms::laidBefore()`). As the item loop reads those later, one read whole leaves the
+  spread what a read with no guard and no join claims, a spread that holds a merge too. A value under a key and a later
+  merge keep their claims.
+  At a unit's floor no unproven fill stands past a spread, whatever that holds.
 
 ### Seal units
 
 A complete mark carries seals: run-unique ids for a claim no unsealed read makes. [`SealLedger`] tracks them inside a
 publish root (`SealLedger::publishing()`, opened by the resource and route transformers). A unit (`SealLedger::unit()`:
-a method, value or closure read, a resource subject, spread or merge, an Inertia page from its props reads through the
+a method, value or closure read, a resource subject, spread or merge, a page's `+`, an Inertia page from props to the
 render join and the rewrites after it) passes only where its result carries every id its reads registered. Otherwise it
 settles its drops as `DroppedUnionArms::unitRead()` does, retires its ids, rolls `AnalysisWarnings` back to its mark (a
 `durable()` entry, which a cache outside the memo will not replay, stays, moved by `AnalysisWarnings::reorder()` to
 follow the warning the re-read raises again), evicts the memo answers it stored (`AnalysisMemo::evictSince()`), and
-returns its read with sealing off. A unit holds only a gap's warnings and raises the rest where the unsealed read does,
-so a unit that passes prints its warnings in the same order. While sealing, the memo keeps a sealed answer in a second
-slot, so a sealed read never replays an unsealed one. A walk's start re-mints a passed template's seals, and
-`ParameterBinder` retires the argument's. A `??=` fill mints; a merge closure's body reads its captures as a closure
-does, incomplete.
+puts back what readers compare a count of: the spreads left unread (`UnreadSpreads`) and the reads of a variable by its
+own write that missed (`MissedSelfReads`), as a `parent::` spread or a page's props would decline for a read that does
+not stand. `SealLedger::attempt()` puts the same back for a read it declines. A new count or flag a caller compares
+belongs there too. The drops' warning log is the exception: a withdrawn entry stays in its length, which
+`DroppedUnionArms::warningMark()` returns, so a reader asks whether a read warned with `warningsSince($mark) === []`,
+never by comparing two marks. Only `BaseReadMemo` compares two: one moved in vain costs it a remembered answer, no type.
+The unit then reads again one step down: with joins refused, then at its floor, then with sealing off. A frame that
+refuses joins from its first read starts at the second step, as does a `'part'` whose first read met no base it may join
+(`SealLedger::noteJoinable()`), and the `joinless` and `floored` stats count the units each re-read passes. A unit holds
+only a gap's warnings and raises the rest where the unsealed read does, so a unit that passes prints its warnings in the
+same order. A page's `+` instead holds each left-out arm's until it is read, so those print after its other warnings,
+and only those go, where it declines for an arm left out; with an operand it cannot read it keeps them. While sealing,
+the memo keeps a sealed answer in a second slot, so a sealed read never replays an unsealed one, and computes a key at
+most `SealLedger::RECOMPUTE_CAP` times a root, past which its reads claim nothing. It stores no answer that holds a read
+past the cap (`AnalysisMemo::store()`), so none reaches the next root. A walk's start re-mints a passed template's seals
+and owes, tied to the whole value, none plain and no owe paid, and `ParameterBinder` retires the argument's. A `??=`
+fill mints; a merge closure's body reads its captures as a closure does, incomplete.
+
+Each component of an Inertia action is a root of its own within the action's (`SealLedger::rooted()`), with one page
+unit in it, so its ids, its refusals and its budget are its own: a claim one page loses, in its props, their join or a
+rewrite after it, costs no other page. The budget is the cap for each of the page's render calls, and spans every read
+of the page, so a page that reads again step by step stops claiming what it keeps losing. An analyzer that overrides
+`collectComponentBranches()` or `buildPageData()` has its action read as one, so there a claim one page loses may cost
+another.
+
+- **Owes and `paid`.** A mark's owes say its read may be empty, and every join owes. Each stamp decides afresh whether
+  they are paid: a row the read always sends pays them, an exclusive join (a branched base or a joined local) is paid
+  where every arm is never empty (`KeyMarks::neverEmpty()`), and a walk's whole paid value or a literal's never-empty
+  spread carries a proof that any write which may leave one of its keys unsent ends. `sealsIn()` and `passedIn()` read
+  every owe, so a spread or merge unit passes one along; `deliveredIn()` and `LiteralMark::keyed()` read only paid ones,
+  so a subject, method, value, closure or page unit whose read may still be empty falls back. A mark is unsure
+  (`KeyMark::$unsure`) until a literal's stamp, a join's seal or a walk that took in no unsure value says otherwise,
+  and `KeyMarks::unsured()` re-marks the read of a method that can end without a value unsure. An unsure mark pays no
+  owe and is never "never empty", and a join takes an unsure arm's rows as optional.
+- **The floor.** With joins refused, a read may still make a claim that is lost: past a `return [];` guard, or in a
+  helper whose value is dropped outside it. Lost, it would cost the unit each claim beside it. At a unit's floor
+  (`SealLedger::atFloor()`) a mark that rests says its keys were not all read (`KeyMarks::asRead()`), so nothing rests:
+  no `??=` fills past a guard and nothing is refused for one. Every unit inside is at its floor from its first read. A
+  unit whose read there holds a fill a `merge()` may void reads once more, as one within a floor: such a fill publishes
+  only where every claim beside it is kept, which the wider claims of a unit's own body would hide.
+- **Within a floor.** Inside a unit that a unit at its floor reads (`SealLedger::withinFloor()`), nothing says a claim
+  that leaves is kept, so no place hands one on that the least read of the same code would lose there. A walk takes
+  over no claim of a value (`ArrayWalk::inherit()`), a lone return the sweep cannot read is read suspended
+  (`ResourceAstAnalyzer::loneReturnAnalysis()`), a key a hidden constant spells counts as one no name spells
+  (`LiteralMark::keyed()`, `ArrayWalk::restsOn()`), a spread past a `merge()` and an array base's `+` read with no unit
+  of their own (`ResourceAstAnalyzer::spreadRead()`, `ReadsArrayBases::plusBase()`), and any spread may lift a
+  `merge()`, so a later item passes no claim (`LiteralMark::unpacked()`). The unit that took the step keeps all of
+  these for its own body, as does a unit that reads a part of that body (`SealLedger::PARTS`). A new place that hands
+  on a claim must ask the same. `AnalysisMemo` keys an answer read at a floor apart, as the units inside it are within
+  one, and `BaseReadMemo` keys both apart.
+- **Dropped reads.** A read whose value is thrown away, or kept without its mark, would leave a claim no result carries
+  and fail the unit around it, so it reads through `SealLedger::unclaimed()`: the read that tells a `+` operand's kind
+  or binds it, each of several unions a `+` may be, the arm `yieldToNamedArm()` reads for its keys, a spread past a
+  `merge()` no claim passes (`spreadRead()`), the right of a `+` an array base is (`plusBase()`). That is a unit with
+  no join, which stands where a later write took each of its claims over, as one that replaces a `??=` default does,
+  and reads unsealed at once where a claim is left, as its floor would leave the same one. Within a floor it is no unit
+  and may claim: the claim is lost, so the unit around it reads unsealed and hands on none of its others. An array
+  base's `+` is a unit too, save within a floor, as its sum carries the left's mark only where the right adds no key.
+  The gate (`readsAsArray()`) asks of each side what `plusBase()` reads of it, so of the right with no join: a gate
+  that admits more than its reader reads costs a second read. Where a join on the left fails, the sum gives no keys
+  though the gate said it reads, so it refuses for its caller, as a walk would else publish the keys of the local's
+  other writes without the sum's.
+- **Refused frames.** A value, method-value or closure unit, and every unit below one, refuses joins
+  (`SealLedger::joinsRefused()`): no branched or merged base reads as a join there, so a value keeps its union of arms,
+  and `AnalysisMemo` keys an answer read in one apart. `SealLedger::joining()` holds in the other sealing frames.
+- **Refusals.** `ArmJoin` reads a ternary, `?:`, `match` or closed `array_merge()` base as one join only while
+  `joining()`, and only from arms its allowlist admits: by syntax at the gate (`ArmJoin::form()`), where no arm reads a
+  variable under way, then read whole, typed and keyed by names with no `merge()` it may lift, nothing dropped or
+  warned. `ArmJoin::localForm()` admits a local's spelled writes (`spelledWrites()`) as a join's arms under the same
+  gate. Outside a joining frame either gate notes the read would have sealed (`noteSealable()`). An arm that fails at
+  read time calls `SealLedger::refuse()`, an id no carrier holds, so its unit falls back to the read with joins refused.
+  The walk of a local whose gate takes a write only as a join is a unit of its own
+  (`ReadsReturnedVariables::pastGate()`), so a join that fails there costs that local its joins and nothing beside it.
+  An arm the gate stops mints no id, so the unit's other joins pass unless beside its spread, or with it in a returned
+  local. A whole write the walk lands nowhere, as in a condition, is admitted through no join
+  (`ReadsReturnedVariables::readsWhole()`). A statement on a key a `merge()` may void, in a local that holds a claim a
+  value brought, refuses too (`ArrayWalk::touched()`). A join mints one seal and one owe, always rests, and is never
+  plain. A spread or subject unit whose body can end without a value refuses joins from its first read
+  (`SealLedger::unit()`'s `$refusesJoins`). `ResourceAstAnalyzer` reads a `toArray()` whose returns the sweep cannot
+  read sealed only where its lone own return is the one value the body can end with.
+- **Declined reads.** A reader may set a finished read aside for what it holds: a value that reads the local it is
+  written to, an `unknown` in a block's render, an unread spread. Where only a claim read that, the read without it may
+  stand, so it goes through `SealLedger::declinable()`: a unit that refuses where its caller declines the read, so that
+  read alone is made again. A new reader that declines a finished read must too, and names what it reads again for:
+  - `'joins'`, where the read met a base it may join (`noteJoinable()`, which both memos replay): a local's walk to the
+    block that reads it (`walkedLocal()`) and a `parent::` spread (`relativeMethodSpread()`). Each local read again
+    doubles the reads of the locals below it, so one that met no such base is not.
+  - `'claims'`, for a join or any id it registered: `walkedAnalysis()` and a page's whole `+` (`pathProps()`).
+
+  A claim lost in a read that stands is for the unit around it to miss, which then reads again without it.
+- **Remembered base reads.** [`BaseReadMemo`], one per scope, keeps the gates and joins of one base read, so a chain of
+  locals whose writes read earlier ones reads each link once, not once a path. A session lasts the outermost remembered
+  read; a call into the host's readers (a literal, a host base, a walk) is a barrier, and a remembered read behind one
+  opens a session of its own, as only between barriers do the scope's tables, the guards, the open unit and the read
+  modes stand still. An answer is reused only while each local it asked about (`AnalysisScope::readsLocal()`) is under
+  way as it was, and only where its read left nothing behind but dependencies and ids; a reused analysis is a copy, its
+  ids re-minted one per group (`KeyMarks::rereadInto()`). A unit that passes inside a read leaves nothing behind, one
+  that falls back does. A helper's body is read afresh at each call, so a chain of helpers that each read the one before
+  twice doubles with each link. A chain of locals that each spread the one before in a nested literal,
+  `['x' => [...$previous]]`, grows about as fast, as a literal is a barrier, and keeps its type. Where each such link is
+  a ternary given a key, the chain passes `BaseReadMemo::BUDGET` computed reads in one outermost session at five or six
+  links, or from three where both arms spread: each read past it refuses its join, and its unit re-reads with joins
+  refused.
+
+`InlineArrayHandler::planArms()` reads each spread to classify it, and that read registers claims of its own.
+`LiteralArms::$values` hands it to `ResourceAstAnalyzer`'s item loop, so a spread written in place carries both reads'
+claims (`LiteralMark::spread()`); a spread the print keeps as an arm delivers neither, and its unit falls back. Past a
+merge that may be empty the classifying read is a unit too, unsealed where it claims ([Key marks](#key-marks)).
 
 ## Subject mode
 
@@ -895,7 +1043,7 @@ A body read for Inertia adds `Reading::memoKey()`'s `@inertia` to its `analysis:
 `@filtered` after it under a resource's filter; a response's extras read adds `@unfiltered`. So a helper read for a page
 never shares the answer a read for anything else gets ([Inertia profile](#inertia-profile)).
 
-A stored answer keeps the dependency paths, the dropped-arm count, the `UnreadSpreads` count, the ids of the gaps it
+A stored answer keeps the dependency paths, the dropped-arm count, the `UnreadSpreads` counts, the ids of the gaps it
 made, replayed or spelled and of the ones a merge filled, and the drop warnings it raised or held, all recorded while it
 was computed, and every reuse records them again (`DroppedUnionArms::replay()` for the gaps and warnings). A warning a
 read thrown away withdrew after the answer was stored is raised again where a read that stands reuses it, and
@@ -943,7 +1091,8 @@ may be `[]`, a branch lacking the key), and `removed`, its value may be removed 
 from a printed type cannot tell them apart: `InlineObjectResult::of()` records each optional key's facts in the value's
 `keyPresence`, a declared `@return` shape and `resolve()`'s keys record each `?` as `absent`, a union keeps every arm's
 record, a spread reads them back (`ObjectMembers::writtenMembers()`), and a `?` with no record is read as either. A
-seed's `?` keeps reading as `removed` (`ObjectMembers::members()`), for the walk's `??=`.
+seed reads them back the same way where it was read whole and can lift no `merge()`; in any other its `?` reads as
+`removed` (`ObjectMembers::members()`), so the walk's `??=` keeps the key's type.
 
 `merge()` takes only keys the analysis does not hold, a signature entry aside, and throws otherwise: a literal's fold
 writes each key once ([ResourceAstAnalyzer § One fold per literal](resource-ast-analyzer.md#one-fold-per-literal)), and
@@ -1330,6 +1479,7 @@ These pages cover the engine's neighbors:
 [`AnalysisComposer`]: ../../src/Ast/Composition/AnalysisComposer.php
 [`AnalysisImports`]: ../../src/Ast/Composition/AnalysisImports.php
 [`AnalysisMemo`]: ../../src/Ast/Analysis/AnalysisMemo.php
+[`BaseReadMemo`]: ../../src/Ast/Analysis/BaseReadMemo.php
 [`AnalysisResult`]: ../../src/Ast/AnalysisResult.php
 [`AnalysisScope`]: ../../src/Ast/Analysis/AnalysisScope.php
 [`ArrayArm`]: ../../src/Ast/Members/ArrayArm.php

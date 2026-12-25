@@ -25,4 +25,13 @@ enum BaseForm
 
     /** A base only the host reads: a `parent::` call, a model filter, a `$this->` helper. */
     case Host;
+
+    /** A ternary, `?:` or `match` whose every arm ArmJoin admits, read as their exclusive join. */
+    case Branches;
+
+    /** An `array_merge()` no host reads whose every argument ArmJoin admits, read as their fold in order. */
+    case ClosedMerge;
+
+    /** A local whose read sees two or more writes, each of which ArmJoin admits, read as their exclusive join. */
+    case JoinedLocal;
 }

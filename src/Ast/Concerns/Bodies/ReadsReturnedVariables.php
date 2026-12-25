@@ -9,8 +9,10 @@ use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\CarriedReads;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\DroppedUnionArms;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\MethodAnalysis;
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\MissedSelfReads;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\Reading;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\UnreadSpreads;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\VariableWrites;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Build\ArrayWalk;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Build\DoubtEffect;
@@ -24,6 +26,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ArrayShape;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\Certainty;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyPresence;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyValue;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\MergeHold;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\OpaqueKind;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\OpaquePart;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeObserver;
@@ -162,9 +165,6 @@ trait ReadsReturnedVariables
     /** @var WeakMap<MethodAnalysis, MergeOpenness>|null what a lone returned variable may hold under no named key */
     private ?WeakMap $loneOpenTo = null;
 
-    /** How many values written to a variable read it where the walk could not spell its keys, which a page declines. */
-    private int $selfReadsMissed = 0;
-
     /** @var list<WalkFrame> each walk under way, innermost last */
     private array $walkFrames = [];
 
@@ -297,16 +297,18 @@ trait ReadsReturnedVariables
             return $this->inlineValue($walk());
         }
 
-        $keeps = null;
-        $branch = DroppedUnionArms::provisional(
-            fn (): ?MethodAnalysis => $this->walkingToBlockRead($stmts, $walk),
-            function (?MethodAnalysis $branch) use (&$keeps, $read, $stmts): bool {
-                return $keeps ??= $branch !== null && $branch->readsCompletely && $branch->properties !== []
-                    && (! $this->untypedOnPath($branch) || $this->readsApart($read, $branch, $stmts));
-            },
-        );
+        return SealLedger::declinable(function () use ($read, $stmts, $walk): ?array {
+            $keeps = null;
+            $branch = DroppedUnionArms::provisional(
+                fn (): ?MethodAnalysis => $this->walkingToBlockRead($stmts, $walk),
+                function (?MethodAnalysis $branch) use (&$keeps, $read, $stmts): bool {
+                    return $keeps ??= $branch !== null && $branch->readsCompletely && $branch->properties !== []
+                        && (! $this->untypedOnPath($branch) || $this->readsApart($read, $branch, $stmts));
+                },
+            );
 
-        return $keeps === true ? $this->inlineValue($branch, mayBeEmpty: true) : null;
+            return $keeps === true ? $this->inlineValue($branch, mayBeEmpty: true) : null;
+        }, static fn (?array $value): bool => $value !== null);
     }
 
     /**
@@ -346,15 +348,18 @@ trait ReadsReturnedVariables
         bool $readsAfter = false,
     ): MethodAnalysis {
         $seed = $this->entrySeed($stmts, $varName, $this->parameterSeed($varName));
-        $reads = $this->readsVariableArray($stmts, $varName, $seed);
-        $analysis = $this->walkVariable($stmts, $varName, $topLevel, $seed, $readsAfter);
+        $walk = function (bool $reads) use ($stmts, $varName, $topLevel, $seed, $readsAfter): MethodAnalysis {
+            $analysis = $this->walkVariable($stmts, $varName, $topLevel, $seed, $readsAfter);
 
-        if (! $reads) {
-            $analysis->readsCompletely = false;
-            KeyMarks::onAnalysis($analysis, false, []);
-        }
+            if (! $reads) {
+                $analysis->readsCompletely = false;
+                KeyMarks::onAnalysis($analysis, false, []);
+            }
 
-        return $analysis;
+            return $analysis;
+        };
+
+        return $this->pastGate($stmts, $varName, $seed, $walk);
     }
 
     /**
@@ -385,27 +390,11 @@ trait ReadsReturnedVariables
             return null;
         }
 
-        $missed = $this->selfReadsMissed;
-        $walk = fn (): ?MethodAnalysis => $this->variableBranch($before, $name, readsAfter: true);
-        // Such a value is read as the body's other reads read it, which can leave out the type of a key that is sent.
-        $stands = fn (?MethodAnalysis $branch): bool => $branch !== null && $this->selfReadsMissed === $missed;
-        $keeps = null;
-        $sealMark = SealLedger::mark();
-        $branch = $plain !== null ? $walk() : DroppedUnionArms::provisional(
-            fn (): ?MethodAnalysis => $this->walkingToBlockRead($stmts, $walk),
-            function (?MethodAnalysis $branch) use (&$keeps, $stands, $keepsUntypedKeys): bool {
-                return $keeps ??= $stands($branch) && $this->keepsBlockKeys($branch, $keepsUntypedKeys);
-            },
+        return SealLedger::declinable(
+            fn (): ?MethodAnalysis => $this->standingWalk($name, $stmts, $before, $plain !== null, $keepsUntypedKeys),
+            static fn (?MethodAnalysis $walk): bool => $walk !== null,
+            'claims',
         );
-
-        if ($stands($branch) && ($plain !== null || $keeps === true)) {
-            return $branch;
-        }
-
-        // A walk read and set aside publishes nothing it claimed.
-        SealLedger::retireSince($sealMark);
-
-        return null;
     }
 
     /**
@@ -433,7 +422,7 @@ trait ReadsReturnedVariables
 
             if (! ($node instanceof Assign || $node instanceof Plus)
                 || ! $target instanceof Variable
-                || ! $this->readsAsArray($node->expr)) {
+                || ! $this->readsWhole($stmts, $varName, $node)) {
                 return false;
             }
 
@@ -874,14 +863,15 @@ trait ReadsReturnedVariables
             return null;
         }
 
-        $seed = ObjectMembers::seed($bound, $scope->carriesImports);
         $complete = KeyMarks::complete($bound);
-        $seals = KeyMarks::seals($bound);
+        $mark = KeyMarks::ofValue($bound) ?? KeyMarks::mark($bound['type'], $complete);
+        // Past an empty merge(), filter() renumbers a default laid on a missing key, so why it is missing is not said.
+        $seed = ObjectMembers::seed($bound, $scope->carriesImports, readWhole: $complete && $mark->merges === MergeHold::None);
 
-        // A caller's value whose every key was read gives the walk a start it knows (startingRecord()); a template's
-        // seals ride on the seed for the walk that starts from it to re-mint (walkVariable()).
-        if ($seed !== null && ($complete || $seals !== [])) {
-            KeyMarks::onAnalysis($seed, $complete, $seals);
+        // A caller's value whose every key was read gives the walk a start it knows (startingRecord()); what else a
+        // template's mark says rides on the seed for the walk that starts from it to re-mint, no seal of it plain.
+        if ($seed !== null && ($complete || $mark->seals !== [] || $mark->owes !== [])) {
+            KeyMarks::onAnalysisAs($seed, KeyMarks::copy($mark, complete: $complete, openTo: [], plain: []));
         }
 
         return $seed;
@@ -1088,8 +1078,8 @@ trait ReadsReturnedVariables
 
     /**
      * A merge call's join with each key widened by what a merge laid before the call may send under any key it names,
-     * as Laravel sends that merge's key over the call's, whatever reads the call. A copy keeping the join's mark,
-     * as a lone branch is the join itself and may be read elsewhere.
+     * as Laravel sends that merge's key over the call's, whatever reads the call. A copy keeping the join's mark, its
+     * owes paid as the widened rows decide, as a lone branch is the join itself and may be read elsewhere.
      *
      * @template T of MethodAnalysis
      *
@@ -1105,10 +1095,28 @@ trait ReadsReturnedVariables
         self::widenedByStores($widened, [], $before, $appended);
 
         if ($mark !== null) {
-            KeyMarks::onAnalysis($widened, $mark->complete, $mark->seals, $mark->openTo, $mark->plain);
+            KeyMarks::onAnalysisAs($widened, $mark);
         }
 
         return $widened;
+    }
+
+    /**
+     * Whether readsAsArray() accepts what a whole write assigns, through no join where the walk lands the write
+     * nowhere, as in a condition, or where the value names the variable: the walk would then publish the keys written
+     * past it without the join's, or the ones held before it with their old types.
+     *
+     * @param  array<Node\Stmt>  $stmts
+     */
+    private function readsWhole(array $stmts, string $varName, Assign|Plus $write): bool
+    {
+        $lands = ! $this->readsVariableIn($write->expr, $varName) && ! in_array($write, array_column(
+            VariableWrites::unreadWrites($stmts, $varName, $this->analysisScope())['plain'],
+            0,
+        ), true);
+        $reads = fn (): bool => $this->readsAsArray($write->expr);
+
+        return $lands ? $reads() : SealLedger::suspended($reads);
     }
 
     /**
@@ -1338,13 +1346,22 @@ trait ReadsReturnedVariables
             return null;
         }
 
-        // Read before the rows change, which voids the walk's mark.
+        // Read before the rows change, which voids the walk's mark. The call's join is stamped with these alone, so the
+        // read's owes drop here and the call's unit falls back (PerReturnStamp).
         $seals = $claim['complete'] ? KeyMarks::seals($read) : [];
         $plain = $claim['complete'] ? KeyMarks::plainSeals($read) : [];
+        $rests = KeyMarks::rests($read);
         self::takenOptional($read, $claim['optional']);
         $seal = SealLedger::sealing() ? SealLedger::seal() : null;
         $stored = array_map(static fn (array $store): string => (string) $store[0]->stored, $claim['stores']);
-        KeyMarks::onAnalysis($read, $claim['complete'], [...$seals, ...($seal === null ? [] : [$seal])], $stored, $plain);
+        KeyMarks::onAnalysis(
+            $read,
+            $claim['complete'],
+            [...$seals, ...($seal === null ? [] : [$seal])],
+            $stored,
+            $plain,
+            rests: $rests,
+        );
         $this->returnedReads ??= new WeakMap;
         $this->returnedReads[$read] = [
             'replay' => $replay,
@@ -1486,8 +1503,8 @@ trait ReadsReturnedVariables
 
     /**
      * The inline object a variable's walk reads; null where the walk reads it only partly, or reads no key. Where it
-     * may be read empty, `never[]` stands beside it unless the walk holds a key on every path, and each key the walk
-     * sends wherever it is not `[]` is required beside it.
+     * may be read empty and the walk holds no key on every path, `never[]` stands beside it, with each key sent
+     * wherever it is not `[]` required, and its owes stay unpaid.
      *
      * @return ValueExpressionResult|null
      */
@@ -1511,7 +1528,7 @@ trait ReadsReturnedVariables
         $value = new InlineObjectResult()->of($branch);
         $value = $empty ? ValueResult::unionResults([$value, ['type' => 'never[]', 'optional' => false]]) : $value;
 
-        return KeyMarks::onValue($value, $mark->complete ?? false, $mark->seals ?? [], plain: $mark->plain ?? []);
+        return KeyMarks::onValueAs($value, $mark, ($mark->paid ?? false) && ! $empty);
     }
 
     /**
@@ -1605,9 +1622,22 @@ trait ReadsReturnedVariables
     private function untypedOnPath(?MethodAnalysis $branch, bool $belowKeys = false): bool
     {
         return $branch !== null && array_any(
-            $branch->properties,
-            static fn (array $property): bool => ! ($belowKeys && $property['type'] === 'unknown')
-                && ShadowedArms::namesUnknown($property['type']),
+            $this->typesWithoutGaps($branch),
+            static fn (string $type): bool => ! ($belowKeys && $type === 'unknown') && ShadowedArms::namesUnknown($type),
+        );
+    }
+
+    /**
+     * Each key's type a walk holds, as printed out of the gap mode, so a block read is set aside in it only as out of
+     * it: the mode's open marker spells an `unknown` no value holds, and its gaps set two like types apart.
+     *
+     * @return array<array-key, string>
+     */
+    private function typesWithoutGaps(MethodAnalysis $walk): array
+    {
+        return array_map(
+            static fn (string $type): string => VisibleGaps::stripped($type)[0],
+            array_column($walk->properties, 'type', 'name'),
         );
     }
 
@@ -1687,9 +1717,12 @@ trait ReadsReturnedVariables
             return false;
         }
 
-        $types = array_column($whole->properties, 'type', 'name');
+        $types = $this->typesWithoutGaps($whole);
 
-        return array_all($branch->properties, static fn (array $property): bool => ($types[$property['name']] ?? null) === $property['type']);
+        return array_all(
+            $this->typesWithoutGaps($branch),
+            static fn (string $type, int|string $name): bool => ($types[$name] ?? null) === $type,
+        );
     }
 
     /**
@@ -1731,6 +1764,45 @@ trait ReadsReturnedVariables
     }
 
     /**
+     * What a walk over the statements before a read holds; null where it is set aside.
+     *
+     * @param  array<Node\Stmt>  $stmts  the body holding the read
+     * @param  list<Node\Stmt>  $before
+     * @param  bool  $plain  whether each of those runs before the read, which is in no block then
+     * @param  (Closure(list<string>): bool)|null  $keepsUntypedKeys
+     * @return TAnalysis|null
+     */
+    private function standingWalk(
+        string $name,
+        array $stmts,
+        array $before,
+        bool $plain,
+        ?Closure $keepsUntypedKeys,
+    ): ?MethodAnalysis {
+        $missed = MissedSelfReads::mark();
+        $walk = fn (): ?MethodAnalysis => $this->variableBranch($before, $name, readsAfter: true);
+        // Such a value is read as the body's other reads read it, which can leave out the type of a key that is sent.
+        $stands = fn (?MethodAnalysis $branch): bool => $branch !== null && ! MissedSelfReads::since($missed, $this);
+        $keeps = null;
+        $sealMark = SealLedger::mark();
+        $branch = $plain ? $walk() : DroppedUnionArms::provisional(
+            fn (): ?MethodAnalysis => $this->walkingToBlockRead($stmts, $walk),
+            function (?MethodAnalysis $branch) use (&$keeps, $stands, $keepsUntypedKeys): bool {
+                return $keeps ??= $stands($branch) && $this->keepsBlockKeys($branch, $keepsUntypedKeys);
+            },
+        );
+
+        if ($stands($branch) && ($plain || $keeps === true)) {
+            return $branch;
+        }
+
+        // A walk read and set aside publishes nothing it claimed.
+        SealLedger::retireSince($sealMark);
+
+        return null;
+    }
+
+    /**
      * A returned variable's walk, or null when the gate rejects a whole write: a walk not read completely still saw the
      * keys it publishes.
      *
@@ -1766,9 +1838,33 @@ trait ReadsReturnedVariables
     ): ?MethodAnalysis {
         $seed = $this->entrySeed($stmts, $varName, $bound);
 
-        return $this->readsVariableArray($stmts, $varName, $seed)
+        return $this->pastGate($stmts, $varName, $seed, fn (bool $reads): ?MethodAnalysis => $reads
             ? $this->walkVariable($stmts, $varName, $topLevel, $seed, $readsAfter)
-            : null;
+            : null);
+    }
+
+    /**
+     * What $walk gives, told whether the gate takes the variable's whole writes. Where it takes one only as a join, the
+     * walk is a unit of its own, so a join that fails has this variable read again and nothing beside it.
+     *
+     * @template TWalked of MethodAnalysis|null
+     *
+     * @param  array<Node\Stmt>  $stmts
+     * @param  Closure(bool): TWalked  $walk
+     * @return TWalked
+     */
+    private function pastGate(array $stmts, string $varName, ?MethodAnalysis $seed, Closure $walk): ?MethodAnalysis
+    {
+        $gate = fn (): bool => $this->readsVariableArray($stmts, $varName, $seed);
+        $reads = $gate();
+
+        if ($reads === SealLedger::suspended($gate)) {
+            return $walk($reads);
+        }
+
+        $read = static fn (): ?MethodAnalysis => $walk($gate());
+
+        return SealLedger::unit('part', $read, KeyMarks::passedIn(...), $read);
     }
 
     /**
@@ -1828,8 +1924,8 @@ trait ReadsReturnedVariables
         $this->walkedShapes[$analysis] = $walk->shape();
         resolve(ShapeObserver::class)->observed($analysis);
         // A value left out with a warning leaves no trace in the record: a join drops it, or `??` or `+=` does.
-        $complete = $walk->readsEveryKey() && DroppedUnionArms::warningMark() === $warned;
         $record = $walk->provenance();
+        $complete = $walk->readsEveryKey() && DroppedUnionArms::warningsSince($warned) === [] && ! $record->voids($walk->shape());
         $this->walkedRecords ??= new WeakMap;
         $this->walkedRecords[$analysis] = $record;
 
@@ -1839,20 +1935,27 @@ trait ReadsReturnedVariables
             SealLedger::retire($record->toRetire());
         }
 
-        // A key the walk fills is one the variable spells itself, never one a merge() item it holds lays.
-        $plain = array_values(array_intersect(array_keys(array_diff($record->seals, ['*'])), $record->minted));
-        KeyMarks::onAnalysis($analysis, $complete, $complete ? array_keys($record->seals) : [], plain: $plain);
+        // A key the walk fills is one the variable spells itself, never one a merge() item it holds lays. Its owes go
+        // out unpaid, and this last stamp alone says whether its keys, or a proof the walk kept, pay them.
+        KeyMarks::onAnalysis(
+            $analysis,
+            $complete,
+            $complete ? $record->heldSeals() : [],
+            plain: $record->plain(),
+            owes: $complete ? $record->heldOwes() : [],
+            armsPaid: $walk->shape()->nonEmpty()->yes(),
+            merges: $walk->merges(),
+            unsure: $walk->unsure(),
+            rests: $record->restsIn($walk->shape()),
+        );
 
         return $analysis;
     }
 
     /**
-     * What the walk cannot know of a variable where it starts: its value, until a write replaces it, as a caller or an
-     * enclosing body may have set it, and each reference or unseen write, which may run at any time: one of the body, a
-     * by-reference parameter's caller, or an `&` item of any array, which the variable may come to hold.
-     *
-     * A seed whose every key was read gives a known start, and one read from a template holding a seal brings a fresh
-     * id of it tied to the whole value, as each read of the template does.
+     * What the walk cannot know of a variable where it starts: its value, until a write replaces it, and each reference
+     * or unseen write, which may run at any time. A seed whose every key was read gives a known start, its claims as
+     * fresh ids; with no unit open to register them in, the start is unknown.
      *
      * @param  array<Node\Stmt>  $stmts
      * @param  UnreadWrites  $unread
@@ -1863,11 +1966,20 @@ trait ReadsReturnedVariables
         $start = new Variable($varName);
         $mark = $seed === null ? null : KeyMarks::ofAnalysis($seed);
         $record = ($mark->complete ?? false) ? new WalkProvenance : WalkProvenance::unknownStart($start);
-        $reminted = ($mark->seals ?? []) === [] ? null : SealLedger::remint();
+        $seals = SealLedger::remintAs($mark->seals ?? []);
+        $owes = $seals === null ? null : SealLedger::remintMany(count($mark->owes ?? []));
 
-        if ($reminted !== null) {
-            $record = $record->sealed($reminted, '*', true);
+        // Past a merge() such a claim refuses the unit at a write it may void, save one a read with no join makes too.
+        if ($seals !== null && $mark !== null && $mark->merges !== MergeHold::None && ! $mark->rests) {
+            SealLedger::unproven($seals);
         }
+
+        $record = $seals === null || $owes === null
+            ? WalkProvenance::unknownStart($start)
+            : $record->inheriting($seals, $owes, ['*'])
+                ->merging($mark->merges ?? MergeHold::Any, $seed === null ? [] : array_column($seed->properties, 'name'))
+                ->unsuring($mark->unsure ?? true)
+                ->resting($mark->rests ?? false);
 
         $writes = [
             ...$unread['references'],
@@ -2199,16 +2311,9 @@ trait ReadsReturnedVariables
 
         $assigned = $this->assignedValue($stmt, $varName);
 
-        // $var = [...], or any other whole array analyzeArrayExpression() reads — base array assignment; a whole
-        // write, as a `+=` below, lands its keys at the level of the walk.
+        // $var = [...], or any other whole array analyzeArrayExpression() reads — base array assignment.
         if ($assigned !== null) {
-            $baseAnalysis = $this->analysisScope()->readingLevel(fn (): ?MethodAnalysis => $this->readAgainstWalk(
-                $assigned,
-                $varName,
-                $walk->state(...),
-                fn (Expr $value): ?MethodAnalysis => $this->analyzeArrayExpression($value, $topLevel),
-            ));
-
+            $baseAnalysis = $this->readAtLevel($assigned, $varName, $walk, $topLevel);
             $readsVar = $isConditional || $this->readsVariableIn($assigned, $varName);
 
             if ($baseAnalysis === null) {
@@ -2246,8 +2351,9 @@ trait ReadsReturnedVariables
                 $isConditional,
                 $assigned,
                 $readsVar,
-                KeyMarks::complete($baseAnalysis),
+                KeyMarks::ofAnalysis($baseAnalysis),
             );
+            $this->restsOnKeys($walk, $assigned);
 
             return $read;
         }
@@ -2259,12 +2365,7 @@ trait ReadsReturnedVariables
             && $stmt->expr->var instanceof Variable
             && $stmt->expr->var->name === $varName) {
             $added = $stmt->expr->expr;
-            $addedAnalysis = $this->analysisScope()->readingLevel(fn (): ?MethodAnalysis => $this->readAgainstWalk(
-                $added,
-                $varName,
-                $walk->state(...),
-                fn (Expr $value): ?MethodAnalysis => $this->analyzeArrayExpression($value, $topLevel),
-            ));
+            $addedAnalysis = $this->readAtLevel($added, $varName, $walk, $topLevel);
 
             if ($addedAnalysis === null) {
                 $walk->holdOpaque(new OpaquePart($stmt, OpaqueKind::UnreadWholeWrite));
@@ -2277,8 +2378,9 @@ trait ReadsReturnedVariables
                 $isConditional,
                 $added,
                 $this->plusLeftOut($added),
-                KeyMarks::complete($addedAnalysis),
+                KeyMarks::ofAnalysis($addedAnalysis),
             );
+            $this->restsOnKeys($walk, $added);
 
             return $read;
         }
@@ -2299,6 +2401,7 @@ trait ReadsReturnedVariables
             );
             $readsVar = $isConditional || $this->readsVariableIn($written, $varName)
                 || $this->readsVariableIn($stmt->expr->var->dim, $varName);
+            $this->restsOnKeys($walk, $stmt->expr->var);
             $walk->write($keyName, $result, $isConditional, $written, $readsVar);
 
             // A signature key is no one key, so its write stays one the walk has not read.
@@ -2317,6 +2420,7 @@ trait ReadsReturnedVariables
             && $stmt->expr->var->var->name === $varName
             && $stmt->expr->var->dim !== null
             && ($keyName = $this->namedKey($stmt->expr->var->dim)) !== null) {
+            $this->restsOnKeys($walk, $stmt->expr->var);
             $default = $stmt->expr->expr;
             $filling = fn (MethodAnalysis $state): array => $this->analysisScope()->readingKey(
                 $keyName,
@@ -2348,6 +2452,7 @@ trait ReadsReturnedVariables
         // A compound write or an increment of a key the walk holds, writesUnreadKey() having left any other unread.
         if ($compound !== null) {
             [$keyName, $write] = $compound;
+            $this->restsOnKeys($walk, $write->var);
             // Read in sequence, the write may not run on a path that reaches the read, so the held value stays beside.
             $flat = $isConditional || $stmt->getStartFilePos() > $this->flatFrom();
             $result = $this->compoundResult($write, $keyName, $varName, $walk, $flat);
@@ -2481,7 +2586,7 @@ trait ReadsReturnedVariables
             return;
         }
 
-        $missed = $this->selfReadsMissed;
+        $missed = MissedSelfReads::mark();
         $frame = $this->frame();
         $outer = $frame->again;
         // A write of a loop in the body answers to each loop around it, as each claims what stands past its own end.
@@ -2505,7 +2610,8 @@ trait ReadsReturnedVariables
             } while ($walk->provenance() !== $known);
         }, static fn (): bool => false);
         $frame->again = $outer;
-        $this->selfReadsMissed = $missed;
+        MissedSelfReads::rollBackTo($missed);
+        // Its unread spreads stay counted: only this read sees what an earlier turn of the loop left below a key.
     }
 
     /**
@@ -2902,6 +3008,52 @@ trait ReadsReturnedVariables
     }
 
     /**
+     * Read the array a whole write or a `+=` of the variable lands at the level of the walk; null where nothing reads
+     * it. Where it may take a key's value there, a spread left unread below a key counts there, as in inValue(). A
+     * literal's spread of the variable counts as none where it only adds to keys the walk knows.
+     *
+     * @param  ArrayWalk<TAnalysis>  $walk
+     */
+    private function readAtLevel(Expr $value, string $varName, ArrayWalk $walk, bool $topLevel): ?MethodAnalysis
+    {
+        if ($walk->leftUnreadBelowKey() && $this->landsReadOf($value, $varName)) {
+            UnreadSpreads::record();
+        }
+
+        return $this->analysisScope()->readingLevel(fn (): ?MethodAnalysis => $this->readAgainstWalk(
+            $value,
+            $varName,
+            $walk->state(...),
+            function (Expr $read) use ($topLevel, $value, $walk): ?MethodAnalysis {
+                $first = $read instanceof Array_ ? $read->items[0] ?? null : null;
+
+                // The walk lays the literal over the keys it holds, as PHP does where it spreads them first.
+                if ($first !== null && AnalysisScope::isWalkAlias($first->value) && $walk->growsByNamedKeys($value)) {
+                    $first->value->setAttribute(UnreadSpreads::HELD, true);
+                }
+
+                return $this->analyzeArrayExpression($read, $topLevel);
+            },
+        ));
+    }
+
+    /**
+     * Whether an array may land keys it reads from a value the variable holds at its own level: a literal's item keeps
+     * what it reads below its key, save one the literal unpacks, and the variable unpacked whole keeps each value so.
+     */
+    private function landsReadOf(Expr $value, string $varName): bool
+    {
+        return $value instanceof Array_
+            ? array_any(
+                $value->items,
+                fn (ArrayItem $item): bool => $item->unpack
+                    && ! ($item->value instanceof Variable && $item->value->name === $varName)
+                    && $this->landsReadOf($item->value, $varName),
+            )
+            : $this->readsVariableIn($value, $varName);
+    }
+
+    /**
      * Read a value a write of the variable assigns, each read of the variable in it standing for the keys $state holds.
      *
      * PHP evaluates the value before the write lands. Where $state cannot spell those keys, the value is read as the
@@ -2928,7 +3080,7 @@ trait ReadsReturnedVariables
 
         // A partly read state may hold the key read unread.
         if (! $state->readsCompletely) {
-            $this->selfReadsMissed++;
+            MissedSelfReads::record($this);
 
             return $read($value);
         }
@@ -2984,7 +3136,7 @@ trait ReadsReturnedVariables
         }
 
         // A member the read cannot type, such as one naming a class, was left out, though it may be what is sent.
-        $this->selfReadsMissed++;
+        MissedSelfReads::record($this);
         SealLedger::retireSince($sealMark);
 
         return $read($value);
@@ -3009,7 +3161,7 @@ trait ReadsReturnedVariables
             return $this->keptKeysAnswers[$value];
         }
 
-        $missed = $this->selfReadsMissed;
+        $missed = MissedSelfReads::mark();
         $warnings = AnalysisWarnings::mark();
         $memo = resolve(AnalysisMemo::class);
         $generation = $memo->generation();
@@ -3026,7 +3178,7 @@ trait ReadsReturnedVariables
                 static fn (): bool => false,
             ));
         } finally {
-            $this->selfReadsMissed = $missed;
+            MissedSelfReads::rollBackTo($missed);
             AnalysisWarnings::rollBackTo($warnings);
             $memo->evictSince($generation);
         }
@@ -3180,6 +3332,10 @@ trait ReadsReturnedVariables
             if ($key !== null || $this->keyRoot($unset) === $varName) {
                 $walk->unset($key, $isConditional, $unset);
             }
+
+            if ($key !== null) {
+                $this->restsOnKeys($walk, $unset);
+            }
         }
 
         // One inside a key changes that key's value, which no removal says.
@@ -3235,6 +3391,28 @@ trait ReadsReturnedVariables
         $key = $dim instanceof Variable ? $this->literalLocal($dim) : $dim;
 
         return $key === null ? null : $this->resolveKeyName($key, $this->analysisScope());
+    }
+
+    /**
+     * Tell the walk of each key a statement touches, or writes in a literal, that a constant constant() hides spells.
+     *
+     * @param  ArrayWalk<TAnalysis>  $walk
+     */
+    private function restsOnKeys(ArrayWalk $walk, Expr $written): void
+    {
+        $keys = match (true) {
+            $written instanceof Array_ => array_map(static fn (ArrayItem $item): ?Expr => $item->key, $written->items),
+            $written instanceof ArrayDimFetch => [$written->dim],
+            default => [],
+        };
+
+        foreach ($keys as $key) {
+            $key = $key instanceof Variable ? $this->literalLocal($key) : $key;
+
+            if ($key !== null && $this->analysisScope()->hidesKey($key)) {
+                $walk->restsOn($key);
+            }
+        }
     }
 
     /**

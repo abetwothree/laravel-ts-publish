@@ -97,38 +97,40 @@ answers; see [AST engine § Handler ordering](ast-engine.md#handler-ordering).
   value it held may be left out itself, as a `when*()` or `Inertia::optional()` value is. A default the join leaves out
   beside a typed value warns, as an untyped key write does. A `??=` of a key a complete walk proves the variable lacks
   writes its default (`ArrayWalk::fillLacking()`) and mints a seal; the joins (`KeyMarks::keptAlone()`/`joined()`) and
-  literals (`LiteralMark`) on its way carry it, and a unit it does not reach reads unsealed, without the fill
-  ([Seal units](ast-engine.md#seal-units)). A placeholder, a closure and
-  an Inertia prop object (a result's `heldObject`, which `MethodAnalysis::$heldObjectKeys` keeps for a literal's key)
-  are set and not null where `??=` runs, so it leaves them, and the `null` a closure or prop resolves to; a ternary,
-  `??` or `match` with only some such arms (`mayHoldObject`) keeps the null its objects resolve to, and joins the
-  default only past its plain arms' null; the default joins only past a plain `null`, or where a path may leave the key
-  unset, as a branch, a `switch` case or a keyless `mergeWhen()` item can (`WalkKeyState`); a seed's or a non-literal
-  write's keys count as set. A written value that reads the variable itself reads the keys the walk holds there
-  (`readAgainstWalk()`), or, where the walk cannot spell them, reads as the body's other reads do, which a page
-  declines. A merge closure's body is seeded as `ClosureHandler` seeds a closure's, so a local it assigns shadows the
-  method's of its name. A closure's returns and a method's read as a value share the walk through
-  `ResolvesReturnedValues::resolveReturned()`, which walks a seeded parameter the body writes rather than reading its
-  binding; a value read of a local built by keys shares it through `walkedLocal()`, and an Inertia props local its
-  literal writes do not spell, read from its writes before the render call, through `variableAnalysis()`, or inside
-  the block that writes it, through `walkedFirstAnalysis()`.
+  literals (`LiteralMark`) on its way carry it, and a unit it does not reach reads again with joins refused, at worst
+  unsealed, without the fill ([Seal units](ast-engine.md#seal-units)). A placeholder, a closure and an Inertia prop
+  object (a result's `heldObject`, which `MethodAnalysis::$heldObjectKeys` keeps for a literal's key) are set and not
+  null where `??=` runs, so it leaves them, and the `null` a closure or prop resolves to; a ternary, `??` or `match`
+  with only some such arms (`mayHoldObject`) keeps the null its objects resolve to, and joins the default only past its
+  plain arms' null; the default joins only past a plain `null`, or where a path may leave the key unset, as a branch, a
+  `switch` case or a keyless `mergeWhen()` item can (`WalkKeyState`). A whole write's key, and one of a seed read whole
+  that can lift no `merge()`, may be unset where its row says `absent`; the keys of any other seed count as set. A
+  written value that reads the variable itself reads the keys the walk holds there (`readAgainstWalk()`), or, where the
+  walk cannot spell them, reads as the body's other reads do, which a page declines. A merge closure's body is seeded as
+  `ClosureHandler` seeds a closure's, so a local it assigns shadows the method's of its name. A closure's returns and a
+  method's read as a value share the walk through `ResolvesReturnedValues::resolveReturned()`, which walks a seeded
+  parameter the body writes rather than reading its binding; a value read of a local built by keys shares it through
+  `walkedLocal()`, and an Inertia props local its literal writes do not spell, read from its writes before the render
+  call, through `variableAnalysis()`, or inside the block that writes it, through `walkedFirstAnalysis()`.
 - **A spread method sweeps every `return` too**: `analyzeThisMethodSpread()` merges array literals, arrays built in a
-  variable and `[]` as branches, and falls back to `analyzeFirstReturn()` when any `return` is something else. It finds
-  the method in its class, a trait or a parent through `MethodLocator::locate()`; `...self::m()`, `...static::m()` and
-  `...parent::m()` spread the same way (`relativeMethodSpread()`), the last only for a user-land parent's method PHP can
-  call there: a private or abstract one throws, and Laravel's is read only where `readParentCall()` or the spread-arm
-  classifier reads it. A `parent::` spread falls through to the arms below, as the release read it, when it is read only
-  partly or its read meets a spread item no arm reads, or a spread of the subject's own method read only partly, which
-  may overwrite an earlier key: anywhere, in its body, a nested array, an argument, a helper read as a value or a nested
-  analyzer's body, as the `UnreadSpreads` count shows. A re-entry of a method on the stack adds no key, and so does a
-  declined read that met one, rather than fall through into the cycle. The runtime class stays the caller's, as PHP
-  forwards it. It sets every name-keyed table aside through `AnalysisScope::enterMethod()`, keeping only the guard
-  proofs `ReadsNonNullGuards::proofsAcrossCall()` names, and empties the `resolvingLocalVars` and `readingLocals`
-  guards. It re-derives `requestVarNames`, `declaringFileClass` and `declaringClass`, binds the method's parameters, and
-  what the call passes them through `CallSite::passedTo()`, as
+  variable, `[]`, and each ternary, `match` or `array_merge()` that `joinsArms()` admits as branches, and falls back to
+  `analyzeFirstReturn()` when any `return` is something else. It finds the method in its class, a trait or a parent
+  through `MethodLocator::locate()`; `...self::m()`, `...static::m()` and `...parent::m()` spread the same way
+  (`relativeMethodSpread()`), the last only for a user-land parent's method PHP can call there: a private or abstract
+  one throws, and Laravel's is read only where `readParentCall()` or the spread-arm classifier reads it. A `parent::`
+  spread falls through to the arms below, as the release read it, when it is read only partly or its read meets a spread
+  item no arm reads, or a spread of the subject's own method read only partly, which may overwrite an earlier key:
+  anywhere, in its body, a nested array, an argument, a helper read as a value or a nested analyzer's body, as the
+  `UnreadSpreads` count shows. A re-entry of a method on the stack adds no key, and so does a declined read that met
+  one, rather than fall through into the cycle. The runtime class stays the caller's, as PHP forwards it. It sets every
+  name-keyed table aside through `AnalysisScope::enterMethod()`, keeping only the guard proofs
+  `ReadsNonNullGuards::proofsAcrossCall()` names, and empties the `resolvingLocalVars` and `readingLocals` guards. It
+  re-derives `requestVarNames`, `declaringFileClass` and `declaringClass`, binds the method's parameters, and what the
+  call passes them through `CallSite::passedTo()`, as
   [AST engine § A called method's parameters](ast-engine.md#a-called-methods-parameters) says, and
-  `AnalysisScope::within()` restores all of them. `AnalysisScope::$visitedSpreadMethods` turns a self-spread or a cycle
-  into an empty analysis instead of recursing until memory runs out.
+  `AnalysisScope::within()` restores all of them.
+  `AnalysisScope::$visitedSpreadMethods` turns a self-spread or a cycle into an empty analysis instead of recursing
+  until memory runs out.
 - **The body, merged with `@return`, then `#[TsCasts]`**: `ReturnShapeRefiner::refine()` fills a key the body left
   vague and merges one it typed, so a docblock refines what the body sends and types in place what it could not read,
   each [visible gap](#the-gap-mode) the body kept. `applyTsCastsFromMethod()` then

@@ -603,8 +603,8 @@ final class ParameterBinder
             }
 
             if ($value !== null && ! $loaded) {
-                // The template takes the argument's claim over, and each read of it carries a fresh id.
-                SealLedger::retire(KeyMarks::seals($value), bound: true);
+                // The template takes the argument's claim and owes over, and each read of it carries fresh ids.
+                SealLedger::retire([...KeyMarks::seals($value), ...KeyMarks::owes($value)], bound: true);
                 $scope->bindValue($name, $value, template: true);
             }
         }

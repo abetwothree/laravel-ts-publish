@@ -6,6 +6,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisMemo;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\DroppedUnionArms;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\UnreadSpreads;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
 use AbeTwoThree\LaravelTsPublish\Ast\Members\MethodReturnTypeResolver;
 use AbeTwoThree\LaravelTsPublish\Ast\Values\ValueResult;
@@ -328,6 +329,33 @@ test('replays the dependencies and dropped union arms of a reused answer', funct
     expect($paths)->toBe(['/app/Summary.php'])
         ->and(DroppedUnionArms::dropped() - $dropped)->toBe(2);
 });
+
+// Each reader compares counts, so what a page's `+` reads would change with which read of a helper came first.
+test('counts the unread spreads of a reused answer where it is reused, not where it was computed', function (bool $belowFirst) use ($counting) {
+    $memo = new AnalysisMemo;
+    $runs = new ArrayObject;
+    $read = fn (): int => $memo->remember('k', function () use ($counting, $runs): int {
+        UnreadSpreads::record();
+        UnreadSpreads::belowKey(UnreadSpreads::record(...));
+        UnreadSpreads::recordHeld();
+
+        return $counting($runs)();
+    });
+    $met = function (Closure $read): array {
+        $mark = UnreadSpreads::mark();
+        $read();
+
+        return UnreadSpreads::since($mark);
+    };
+    $below = fn (): int => UnreadSpreads::belowKey($read);
+    $counts = $belowFirst ? ['below' => $met($below), 'beside' => $met($read)] : ['beside' => $met($read), 'below' => $met($below)];
+
+    expect($counts)->toEqual([
+        'below' => ['all' => 2, 'below' => 2, 'held' => 1],
+        'beside' => ['all' => 2, 'below' => 1, 'held' => 1],
+    ])
+        ->and(count($runs))->toBe(1);
+})->with(['computed below a key' => [true], 'computed beside the keys' => [false]]);
 
 // A read thrown away withdraws the warnings it raised, so the answer it stored raises them again where a read that
 // stands reuses it, and only once however often it does.
@@ -802,7 +830,7 @@ describe('the plain and sealing slots', function () {
             return memoMinting(new ArrayObject)();
         };
 
-        memoSealing(fn (): array => array_map(fn (): array => $memo->remember('k', $compute), range(1, 10)));
+        memoSealing(fn (): array => array_map(fn (): array => $memo->remember('k', $compute), range(1, SealLedger::RECOMPUTE_CAP + 2)));
 
         expect($sealing)->toBe([...array_fill(0, SealLedger::RECOMPUTE_CAP, true), false])
             ->and(SealLedger::stats())->toMatchArray(['recomputed' => ['test' => SealLedger::RECOMPUTE_CAP], 'capped' => 2]);
@@ -819,6 +847,23 @@ describe('the plain and sealing slots', function () {
 
         expect([$memo->remember('k', $noting), $memo->remember('k', $noting)])->toBe([1, 1]);
     });
+
+    // A read its caller declines reads again only where it met a base it may join, so a replay says it met one.
+    it('notes a base it may join each time it replays an answer that met one', function (bool $meets, int $noted) {
+        $memo = resolve(AnalysisMemo::class);
+        $runs = 0;
+        $read = static function () use ($meets, &$runs): int {
+            if ($meets) {
+                SealLedger::noteJoinable();
+            }
+
+            return ++$runs;
+        };
+
+        memoSealing(static fn (): array => array_map(static fn (): int => $memo->remember('k', $read), range(1, 3)));
+
+        expect([$runs, SealLedger::joinables()])->toBe([1, $noted]);
+    })->with(['an answer that met one' => [true, 3], 'an answer that met none' => [false, 0]]);
 
     // D2: an outside-sealing computation never overwrites the sealing slot, so alternating consumers cost no more.
     it('leaves the sealing slot to sealing reads, so a key read by turns costs at most the cap in a root', function () {
@@ -904,5 +949,100 @@ describe('the plain and sealing slots', function () {
         $sealing = memoSealing(fn (): array => [$memo->rememberFact('fact', SealLedger::sealing(...))]);
 
         expect($sealing)->toBe([false]);
+    });
+});
+
+describe('refused joins and owes', function () {
+    // J3: a join read where joins are allowed is more than develop's union of its arms, so neither replays into the
+    // other.
+    it('keeps an answer read where joins are refused apart from one read where they are allowed', function (string $first, string $second) {
+        $memo = resolve(AnalysisMemo::class);
+        $runs = [];
+        $read = static function (string $kind) use ($memo, &$runs): string {
+            $remembered = static function () use ($memo, $kind, &$runs): string {
+                return $memo->remember('k', static function () use ($kind, &$runs): string {
+                    $runs[] = $kind;
+
+                    return $kind;
+                });
+            };
+
+            return SealLedger::unit($kind, $remembered, static fn (): array => [], static fn (): string => 'develop');
+        };
+
+        $seen = SealLedger::publishing(static fn (): array => [$read($first), $read($second), $read($first), $read($second)]);
+
+        expect($seen)->toBe([$first, $second, $first, $second])
+            ->and($runs)->toBe([$first, $second])
+            ->and($memo->keys())->toEqualCanonicalizing(['k', 'k@joinsRefused']);
+    })->with([
+        'allowed, then refused' => ['subject', 'value'],
+        'refused, then allowed' => ['closure', 'spread'],
+    ]);
+
+    // PR #192 round 3, fix round 2: at its floor a unit makes fewer claims than with joins refused.
+    it('keeps an answer read at a unit\'s floor apart from the ones read before it', function () {
+        $memo = resolve(AnalysisMemo::class);
+        $read = static function () use ($memo): array {
+            $seal = SealLedger::seal();
+            SealLedger::register([$seal]);
+
+            return [$memo->remember('k', SealLedger::atFloor(...))];
+        };
+        $seen = SealLedger::publishing(static fn (): array => SealLedger::unit(
+            'subject',
+            static fn (): array => $read(),
+            static fn (array $result): array => $result[0] ? SealLedger::since(0) : [],
+            static fn (): array => ['develop'],
+        ));
+
+        expect($seen)->toBe([true])
+            ->and($memo->keys())->toBe(['k@floor']);
+    });
+
+    it('keys an answer apart only while sealing inside a refused frame', function () {
+        $memo = resolve(AnalysisMemo::class);
+        $answer = static fn (): string => 'a';
+
+        SealLedger::publishing(static fn (): string => SealLedger::unit(
+            'value',
+            static fn (): string => SealLedger::suspended(static fn (): string => $memo->remember('k', $answer)),
+            static fn (): array => [],
+            static fn (): string => 'develop',
+        ));
+        $memo->remember('outside', $answer);
+
+        expect($memo->keys())->toBe(['k', 'outside']);
+    });
+
+    // N-3: an owe the answer carries from outside its window is one of its recorded ids, so another root's replay of
+    // it registers the owe there, which the unit must then deliver.
+    it('records an unpaid owe an answer carries from outside its window, and registers it where it replays', function () {
+        $memo = resolve(AnalysisMemo::class);
+        $runs = 0;
+        $compute = static function () use (&$runs): array {
+            $runs++;
+
+            return KeyMarks::onValue(['type' => '{ a?: number }', 'optional' => false], true, [], owes: [1]);
+        };
+
+        memoSealing(function () use ($memo, $compute): array {
+            SealLedger::register([SealLedger::seal()]);
+
+            return $memo->remember('k', $compute);
+        });
+        $registered = [];
+        $replayed = memoSealing(function () use ($memo, $compute, &$registered): array {
+            $mark = SealLedger::mark();
+            $value = $memo->remember('k', $compute);
+            $registered = SealLedger::since($mark);
+
+            return $value;
+        });
+
+        expect($runs)->toBe(1)
+            ->and($registered)->toBe([1])
+            ->and(KeyMarks::ofValue($replayed)?->paid)->toBeFalse()
+            ->and(SealLedger::stats()['passes'])->toBe(['test' => 2]);
     });
 });

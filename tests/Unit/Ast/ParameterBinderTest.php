@@ -9,6 +9,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
 use AbeTwoThree\LaravelTsPublish\Ast\AstEngine;
+use AbeTwoThree\LaravelTsPublish\Ast\Calls\CallSite;
 use AbeTwoThree\LaravelTsPublish\Ast\Calls\ParameterBinder;
 use AbeTwoThree\LaravelTsPublish\Ast\Concerns\Callbacks\BindsMapCallbacks;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionEngine;
@@ -963,5 +964,56 @@ test('retires a passed value\'s ids as bound, and keeps them on the template eac
 
     expect($stats['retired'])->toBe(1)
         ->and($scope->sealTemplates['m']->seals)->toBe([1])
+        ->and(SealLedger::stats()['passes'])->toBe(['test' => 1]);
+});
+
+// O6, O6b: the template takes the argument's owe over with its seal, and each read of it owes afresh and unpaid, so a
+// key that holds the read delivers nothing for it and the unit falls back.
+test('retires a passed value\'s owes with its seals, and each read of the template owes a fresh id, unpaid', function () {
+    $reads = [];
+    $read = static function () use (&$reads): array {
+        $scope = new AnalysisScope(new ReflectionClass(HelperParameterKindsResource::class), Post::class);
+        $seal = SealLedger::seal();
+        $owe = SealLedger::seal();
+        SealLedger::register([$seal, $owe]);
+
+        resolve(ParameterBinder::class)->bindPassed(['m' => [
+            'model' => null, 'classes' => null, 'elementModel' => null, 'unsaved' => false, 'refines' => false,
+            'value' => KeyMarks::onValue(['type' => '{ a: number }', 'optional' => false], true, [$seal], owes: [$owe], unsure: false),
+            'declaredOnly' => false, 'guard' => null,
+        ]], $scope);
+        $reads = [$scope->boundValue('m'), $scope->boundValue('m')];
+
+        return [$scope->sealTemplates['m'], SealLedger::stats()['retired']];
+    };
+    $result = SealLedger::publishing(static fn (): array => SealLedger::unit('test', $read, static fn (): array => [3, 4, 5, 6], static fn (): array => []));
+
+    [$template, $retired] = $result;
+    $marks = array_map(static fn (?array $read): ?array => $read === null ? null : [
+        KeyMarks::seals($read), KeyMarks::owes($read), KeyMarks::ofValue($read)?->paid,
+    ], $reads);
+
+    expect($retired)->toBe(2)
+        ->and([$template->seals, $template->owes, $template->paid])->toBe([[1], [2], true])
+        ->and($marks)->toBe([[[3], [4], false], [[5], [6], false]])
+        ->and(KeyMarks::deliveredIn($reads))->toBe([3, 5]);
+});
+
+test('retires the owes of a value a memo hit passes with its seals, as the binding it skips would', function () {
+    $stats = SealLedger::publishing(fn () => SealLedger::unit('test', function (): array {
+        $seal = SealLedger::seal();
+        $owe = SealLedger::seal();
+        SealLedger::register([$seal, $owe]);
+
+        CallSite::retirePassed(['m' => [
+            'model' => null, 'classes' => null, 'elementModel' => null, 'unsaved' => false, 'refines' => false,
+            'value' => KeyMarks::onValue(['type' => '{ a?: number }', 'optional' => false], true, [$seal], owes: [$owe]),
+            'declaredOnly' => false, 'guard' => null,
+        ]]);
+
+        return SealLedger::stats();
+    }, static fn (): array => [], static fn (): array => []));
+
+    expect($stats['retired'])->toBe(2)
         ->and(SealLedger::stats()['passes'])->toBe(['test' => 1]);
 });

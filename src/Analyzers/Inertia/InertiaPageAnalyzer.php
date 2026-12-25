@@ -24,11 +24,13 @@ use AbeTwoThree\LaravelTsPublish\Ast\Composition\TsCastsReader;
 use AbeTwoThree\LaravelTsPublish\Ast\Concerns\InspectsAstNodes;
 use AbeTwoThree\LaravelTsPublish\Ast\Enums\EnumNames;
 use AbeTwoThree\LaravelTsPublish\Ast\Handlers\Inertia\InertiaTableHandler;
+use AbeTwoThree\LaravelTsPublish\Ast\Parsing\BranchArms;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\CallMatcher;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\InertiaRenderLocator;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\MethodContext;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\MethodLocator;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\OwnReturns;
+use AbeTwoThree\LaravelTsPublish\Ast\Parsing\RenderCall;
 use AbeTwoThree\LaravelTsPublish\Ast\Values\TokenKind;
 use AbeTwoThree\LaravelTsPublish\Attributes\TsCasts;
 use AbeTwoThree\LaravelTsPublish\Cache\DependencyRecorder;
@@ -55,6 +57,7 @@ use PhpParser\Node\Identifier;
 use PhpParser\Node\Name;
 use PhpParser\Node\Scalar\String_;
 use ReflectionClass;
+use ReflectionMethod;
 use Throwable;
 use WeakMap;
 
@@ -81,6 +84,7 @@ use WeakMap;
  * @phpstan-type PagePropEntry = SentEntry
  * @phpstan-type PagePropMap = array<array-key, PagePropEntry>
  * @phpstan-type RenumberedAnalyses = array{list<ResourceAnalysis>, array<array-key, list<string>>}
+ * @phpstan-type PlusOperand = array{props: ResourceAnalysis, lacksArm: bool, hidesSpread: bool}
  */
 class InertiaPageAnalyzer
 {
@@ -99,8 +103,11 @@ class InertiaPageAnalyzer
     /** @var WeakMap<ResourceAnalysis, true>|null the read's analyses of components only own returns render */
     private ?WeakMap $returnedPages = null;
 
-    /** @var list<int> each seal the page under way is printed from; not a parameter, as apps override buildPageData() */
+    /** @var list<int> each seal the page under way prints from; not a parameter, as apps override buildPageData() */
     private array $pageSeals = [];
+
+    /** @var list<RenderCall>|null the render calls of the page under way, null for every call of the action */
+    private ?array $pageCalls = null;
 
     /**
      * Analyze a controller action and extract Inertia page data.
@@ -171,34 +178,26 @@ class InertiaPageAnalyzer
 
         $this->markTableReads($context);
 
-        // One unit from the props reads past the render join and the rewrites after it, any of which may drop a claim
-        // a branch made.
-        $read = function () use ($context, $controllerClass, $methodName): array {
-            $scope = resolve(AstEngine::class)->bindingsFor($context);
-            $analyzer = $this->analyzerFor($context, $scope);
-            // Proof lives for one read, so branches an override built or kept from another read are not vouched for.
-            $this->returnedPages = new WeakMap;
-            $branches = $this->collectComponentBranches($context, $analyzer, $scope);
+        $calls = resolve(InertiaRenderLocator::class)->findRenderCalls($context->method);
 
-            if ($branches === []) {
-                return ['page' => null, 'seals' => []];
+        if ($this->readsActionAsOne()) {
+            return $this->readPage($context, $controllerClass, $methodName, $calls);
+        }
+
+        $components = [];
+
+        foreach ($calls as $call) {
+            if ($call->nameArg instanceof String_) {
+                $components[$call->nameArg->value][] = $call;
             }
+        }
 
-            $parsed = $this->parseTsCastsFromMethod($controllerClass, $methodName);
-            $this->pageSeals = [];
-            $page = $this->buildPageData(
-                $branches,
-                $analyzer,
-                $parsed['overrides'],
-                $parsed['importPaths'] ?? [], // @phpstan-ignore nullCoalesce.offset (a 2.7-shaped override omits it)
-                $parsed['optionalOverrides'] ?? [],
-                $controllerClass.'@'.$methodName,
-            );
+        $pages = array_values(array_filter(array_map(
+            fn (array $own): ?array => $this->readPage($context, $controllerClass, $methodName, $own),
+            $components,
+        )));
 
-            return ['page' => $page, 'seals' => $this->pageSeals];
-        };
-
-        return SealLedger::unit('page', $read, static fn (array $read): array => $read['seals'], $read)['page'];
+        return $pages === [] ? null : $this->mergedPages($pages);
     }
 
     /**
@@ -217,7 +216,7 @@ class InertiaPageAnalyzer
     }
 
     /**
-     * Group the action's render calls by component name, one analysis per props array a call may send.
+     * Group the render calls of the page under way by component name, one analysis per props array a call may send.
      *
      * @return array<string, list<ResourceAnalysis>>
      */
@@ -230,7 +229,7 @@ class InertiaPageAnalyzer
         $returned = OwnReturns::sweptValueIds($context->method->stmts ?? []);
         $everyReturned = [];
 
-        foreach (resolve(InertiaRenderLocator::class)->findRenderCalls($context->method) as $call) {
+        foreach ($this->pageCalls ?? resolve(InertiaRenderLocator::class)->findRenderCalls($context->method) as $call) {
             if ($call->nameArg instanceof String_) {
                 $component = $call->nameArg->value;
                 $calls[$component][] = $call->propsArg;
@@ -429,107 +428,22 @@ class InertiaPageAnalyzer
         array $optionalOverrides = [],
         string $subject = '',
     ): array {
-        $components = array_keys($branches);
-        /** @var list<string> $pageTypes */
-        $pageTypes = [];
-        /** @var list<class-string> $allFqcns */
-        $allFqcns = [];
-        /** @var list<class-string> $constFqcns */
-        $constFqcns = [];
-        /** @var list<TokenQueue> $pageQueues */
-        $pageQueues = [];
-        /** @var list<TokenQueue> $pageConstQueues */
-        $pageConstQueues = [];
-        /** @var array<string, list<string>> $externalImports */
-        $externalImports = [];
+        $pages = [];
 
         foreach ($branches as $component => $analyses) {
-            $sources = array_map(fn (ResourceAnalysis $page): ?Expr => $this->propsSources[$page] ?? null, $analyses);
-            $returned = $analyses !== []
-                && array_all($analyses, fn (ResourceAnalysis $page): bool => isset($this->returnedPages[$page]));
-            [$analyses, $sent] = $this->renumberEach($analyses, $subject);
-            $analysis = count($analyses) === 1 ? $analyses[0] : $analyzer->droppingReturnJoin($analyses, $sources);
-            count($analyses) === 1
-                ? KeyMarks::keptAlone($analysis, $returned)
-                : KeyMarks::joined($analyses, $analysis, $returned);
-            $keys = array_column($analysis->properties, 'name');
-            $castKeys = $this->castKeysAsSent(array_keys($overrides), $sent, $keys, $subject);
-            $sentOverrides = TopLevelRenumbering::rekey(array_intersect_key($overrides, $castKeys), $castKeys);
-            $targets = JsEmitter::castTargets(array_keys($sentOverrides), $keys);
-            JsEmitter::warnAmbiguousCasts($subject, array_keys($sentOverrides), $keys);
-            $casts = JsEmitter::retargetCasts($sentOverrides, $targets);
-            $paths = JsEmitter::retargetCasts(
-                TopLevelRenumbering::rekey(array_intersect_key($importPaths, $castKeys), $castKeys),
-                $targets,
+            // PHP holds a name such as '404' as an int key.
+            $pages[] = $this->componentPage(
+                (string) $component,
+                $analyses,
+                $analyzer,
+                $overrides,
+                $importPaths,
+                $optionalOverrides,
+                $subject,
             );
-            $castImports = [];
-
-            // A losing spelling's import goes with its type.
-            foreach ($paths as $key => $path) {
-                $castImports[$path] = [
-                    ...$castImports[$path] ?? [],
-                    ...TsTypeString::extractImportableTypes($casts[$key] ?? ''),
-                ];
-            }
-
-            $externalImports = $this->withImports($externalImports, $castImports);
-
-            // Each props literal was reconciled alone, and the controller's own casts are laid over the props below.
-            resolve(IndexSignatureReconciler::class)->reconcile($analysis, $casts, subject: $subject);
-            $analysis->absorbRedundantArms();
-            resolve(CastChannels::class)->fit($analysis, $this->castsInForce($analysis, $casts, $paths));
-
-            // Read once the rows are final, so a claim the render join or a rewrite dropped fails the page unit.
-            if (SealLedger::anyMinted()) {
-                array_push($this->pageSeals, ...KeyMarks::seals($analysis));
-            }
-
-            $props = $this->collectProps($analysis);
-            $members = $this->buildMembersWithOverrides(
-                $props,
-                $casts,
-                JsEmitter::retargetCasts(
-                    TopLevelRenumbering::rekey(array_intersect_key($optionalOverrides, $castKeys), $castKeys),
-                    $targets,
-                ),
-                $this->renumberTopLevel($props, $casts, $subject),
-            );
-
-            // Only this branch's own imports decide which tokens the fallback leaves alone, whatever branch came first.
-            $brought = ImportMaps::localNames(ImportMaps::merge($castImports, $analysis->customImports));
-            $page = $members === []
-                ? ['type' => 'Inertia.SharedData', 'classes' => [], 'consts' => []]
-                : FileImportNames::objectMember($analysis, $members, 'Inertia.SharedData & ', $brought);
-            $pageType = $page['type'];
-
-            $pageTypes[] = $pageType;
-            $pageQueues[] = $page['classes'];
-            $pageConstQueues[] = $page['consts'];
-
-            foreach ($this->usedFqcns($analysis, $pageType) as $fqcn) {
-                if (! in_array($fqcn, $allFqcns, true)) {
-                    $allFqcns[] = $fqcn;
-                }
-            }
-
-            foreach ($this->spelledEnumConsts($analysis, $pageType) as $fqcn) {
-                if (! in_array($fqcn, $constFqcns, true)) {
-                    $constFqcns[] = $fqcn;
-                }
-            }
-
-            $externalImports = $this->withImports($externalImports, $analysis->customImports);
         }
 
-        return [
-            'component' => count($components) === 1 ? $components[0] : $components,
-            'pageType' => count($pageTypes) === 1 ? $pageTypes[0] : $pageTypes,
-            'classFqcns' => $allFqcns,
-            'pageQueues' => $pageQueues,
-            'pageConstQueues' => $pageConstQueues,
-            'enumConstFqcns' => $constFqcns,
-            'externalImports' => $externalImports,
-        ];
+        return $this->mergedPages($pages);
     }
 
     /**
@@ -691,17 +605,17 @@ class InertiaPageAnalyzer
     }
 
     /**
-     * Whether the analyses that name a key type it, together, with more than a placeholder, as the render join needs to
-     * leave a value it cannot type out; true where none names the key, false where a dotted name, which Inertia
-     * unpacks, holds the key or a key under it. An int key reads every int key, each typed on its own.
+     * Whether a key a block read holds `unknown` whole costs the other renders' analyses no type: none gives it only a
+     * placeholder, which the render join does not keep beside `unknown`, or sends a dotted name, which Inertia unpacks,
+     * over or under it. An int key reads every int key, each typed on its own.
      *
      * @param  list<ResourceAnalysis>  $analyses
      */
-    private static function typedBeside(string $key, array $analyses): bool
+    private static function untypedStands(string $key, array $analyses): bool
     {
         // Laravel renumbers a page's int keys from 0, so another render's int key may be sent under this one's number.
         $int = PhpArrayKey::storedInt($key) !== null;
-        $types = [];
+        $typed = [];
 
         foreach ($analyses as $analysis) {
             foreach ($analysis->properties as $property) {
@@ -711,24 +625,23 @@ class InertiaPageAnalyzer
                     return false;
                 }
 
-                if ($name === $key || ($int && PhpArrayKey::storedInt($name) !== null)) {
-                    $types[] = $property['type'];
+                $sent = $name === $key || ($int && PhpArrayKey::storedInt($name) !== null);
+
+                if ($sent && $property['type'] !== 'unknown') {
+                    $typed[] = $property['type'];
                 }
             }
         }
 
-        $typed = array_values(array_filter($types, static fn (string $type): bool => $type !== 'unknown'));
-        $placeholder = $int
-            ? array_any($typed, DroppedUnionArms::isPlaceholder(...))
-            : $typed !== [] && DroppedUnionArms::isPlaceholder(TsTypeString::union($typed));
-
-        return $types === [] || ($typed !== [] && ! $placeholder);
+        return $int
+            ? ! array_any($typed, DroppedUnionArms::isPlaceholder(...))
+            : $typed === [] || ! DroppedUnionArms::isPlaceholder(TsTypeString::union($typed));
     }
 
     /**
      * One component's props, one analysis per props array a render call may send. A call reading a local in the block
-     * that writes it, whose walk holds keys `unknown` whole, keeps them only where the other calls' first reads type
-     * each or leave it out, as the render join leaves `unknown` out beside a typed value, not beside a placeholder.
+     * that writes it, whose walk holds keys `unknown` whole, keeps them only where each costs the other calls' first
+     * reads no type (untypedStands()); else the call counts as sending nothing.
      *
      * @param  list<Expr|null>  $propsArgs  each render call's props argument
      * @return list<ResourceAnalysis>
@@ -756,14 +669,14 @@ class InertiaPageAnalyzer
         /** @var array<int, list<string>> $untyped each call's keys its block read holds `unknown` whole */
         foreach ($untyped as $index => $keys) {
             $others = array_merge(...array_values(array_diff_key($first, [$index => true])));
-            $typed = static fn (string $key): bool => self::typedBeside($key, $others);
+            $stands = static fn (string $key): bool => self::untypedStands($key, $others);
 
             // The second read asks again for each key it reads, a `+` operand's the first read never reached included.
-            if (array_all($keys, $typed)) {
+            if (array_all($keys, $stands)) {
                 $declined = false;
-                $keeps = static function (array $asked) use ($typed, &$declined): bool {
+                $keeps = static function (array $asked) use ($stands, &$declined): bool {
                     /** @var list<string> $asked */
-                    $kept = array_all($asked, $typed);
+                    $kept = array_all($asked, $stands);
                     $declined = $declined || ! $kept;
 
                     return $kept;
@@ -953,6 +866,172 @@ class InertiaPageAnalyzer
     }
 
     /**
+     * Whether a subclass overrides a method that was released as called once an action, with every component in sight.
+     */
+    private function readsActionAsOne(): bool
+    {
+        return array_any(
+            ['collectComponentBranches', 'buildPageData'],
+            fn (string $method): bool => new ReflectionMethod($this, $method)->class !== self::class,
+        );
+    }
+
+    /**
+     * The page some render calls of an action send: one component's calls, or each call of an action read as one.
+     *
+     * @param  class-string  $controllerClass
+     * @param  list<RenderCall>  $calls
+     * @return InertiaPageData|null
+     */
+    private function readPage(MethodContext $context, string $controllerClass, string $methodName, array $calls): ?array
+    {
+        $read = function () use ($context, $controllerClass, $methodName, $calls): array {
+            $scope = resolve(AstEngine::class)->bindingsFor($context);
+            $analyzer = $this->analyzerFor($context, $scope);
+            // Proof lives for one read, so branches an override built or kept from another read are not vouched for.
+            $this->returnedPages = new WeakMap;
+            $this->pageCalls = $calls;
+            $this->pageSeals = [];
+
+            try {
+                $branches = $this->collectComponentBranches($context, $analyzer, $scope);
+            } finally {
+                $this->pageCalls = null;
+            }
+
+            if ($branches === []) {
+                return ['page' => null, 'seals' => []];
+            }
+
+            $parsed = $this->parseTsCastsFromMethod($controllerClass, $methodName);
+            $page = $this->buildPageData(
+                $branches,
+                $analyzer,
+                $parsed['overrides'],
+                $parsed['importPaths'] ?? [], // @phpstan-ignore nullCoalesce.offset (a 2.7-shaped override omits it)
+                $parsed['optionalOverrides'] ?? [],
+                $controllerClass.'@'.$methodName,
+            );
+
+            return ['page' => $page, 'seals' => $this->pageSeals];
+        };
+
+        // The unit runs from the props reads past the render join and the rewrites after it, any of which may drop a
+        // claim, and in a root of its own, so what this page loses or spends costs no other page of the action.
+        return SealLedger::rooted(
+            static fn (): array => SealLedger::unit('page', $read, static fn (array $read): array => $read['seals'], $read),
+            count($calls),
+        )['page'];
+    }
+
+    /**
+     * The page one component's render calls send, their props joined and the action's casts laid over them.
+     *
+     * @param  list<ResourceAnalysis>  $analyses  the props of each call
+     * @param  array<array-key, string>  $overrides
+     * @param  array<string, string>  $importPaths
+     * @param  array<array-key, bool>  $optionalOverrides
+     * @return InertiaPageData
+     */
+    private function componentPage(
+        string $component,
+        array $analyses,
+        ResourceAstAnalyzer $analyzer,
+        array $overrides,
+        array $importPaths,
+        array $optionalOverrides,
+        string $subject,
+    ): array {
+        $sources = array_map(fn (ResourceAnalysis $page): ?Expr => $this->propsSources[$page] ?? null, $analyses);
+        $returned = $analyses !== []
+            && array_all($analyses, fn (ResourceAnalysis $page): bool => isset($this->returnedPages[$page]));
+        [$analyses, $sent] = $this->renumberEach($analyses, $subject);
+        $analysis = count($analyses) === 1 ? $analyses[0] : $analyzer->droppingReturnJoin($analyses, $sources);
+        count($analyses) === 1
+            ? KeyMarks::keptAlone($analysis, $returned)
+            : KeyMarks::joined($analyses, $analysis, $returned);
+        $keys = array_column($analysis->properties, 'name');
+        $castKeys = $this->castKeysAsSent(array_keys($overrides), $sent, $keys, $subject);
+        $sentOverrides = TopLevelRenumbering::rekey(array_intersect_key($overrides, $castKeys), $castKeys);
+        $targets = JsEmitter::castTargets(array_keys($sentOverrides), $keys);
+        JsEmitter::warnAmbiguousCasts($subject, array_keys($sentOverrides), $keys);
+        $casts = JsEmitter::retargetCasts($sentOverrides, $targets);
+        $paths = JsEmitter::retargetCasts(
+            TopLevelRenumbering::rekey(array_intersect_key($importPaths, $castKeys), $castKeys),
+            $targets,
+        );
+        $castImports = [];
+
+        // A losing spelling's import goes with its type.
+        foreach ($paths as $key => $path) {
+            $castImports[$path] = [
+                ...$castImports[$path] ?? [],
+                ...TsTypeString::extractImportableTypes($casts[$key] ?? ''),
+            ];
+        }
+
+        // Each props literal was reconciled alone, and the controller's own casts are laid over the props below.
+        resolve(IndexSignatureReconciler::class)->reconcile($analysis, $casts, subject: $subject);
+        $analysis->absorbRedundantArms();
+        resolve(CastChannels::class)->fit($analysis, $this->castsInForce($analysis, $casts, $paths));
+
+        // Read once the rows are final, so a claim the render join or a rewrite dropped fails the page unit.
+        if (SealLedger::anyMinted()) {
+            array_push($this->pageSeals, ...KeyMarks::deliveredIn($analysis));
+        }
+
+        $props = $this->collectProps($analysis);
+        $members = $this->buildMembersWithOverrides(
+            $props,
+            $casts,
+            JsEmitter::retargetCasts(
+                TopLevelRenumbering::rekey(array_intersect_key($optionalOverrides, $castKeys), $castKeys),
+                $targets,
+            ),
+            $this->renumberTopLevel($props, $casts, $subject),
+        );
+
+        // Only this branch's own imports decide which tokens the fallback leaves alone, whatever branch came first.
+        $brought = ImportMaps::localNames(ImportMaps::merge($castImports, $analysis->customImports));
+        $page = $members === []
+            ? ['type' => 'Inertia.SharedData', 'classes' => [], 'consts' => []]
+            : FileImportNames::objectMember($analysis, $members, 'Inertia.SharedData & ', $brought);
+
+        return [
+            'component' => $component,
+            'pageType' => $page['type'],
+            'classFqcns' => $this->usedFqcns($analysis, $page['type']),
+            'pageQueues' => [$page['classes']],
+            'pageConstQueues' => [$page['consts']],
+            'enumConstFqcns' => $this->spelledEnumConsts($analysis, $page['type']),
+            'externalImports' => $this->withImports($this->withImports([], $castImports), $analysis->customImports),
+        ];
+    }
+
+    /**
+     * The pages of one action as one, each list in page order; a lone page is the action's own.
+     *
+     * @param  list<InertiaPageData>  $pages
+     * @return InertiaPageData
+     */
+    private function mergedPages(array $pages): array
+    {
+        if (count($pages) === 1) {
+            return $pages[0];
+        }
+
+        return [
+            'component' => array_merge(...array_map(static fn (array $page): array => (array) $page['component'], $pages)),
+            'pageType' => array_merge(...array_map(static fn (array $page): array => (array) $page['pageType'], $pages)),
+            'classFqcns' => array_values(array_unique(array_merge(...array_column($pages, 'classFqcns')))),
+            'pageQueues' => array_merge(...array_column($pages, 'pageQueues')),
+            'pageConstQueues' => array_merge(...array_column($pages, 'pageConstQueues')),
+            'enumConstFqcns' => array_values(array_unique(array_merge(...array_column($pages, 'enumConstFqcns')))),
+            'externalImports' => array_reduce(array_column($pages, 'externalImports'), $this->withImports(...), []),
+        ];
+    }
+
+    /**
      * Each literal read as a render call's whole props.
      *
      * @param  non-empty-list<Array_>  $literals
@@ -992,56 +1071,113 @@ class InertiaPageAnalyzer
             return null;
         }
 
-        $unread = UnreadSpreads::count();
-        $left = $this->operandProps($propsArg->left, $context, $analyzer, $scope, $keepsUntypedKeys);
+        // An operand that lacks an arm's keys declines the `+` only where a left hides a spread, or held its keys. The
+        // read alone tells: a local its block replaces whole lacks none its earlier value lost. That decline takes its
+        // left-out-arm warnings back; a `+` with an operand it cannot read keeps them.
+        $stands = static fn (?array $sum): bool => $sum === null || ! $sum['lacksArm'] || ! $sum['hidesSpread'];
+        $sum = DroppedUnionArms::provisional(fn (): ?array => SealLedger::declinable(
+            fn (): ?array => $this->plusOperand($propsArg, $context, $analyzer, $scope, $keepsUntypedKeys),
+            // A local that a join leaves unread may, read without it, be a literal the `+` takes.
+            static fn (?array $sum): bool => $sum !== null && $stands($sum),
+            'claims',
+        ), $stands);
+
+        return $stands($sum) ? $sum['props'] ?? null : null;
+    }
+
+    /**
+     * A `+` as one operand: its operands' props joined, with what either side lacks or hides.
+     *
+     * @param  (Closure(list<string>): bool)|null  $keepsUntypedKeys
+     * @return PlusOperand|null
+     */
+    private function plusOperand(
+        Plus $plus,
+        MethodContext $context,
+        ResourceAstAnalyzer $analyzer,
+        AnalysisScope $scope,
+        ?Closure $keepsUntypedKeys,
+    ): ?array {
+        [$anywhere, $atLevel, $held] = [UnreadSpreads::count(), UnreadSpreads::atLevel(), UnreadSpreads::held()];
+        $left = $this->operand($plus->left, $context, $analyzer, $scope, $keepsUntypedKeys);
 
         // `+` keeps each key its left side holds, so a key the left may hold unread, or a signature may stand for, may
         // take the right's place.
-        if ($left === null || ! $left->readsCompletely || UnreadSpreads::count() !== $unread
-            || array_any($left->properties, fn (array $prop): bool => JsEmitter::isIndexSignatureKey($prop['name']))) {
+        if ($left === null || ! $left['props']->readsCompletely || UnreadSpreads::atLevel() !== $atLevel || array_any(
+            $left['props']->properties,
+            static fn (array $prop): bool => JsEmitter::isIndexSignatureKey($prop['name']),
+        )) {
             return null;
         }
 
-        $right = $this->operandProps($propsArg->right, $context, $analyzer, $scope, $keepsUntypedKeys);
+        $hidesSpread = UnreadSpreads::count() !== $anywhere || UnreadSpreads::held() !== $held;
+        $right = $this->operand($plus->right, $context, $analyzer, $scope, $keepsUntypedKeys);
 
-        return $right === null ? null : ArrayUnion::plusAnalyses($left, $right, new ResourceAnalysis);
+        return $right === null ? null : [
+            'props' => ArrayUnion::plusAnalyses($left['props'], $right['props'], new ResourceAnalysis),
+            'lacksArm' => $left['lacksArm'] || $right['lacksArm'],
+            'hidesSpread' => $hidesSpread || $right['hidesSpread'],
+        ];
     }
 
     /**
      * An operand of `+` as one analysis: its literals joined, else the local or `+` it holds.
      *
      * @param  (Closure(list<string>): bool)|null  $keepsUntypedKeys
+     * @return PlusOperand|null
      */
-    private function operandProps(
+    private function operand(
         Expr $operand,
         MethodContext $context,
         ResourceAstAnalyzer $analyzer,
         AnalysisScope $scope,
         ?Closure $keepsUntypedKeys,
-    ): ?ResourceAnalysis {
-        $walked = $analyzer->walkedFirstAnalysis($operand, $context->method->stmts ?? [], $keepsUntypedKeys);
-
-        if ($walked !== null) {
-            return $walked;
+    ): ?array {
+        if ($operand instanceof Plus) {
+            return $this->plusOperand($operand, $context, $analyzer, $scope, $keepsUntypedKeys);
         }
 
-        $literals = $this->propsArrayLiterals($operand, $scope);
+        $props = $analyzer->walkedFirstAnalysis($operand, $context->method->stmts ?? [], $keepsUntypedKeys);
+        $literals = $props === null ? $this->propsArrayLiterals($operand, $scope) : [];
 
-        if ($literals === []) {
-            return $this->pathProps($operand, $context, $analyzer, $scope, $keepsUntypedKeys);
+        if ($literals !== []) {
+            $analyses = $this->literalProps($literals, $analyzer);
+            $props = $analyses[0];
+
+            // Each literal the operand may hold is a branch, so every one is read.
+            if (count($analyses) > 1) {
+                $props = $analyzer->droppingReturnJoin($analyses, $literals);
+                KeyMarks::joined($analyses, $props, true);
+            }
         }
 
-        $analyses = $this->literalProps($literals, $analyzer);
+        $props ??= $this->pathProps($operand, $context, $analyzer, $scope, $keepsUntypedKeys);
 
-        if (count($analyses) === 1) {
-            return $analyses[0];
+        return $props === null ? null : [
+            'props' => $props,
+            'lacksArm' => $literals !== [] && $this->leavesArmOut($operand, $scope),
+            'hidesSpread' => false,
+        ];
+    }
+
+    /**
+     * Whether the literals propsArrayLiterals() gives for an operand leave out an arm of a ternary: one it cannot
+     * re-express, or the condition a `?:` sends. An arm that throws sends nothing.
+     */
+    private function leavesArmOut(Expr $operand, AnalysisScope $scope, int $hops = 0): bool
+    {
+        if ($operand instanceof Ternary) {
+            return $operand->if === null || array_any(
+                BranchArms::of($operand) ?? [],
+                fn (Expr $arm): bool => $this->propsArrayLiterals($arm, $scope, $hops + 1) === []
+                    || $this->leavesArmOut($arm, $scope, $hops + 1),
+            );
         }
 
-        // Each literal the operand may hold is a branch, so every one is read.
-        $join = $analyzer->droppingReturnJoin($analyses, $literals);
-        KeyMarks::joined($analyses, $join, true);
-
-        return $join;
+        return array_any(
+            $this->spelledWrites($operand, $scope) ?? [],
+            fn (Expr $write): bool => $this->leavesArmOut($write, $scope, $hops + 1),
+        );
     }
 
     /**

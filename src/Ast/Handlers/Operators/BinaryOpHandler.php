@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace AbeTwoThree\LaravelTsPublish\Ast\Handlers\Operators;
 
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\VariableWrites;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
 use AbeTwoThree\LaravelTsPublish\Ast\Concerns\InspectsAstNodes;
@@ -143,10 +144,12 @@ final class BinaryOpHandler implements ExpressionHandler
                 return ['type' => 'number', 'optional' => false];
             }
 
-            $results = array_map(
+            $read = fn (): array => array_map(
                 fn (BinaryOp\Plus $union): array => $engine->resolve($this->arrayUnionLiteral($union)),
                 $unions,
             );
+            // A union of several results holds no mark, so none of them may claim.
+            $results = count($unions) === 1 ? $read() : SealLedger::unclaimed($read);
 
             // PHP adds null to null as 0.
             if ($bothNullable) {
@@ -249,7 +252,8 @@ final class BinaryOpHandler implements ExpressionHandler
      */
     private function valueOperand(Expr $operand, AnalysisScope $scope, ExpressionEngine $engine): array
     {
-        $result = $engine->resolve($operand);
+        // The value is dropped, or bound without its mark, so a claim it made would reach no result and fail the unit.
+        $result = SealLedger::unclaimed(static fn (): array => $engine->resolve($operand));
         $kind = $this->operandKind($result);
         $nullable = $kind === self::HIDDEN_KEYS && TsTypeString::hasNullArm($result['type']) && ArrayArms::holdsList($result['type']);
 
