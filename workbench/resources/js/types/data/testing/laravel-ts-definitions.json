@@ -23241,6 +23241,11 @@
                     "optional": false
                 },
                 {
+                    "name": "pattern_in_pattern",
+                    "type": "{ [key: `total_${string}`]: number | string | undefined; [key: `total_label_${string}`]: string | undefined }",
+                    "optional": false
+                },
+                {
                     "name": "same_type_under_string",
                     "type": "{ total: number; [key: string]: number }",
                     "optional": false

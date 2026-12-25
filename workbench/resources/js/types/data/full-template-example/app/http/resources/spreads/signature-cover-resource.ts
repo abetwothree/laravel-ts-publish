@@ -13,5 +13,6 @@ export interface SignatureCoverResource
     keys_under_string: { name: string; [key: string]: number | string };
     class_under_string: { owner: ModelsUser; [key: string]: number | ModelsUser };
     pattern_under_string: { [key: `x_${string}`]: boolean | undefined; [key: string]: number | boolean | undefined };
+    pattern_in_pattern: { [key: `total_${string}`]: number | string | undefined; [key: `total_label_${string}`]: string | undefined };
     same_type_under_string: { total: number; [key: string]: number };
 }

@@ -26,6 +26,7 @@ class SignatureCoverResource extends JsonResource
             'keys_under_string' => ['name' => $this->resource->title, ...$this->countsByKey()],
             'class_under_string' => ['owner' => $this->resource->owner, ...$this->countsByKey()],
             'pattern_under_string' => ['x_'.$side => $this->resource->flag, ...$this->countsByKey()],
+            'pattern_in_pattern' => ['total_'.$side => 1, 'total_label_'.$side => 'str'],
             'same_type_under_string' => ['total' => 1, ...$this->countsByKey()],
         ];
     }
