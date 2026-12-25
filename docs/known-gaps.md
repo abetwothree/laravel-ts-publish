@@ -364,7 +364,8 @@ cases follow, not all; `$d` holds a ternary that would join:
   `['id' => 1, ...$d]`, and every key publishes.
 - A local a write spreads into itself, `$d = [...$d, 'n' => 1];`. Written in an `if` and returned, it publishes
   `n?: number` alone; given a key after it, `'v' => $d` publishes `v: unknown`; and as an Inertia page's whole props it
-  publishes none. Write the key, `$d['n'] = 1;`, and `$d` joins.
+  publishes none, or, in an `if` that holds the render call, at most the keys held before it. Write the key,
+  `$d['n'] = 1;`, and `$d` joins.
 - One of those beside `$d` in a returned local:
   `$r = ['status' => EnumResource::make($this->status), 'n' => [...$d]]; return $r;` publishes
   `n: Record<string, unknown>`. Return the literal itself and `$d` joins.
@@ -391,16 +392,14 @@ cases follow, not all; `$d` holds a ternary that would join:
   `$r = ['a' => 1]; $r['b'] = 's'; return array_merge($r, ['k' => 1]);` publishes no key. Return `[...$r, 'k' => 1]`,
   and every key publishes. An `array_merge()` of a local that holds a model resource's `parent::toArray($request)`
   publishes none either: write the key, `$data['k'] = 1;`, or pass the call itself.
-- An Inertia page's props rewritten by an `array_merge()` of themselves, or a `+`: on `$d` once given a key; on props a
-  `match` set; with a helper's call on either side, `$props + $this->shared()`; or on props spread into themselves,
-  `$props = [...$props, 'n' => 1];`, past a key, beside another spread, or where `[]`, a constant, a spread ternary, or
-  a helper that reads the request or spreads its own local set them. Each publishes no prop. In an `if` that holds the
-  render call too, where a key write comes last, such an `array_merge()`, or a `+` on props a ternary set, publishes the
-  keys the props held before the `if` and none written in it; on props a `match` set, or with a helper's call in the
-  render call, still none. Write every key in one spread in the render call, `[...$props, 'n' => 1, 'k' => 1]`, or, as a
-  `+` keeps the left's value, `[...$this->shared(), ...$props]`. Props that spread themselves holding an int key, or
-  beside a key a local holds, `[...$props, $key => 1]`, publish none past a `+` either. There write the key by its name,
-  `$props['w'] = 1;`, in place of the spread.
+- An Inertia page's props rewritten from themselves by an `array_merge()`, a `+` or a `+=`, or passed to an
+  `array_merge()` or a `+` in the render call. Rewritten, `$props = array_merge($props, ['k' => 1]);`, they publish no
+  prop, or, in an `if` that holds the render call, at most the keys they held before it. In the render call it depends
+  on what wrote them: `$props + ['k' => 1]` reads props a literal set, but publishes none on `$d` once given a key, and
+  none with a helper's call on either side, `$props + $this->shared()`. In place of each, and of a write that spreads
+  the props into themselves, spread them once in the render call, `[...$props, 'n' => 1, 'k' => 1]`, or, as a `+` keeps
+  the left's value, `[...$this->shared(), ...$props]`, and every key publishes. Where the props hold an int key, or a
+  local, a call or an interpolated string names a key, write each key by its name instead, `$props['w'] = 1;`.
 - A closure that returns `$d` once given a key, such as a lazy prop: `'n' => fn () => $d` publishes `n: unknown`. Give
   the key `$d` itself.
 - A ternary from a helper with no return type that can end without a value, which counts one ending in an `if`/`else`.
