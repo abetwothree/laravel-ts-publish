@@ -368,6 +368,10 @@ cases follow, not all; `$d` holds a ternary that would join:
 - One of those beside `$d` in a returned local:
   `$r = ['status' => EnumResource::make($this->status), 'n' => [...$d]]; return $r;` publishes
   `n: Record<string, unknown>`. Return the literal itself and `$d` joins.
+- `$d` once given a key, spread in a literal that a closure returns, a list holds or a ternary's arm is:
+  `'rows' => $items->map(fn ($i): array => ['id' => $i->id, ...$d])` publishes `rows: { id: number }[]`, and a key
+  before the spread keeps its own type. Write the key in that literal, `['id' => $i->id, ...$d, 'q' => 1]`, and `$d`
+  joins. A helper that returns the ternary, spread there, reads the same: return each literal from its own `if` branch.
 - A statement that writes it under another local's key: `$r['n'] = $d;` publishes `n: unknown`, and
   `$r['n'] = [...$d];` the same `n` as above. Write it in the literal, `$r = ['n' => $d];`, and `$d` joins.
 - An early `return [];` in `toArray()`: `if ($x) { return []; } return ['id' => 1, ...$d];` publishes `id` alone. Spread
