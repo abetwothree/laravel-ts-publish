@@ -810,16 +810,16 @@ belongs there too. The drops' warning log is the exception: a withdrawn entry st
 `DroppedUnionArms::warningMark()` returns, so a reader asks whether a read warned with `warningsSince($mark) === []`,
 never by comparing two marks. Only `BaseReadMemo` compares two: one moved in vain costs it a remembered answer, no type.
 The unit then reads again one step down: with joins refused, then at its floor, then with sealing off. A frame that
-refuses joins from its first read starts at the second step, and the `joinless` and `floored` stats count the units each
-re-read passes. A unit holds only a gap's warnings and raises the rest where the unsealed read does, so a unit that
-passes prints its warnings in the same order. A page's `+` instead holds each left-out arm's until it is read, so those
-print after its other warnings, and only those go, where it declines for an arm left out; with an operand it cannot read
-it keeps them. While sealing, the memo keeps a sealed answer in a second slot, so a sealed read never replays an
-unsealed one, and computes a key at most `SealLedger::RECOMPUTE_CAP` times a root, past which its reads claim nothing.
-It stores no answer that holds a read past the cap (`AnalysisMemo::store()`), so none reaches the next root. A walk's
-start re-mints a passed template's seals and owes, tied to the whole value, none plain and no owe paid, and
-`ParameterBinder` retires the argument's. A `??=` fill mints; a merge closure's body reads its captures as a closure
-does, incomplete.
+refuses joins from its first read starts at the second step, as does a `'part'` whose first read met no base it may join
+(`SealLedger::noteJoinable()`), and the `joinless` and `floored` stats count the units each re-read passes. A unit holds
+only a gap's warnings and raises the rest where the unsealed read does, so a unit that passes prints its warnings in the
+same order. A page's `+` instead holds each left-out arm's until it is read, so those print after its other warnings,
+and only those go, where it declines for an arm left out; with an operand it cannot read it keeps them. While sealing,
+the memo keeps a sealed answer in a second slot, so a sealed read never replays an unsealed one, and computes a key at
+most `SealLedger::RECOMPUTE_CAP` times a root, past which its reads claim nothing. It stores no answer that holds a read
+past the cap (`AnalysisMemo::store()`), so none reaches the next root. A walk's start re-mints a passed template's seals
+and owes, tied to the whole value, none plain and no owe paid, and `ParameterBinder` retires the argument's. A `??=`
+fill mints; a merge closure's body reads its captures as a closure does, incomplete.
 
 Each component of an Inertia action is a root of its own within the action's (`SealLedger::rooted()`), with one page
 unit in it, so its ids, its refusals and its budget are its own: a claim one page loses, in its props, their join or a
@@ -885,9 +885,10 @@ stops claiming what it keeps losing.
   written to, an `unknown` in a block's render, an unread spread. Where only a claim read that, the read without it may
   stand, so it goes through `SealLedger::declinable()`: a unit that refuses where its caller declines the read, so that
   read alone is made again. A new reader that declines a finished read must too, and names what it reads again for:
-  - `'joins'`, for what a join may have read: a local's walk to the block that reads it (`walkedLocal()`) and a
-    `parent::` spread (`relativeMethodSpread()`). Each local read again doubles the reads of the locals below it.
-  - `'claims'`, for that or any id it registered: `walkedAnalysis()` and a page's whole `+` (`pathProps()`).
+  - `'joins'`, where the read met a base it may join (`noteJoinable()`, which both memos replay): a local's walk to the
+    block that reads it (`walkedLocal()`) and a `parent::` spread (`relativeMethodSpread()`). Each local read again
+    doubles the reads of the locals below it, so one that met no such base is not.
+  - `'claims'`, for a join or any id it registered: `walkedAnalysis()` and a page's whole `+` (`pathProps()`).
 
   A claim lost in a read that stands is for the unit around it to miss, which then reads again without it.
 - **Remembered base reads.** [`BaseReadMemo`], one per scope, keeps the gates and joins of one base read, so a chain of

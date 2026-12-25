@@ -322,6 +322,17 @@ describe('the gate', function () {
             ->and(SealLedger::sealables())->toBe(1);
     });
 
+    // A read its caller declines is made again with joins refused only where it met such a base.
+    it('notes each base it may join, and none where joins are refused or no form is admitted', function (string $source, ?string $kind, int $noted) {
+        armJoinForm($source, $kind);
+
+        expect(SealLedger::joinables())->toBe($noted);
+    })->with([
+        'a base a join may read' => ['$c ? ["a" => 1] : []', 'subject', 1],
+        'a base read with joins refused' => ['$c ? ["a" => 1] : []', 'value', 0],
+        'a base no join reads' => ['$c ? $unread : []', 'subject', 0],
+    ]);
+
     // §13 G6, A5 at the gate: a form an arm of which reads a variable under way is no join, so it reads as before,
     // refusing nothing and noting nothing, whether or not a join may be read there.
     it('admits no form an arm of which reads a variable under way, refusing and noting nothing', function (string $source, array $underWay, ?string $kind) {

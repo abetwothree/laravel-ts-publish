@@ -81,6 +81,8 @@ final class ArmJoin
             return null;
         }
 
+        SealLedger::noteJoinable();
+
         return $form;
     }
 
@@ -111,6 +113,8 @@ final class ArmJoin
 
             return null;
         }
+
+        SealLedger::noteJoinable();
 
         return BaseForm::JoinedLocal;
     }

@@ -274,6 +274,26 @@ it('reuses an analysis as a copy of its own, its ids registered afresh', functio
         ->and(array_unique(array_merge(...$seals)))->toHaveCount(3);
 });
 
+// A read its caller declines reads again only where it met a base it may join, so a reused answer says it met one.
+it('notes a base it may join each time it reuses a read that met one', function (bool $meets, int $noted) {
+    $memo = new BaseReadMemo;
+    $node = new Variable('a');
+    $read = static function () use ($meets): bool {
+        if ($meets) {
+            SealLedger::noteJoinable();
+        }
+
+        return true;
+    };
+
+    inMemoSession($memo, static fn (): array => array_map(
+        static fn (): bool => $memo->remembered('read', [$node], [], $read, declined: null),
+        range(1, 3),
+    ));
+
+    expect(SealLedger::joinables())->toBe($noted);
+})->with(['a read that met one' => [true, 3], 'a read that met none' => [false, 0]]);
+
 it('refuses the join of each read past its budget where a join may be read, and reads afresh in the next session', function () {
     $memo = new BaseReadMemo;
     $passes = [];
@@ -285,20 +305,20 @@ it('refuses the join of each read past its budget where a join may be read, and 
 
             return true;
         };
-        $refusals = SealLedger::refusals();
+        [$refusals, $joinables] = [SealLedger::refusals(), SealLedger::joinables()];
         // The session's own read is the first of its budget.
         $answers = inMemoSession($memo, fn (): array => array_map(
             fn (int $at): bool => $memo->remembered('read', [new Variable("v{$at}")], [], $read, declined: false),
             range(1, BaseReadMemo::BUDGET),
         ));
-        $refused = SealLedger::refusals() - $refusals;
+        $refused = [SealLedger::refusals() - $refusals, SealLedger::joinables() - $joinables];
         $next = inMemoSession($memo, fn (): bool => $memo->remembered('read', [new Variable('w')], [], $read, declined: false));
         $passes[] = [$computes, count(array_filter($answers, fn (bool $answer): bool => ! $answer)), $refused, $next];
     });
 
     expect($passes)->toBe([
-        [BaseReadMemo::BUDGET, 1, 1, true],
-        [BaseReadMemo::BUDGET + 1, 0, 0, true],
+        [BaseReadMemo::BUDGET, 1, [1, 1], true],
+        [BaseReadMemo::BUDGET + 1, 0, [0, 0], true],
     ]);
 });
 

@@ -524,10 +524,19 @@ describe('the floor (§14.1)', function () {
             ->and(SealLedger::stats()['fallbacks'])->toBe([]);
     });
 
-    it('reads what its caller declines again with joins refused, and nothing beside it', function () {
-        $reads = [];
-        $read = static function () use (&$reads): bool {
-            return $reads[] = SealLedger::joining();
+    // Each local a declined read is made again for doubles the reads of the locals below it.
+    it('reads what its caller declines again with joins refused where it met a base it may join, and nothing beside it', function (
+        bool $meets,
+        array $reads,
+        array $fallbacks,
+    ) {
+        $seen = [];
+        $read = static function () use ($meets, &$seen): bool {
+            if ($meets && SealLedger::joining()) {
+                SealLedger::noteJoinable();
+            }
+
+            return $seen[] = SealLedger::joining();
         };
 
         $result = SealLedger::publishing(static fn (): array => sealUnit(
@@ -535,20 +544,29 @@ describe('the floor (§14.1)', function () {
             static fn (): array => [],
         ));
 
-        expect([$result, $reads])->toBe([[false, true], [true, false]])
-            ->and(SealLedger::stats()['fallbacks'])->toBe(['part' => 1])
-            ->and(SealLedger::stats()['joinless'])->toBe(['part' => 1]);
-    });
+        expect([$result, $seen])->toBe([[$reads[array_key_last($reads)], true], $reads])
+            ->and(SealLedger::stats()['fallbacks'])->toBe($fallbacks)
+            ->and(SealLedger::stats()['joinless'])->toBe($fallbacks);
+    })->with([
+        'it met one' => [true, [true, false], ['part' => 1]],
+        'it met none' => [false, [true], []],
+    ]);
 
-    // Only the read without the claim stands, so the reader is given that one, whatever the unit around it holds.
+    // Only the read without the claim stands, so the reader is given that one, whatever the unit around it holds. With
+    // no base met that it may join, a read with joins refused would be the first again, so the next is at the floor.
     it('reads what its caller declines for a claim again without it where asked to, and nothing beside it', function (
         string $for,
+        bool $meets,
         array $reads,
         array $fallbacks,
     ) {
         $seen = [];
-        $read = static function () use (&$seen): bool {
-            $seen[] = [SealLedger::joining(), SealLedger::sealing()];
+        $read = static function () use ($meets, &$seen): bool {
+            $seen[] = SealLedger::sealing() ? SealLedger::step() : 'unsealed';
+
+            if ($meets && SealLedger::joining()) {
+                SealLedger::noteJoinable();
+            }
 
             if (SealLedger::sealing()) {
                 SealLedger::retire([registeredSeal()], bound: true);
@@ -565,11 +583,12 @@ describe('the floor (§14.1)', function () {
             static fn (): array => [],
         ));
 
-        expect([$result, $seen])->toBe([[$reads[array_key_last($reads)][1], true], $reads])
+        expect([$result, $seen])->toBe([[$for === 'joins', true], $reads])
             ->and(SealLedger::stats()['fallbacks'])->toBe($fallbacks);
     })->with([
-        'a reader any claim may cost' => ['claims', [[true, true], [false, true], [false, true], [false, false]], ['part' => 1]],
-        'a reader a join alone may cost' => ['joins', [[true, true], [false, true]], ['part' => 1]],
+        'a reader any claim may cost, a base met' => ['claims', true, ['+', '-', '_', 'unsealed'], ['part' => 1]],
+        'a reader any claim may cost, none met' => ['claims', false, ['+', '_', 'unsealed'], ['part' => 1]],
+        'a reader a join alone may cost' => ['joins', false, ['+'], []],
     ]);
 
     // The unit around it may read again unsealed, where all of it stands; hiding the loss would keep that from it.

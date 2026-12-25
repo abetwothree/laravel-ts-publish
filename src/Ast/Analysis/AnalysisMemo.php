@@ -46,6 +46,7 @@ use LogicException;
  *     sealMark: int,
  *     sealables: int,
  *     capped: int,
+ *     joinables: int,
  * }
  * @phpstan-type MemoEntry = array{
  *     value: mixed,
@@ -68,6 +69,7 @@ use LogicException;
  *     enums: int,
  *     seals: list<int>,
  *     sealable: bool,
+ *     joinable: bool,
  *     root: int,
  *     generation: int,
  * }
@@ -692,6 +694,7 @@ final class AnalysisMemo
             'sealMark' => SealLedger::mark(),
             'sealables' => SealLedger::sealables(),
             'capped' => SealLedger::capped(),
+            'joinables' => SealLedger::joinables(),
         ];
 
         try {
@@ -779,6 +782,10 @@ final class AnalysisMemo
         // An answer around this one would have sealed where this one would.
         if ($entry['sealable']) {
             SealLedger::noteSealable();
+        }
+
+        if ($entry['joinable']) {
+            SealLedger::noteJoinable();
         }
 
         $this->reentries += $entry['reentries'] ?? count(array_intersect_key($entry['footprint'], $this->lifted));
@@ -882,6 +889,7 @@ final class AnalysisMemo
             'enums' => $frame['enums'],
             'seals' => $seals,
             'sealable' => $sealable,
+            'joinable' => SealLedger::joinables() !== $frame['joinables'],
             'root' => SealLedger::root(),
             'generation' => ++$this->generation,
         ];

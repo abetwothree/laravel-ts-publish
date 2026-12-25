@@ -30,6 +30,7 @@ use PhpParser\Node;
  *     value: MethodAnalysis|bool|null,
  *     ids: SealIds,
  *     sealable: bool,
+ *     joinable: bool,
  *     paths: list<string>,
  *     recording: bool,
  *     versions: Versions,
@@ -126,6 +127,7 @@ final class BaseReadMemo
         }
 
         if (++$this->computes > self::BUDGET && SealLedger::joining()) {
+            SealLedger::noteJoinable();
             SealLedger::refuse();
 
             return $declined;
@@ -197,6 +199,10 @@ final class BaseReadMemo
             SealLedger::noteSealable();
         }
 
+        if ($entry['joinable']) {
+            SealLedger::noteJoinable();
+        }
+
         return [$value];
     }
 
@@ -255,6 +261,7 @@ final class BaseReadMemo
         $effects = self::effects();
         $sealMark = SealLedger::mark();
         $sealables = SealLedger::sealables();
+        $joinables = SealLedger::joinables();
         $pathMark = DependencyRecorder::mark();
         $recording = DependencyRecorder::isRecording();
         $this->asking[$level][] = ['asked' => [], 'mixed' => false];
@@ -288,6 +295,7 @@ final class BaseReadMemo
             'value' => $stored,
             'ids' => $ids,
             'sealable' => SealLedger::sealables() !== $sealables,
+            'joinable' => SealLedger::joinables() !== $joinables,
             'paths' => $recording ? array_values(array_unique(DependencyRecorder::since($pathMark))) : [],
             'recording' => $recording,
             'versions' => self::versions(),

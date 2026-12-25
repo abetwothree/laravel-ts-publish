@@ -2030,12 +2030,12 @@ class ParentFiltersSpreadResource extends ParentFiltersResource
 }
 
 // Each local read again doubles the reads of every local below it.
-it('reads a chain of locals that hold each other twice in a bounded count of computations', function () {
+it('reads a chain of locals that hold each other twice in as few computations as it has links', function () {
     $memo = resolve(AnalysisMemo::class);
     $before = $memo->computations();
 
     expect((new ResourceTransformer(LinkedFiltersResource::class))->properties)->toHaveKey('filters')
-        ->and($memo->computations() - $before)->toBeLessThan(10);
+        ->and($memo->computations() - $before)->toBeLessThanOrEqual(5);
 });
 
 /** Nests filters in a chain of five locals, each of which holds the one before it twice. */

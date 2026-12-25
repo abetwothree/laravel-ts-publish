@@ -651,6 +651,18 @@ it('keeps the keys of a literal a + adds one of two rows to, beside a local a se
         ->toBe('{"total":5,"row":{"a":1,"page":1,"dir":"asc","late":1,"search":null},"h":1}');
 });
 
+// The search leaves both locals untyped whatever is read. Meeting no join, neither is read again for one, so their
+// reads leave the last prop a claim within the cap.
+it('keeps a claim beside a local that nests one a search is written to', function () {
+    $data = pageData(PageClaimsController::class.'@besideNested');
+    $props = inertiaProps(new PageClaimsController()->besideNested($request = Request::create('/', 'GET', ['x' => 1])), $request);
+
+    expect($data['pageType'][0])
+        ->toBe('Inertia.SharedData & { view: unknown, table: { name: string; size: number; dir: string } }')
+        ->and($props->view)->toHaveKeys(['tables', 'open'])
+        ->and($props->table)->toEqual((object) ['name' => 'z', 'size' => 20, 'dir' => 'asc']);
+});
+
 // Only the join reads the spread the `+` declines for, so the read without it stands, as on develop.
 it('reads a + declined for what only a join read again without the join', function (string $action) {
     expect(pageData(PropsLocalController::class.'@'.$action)['pageType'])
@@ -4011,6 +4023,25 @@ class PageClaimsController
         }
 
         return Inertia::render('Held', ['heading' => 'y', 'sorting' => $this->sorting()]);
+    }
+
+    /** Nests a local of eight tables a search is written to in another, beside a table of its own. */
+    public function besideNested(Request $request): Response
+    {
+        $tables = [
+            'a' => $this->table('a'), 'b' => $this->table('b'), 'c' => $this->table('c'), 'd' => $this->table('d'),
+            'e' => $this->table('e'), 'f' => $this->table('f'), 'g' => $this->table('g'), 'h' => $this->table('h'),
+        ];
+
+        if ($request->boolean('x')) {
+            $tables['search'] = $request->input('search');
+            $view = ['tables' => $tables];
+            $view['open'] = true;
+
+            return Inertia::render('Held', ['view' => $view, 'table' => $this->table('z')]);
+        }
+
+        return Inertia::render('Lost', ['id' => 1]);
     }
 
     /** Renders one page: a local of eight tables in one branch, spread beside a table of its own. */

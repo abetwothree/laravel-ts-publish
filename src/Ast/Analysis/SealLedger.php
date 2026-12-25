@@ -102,6 +102,9 @@ final class SealLedger
     /** How often a read noted that it would have sealed, or minted a seal (noteSealable()). */
     private static int $sealables = 0;
 
+    /** How often a read met a base it may join (noteJoinable()). */
+    private static int $joinables = 0;
+
     /** Whether a misuse throws, as in tests, rather than doing nothing, as in a publish. */
     private static bool $throwsOnMisuse = false;
 
@@ -398,6 +401,22 @@ final class SealLedger
     }
 
     /**
+     * Note that a read met a base it may join, which one with joins refused reads otherwise.
+     */
+    public static function noteJoinable(): void
+    {
+        self::$joinables++;
+    }
+
+    /**
+     * How often a read met a base it may join; a remembered answer compares two readings.
+     */
+    public static function joinables(): int
+    {
+        return self::$joinables;
+    }
+
+    /**
      * How many refusals stand, so a remembered read can tell it refused.
      */
     public static function refusals(): int
@@ -579,9 +598,10 @@ final class SealLedger
         $mark = self::mark();
         $asked = static function () use ($read, $stands, $for): mixed {
             $began = self::mark();
+            $joinables = self::$joinables;
             $value = $read();
             // A gate that may join changes what is read with no id given; any other claim registers one.
-            $claimed = self::joining()
+            $claimed = (self::joining() && self::$joinables !== $joinables)
                 || ($for === 'claims' && self::sealing() && self::mark() !== $began);
 
             if ($claimed && ! $stands($value)) {
@@ -709,6 +729,7 @@ final class SealLedger
         self::$refused = [];
         self::$recomputes = [];
         self::$sealables = 0;
+        self::$joinables = 0;
         self::$stats = self::NO_STATS;
         self::$memo = null;
     }
@@ -751,6 +772,7 @@ final class SealLedger
         $mark = self::mark();
         $unread = UnreadSpreads::mark();
         $missed = MissedSelfReads::mark();
+        $joinables = self::$joinables;
         /** @var Throwable|null $thrown */
         $thrown = null;
         /** @var bool|null $delivers */
@@ -819,9 +841,11 @@ final class SealLedger
             self::$stats['fallbacks'][$kind] = (self::$stats['fallbacks'][$kind] ?? 0) + 1;
         }
 
+        // Having met no base to join, a part would fail again with joins refused, on the cap of what is read beside it.
+        $refusesJoins = $frame['refusesJoins'] || ($kind === 'part' && self::$joinables === $joinables);
         $reread = match (true) {
             $kind === self::UNCLAIMED => self::unsealed($unsealedRead),
-            ! $frame['refusesJoins'] => self::sealedUnit($kind, $read, $sealsOf, $unsealedRead, true, 'joinless'),
+            ! $refusesJoins => self::sealedUnit($kind, $read, $sealsOf, $unsealedRead, true, 'joinless'),
             ! $frame['floor'], $unproven => self::sealedUnit($kind, $read, $sealsOf, $unsealedRead, true, 'floored', $unproven),
             default => self::unsealed($unsealedRead),
         };
