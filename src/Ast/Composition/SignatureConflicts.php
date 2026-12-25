@@ -22,6 +22,8 @@ use AbeTwoThree\LaravelTsPublish\Support\VariantRows;
  * Warns about each key that TypeScript will, or may, reject beside an index signature it matches (TS2411, TS2413), at
  * any depth of what one class publishes. It reads the settled types, so a key a signature took in never warns.
  *
+ * @phpstan-import-type CastInForce from MethodAnalysis
+ * @phpstan-import-type CastMap from MethodAnalysis
  * @phpstan-import-type SpelledNames from CertainMisfit
  *
  * @phpstan-type Conflict = array{string, string, bool}
@@ -52,13 +54,13 @@ final class SignatureConflicts
      * Warn about each key and signature of one published shape that a signature beside it cannot hold.
      *
      * @param  array<array-key, KeyValue>  $members  each key and signature by name, as it publishes
-     * @param  array<array-key, mixed>  $casts  the members a publisher's own cast types, by name
+     * @param  CastMap  $casts  the members a publisher's own cast types, with that cast
      * @param  array<string, true>  $declined  the signatures a member they cover kept from their union
      * @param  list<string>  $unsent  each key the publisher prints in another form
      */
     public static function warn(array $members, array $casts, array $declined, string $subject, array $unsent = []): void
     {
-        foreach (self::between(array_diff_key($members, array_flip($unsent)), $declined) as [$key, $signature, $isUntyped]) {
+        foreach (self::between(array_diff_key($members, array_flip($unsent)), $declined, $casts) as [$key, $signature, $isUntyped]) {
             self::warnOf($key, $signature, isset($casts[$signature]), $isUntyped, $subject);
         }
 
@@ -99,9 +101,10 @@ final class SignatureConflicts
      *
      * @param  array<array-key, KeyValue>  $members
      * @param  array<string, true>|null  $declined  null where the shape is text alone, which does not say
+     * @param  CastMap  $casts  the members a publisher's own cast types, with that cast
      * @return list<Conflict>
      */
-    private static function between(array $members, ?array $declined = null): array
+    private static function between(array $members, ?array $declined = null, array $casts = []): array
     {
         $found = [];
 
@@ -116,7 +119,9 @@ final class SignatureConflicts
                 ? ! TsTypeString::shapeValueHasUnimportableToken($signature->type(), self::importableNames($signature))
                 : isset($declined[$name]);
             $blocking = $triedUnion ? array_filter(
-                $covered, static fn (KeyValue $value): bool => self::blocks($signature, $value),
+                $covered,
+                static fn (KeyValue $value, int|string $key): bool => self::blocks($signature, $value, $casts[$key] ?? $value->channels['casts'] ?? null),
+                ARRAY_FILTER_USE_BOTH,
             ) : [];
             $conflicting = $blocking !== [] ? $blocking : array_filter(
                 $covered, static fn (KeyValue $value): bool => self::misfits($signature, $value),
@@ -140,16 +145,20 @@ final class SignatureConflicts
 
     /**
      * Whether a value keeps a signature from its union: an arm the signature's type lacks is `unknown`, which no other
-     * type admits, or a name with no class behind it. An arm spelled alike is another where only the signature's name
-     * has a class.
+     * type admits, or a name with no class behind it. An arm spelled alike is another where the value's cast imports a
+     * name the signature has a class for.
+     *
+     * @param  CastInForce|null  $cast
      */
-    private static function blocks(KeyValue $signature, KeyValue $value): bool
+    private static function blocks(KeyValue $signature, KeyValue $value, ?array $cast): bool
     {
+        $brought = $cast === null ? [] : CastChannels::brings($cast);
         $arms = TsTypeString::splitTopLevelUnion($signature->type());
         $unnamed = static fn (string $arm, KeyValue $of): bool => TsTypeString::shapeValueHasUnimportableToken($arm, self::importableNames($of));
         $left = array_filter(
             TsTypeString::splitTopLevelUnion($value->type()),
-            static fn (string $arm): bool => ! in_array($arm, $arms, true) || ($unnamed($arm, $value) && ! $unnamed($arm, $signature)),
+            static fn (string $arm): bool => ! in_array($arm, $arms, true)
+                || (array_intersect(TsTypeString::extractImportableTypes($arm), $brought) !== [] && ! $unnamed($arm, $signature)),
         );
 
         return $left !== [] && array_intersect(['any', 'unknown'], $arms) === [] && (in_array('unknown', $left, true)

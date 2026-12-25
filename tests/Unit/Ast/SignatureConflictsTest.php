@@ -251,6 +251,14 @@ test('a key cast to an imported type warns where the signature names a class of 
     }))->toBe(['x_a under [key: `x_${string}`]']);
 });
 
+test('a key cast to the signature\'s own class by name alone does not warn', function () {
+    $entries = [['x_a', 'User'], ['[key: `x_${string}`]', 'User | undefined']];
+
+    expect(signatureConflicts($entries, ['x_a' => ['type' => 'User', 'import' => null]], static function (MethodAnalysis $analysis): void {
+        $analysis->modelFqcns = ['[key: `x_${string}`]' => User::class];
+    }))->toBe([]);
+});
+
 test('a signature whose own entries cannot join warns only about a sure misfit', function () {
     $entries = [['x_a', 'Money'], ['x_b', 'number | undefined'], ['x_c', 'unknown'], ['x_d', 'boolean']];
     $cast = ['x_a' => ['type' => 'Money', 'import' => '@/types/money']];
