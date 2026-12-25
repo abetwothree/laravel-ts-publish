@@ -1165,6 +1165,16 @@ class PropsLocalController
         return Inertia::render('PropsLocal/PlusOwnSpreadLocalKey', $props + ['k' => 1]);
     }
 
+    /** Adds a local literal, or a literal in its place, to props spread into themselves. */
+    public function plusLocalShortPastOwnSpread(Request $request): Response
+    {
+        $extra = $request->boolean('x') ? ['m' => 1] : [];
+        $props = ['heading' => 'x'];
+        $props = [...$props, 'n' => 1];
+
+        return Inertia::render('PropsLocal/PlusLocalShortPastOwnSpread', $props + ($extra ?: ['guest' => true]));
+    }
+
     /** Adds a key to props spread into themselves beside that key, which a call names. */
     public function plusOwnSpreadCallKey(): Response
     {

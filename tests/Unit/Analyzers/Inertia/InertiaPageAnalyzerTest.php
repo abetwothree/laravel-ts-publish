@@ -394,6 +394,11 @@ it('reads no + past an unread spread of the left where an operand leaves out a t
         'Inertia.SharedData',
         [['member' => 1, 'k' => 'member'], ['guest' => true, 'filters' => (object) ['k' => 's', 'page' => 1], 'k' => 1]],
     ],
+    'a literal local, the condition of a short ternary, past props spread into themselves' => [
+        'plusLocalShortPastOwnSpread',
+        'Inertia.SharedData',
+        [['heading' => 'x', 'n' => 1, 'm' => 1], ['heading' => 'x', 'n' => 1, 'guest' => true]],
+    ],
     'beside a spread on the other side of a nested +' => [
         'plusHelperArmBesideFilters',
         'Inertia.SharedData',

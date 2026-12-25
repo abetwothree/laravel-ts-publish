@@ -1120,6 +1120,14 @@ it('keeps the fill beside a + of an operand that holds no claim', function (stri
             '{"row":{"id":1,"w":1,"q":2},"fill":{"b":"s","q":2}}',
         ],
     ],
+    'a method that always sends its keys, beside such a local' => [
+        'plusTwoLiteralsOwnFill',
+        '{ row: { b: string; c: number; id: number } | { b: string; c: number; ib: number }; fill: { b: string; q: number } }',
+        [
+            '{"row":{"ib":1,"b":"s","c":1,"q":2},"fill":{"b":"s","q":2}}',
+            '{"row":{"id":1,"b":"s","c":1,"q":2},"fill":{"b":"s","q":2}}',
+        ],
+    ],
     'a self:: method that holds a + of its own' => [
         'plusInPlus',
         '{ row: { in: { w?: number; a: number }; id: number }; fill: { b: string; q: number } }',
