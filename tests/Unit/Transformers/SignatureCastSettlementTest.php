@@ -274,6 +274,16 @@ test('an entry a docblock types joins one of another type a condition writes', f
         ->and($event['[key: `lead_${string}`]']['type'])->toBe('AppUser | undefined | number');
 });
 
+test('two classes of one name in one return both stand beside another return\'s value', function () {
+    $transformer = new ResourceTransformer(SignatureEntryClassesResource::class);
+
+    expect($transformer->properties['both']['type'])->toBe('{ [key: `user_${string}`]: Venue | undefined | WorkbenchUser | CrmUser }')
+        ->and($transformer->properties['both_covered']['type'])
+        ->toBe('{ [key: `user_${string}`]: string | WorkbenchUser | CrmUser | boolean | undefined; user_flag?: boolean }')
+        ->and($transformer->properties['cast_beside_twice']['type'])->toBe('{ [key: `by_${string}`]: User | undefined | null }')
+        ->and(array_merge(...array_values($transformer->typeImports)))->toContain('User', 'Venue');
+});
+
 test('an entry a docblock types in a merge keeps its class\'s import beside an untyped one', function () {
     $transformer = new ResourceTransformer(MergedEntryImportsResource::class);
 

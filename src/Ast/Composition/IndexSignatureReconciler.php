@@ -315,7 +315,7 @@ final class IndexSignatureReconciler
             'type' => $covering->type(),
             ...($bodyType === $covering->type() ? [] : ['bodyType' => $bodyType]),
             ...$this->fill($entries, $own),
-            ...($ownChannels === $covering->ownChannels() ? [] : ['ownChannels' => $ownChannels]),
+            ...($ownChannels === $covering->ownChannels() && ! $own->namesClass() ? [] : ['ownChannels' => $ownChannels]),
         ], $covering->channels, $covering->embedded));
 
         return array_fill_keys(array_slice($indexes, 1), true);

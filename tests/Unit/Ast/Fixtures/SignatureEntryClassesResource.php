@@ -11,6 +11,7 @@ use Illuminate\Http\Resources\Json\JsonResource;
 use Workbench\App\Http\Resources\AddressResource;
 use Workbench\App\Models\Address;
 use Workbench\App\Models\User;
+use Workbench\App\Models\Venue;
 use Workbench\App\Support\Opaque;
 use Workbench\App\ValueObjects\Spreads\ArmShelf;
 use Workbench\Crm\Enums\Status as CrmStatus;
@@ -35,6 +36,9 @@ final class SignatureEntryClassesResource extends JsonResource
             'written_cast' => $this->writtenCast($request),
             'restored' => $this->restored($request),
             'restored_pair' => $this->restoredPair($request),
+            'both' => $this->both($request),
+            'both_covered' => $this->bothCovered($request),
+            'cast_beside_twice' => $this->castBesideTwice($request),
             'spread' => ['b' => 2, ...($request->boolean('all') ? $this->pair($request) : [])],
             'spread_variable' => $this->spreadVariable($request),
             'spread_namesake' => ['b' => 2, ...$this->namesake($request)],
@@ -127,6 +131,35 @@ final class SignatureEntryClassesResource extends JsonResource
         return ['id' => 1, $this->mergeWhen($request->boolean('all'), ['x_a' => Opaque::value(1), ...$this->people()])];
     }
 
+    /** Two classes of one name in one return, each a docblock's, and a third docblock's or a text in the other. */
+    private function both(Request $request): array
+    {
+        if ($request->boolean('all')) {
+            return [...$this->homeLead()];
+        }
+
+        return [...$this->lead(), ...$this->crmLead()];
+    }
+
+    private function bothCovered(Request $request): array
+    {
+        if ($request->boolean('all')) {
+            return ["user_{$request->input('id')}" => 'text'];
+        }
+
+        return [...$this->lead(), ...$this->crmLead(), 'user_flag' => $this->resource->flag];
+    }
+
+    /** One return's cast imports a name for the class the other sends under two runtime keys. */
+    private function castBesideTwice(Request $request): array
+    {
+        if ($request->boolean('all')) {
+            return [...$this->castBy($request)];
+        }
+
+        return ["by_{$request->input('id')}" => $this->resource->owner, "by_{$request->input('name')}" => $this->resource->owner];
+    }
+
     /** One return's cast imports the name of the other's own model. */
     private function castKey(Request $request): array
     {
@@ -190,6 +223,18 @@ final class SignatureEntryClassesResource extends JsonResource
 
     /** @return array<string, User> */
     private function lead(): array
+    {
+        return ["user_{$this->resource->title}" => Opaque::value(1)];
+    }
+
+    /** @return array<string, CrmUser> */
+    private function crmLead(): array
+    {
+        return ["user_{$this->resource->title}" => Opaque::value(1)];
+    }
+
+    /** @return array<string, Venue> */
+    private function homeLead(): array
     {
         return ["user_{$this->resource->title}" => Opaque::value(1)];
     }

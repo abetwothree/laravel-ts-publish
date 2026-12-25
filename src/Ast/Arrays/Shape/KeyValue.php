@@ -192,7 +192,8 @@ final readonly class KeyValue
         bool $keepsFirstUntyped = false,
         ?array $branches = null,
     ): self {
-        $values = self::withoutDisplaced($values, $branches);
+        $given = $values;
+        $values = self::withoutDisplaced($given, $branches);
         $rows = array_column($values, 'row');
         $unalike = $keepsFirstUntyped && $rows[0]['type'] === 'unknown';
         // A dropping join has read an unalike fill as untyped already, so only a strict one meets one here.
@@ -223,9 +224,10 @@ final readonly class KeyValue
             $fillType = $fillType === null ? null : $type;
         }
 
-        // A covered signature's own value joins by itself, as the text it covers with cannot say which class is whose.
+        // A covered signature's own value joins by itself, as the text it covers with cannot say which class is whose,
+        // and from the values as given, as only those still say which classes a cast displaced.
         $own = array_column($rows, 'ownChannels') === [] ? null : self::joined(
-            array_map(static fn (self $value): self => $value->uncovered()->byQueues(), $values),
+            array_map(static fn (self $value): self => $value->uncovered()->byQueues(), $given),
             $dropsUntypedBranches,
             $keepsLoneNull,
             $keepsFirstUntyped,
