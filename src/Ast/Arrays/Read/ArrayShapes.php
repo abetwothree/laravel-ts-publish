@@ -20,6 +20,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeObserver;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeSignature;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeWide;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionHandler;
+use AbeTwoThree\LaravelTsPublish\Ast\Values\ClassIdentity;
 use AbeTwoThree\LaravelTsPublish\Ast\Values\ObjectMembers;
 use AbeTwoThree\LaravelTsPublish\Ast\Values\ValueResult;
 use AbeTwoThree\LaravelTsPublish\Facades\TsTypeString;
@@ -433,28 +434,44 @@ final class ArrayShapes
      */
     private static function namedObject(array $value, string $object): ?array
     {
-        [$members, $open] = VisibleGaps::members($object) ?? [null, false];
+        $type = self::namedText($object);
 
-        if ($members === null) {
-            return null;
+        if ($type === null || $type === $object) {
+            return $type === null ? null : [...$value, 'type' => $object];
         }
 
-        $named = array_filter($members, static fn (array $member): bool => ! IndexSignatureKey::is($member[0]));
-
-        if ($named === []) {
-            return null;
-        }
-
-        if (count($named) === count($members) && ! $open) {
-            return [...$value, 'type' => $object];
-        }
-
-        $type = '{ '.implode('; ', array_map(static fn (array $member): string => $member[0].': '.$member[1], $named)).' }';
         $facts = ObjectMembers::keyPresence($value, $object);
+        // A signature holds the class of each key it covers too, so that class goes with the signature's own token.
+        $named = ClassIdentity::retyped([...$value, 'type' => $object], self::namedText(...)) ?? [...$value, 'type' => $type];
+
+        // One only the signature holds stays queued: a spread of a key's namesake keeps the arm that prints both.
+        foreach (['embeddedModelFqcns', 'embeddedResourceFqcns', 'embeddedEnumFqcns'] as $queue) {
+            $left = array_values(array_diff($value[$queue] ?? [], $named[$queue] ?? []));
+
+            if ($left !== []) {
+                $named[$queue] = [...$named[$queue] ?? [], ...$left];
+            }
+        }
 
         return $facts === []
-            ? [...$value, 'type' => $type]
-            : [...$value, 'type' => $type, 'keyPresence' => [...$value['keyPresence'] ?? [], VisibleGaps::stripped($type)[0] => $facts]];
+            ? $named
+            : [...$named, 'keyPresence' => [...$value['keyPresence'] ?? [], VisibleGaps::stripped($type)[0] => $facts]];
+    }
+
+    /**
+     * An object literal's text without its index signatures and open marker; null where nothing named is left, or for
+     * no literal object.
+     */
+    private static function namedText(string $object): ?string
+    {
+        [$members, $open] = VisibleGaps::members($object) ?? [[], false];
+        $named = array_filter($members, static fn (array $member): bool => ! IndexSignatureKey::is($member[0]));
+
+        return match (true) {
+            $named === [] => null,
+            count($named) === count($members) && ! $open => $object,
+            default => '{ '.implode('; ', array_map(static fn (array $member): string => $member[0].': '.$member[1], $named)).' }',
+        };
     }
 
     /**

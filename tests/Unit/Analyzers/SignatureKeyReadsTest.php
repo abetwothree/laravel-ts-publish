@@ -17,6 +17,7 @@ use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\MergedHeldEnumKeyResour
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\MergedResourceCollection;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\MergedValueReadsResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\SignatureClassesResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\SignatureEntryClassesResource;
 use AbeTwoThree\LaravelTsPublish\Transformers\ResourceTransformer;
 use Workbench\App\Http\Resources\MergedSignatureKeysResource;
 use Workbench\App\Http\Resources\PostResource;
@@ -154,6 +155,16 @@ describe('a runtime key a signature covers reaches the reconcile wherever it is 
         'another entry after it' => ['entry_after', '{ x_a: WorkbenchUser; [key: `x_${string}`]: CrmUser | WorkbenchUser | undefined }'],
         'another entry before it' => ['entry_before', '{ [key: `x_${string}`]: WorkbenchUser | CrmUser | undefined; x_a: WorkbenchUser }'],
         'at the top level' => ['[key: `x_${string}`]', 'CrmUser | WorkbenchUser | undefined'],
+    ]);
+
+    it('spreads every named key of an object whose signature holds a class again, two classes sharing a name', function (string $key, string $type) {
+        expect(new ResourceTransformer(SignatureEntryClassesResource::class)->properties[$key]['type'])->toBe($type);
+    })->with([
+        'a conditional spread' => ['spread', '{ b: number; x_a?: CrmUser; owner?: WorkbenchUser }'],
+        'a variable' => ['spread_variable', '{ b: number; x_a: CrmUser; owner: WorkbenchUser }'],
+        'a class only the signature holds' => [
+            'spread_namesake', '{ b: number; x_a: WorkbenchUser; [key: `x_${string}`]: CrmUser | WorkbenchUser | undefined }',
+        ],
     ]);
 
     it('keeps an earlier key required under a spread that may leave it unset beside a signature', function () {
