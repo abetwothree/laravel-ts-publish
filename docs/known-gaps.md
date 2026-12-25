@@ -380,12 +380,13 @@ cases follow, not all; `$d` holds a ternary that would join:
   `$r = ['a' => 1]; $r['b'] = 's'; return array_merge($r, ['k' => 1]);` publishes no key. Return `[...$r, 'k' => 1]`,
   and every key publishes. An `array_merge()` of a local that holds a model resource's `parent::toArray($request)`
   publishes none either: write the key, `$data['k'] = 1;`, or pass the call itself.
-- An Inertia page's props rewritten by an `array_merge()` of themselves, or a `+` on props that a write spread into
-  themselves past a key, `$props = ['n' => 1, ...$props];`, on `$d` once given a key, or with a helper's call on either
-  side, `$props + $this->shared()`. Each publishes no prop. In an `if`, where a key write comes last, props that such an
-  `array_merge()` rewrote, or that a ternary or a `match` set first, publish the keys they held before the `if` and none
-  written in it, but past a helper's call still none. Spread in place of each, `[...$props, 'k' => 1]`, or, as a `+`
-  keeps the left's value, `[...$this->shared(), ...$props]`.
+- An Inertia page's props rewritten by an `array_merge()` of themselves, or a `+`: on `$d` once given a key; on props a
+  `match` set; with a helper's call on either side, `$props + $this->shared()`; or on props spread into themselves,
+  `$props = [...$props, 'n' => 1];`, past a key, beside another spread, or where a constant, a spread ternary or a
+  helper that reads the request set them. Each publishes no prop. In an `if`, where a key write comes last, such an
+  `array_merge()`, or a `+` on props a ternary set, publishes the keys the props held before the `if` and none written
+  in it; on props a `match` set, or with a helper's call, still none. Write every key in one spread in the render call,
+  `[...$props, 'n' => 1, 'k' => 1]`, or, as a `+` keeps the left's value, `[...$this->shared(), ...$props]`.
 - A closure that returns `$d` once given a key, such as a lazy prop: `'n' => fn () => $d` publishes `n: unknown`. Give
   the key `$d` itself.
 - A ternary from a helper with no return type that can end without a value, which counts one ending in an `if`/`else`.
