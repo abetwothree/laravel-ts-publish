@@ -782,7 +782,7 @@ text that names every key it may hold (`KeyMarks::closedByText()`) is complete w
   literal may write over it (`LiteralMark::restsOn()`, which spares the item's own seals), not from a spread's
   classifying read, and not past a whole write or a `+=` (`ArrayWalk::inherit()`).
 - **Spreads past a merge.** Past a merge item that may be empty, `filter()` may renumber the keys a spread brings, so a
-  spread claims there only what develop's read, with no guard and no join, claims. `LiteralMark::spreadClaims()` says so
+  spread claims there only what a read with no guard and no join claims. `LiteralMark::spreadClaims()` says so
   ([`SpreadClaims`](../../src/Ast/Arrays/Shape/SpreadClaims.php)) before the spread is read, and
   `ResourceAstAnalyzer::spreadRead()` reads it as a unit of its own, so a claim it may not make costs no sibling its
   own. It claims nothing past an item that rests or a spread that holds a merge, nor where
@@ -791,8 +791,9 @@ text that names every key it may hold (`KeyMarks::closedByText()`) is complete w
   the spread claims or stands on a `+`'s right, and keeps the answer for its later spreads
   (`InlineArrayHandler::askedOnce()`). The literal a `+` equals puts the right's spreads first, each with the left's
   items PHP lays before it (`LiteralArms::laidBefore()`). As the item loop reads those later, one read whole leaves the
-  spread what develop claims, a spread that holds a merge too. A value under a key and a later merge keep their claims.
-  At a unit's floor no unproven fill stands past a spread, whatever that holds, as on develop.
+  spread what a read with no guard and no join claims, a spread that holds a merge too. A value under a key and a later
+  merge keep their claims.
+  At a unit's floor no unproven fill stands past a spread, whatever that holds.
 
 ### Seal units
 
@@ -841,8 +842,8 @@ another.
   helper whose value is dropped outside it. Lost, it would cost the unit each claim beside it. At a unit's floor
   (`SealLedger::atFloor()`) a mark that rests says its keys were not all read (`KeyMarks::asRead()`), so nothing rests:
   no `??=` fills past a guard and nothing is refused for one. Every unit inside is at its floor from its first read. A
-  unit whose read there holds a fill a `merge()` may void reads once more, as one within a floor: develop publishes such
-  a fill only where it keeps every claim beside it, which the wider claims of a unit's own body would hide.
+  unit whose read there holds a fill a `merge()` may void reads once more, as one within a floor: such a fill publishes
+  only where every claim beside it is kept, which the wider claims of a unit's own body would hide.
 - **Within a floor.** Inside a unit that a unit at its floor reads (`SealLedger::withinFloor()`), nothing says a claim
   that leaves is kept, so no place hands one on that the least read of the same code would lose there. A walk takes
   over no claim of a value (`ArrayWalk::inherit()`), a lone return the sweep cannot read is read suspended

@@ -493,7 +493,7 @@ trait ReadsArrayBases
 
         // The left's mark ends once the right adds a key, so the sum carries none of the right's claims, and the left's
         // only where it adds none: where one is lost, this base alone reads again. Within a floor the loss costs the
-        // body it is in, as it does on develop.
+        // body it is in.
         $sum = SealLedger::withinFloor() ? $read() : SealLedger::unit('plus', $read, KeyMarks::passedIn(...), $read);
 
         // readsAsArray() told the caller's gate a join on the left reads, so where that fails, the caller's unit does.

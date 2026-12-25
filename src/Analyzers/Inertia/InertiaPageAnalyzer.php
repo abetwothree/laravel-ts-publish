@@ -1071,13 +1071,13 @@ class InertiaPageAnalyzer
             return null;
         }
 
-        // As on develop, an operand that lacks an arm's keys declines the `+` only where a left hides a spread, or held
-        // its keys. The read alone tells: a local its block replaces whole lacks none its earlier value lost. That
-        // decline takes its left-out-arm warnings back; a `+` with an operand it cannot read keeps them.
+        // An operand that lacks an arm's keys declines the `+` only where a left hides a spread, or held its keys. The
+        // read alone tells: a local its block replaces whole lacks none its earlier value lost. That decline takes its
+        // left-out-arm warnings back; a `+` with an operand it cannot read keeps them.
         $stands = static fn (?array $sum): bool => $sum === null || ! $sum['lacksArm'] || ! $sum['hidesSpread'];
         $sum = DroppedUnionArms::provisional(fn (): ?array => SealLedger::declinable(
             fn (): ?array => $this->plusOperand($propsArg, $context, $analyzer, $scope, $keepsUntypedKeys),
-            // A local that a join leaves unread may, read without it, be a literal the `+` takes, as on develop.
+            // A local that a join leaves unread may, read without it, be a literal the `+` takes.
             static fn (?array $sum): bool => $sum !== null && $stands($sum),
             'claims',
         ), $stands);
