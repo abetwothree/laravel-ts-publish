@@ -544,7 +544,7 @@ final class AnalysisMemo
     /**
      * A key's answer while sealing: the sealing slot's where it holds no seal, or its ids may be registered in this
      * root; else the plain slot's where it holds none and noted none; else a fresh sealing computation, until
-     * the key is past SealLedger::RECOMPUTE_CAP in this root, from where it reads as one outside sealing does.
+     * the key is past the cap of this root (SealLedger::recompute()), from where it reads as one outside sealing does.
      *
      * @template T
      *

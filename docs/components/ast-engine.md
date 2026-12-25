@@ -823,8 +823,8 @@ fill mints; a merge closure's body reads its captures as a closure does, incompl
 
 Each component of an Inertia action is a root of its own within the action's (`SealLedger::rooted()`), with one page
 unit in it, so its ids, its refusals and its budget are its own: a claim one page loses, in its props, their join or a
-rewrite after it, costs no other page. The budget spans every read of the page, so a page that reads again step by step
-stops claiming what it keeps losing.
+rewrite after it, costs no other page. The budget is the cap for each of the page's render calls, and spans every read
+of the page, so a page that reads again step by step stops claiming what it keeps losing.
 
 - **Owes and `paid`.** A mark's owes say its read may be empty, and every join owes. Each stamp decides afresh whether
   they are paid: a row the read always sends pays them, an exclusive join (a branched base or a joined local) is paid

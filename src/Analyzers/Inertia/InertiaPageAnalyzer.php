@@ -1002,6 +1002,7 @@ class InertiaPageAnalyzer
         // claim, and in a root of its own, so what this page loses or spends costs no other page of the action.
         [$page, $branches] = SealLedger::rooted(
             static fn (): array => SealLedger::unit('page', $read, static fn (array $read): array => $read[2], $read),
+            count($calls),
         );
 
         return [$page, $branches];

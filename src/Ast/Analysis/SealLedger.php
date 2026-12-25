@@ -21,15 +21,16 @@ use Throwable;
  * @phpstan-type UnitFrame = array{kind: string, registered: array<int, true>, refusesJoins: bool, floor: bool,
  *     within: bool}
  * @phpstan-type RootState = array{frames: list<UnitFrame>, root: int, inRoot: array<int, true>,
- *     recomputes: array<string, int>, memo: AnalysisMemo|null, bound: array<int, true>, refused: array<int, true>}
+ *     recomputes: array<string, int>, cap: int, memo: AnalysisMemo|null, bound: array<int, true>,
+ *     refused: array<int, true>}
  *
  * @internal
  */
 final class SealLedger
 {
     /**
-     * Sealing computations of one memo key in one root, which each page of an action is (rooted()), a unit's re-reads
-     * included, before hits read suspended.
+     * Sealing computations of one memo key in one root, a unit's re-reads included, before hits read suspended; a page
+     * of an action is a root that may make as many for each of its render calls (rooted()).
      */
     public const int RECOMPUTE_CAP = 16;
 
@@ -99,6 +100,9 @@ final class SealLedger
     /** @var array<string, int> each memo key's sealing computations in the root under way */
     private static array $recomputes = [];
 
+    /** How many sealing computations of one memo key the root under way may make. */
+    private static int $cap = self::RECOMPUTE_CAP;
+
     /** How often a read noted that it would have sealed, or minted a seal (noteSealable()). */
     private static int $sealables = 0;
 
@@ -120,15 +124,17 @@ final class SealLedger
      * @template T
      *
      * @param  Closure(): T  $publish
+     * @param  int  $parts  how many parts of the read may each make RECOMPUTE_CAP sealing computations of a memo key
      * @return T
      */
-    public static function publishing(Closure $publish): mixed
+    public static function publishing(Closure $publish, int $parts = 1): mixed
     {
         $outer = [
             'frames' => self::$frames,
             'root' => self::$root,
             'inRoot' => self::$inRoot,
             'recomputes' => self::$recomputes,
+            'cap' => self::$cap,
             'memo' => self::$memo,
             'bound' => self::$bound,
             'refused' => self::$refused,
@@ -138,6 +144,7 @@ final class SealLedger
         self::$root = ++self::$roots;
         self::$inRoot = [];
         self::$recomputes = [];
+        self::$cap = self::RECOMPUTE_CAP * max(1, $parts);
         self::$bound = [];
         self::$refused = [];
         self::$publishing++;
@@ -473,7 +480,7 @@ final class SealLedger
     {
         $count = self::$recomputes[$key] = (self::$recomputes[$key] ?? 0) + 1;
 
-        if ($count > self::RECOMPUTE_CAP) {
+        if ($count > self::$cap) {
             self::$stats['capped']++;
 
             return false;
@@ -644,11 +651,12 @@ final class SealLedger
      * @template T
      *
      * @param  Closure(): T  $read
+     * @param  int  $parts  as publishing() takes it: a page's render calls
      * @return T
      */
-    public static function rooted(Closure $read): mixed
+    public static function rooted(Closure $read, int $parts = 1): mixed
     {
-        return self::$publishing === 0 ? $read() : self::publishing($read);
+        return self::$publishing === 0 ? $read() : self::publishing($read, $parts);
     }
 
     /**
@@ -728,6 +736,7 @@ final class SealLedger
         self::$unproven = [];
         self::$refused = [];
         self::$recomputes = [];
+        self::$cap = self::RECOMPUTE_CAP;
         self::$sealables = 0;
         self::$joinables = 0;
         self::$stats = self::NO_STATS;
@@ -916,6 +925,7 @@ final class SealLedger
         self::$root = $state['root'];
         self::$inRoot = $state['inRoot'];
         self::$recomputes = $state['recomputes'];
+        self::$cap = $state['cap'];
         self::$memo = $state['memo'];
         self::$bound = $state['bound'];
         self::$refused = $state['refused'];

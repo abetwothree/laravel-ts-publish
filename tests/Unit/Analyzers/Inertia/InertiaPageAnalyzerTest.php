@@ -642,6 +642,24 @@ it('keeps a claim beside a local of eight tables in the one page of an action', 
         ->toBe('{"empty":true,"sorting":{"page":1,"dir":"asc"}}');
 });
 
+// Each render call of a page may read a helper SealLedger::RECOMPUTE_CAP times: past it, one call's tables would lose
+// their default where the other's keep it, and the types the calls then disagree on cost the page every claim.
+it('keeps each claim of a page two render calls send, up to the cap a call', function (string $action, int $tables) {
+    $names = array_map(static fn (int $table): string => "t{$table}", range(1, $tables));
+    $types = array_map(static fn (string $name): string => "{$name}: { name: string; size: number; dir: string }, ", $names);
+    $sent = array_map(static fn (string $name): string => "\"{$name}\":{\"name\":\"{$name}\",\"size\":20,\"dir\":\"asc\"},", $names);
+
+    expect(pageData(PageClaimsController::class.'@'.$action)['pageType'])->toBe(
+        'Inertia.SharedData & { filters: { q?: string; page?: number; sort: string }, '.implode('', $types).'k?: number }',
+    )
+        ->and(inertiaPropsJson(new PageClaimsController()->{$action}($request = Request::create('/')), $request))
+        ->toBe('{"filters":{"page":1,"sort":"x"},'.implode('', $sent).'"k":1}');
+})->with([
+    'nine tables a call' => ['nineEach', 9],
+    'twelve' => ['twelveEach', 12],
+    'as many as the cap' => ['sixteenEach', 16],
+]);
+
 // A local a search is written to reads again for a join alone: reading for the claim it loses left the page no prop.
 it('keeps the keys of a literal a + adds one of two rows to, beside a local a search is written to', function () {
     $data = pageData(PageClaimsController::class.'@addedToRow');
@@ -4067,6 +4085,80 @@ class PageClaimsController
         }
 
         return Inertia::render('Lost', ['id' => 1]);
+    }
+
+    /** Renders one page twice, nine tables a call. */
+    public function nineEach(Request $request): Response
+    {
+        $filters = $request->boolean('c') ? ['q' => 'a'] : ['page' => 1];
+        $filters['sort'] = 'x';
+
+        if ($request->boolean('x')) {
+            return Inertia::render('Both', [
+                'filters' => $filters,
+                't1' => $this->table('t1'), 't2' => $this->table('t2'), 't3' => $this->table('t3'), 't4' => $this->table('t4'),
+                't5' => $this->table('t5'), 't6' => $this->table('t6'), 't7' => $this->table('t7'), 't8' => $this->table('t8'),
+                't9' => $this->table('t9'),
+            ]);
+        }
+
+        return Inertia::render('Both', [
+            'filters' => $filters,
+            't1' => $this->table('t1'), 't2' => $this->table('t2'), 't3' => $this->table('t3'), 't4' => $this->table('t4'),
+            't5' => $this->table('t5'), 't6' => $this->table('t6'), 't7' => $this->table('t7'), 't8' => $this->table('t8'),
+            't9' => $this->table('t9'),
+            'k' => 1,
+        ]);
+    }
+
+    /** Renders one page twice, twelve tables a call. */
+    public function twelveEach(Request $request): Response
+    {
+        $filters = $request->boolean('c') ? ['q' => 'a'] : ['page' => 1];
+        $filters['sort'] = 'x';
+
+        if ($request->boolean('x')) {
+            return Inertia::render('Both', [
+                'filters' => $filters,
+                't1' => $this->table('t1'), 't2' => $this->table('t2'), 't3' => $this->table('t3'), 't4' => $this->table('t4'),
+                't5' => $this->table('t5'), 't6' => $this->table('t6'), 't7' => $this->table('t7'), 't8' => $this->table('t8'),
+                't9' => $this->table('t9'), 't10' => $this->table('t10'), 't11' => $this->table('t11'), 't12' => $this->table('t12'),
+            ]);
+        }
+
+        return Inertia::render('Both', [
+            'filters' => $filters,
+            't1' => $this->table('t1'), 't2' => $this->table('t2'), 't3' => $this->table('t3'), 't4' => $this->table('t4'),
+            't5' => $this->table('t5'), 't6' => $this->table('t6'), 't7' => $this->table('t7'), 't8' => $this->table('t8'),
+            't9' => $this->table('t9'), 't10' => $this->table('t10'), 't11' => $this->table('t11'), 't12' => $this->table('t12'),
+            'k' => 1,
+        ]);
+    }
+
+    /** Renders one page twice, sixteen tables a call. */
+    public function sixteenEach(Request $request): Response
+    {
+        $filters = $request->boolean('c') ? ['q' => 'a'] : ['page' => 1];
+        $filters['sort'] = 'x';
+
+        if ($request->boolean('x')) {
+            return Inertia::render('Both', [
+                'filters' => $filters,
+                't1' => $this->table('t1'), 't2' => $this->table('t2'), 't3' => $this->table('t3'), 't4' => $this->table('t4'),
+                't5' => $this->table('t5'), 't6' => $this->table('t6'), 't7' => $this->table('t7'), 't8' => $this->table('t8'),
+                't9' => $this->table('t9'), 't10' => $this->table('t10'), 't11' => $this->table('t11'), 't12' => $this->table('t12'),
+                't13' => $this->table('t13'), 't14' => $this->table('t14'), 't15' => $this->table('t15'), 't16' => $this->table('t16'),
+            ]);
+        }
+
+        return Inertia::render('Both', [
+            'filters' => $filters,
+            't1' => $this->table('t1'), 't2' => $this->table('t2'), 't3' => $this->table('t3'), 't4' => $this->table('t4'),
+            't5' => $this->table('t5'), 't6' => $this->table('t6'), 't7' => $this->table('t7'), 't8' => $this->table('t8'),
+            't9' => $this->table('t9'), 't10' => $this->table('t10'), 't11' => $this->table('t11'), 't12' => $this->table('t12'),
+            't13' => $this->table('t13'), 't14' => $this->table('t14'), 't15' => $this->table('t15'), 't16' => $this->table('t16'),
+            'k' => 1,
+        ]);
     }
 
     /** Renders one page: a local of eight tables in one branch, spread beside a table of its own. */

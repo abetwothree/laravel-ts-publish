@@ -1239,6 +1239,36 @@ describe('the cost guard', function () {
         ])->and(SealLedger::rooted(SealLedger::root(...)))->toBe(0);
     });
 
+    // A page's root spans its render calls, each of which may spend the cap; a root opened in it is not that page's.
+    it('caps a root by the parts it spans, and a root opened within it by itself, though that one throws', function () {
+        // How many of so many sealing computations of one key the root under way allows.
+        $spend = static fn (int $times): int => count(array_filter(array_map(
+            static fn (): bool => SealLedger::recompute('k'),
+            array_fill(0, $times, null),
+        )));
+        $throwing = static function () use ($spend): never {
+            throw new RuntimeException((string) $spend(100));
+        };
+        $cap = SealLedger::RECOMPUTE_CAP;
+
+        $allowed = SealLedger::publishing(static fn (): array => [
+            SealLedger::rooted(static function () use ($spend, $throwing, $cap): array {
+                $spend(1);
+                expect(static fn () => SealLedger::publishing($throwing))->toThrow(RuntimeException::class, (string) $cap);
+
+                return [
+                    SealLedger::publishing(static fn (): int => $spend(100)),
+                    SealLedger::rooted(static fn (): int => $spend(100)),
+                    $spend(100),
+                ];
+            }, 3),
+            SealLedger::rooted(static fn (): int => $spend(100), 0),
+            $spend(100),
+        ]);
+
+        expect($allowed)->toBe([[$cap, $cap, 3 * $cap - 1], $cap, $cap]);
+    });
+
     // Past the cap a helper reads with no claim, and so does what holds it, which the memo would replay to a next root.
     it('replays no answer that holds a read past the cap, and each other', function (int $reads, bool $nested) {
         $memo = resolve(AnalysisMemo::class);
