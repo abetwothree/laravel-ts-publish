@@ -663,6 +663,15 @@ it('keeps a claim beside a local that nests one a search is written to', functio
         ->and($props->table)->toEqual((object) ['name' => 'z', 'size' => 20, 'dir' => 'asc']);
 });
 
+// A `+` takes no left local that a write spread into itself. The ternary such a local held first is a join, and without
+// one develop reads the last literal written whole, so its keys stand, though PHP sends `late` and `size` too.
+it('reads the left local of a + as develop where only a join leaves it unread', function () {
+    expect(pageData(PageClaimsController::class.'@addedToRewritten')['pageType'][0])
+        ->toBe('Inertia.SharedData & { sort: string, embed: boolean }')
+        ->and(inertiaPropsJson(new PageClaimsController()->addedToRewritten($request = Request::create('/', 'GET', ['x' => 1])), $request))
+        ->toBe('{"sort":"x","late":1,"size":3,"embed":true}');
+});
+
 // Only the join reads the spread the `+` declines for, so the read without it stands, as on develop.
 it('reads a + declined for what only a join read again without the join', function (string $action) {
     expect(pageData(PropsLocalController::class.'@'.$action)['pageType'])
@@ -4023,6 +4032,22 @@ class PageClaimsController
         }
 
         return Inertia::render('Held', ['heading' => 'y', 'sorting' => $this->sorting()]);
+    }
+
+    /** Adds a key to a local a ternary set first, then replaced whole and, in the block, spread into itself. */
+    public function addedToRewritten(Request $request): Response
+    {
+        $filters = $request->boolean('y') ? ['size' => 1] : ['page' => 2];
+        $filters = ['sort' => 'x'];
+
+        if ($request->boolean('x')) {
+            $filters = [...$filters, 'late' => 1];
+            $filters['size'] = 3;
+
+            return Inertia::render('Lost', $filters + ['embed' => true]);
+        }
+
+        return Inertia::render('Held', ['id' => 1]);
     }
 
     /** Nests a local of eight tables a search is written to in another, beside a table of its own. */

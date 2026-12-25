@@ -1087,7 +1087,8 @@ class InertiaPageAnalyzer
         $stands = static fn (?array $sum): bool => $sum === null || ! $sum['lacksArm'] || ! $sum['hidesSpread'];
         $sum = DroppedUnionArms::provisional(fn (): ?array => SealLedger::declinable(
             fn (): ?array => $this->plusOperand($propsArg, $context, $analyzer, $scope, $keepsUntypedKeys),
-            $stands,
+            // A local that a join leaves unread may, read without it, be a literal the `+` takes, as on develop.
+            static fn (?array $sum): bool => $sum !== null && $stands($sum),
             'claims',
         ), $stands);
 
