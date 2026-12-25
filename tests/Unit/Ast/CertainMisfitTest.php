@@ -94,6 +94,14 @@ test('a name no class stands for is no certain misfit, on either side', function
         ->and(CertainMisfit::between('string', NO_NAMES, "{ id: {$name} }", NO_NAMES))->toBeFalse();
 })->with(['Money', 'User', 'Partial<User>', 'User & { pivot: string }', 'keyof User', 'string & {}']);
 
+test('a model named after a built-in type decides by its own columns', function () {
+    $names = ['models' => ['Date' => [User::class]]] + NO_NAMES;
+
+    expect(CertainMisfit::between('Date', $names, '{ id: number }', NO_NAMES))->toBeFalse()
+        ->and(CertainMisfit::between('Date', $names, 'Date', NO_NAMES))->toBeTrue()
+        ->and(CertainMisfit::between('Date', NO_NAMES, '{ id: number }', NO_NAMES))->toBeTrue();
+});
+
 test('two classes behind one name decide by their own columns', function () {
     $names = static fn (string ...$classes): array => ['models' => ['Place' => $classes]] + NO_NAMES;
 
