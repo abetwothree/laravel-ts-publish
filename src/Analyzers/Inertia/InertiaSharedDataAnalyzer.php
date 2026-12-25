@@ -144,10 +144,12 @@ class InertiaSharedDataAnalyzer
         );
         $docblockByKey = JsEmitter::retargetCasts($this->docblockByName($docblock), $overrideTargets);
 
-        // Inertia types these props, so the body's own value of one publishes nowhere and sits beside no signature.
+        // Inertia types these props, so the body's own value of one publishes nowhere and sits beside no signature. One
+        // an override types keeps its row until the reconcile has read the classes the override's text spells.
+        $dropped = array_diff(self::FRAMEWORK_OWNED_PROPS, array_keys($mergedOverrides));
         $analysis->properties = array_values(array_filter(
             $analysis->properties,
-            static fn (array $property): bool => ! in_array($property['name'], self::FRAMEWORK_OWNED_PROPS, true),
+            static fn (array $property): bool => ! in_array($property['name'], $dropped, true),
         ));
 
         // The overrides are laid over the props below, so they can add or retype a key a signature covers.
@@ -191,8 +193,9 @@ class InertiaSharedDataAnalyzer
     }
 
     /**
-     * Flatten the analysis into a prop map, later declarations of a key winning; one a dotted key replaces is `closed`,
-     * and one whose every arm is an array it writes into, a literal printed one object per variant, is `arrays`.
+     * Flatten the analysis into a prop map, later declarations of a key winning, without the props Inertia types; one a
+     * dotted key replaces is `closed`, and one whose every arm is an array it writes into, a literal printed one object
+     * per variant, is `arrays`.
      *
      * @return SharedPropMap
      */
@@ -209,7 +212,7 @@ class InertiaSharedDataAnalyzer
             ];
         }
 
-        return $props;
+        return array_diff_key($props, array_flip(self::FRAMEWORK_OWNED_PROPS));
     }
 
     /**

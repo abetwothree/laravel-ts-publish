@@ -136,7 +136,8 @@ test('an action\'s or a middleware\'s cast that makes a covered key optional add
     expect(pageData(OptionalCastUnderSignatureController::class.'@show')['pageType'] ?? null)
         ->toBe('Inertia.SharedData & { total?: number, [key: string]: number | undefined }')
         ->and(analyzeSharedDataFor(OptionalCastUnderSignatureMiddleware::class)['sharedPageProps'] ?? null)
-        ->toBe('{ total?: number, [key: string]: number | undefined }');
+        ->toBe('{ total?: number, [key: string]: number | User | null | undefined, errors: User | null }')
+        ->and(AnalysisWarnings::all())->toBe([]);
 });
 
 test('a prop that publishes in another form joins no signature as it stood', function () {
@@ -159,7 +160,7 @@ test('a class a docblock or a class-level cast names for its own key joins the s
     expect(array_column($transformer->properties, 'type'))->toBe(['User | null', 'string | User | null | undefined'])
         ->and(array_merge(...array_values($transformer->typeImports)))->toBe(['User'])
         ->and(analyzeSharedDataFor(DocblockKeyUnderSignatureMiddleware::class)['sharedPageProps'] ?? null)
-        ->toBe('{ owner: User, total: number, [key: string]: number | User | string[] | Post | null, errors: string[], latest: Post | null }')
+        ->toBe('{ owner: User, total: number, [key: string]: number | string[] | User | Post | null, errors: string[], latest: Post | null }')
         ->and(AnalysisWarnings::all())->toBe([]);
 });
 
