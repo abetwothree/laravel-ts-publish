@@ -141,8 +141,11 @@ test('a prop that publishes in another form joins no signature as it stood', fun
     expect($page('nested'))->toBe('Inertia.SharedData & { auth: { id: number; user: User | null }, '
         .'[key: string]: number | { id: number; user: User | null } | { a: unknown }, raw: { a: unknown } }')
         ->and($page('nestedUnderCast'))->toBe('Inertia.SharedData & { [key: string]: number | object | { name: string }, auth: { name: string } }')
+        ->and($page('nestedLate'))->toBe('Inertia.SharedData & { '
+            .'[key: `stats_${string}`]: number | { total?: number } | undefined, stats_all?: { total?: number } }')
         ->and(analyzeSharedDataFor(NestedKeyUnderSignatureMiddleware::class)['sharedPageProps'] ?? null)
-        ->toBe('{ [key: string]: boolean | object[] | { name: string }, app: { name: string } }')
+        ->toBe('{ [key: string]: boolean | object[] | { name: string } | { total?: number } | undefined, '
+            .'app: { name: string }, late?: { total?: number } }')
         ->and(AnalysisWarnings::all())->toBe([]);
 });
 

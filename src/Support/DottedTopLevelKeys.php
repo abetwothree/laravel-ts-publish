@@ -281,13 +281,20 @@ final class DottedTopLevelKeys
             }
 
             $pieces = $nested[$signature]['pieces'] ?? [['text' => $nested[$signature]['type'], 'from' => $signature]];
+            $admitsAbsent = false;
 
             foreach ($nested as $key => $entry) {
                 $key = (string) $key;
 
                 if (isset($entry['pieces']) && ! IndexSignatureKey::is($key) && IndexSignatureKey::covers($signature, $key)) {
                     $pieces = [...$pieces, ...self::text(' | '), ...$entry['pieces']];
+                    $admitsAbsent = $admitsAbsent || $entry['optional'];
                 }
+            }
+
+            // An optional key reads `undefined`, which a signature over it must admit.
+            if ($admitsAbsent && ! in_array('undefined', TsTypeShape::splitTopLevel($nested[$signature]['type'], ['|']), true)) {
+                $pieces = [...$pieces, ...self::text(' | undefined')];
             }
 
             if (count($pieces) > 1) {

@@ -138,6 +138,14 @@ it('writes each dotted key into its path as Arr::set() does', function (array $p
         ['[key: `${string}_tag`]' => 'string | undefined', 'x_tag.b' => 'number'],
         ['[key: `${string}_tag`]' => 'string | undefined | { b: number }', 'x_tag' => '{ b: number }'],
     ],
+    'a signature covering a head every write may leave out' => [
+        ['[key: `${string}_tag`]' => 'string', 'x_tag.b' => 'number?'],
+        ['[key: `${string}_tag`]' => 'string | { b?: number } | undefined', 'x_tag' => '{ b?: number }?'],
+    ],
+    'a signature that admits an absent head' => [
+        ['[key: `${string}_tag`]' => 'string | undefined', 'x_tag.b' => 'number?'],
+        ['[key: `${string}_tag`]' => 'string | undefined | { b?: number }', 'x_tag' => '{ b?: number }?'],
+    ],
     'a number signature covering a numeric head' => [
         ['[key: number]' => 'string', '1.5' => 'number'],
         ['[key: number]' => 'string | { "5": number }', 1 => '{ "5": number }'],

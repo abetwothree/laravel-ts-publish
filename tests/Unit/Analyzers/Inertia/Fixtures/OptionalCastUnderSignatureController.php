@@ -33,9 +33,20 @@ class OptionalCastUnderSignatureController
         return Inertia::render('Totals', ['auth.name' => 'ann', ...$this->counts()]);
     }
 
+    public function nestedLate(): Response
+    {
+        return Inertia::render('Totals', ['stats_all.total' => Inertia::optional(fn (): int => 1), ...$this->stats('week')]);
+    }
+
     #[TsCasts(['[key: string]' => 'number'])]
     private function counts(): array
     {
         return $this->counts;
+    }
+
+    #[TsCasts(['[key: `stats_${string}`]' => 'number'])]
+    private function stats(string $period): array
+    {
+        return ["stats_{$period}" => 1];
     }
 }
