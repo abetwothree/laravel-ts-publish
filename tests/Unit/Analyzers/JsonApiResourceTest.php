@@ -30,6 +30,8 @@ use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JsonApi\ResolveSp
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JsonApi\SerializingAttributesApiResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JsonApi\SummarizedPostApiResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JsonApi\ToAttributesBesideToArrayResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JsonApi\TwoSignaturesCastApiResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JsonApi\TwoSignaturesModelCastApiResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JsonApi\WireEditorApiResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JsonApi\WirePriorityApiResource;
 use AbeTwoThree\LaravelTsPublish\Transformers\ResourceTransformer;
@@ -178,6 +180,16 @@ test('an attribute a class-level cast types joins the signature that covers it, 
     'a cast on the covered key' => [CoveredAttributesApiResource::class, '{ x_total?: number; [key: `x_${string}`]: string | number | undefined }'],
     'a cast on the signature' => [CastSignatureAttributesApiResource::class, '{ x_total: number; [key: `x_${string}`]: string | number }'],
     'a cast on the signature that repeats the method\'s' => [RepeatedCastApiResource::class, '{ x_total: number; [key: `x_${string}`]: string }'],
+]);
+
+test('a cast on one signature keeps its text beside another that takes a key in', function (string $class) {
+    expect(new ResourceTransformer($class)->data()->properties['attributes']['type'] ?? null)->toBe(
+        '{ total_all: number; [key: `total_${string}`]: string | number | undefined; label_all: User; [key: `label_${string}`]: number }',
+    )->and(AnalysisWarnings::all())->toHaveCount(1)
+        ->and(AnalysisWarnings::all()[0]['message'])->toContain('"attributes.label_all"');
+})->with([
+    'the resource\'s cast' => [TwoSignaturesCastApiResource::class],
+    'the model\'s cast' => [TwoSignaturesModelCastApiResource::class],
 ]);
 
 test('an attribute nothing types draws no warning under a signature cast to an alias, which may stand for any', function () {

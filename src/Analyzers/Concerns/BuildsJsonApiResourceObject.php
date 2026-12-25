@@ -400,10 +400,12 @@ trait BuildsJsonApiResourceObject
             return;
         }
 
-        $reconciler = resolve(IndexSignatureReconciler::class);
-        // Printing the object would do this after the casts, whose text a later reconcile cannot tell from a method's.
-        $reconciler->overOwnValues($attributes, static fn () => InlineObjectResult::readFillsClassLess($attributes));
-        $reconciler->reconcile($attributes, array_intersect_key($attributes->casts, array_flip($laid)));
+        // Printing the object would run this pass without the casts, whose text it cannot tell from a method's.
+        resolve(IndexSignatureReconciler::class)->overOwnValues(
+            $attributes,
+            static fn () => InlineObjectResult::readFillsClassLess($attributes),
+            array_intersect_key($attributes->casts, array_flip($laid)),
+        );
     }
 
     /**

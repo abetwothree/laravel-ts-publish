@@ -118,8 +118,9 @@ final class IndexSignatureReconciler
      * with what the pass left: a union holds the classes of the keys it covers, which say nothing of its own value.
      *
      * @param  Closure(): void  $pass
+     * @param  CastMap  $casts  each key a publisher has already laid its own cast over, with that cast
      */
-    public function overOwnValues(MethodAnalysis $analysis, Closure $pass): void
+    public function overOwnValues(MethodAnalysis $analysis, Closure $pass, array $casts = []): void
     {
         $rows = array_count_values(array_column($analysis->properties, 'name'));
         $covers = false;
@@ -136,8 +137,8 @@ final class IndexSignatureReconciler
 
         $pass();
 
-        if ($covers) {
-            $this->reconcile($analysis);
+        if ($covers || $casts !== []) {
+            $this->reconcile($analysis, $casts);
         }
     }
 
