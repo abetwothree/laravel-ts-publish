@@ -348,10 +348,11 @@ a helper read for a nested value, which the package leaves unread: the keys writ
 built outside any block and given another scalar key (`$d['q'] = 1;`). A local that the branches of an `if` or a loop
 write often joins too, so check the type it publishes.
 
-Under `toArray()`'s `@return`, a joined local given a key keeps what its body reads, as one an `if`/`else` writes does.
+Under `toArray()`'s `@return`, a joined local given a key keeps what its body reads, as one an `if`/`else` writes does,
+and so does a helper's ternary, `match` or `array_merge()` spread under a key, whatever that helper's own `@return`.
 Declared `array{order: array{by: string, n: int}}`, `$order = $c ? ['by' => $this->author->name] : ['by' => 'x'];` then
 `$order['n'] = 1;` publishes `by: string | null` where `name` is nullable, and a key declared as always sent publishes
-optional where an arm leaves it out for an `if` to write. Build the array in a helper with that `@return`, read as
+optional where an arm leaves it out for an `if` to write. Build the whole array in a helper with that `@return`, read as
 `'order' => $this->order()`, and it publishes as declared.
 
 A ternary or `match` not joined publishes none of its arms' keys returned. A local holding it, once given a key, reads
