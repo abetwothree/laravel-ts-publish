@@ -21,6 +21,7 @@ final class CoverValuesResource extends JsonResource
         return [
             'values' => array_values($users),
             'collected' => collect($users)->values(),
+            'zipped' => array_map(fn ($user, $other) => ['user' => $user], $users, $users),
         ];
     }
 }

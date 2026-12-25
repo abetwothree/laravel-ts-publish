@@ -499,7 +499,7 @@ final class KnownFunctionCallHandler implements ExpressionHandler
 
             // An array's gap is an element no rule typed, so it stays in the element's union.
             $element = TsTypeString::withNullArm(VisibleGaps::restored(implode(' | ', $elements), VisibleGaps::aside($input['type'])[1]));
-            $parameters[] = [...ValueResult::elementOf($input, $element), 'type' => $element];
+            $parameters[] = ValueResult::eachArmOnce(ValueResult::elementOf($input, $element));
         }
 
         // Each element's channels ride along, so the tuples import the enums and models their arms name.

@@ -313,6 +313,7 @@ test('the values of an array whose signature took in a key print each class once
     expect(array_column($data->properties, 'type'))->toBe([
         '(WorkbenchUser | CrmUser | undefined)[]',
         '(WorkbenchUser | CrmUser | undefined)[]',
+        '{ user: WorkbenchUser | CrmUser | undefined | null }[]',
     ]);
 });
 
