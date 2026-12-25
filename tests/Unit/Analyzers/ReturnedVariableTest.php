@@ -2924,7 +2924,7 @@ function sealedWalk(string $body, Closure $analyzer): array
  */
 function owedWalk(string $body, bool $row = false): array
 {
-    return sealedWalk($body, static fn (): ResourceAstAnalyzer => new class($row, new ReflectionClass(ReturnedHelperVariableResource::class), Post::class) extends ResourceAstAnalyzer
+    return sealedWalk($body, static fn (): ResourceAstAnalyzer => new class($row, new ReflectionClass(OwedHelpersResource::class), Post::class) extends ResourceAstAnalyzer
     {
         /**
          * Read a body's returned literal where $row says so, and walk `$d` otherwise.
@@ -3401,3 +3401,21 @@ test('a refused join in a spread helper\'s local falls back alone, beside a fill
         true,
     ))->toBe(['row: { a: number; k: string }; other: Record<string, unknown>', ['part' => 1]]);
 });
+
+/**
+ * ReturnedHelperVariableResource with two more helpers of the same keys, which owedWalk() reads as joins.
+ */
+class OwedHelpersResource extends ReturnedHelperVariableResource
+{
+    /** @return array<string, mixed> */
+    protected function paidBasics(): array
+    {
+        return $this->basics();
+    }
+
+    /** @return array<string, mixed> */
+    protected function unsureBasics(): array
+    {
+        return $this->basics();
+    }
+}
