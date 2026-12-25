@@ -221,6 +221,16 @@ final class ArrayWalk
     }
 
     /**
+     * Whether a write only adds named keys to keys the walk knows: it spreads the variable into itself first, and no
+     * doubt stands but those such writes left. A parameter, or a value read in part, may hold a key no write names.
+     */
+    public function growsByNamedKeys(Expr $value): bool
+    {
+        return $this->addsNamedKeys($value)
+            && array_all($this->provenance->doubts, fn (WalkDoubt $doubt): bool => $this->addsNamedKeys($doubt->site));
+    }
+
+    /**
      * What the walk could not read, and the claims it made because nothing unread could touch a key.
      */
     public function provenance(): WalkProvenance
@@ -1127,11 +1137,26 @@ final class ArrayWalk
      */
     private function namesEveryKey(Expr $value, ArrayShape $shape): bool
     {
-        return $value instanceof Array_ && $shape->isSealed() && $shape->wide->readsCompletely && array_all(
-            $value->items,
-            fn (ArrayItem $item): bool => $item->key !== null && ! $item->unpack
-                && ($item->key instanceof String_ || $item->key instanceof Int_ || ($this->namedKey)($item->key) !== null),
-        );
+        return $value instanceof Array_ && $shape->isSealed() && $shape->wide->readsCompletely
+            && array_all($value->items, $this->isNamed(...));
+    }
+
+    /**
+     * Whether a node is an array literal that spreads the variable first and names every key after it.
+     */
+    private function addsNamedKeys(Node $node): bool
+    {
+        return $node instanceof Array_ && $node->items !== [] && self::spreadsVariable($node, $this->varName)
+            && array_all(array_slice($node->items, 1), $this->isNamed(...));
+    }
+
+    /**
+     * Whether an array literal's item sets one key the host names.
+     */
+    private function isNamed(ArrayItem $item): bool
+    {
+        return $item->key !== null && ! $item->unpack
+            && ($item->key instanceof String_ || $item->key instanceof Int_ || ($this->namedKey)($item->key) !== null);
     }
 
     /**

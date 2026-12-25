@@ -1076,6 +1076,40 @@ class PropsLocalController
         return Inertia::render('PropsLocal/PlusTakenByLoop', $props + ['k' => 1]);
     }
 
+    /** Adds a key to the filters a helper takes as a parameter and spreads into themselves (GH-161 PR #192 round 9). */
+    public function plusOpenParameter(): Response
+    {
+        return Inertia::render('PropsLocal/PlusOpenParameter', [...$this->paged($this->saved())] + ['k' => 1]);
+    }
+
+    /** Adds a key to such filters, the helper's docblock naming none of the keys they hold. */
+    public function plusOpenTypedParameter(): Response
+    {
+        $props = $this->pagedFrom($this->saved());
+        $props = [...$props, 'a' => 1];
+
+        return Inertia::render('PropsLocal/PlusOpenTypedParameter', $props + ['k' => 1]);
+    }
+
+    /** Adds a key to props that spread themselves and, beside, such filters. */
+    public function plusOpenBesideOwnSpread(): Response
+    {
+        $props = ['heading' => 'x'];
+        $props = [...$props, ...$this->pagedFrom($this->saved())];
+
+        return Inertia::render('PropsLocal/PlusOpenBesideOwnSpread', $props + ['k' => 1]);
+    }
+
+    /** Adds a key to props that spread themselves twice, each time past keys that are all read. */
+    public function plusSpreadTwice(): Response
+    {
+        $props = ['heading' => 'x'];
+        $props = [...$props, 'n' => 1];
+        $props = [...$props, 'm' => 1];
+
+        return Inertia::render('PropsLocal/PlusSpreadTwice', $props + ['k' => 1]);
+    }
+
     /** Adds a key to a local that holds a helper's props or a guest's (GH-161 PR #192 round 6). */
     public function plusHelperArm(Request $request): Response
     {
@@ -1663,6 +1697,33 @@ class PropsLocalController
     private function loose(): array
     {
         return ['b' => 2, ...$this->saved()];
+    }
+
+    /**
+     * The given filters with a page's counts beside their keys.
+     *
+     * @param  array<string, mixed>  $filters
+     * @return array<string, mixed>
+     */
+    private function paged(array $filters): array
+    {
+        $filters['total'] = 1;
+        $filters = [...$filters, 'per' => 10];
+
+        return $filters;
+    }
+
+    /**
+     * The given filters with the page they start from.
+     *
+     * @param  array{page?: int}  $filters
+     * @return array<string, mixed>
+     */
+    private function pagedFrom(array $filters): array
+    {
+        $filters['from'] = 1;
+
+        return $filters;
     }
 
     /**

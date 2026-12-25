@@ -92,10 +92,12 @@ classes, the read flags, the flat type alias, variants and each channel map's or
   that operand's props are one arm's alone (`InertiaPageAnalyzer::leavesArmOut()`), and develop reads none there. With
   no such spread the `+` publishes that arm's keys, as on develop. An arm that throws is not left out, and an operand
   read from a local's walk leaves none out, whatever the local held before a block replaced it.
-  A write that spreads the whole local into itself first, `$props = [...$props, 'n' => 1]`, lands on the keys its walk
-  holds, so that spread is none left unread (`UnreadSpreads::HELD`). One past a key counts as such, and a ternary's
-  local given a key makes that `+` alone read again, joins refused. So `$props + [...]` past either publishes no prop,
-  while `[...$props, ...]` publishes each.
+  A write that spreads the whole local into itself first and names each key it adds, `$props = [...$props, 'n' => 1]`,
+  lands on the keys its walk holds. That spread is none left unread (`UnreadSpreads::HELD`) where the walk knows every
+  key it holds (`ArrayWalk::growsByNamedKeys()`): it has no doubt but those such writes left, so not where a parameter's
+  caller, or a value read in part, may have given the local more. Any other spread of it counts as unread, and a
+  ternary's local given a key makes that `+` alone read again, joins refused. So `$props + [...]` past either publishes
+  no prop, while `[...$props, ...]` publishes each.
 - **Who reads it.** [`ShapeLowering::into()`](../../src/Ast/Arrays/Print/ShapeLowering.php) writes a shape back into
   the `MethodAnalysis` publishers read; `BranchJoin::joinInto()` lifts its branches, joins and lowers them.
   [`ShapePrinter::inline()`](../../src/Ast/Arrays/Print/ShapePrinter.php) prints one as the inline object type it

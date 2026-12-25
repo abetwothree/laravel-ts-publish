@@ -297,6 +297,26 @@ it('reads a + past a spread below a key, and none past one beside its keys', fun
         'Inertia.SharedData',
         ['k' => 's', 'page' => 1, 'n' => 1, 'filters' => (object) ['k' => 's', 'page' => 1]],
     ],
+    'in a parameter a helper spreads into itself' => [
+        'plusOpenParameter',
+        'Inertia.SharedData',
+        ['k' => 's', 'total' => 1, 'per' => 10],
+    ],
+    'in a parameter whose docblock does not name the key' => [
+        'plusOpenTypedParameter',
+        'Inertia.SharedData',
+        ['k' => 's', 'from' => 1, 'a' => 1],
+    ],
+    'in such a parameter, spread beside the props themselves' => [
+        'plusOpenBesideOwnSpread',
+        'Inertia.SharedData',
+        ['heading' => 'x', 'k' => 's', 'from' => 1],
+    ],
+    'where the props spread themselves twice, their keys all read' => [
+        'plusSpreadTwice',
+        'Inertia.SharedData & { heading: string, n: number, m: number, k: number }',
+        ['heading' => 'x', 'n' => 1, 'm' => 1, 'k' => 1],
+    ],
     'below a key, beside a ternary arm that throws' => [
         'plusThrowingArm',
         'Inertia.SharedData & { guest: boolean, filters: { page: number }, k: number }',
