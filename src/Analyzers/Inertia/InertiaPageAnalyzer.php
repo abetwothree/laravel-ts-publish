@@ -428,107 +428,22 @@ class InertiaPageAnalyzer
         array $optionalOverrides = [],
         string $subject = '',
     ): array {
-        $components = array_keys($branches);
-        /** @var list<string> $pageTypes */
-        $pageTypes = [];
-        /** @var list<class-string> $allFqcns */
-        $allFqcns = [];
-        /** @var list<class-string> $constFqcns */
-        $constFqcns = [];
-        /** @var list<TokenQueue> $pageQueues */
-        $pageQueues = [];
-        /** @var list<TokenQueue> $pageConstQueues */
-        $pageConstQueues = [];
-        /** @var array<string, list<string>> $externalImports */
-        $externalImports = [];
+        $pages = [];
 
         foreach ($branches as $component => $analyses) {
-            $sources = array_map(fn (ResourceAnalysis $page): ?Expr => $this->propsSources[$page] ?? null, $analyses);
-            $returned = $analyses !== []
-                && array_all($analyses, fn (ResourceAnalysis $page): bool => isset($this->returnedPages[$page]));
-            [$analyses, $sent] = $this->renumberEach($analyses, $subject);
-            $analysis = count($analyses) === 1 ? $analyses[0] : $analyzer->droppingReturnJoin($analyses, $sources);
-            count($analyses) === 1
-                ? KeyMarks::keptAlone($analysis, $returned)
-                : KeyMarks::joined($analyses, $analysis, $returned);
-            $keys = array_column($analysis->properties, 'name');
-            $castKeys = $this->castKeysAsSent(array_keys($overrides), $sent, $keys, $subject);
-            $sentOverrides = TopLevelRenumbering::rekey(array_intersect_key($overrides, $castKeys), $castKeys);
-            $targets = JsEmitter::castTargets(array_keys($sentOverrides), $keys);
-            JsEmitter::warnAmbiguousCasts($subject, array_keys($sentOverrides), $keys);
-            $casts = JsEmitter::retargetCasts($sentOverrides, $targets);
-            $paths = JsEmitter::retargetCasts(
-                TopLevelRenumbering::rekey(array_intersect_key($importPaths, $castKeys), $castKeys),
-                $targets,
+            // PHP holds a name such as '404' as an int key.
+            $pages[] = $this->componentPage(
+                (string) $component,
+                $analyses,
+                $analyzer,
+                $overrides,
+                $importPaths,
+                $optionalOverrides,
+                $subject,
             );
-            $castImports = [];
-
-            // A losing spelling's import goes with its type.
-            foreach ($paths as $key => $path) {
-                $castImports[$path] = [
-                    ...$castImports[$path] ?? [],
-                    ...TsTypeString::extractImportableTypes($casts[$key] ?? ''),
-                ];
-            }
-
-            $externalImports = $this->withImports($externalImports, $castImports);
-
-            // Each props literal was reconciled alone, and the controller's own casts are laid over the props below.
-            resolve(IndexSignatureReconciler::class)->reconcile($analysis, $casts, subject: $subject);
-            $analysis->absorbRedundantArms();
-            resolve(CastChannels::class)->fit($analysis, $this->castsInForce($analysis, $casts, $paths));
-
-            // Read once the rows are final, so a claim the render join or a rewrite dropped fails the page unit.
-            if (SealLedger::anyMinted()) {
-                array_push($this->pageSeals, ...KeyMarks::deliveredIn($analysis));
-            }
-
-            $props = $this->collectProps($analysis);
-            $members = $this->buildMembersWithOverrides(
-                $props,
-                $casts,
-                JsEmitter::retargetCasts(
-                    TopLevelRenumbering::rekey(array_intersect_key($optionalOverrides, $castKeys), $castKeys),
-                    $targets,
-                ),
-                $this->renumberTopLevel($props, $casts, $subject),
-            );
-
-            // Only this branch's own imports decide which tokens the fallback leaves alone, whatever branch came first.
-            $brought = ImportMaps::localNames(ImportMaps::merge($castImports, $analysis->customImports));
-            $page = $members === []
-                ? ['type' => 'Inertia.SharedData', 'classes' => [], 'consts' => []]
-                : FileImportNames::objectMember($analysis, $members, 'Inertia.SharedData & ', $brought);
-            $pageType = $page['type'];
-
-            $pageTypes[] = $pageType;
-            $pageQueues[] = $page['classes'];
-            $pageConstQueues[] = $page['consts'];
-
-            foreach ($this->usedFqcns($analysis, $pageType) as $fqcn) {
-                if (! in_array($fqcn, $allFqcns, true)) {
-                    $allFqcns[] = $fqcn;
-                }
-            }
-
-            foreach ($this->spelledEnumConsts($analysis, $pageType) as $fqcn) {
-                if (! in_array($fqcn, $constFqcns, true)) {
-                    $constFqcns[] = $fqcn;
-                }
-            }
-
-            $externalImports = $this->withImports($externalImports, $analysis->customImports);
         }
 
-        return [
-            'component' => count($components) === 1 ? $components[0] : $components,
-            'pageType' => count($pageTypes) === 1 ? $pageTypes[0] : $pageTypes,
-            'classFqcns' => $allFqcns,
-            'pageQueues' => $pageQueues,
-            'pageConstQueues' => $pageConstQueues,
-            'enumConstFqcns' => $constFqcns,
-            'externalImports' => $externalImports,
-        ];
+        return $this->mergedPages($pages);
     }
 
     /**
@@ -1010,9 +925,93 @@ class InertiaPageAnalyzer
     }
 
     /**
+     * The page one component's render calls send, their props joined and the action's casts laid over them.
+     *
+     * @param  list<ResourceAnalysis>  $analyses  the props of each call
+     * @param  array<array-key, string>  $overrides
+     * @param  array<string, string>  $importPaths
+     * @param  array<array-key, bool>  $optionalOverrides
+     * @return InertiaPageData
+     */
+    private function componentPage(
+        string $component,
+        array $analyses,
+        ResourceAstAnalyzer $analyzer,
+        array $overrides,
+        array $importPaths,
+        array $optionalOverrides,
+        string $subject,
+    ): array {
+        $sources = array_map(fn (ResourceAnalysis $page): ?Expr => $this->propsSources[$page] ?? null, $analyses);
+        $returned = $analyses !== []
+            && array_all($analyses, fn (ResourceAnalysis $page): bool => isset($this->returnedPages[$page]));
+        [$analyses, $sent] = $this->renumberEach($analyses, $subject);
+        $analysis = count($analyses) === 1 ? $analyses[0] : $analyzer->droppingReturnJoin($analyses, $sources);
+        count($analyses) === 1
+            ? KeyMarks::keptAlone($analysis, $returned)
+            : KeyMarks::joined($analyses, $analysis, $returned);
+        $keys = array_column($analysis->properties, 'name');
+        $castKeys = $this->castKeysAsSent(array_keys($overrides), $sent, $keys, $subject);
+        $sentOverrides = TopLevelRenumbering::rekey(array_intersect_key($overrides, $castKeys), $castKeys);
+        $targets = JsEmitter::castTargets(array_keys($sentOverrides), $keys);
+        JsEmitter::warnAmbiguousCasts($subject, array_keys($sentOverrides), $keys);
+        $casts = JsEmitter::retargetCasts($sentOverrides, $targets);
+        $paths = JsEmitter::retargetCasts(
+            TopLevelRenumbering::rekey(array_intersect_key($importPaths, $castKeys), $castKeys),
+            $targets,
+        );
+        $castImports = [];
+
+        // A losing spelling's import goes with its type.
+        foreach ($paths as $key => $path) {
+            $castImports[$path] = [
+                ...$castImports[$path] ?? [],
+                ...TsTypeString::extractImportableTypes($casts[$key] ?? ''),
+            ];
+        }
+
+        // Each props literal was reconciled alone, and the controller's own casts are laid over the props below.
+        resolve(IndexSignatureReconciler::class)->reconcile($analysis, $casts, subject: $subject);
+        $analysis->absorbRedundantArms();
+        resolve(CastChannels::class)->fit($analysis, $this->castsInForce($analysis, $casts, $paths));
+
+        // Read once the rows are final, so a claim the render join or a rewrite dropped fails the page unit.
+        if (SealLedger::anyMinted()) {
+            array_push($this->pageSeals, ...KeyMarks::deliveredIn($analysis));
+        }
+
+        $props = $this->collectProps($analysis);
+        $members = $this->buildMembersWithOverrides(
+            $props,
+            $casts,
+            JsEmitter::retargetCasts(
+                TopLevelRenumbering::rekey(array_intersect_key($optionalOverrides, $castKeys), $castKeys),
+                $targets,
+            ),
+            $this->renumberTopLevel($props, $casts, $subject),
+        );
+
+        // Only this branch's own imports decide which tokens the fallback leaves alone, whatever branch came first.
+        $brought = ImportMaps::localNames(ImportMaps::merge($castImports, $analysis->customImports));
+        $page = $members === []
+            ? ['type' => 'Inertia.SharedData', 'classes' => [], 'consts' => []]
+            : FileImportNames::objectMember($analysis, $members, 'Inertia.SharedData & ', $brought);
+
+        return [
+            'component' => $component,
+            'pageType' => $page['type'],
+            'classFqcns' => $this->usedFqcns($analysis, $page['type']),
+            'pageQueues' => [$page['classes']],
+            'pageConstQueues' => [$page['consts']],
+            'enumConstFqcns' => $this->spelledEnumConsts($analysis, $page['type']),
+            'externalImports' => $this->withImports($this->withImports([], $castImports), $analysis->customImports),
+        ];
+    }
+
+    /**
      * The pages of one action as one, each list in page order; a lone page is the action's own.
      *
-     * @param  non-empty-list<InertiaPageData>  $pages
+     * @param  list<InertiaPageData>  $pages
      * @return InertiaPageData
      */
     private function mergedPages(array $pages): array
