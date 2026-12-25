@@ -168,8 +168,8 @@ final class InlineArrayHandler implements ExpressionHandler
 
     /**
      * The keys a spread writes where it stands, each with its value, as ArrayShapes::keys() reads them, where the item
-     * loops read its whole value; null for any other spread. The item loop writes these keys over the keys before the
-     * spread, so planArms() keeps no arm for it.
+     * loops read its whole value; null for any other spread, and for one whose signature holds a key's namesake, which
+     * planArms() keeps an arm for. The item loop writes these keys over the keys before the spread, so no arm holds them.
      *
      * @param  ValueExpressionResult  $result  the spread's value
      * @return KeyedValues|null
@@ -178,7 +178,9 @@ final class InlineArrayHandler implements ExpressionHandler
     {
         $result = ValueResult::unsplit($result);
 
-        return self::readsWholeObject($value, $result, $scope) ? ArrayShapes::keys($result, $value, $scope) : null;
+        return self::readsWholeObject($value, $result, $scope) && ! ArrayShapes::signatureHoldsNamesake($result)
+            ? ArrayShapes::keys($result, $value, $scope)
+            : null;
     }
 
     /**
@@ -199,15 +201,17 @@ final class InlineArrayHandler implements ExpressionHandler
 
     /**
      * A spread's value as the shape its item loop records, an object's keys or a map's extras (ArrayShapes::of()),
-     * where the item loops read its whole value; null for any other spread.
+     * where the item loops read its whole value; null for any other spread, and for a planned arm spreadKeys() leaves.
      *
      * @param  ValueExpressionResult  $result  the spread's value
      */
-    public static function spreadShape(Expr $value, array $result, AnalysisScope $scope): ?ArrayShape
+    public static function spreadShape(Expr $value, array $result, AnalysisScope $scope, bool $printsArm = false): ?ArrayShape
     {
         $result = ValueResult::unsplit($result);
 
-        return self::readsWholeObject($value, $result, $scope) ? ArrayShapes::of($result, $value, $scope) : null;
+        return self::readsWholeObject($value, $result, $scope) && ! ($printsArm && ArrayShapes::signatureHoldsNamesake($result))
+            ? ArrayShapes::of($result, $value, $scope)
+            : null;
     }
 
     /**

@@ -8,6 +8,8 @@ use AbeTwoThree\LaravelTsPublish\Attributes\TsCasts;
 use AbeTwoThree\LaravelTsPublish\EnumResource;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
+use Workbench\App\Http\Resources\AddressResource;
+use Workbench\App\Models\Address;
 use Workbench\App\Models\User;
 use Workbench\App\Support\Opaque;
 use Workbench\App\ValueObjects\Spreads\ArmShelf;
@@ -23,6 +25,8 @@ final class SignatureEntryClassesResource extends JsonResource
 {
     public function toArray(Request $request): array
     {
+        $named = $this->namesake($request);
+
         return [
             'written' => $this->written($request),
             'written_number' => $this->writtenNumber($request),
@@ -34,10 +38,16 @@ final class SignatureEntryClassesResource extends JsonResource
             'spread' => ['b' => 2, ...($request->boolean('all') ? $this->pair($request) : [])],
             'spread_variable' => $this->spreadVariable($request),
             'spread_namesake' => ['b' => 2, ...$this->namesake($request)],
+            'spread_namesake_maybe' => ['b' => 2, ...($request->boolean('all') ? $this->namesake($request) : [])],
+            'spread_namesake_either' => [
+                'b' => 2, ...($request->boolean('all') ? $this->namesake($request) : ['lead' => $this->resource->contact]),
+            ],
+            'spread_two_kinds' => $this->spreadTwoKinds($request),
             'wraps' => $this->wraps($request),
             'wraps_spread' => ['b' => 2, ...$this->wraps($request)],
             'wraps_after' => ["x_{$request->input('id')}" => 'text', 'state' => EnumResource::make(CrmStatus::Lead), 'x_a' => EnumResource::make($this->resource->status)],
             ...$this->castKey($request),
+            ...$named,
         ];
     }
 
@@ -138,6 +148,14 @@ final class SignatureEntryClassesResource extends JsonResource
         $pair = $this->pair($request);
 
         return ['b' => 2, ...$pair];
+    }
+
+    /** A model under the signature alone, and a resource of its name under a key. */
+    private function spreadTwoKinds(Request $request): array
+    {
+        $homes = ["x_{$request->input('id')}" => Address::query()->firstOrFail(), 'home' => new AddressResource(Address::query()->firstOrFail())];
+
+        return ['b' => 2, ...$homes];
     }
 
     /** The CRM's `User` under a key the signature covers, and the app's beside it. */

@@ -1914,14 +1914,16 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
                 }
             }
 
+            $printsArm = isset($arms?->arms[$index]);
+
             // A spread whose keys and map go unread publishes none of its value, so none of its read's warnings stands.
             $spread = $item->key === null && $item->unpack ? DroppedUnionArms::provisional(
                 fn (): array => $this->spreadRead(fn (): array => $this->analyzeValueExpression($item->value), $mark),
-                fn (array $read): bool => InlineArrayHandler::spreadShape($item->value, $read, $this->scope) !== null,
+                fn (array $read): bool => InlineArrayHandler::spreadShape($item->value, $read, $this->scope, $printsArm) !== null,
             ) : null;
 
             if ($spread !== null) {
-                $shape = InlineArrayHandler::spreadShape($item->value, $spread, $this->scope);
+                $shape = InlineArrayHandler::spreadShape($item->value, $spread, $this->scope, $printsArm);
                 $keyed = $shape !== null && $shape->extras === null;
 
                 // A printed arm stands before every key, so a spread a later arm follows stays an arm, over the keys

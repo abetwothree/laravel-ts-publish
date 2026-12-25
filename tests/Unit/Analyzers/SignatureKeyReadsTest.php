@@ -165,6 +165,12 @@ describe('a runtime key a signature covers reaches the reconcile wherever it is 
         'a class only the signature holds' => [
             'spread_namesake', '{ b: number; x_a: WorkbenchUser; [key: `x_${string}`]: CrmUser | WorkbenchUser | undefined }',
         ],
+        'a class only the signature holds, spread or not' => ['spread_namesake_maybe', '{ b: number; x_a?: WorkbenchUser }'],
+        'a class only one arm\'s signature holds' => [
+            'spread_namesake_either', '{ b: number; x_a?: WorkbenchUser; lead?: CrmUser }',
+        ],
+        'a model only the signature holds, beside its resource' => ['spread_two_kinds', '{ b: number; home: Address }'],
+        'a class only the signature holds, at the top level' => ['x_a', 'WorkbenchUser'],
     ]);
 
     it('keeps an earlier key required under a spread that may leave it unset beside a signature', function () {
