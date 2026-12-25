@@ -351,6 +351,13 @@ cases follow, not all; `$d` holds a ternary that would join:
   `$d['q'] = $request->input('q'); return $d;` publishes `q: unknown` alone, `'v' => $d` publishes `v: unknown`, and
   `$d['rows'][] = 1; return $d;` publishes no key. Write the key in a literal past the spread,
   `[...$d, 'q' => $request->input('q')]`, and `$d` joins.
+- A local that may stay empty, as one with a `[]` arm that only an `if` gives a key:
+  `$d = $c ? ['a' => 1] : []; if ($x) { $d['n'] = 1; } return $d;` publishes `n?: number` alone, and `'v' => $d`
+  publishes `v: unknown`. Start from `$d = [];` and write `a` in an `if`, or spread `$d` beside a key always sent,
+  `['id' => 1, ...$d]`, and every key publishes.
+- A local a write spreads into itself, `$d = [...$d, 'n' => 1];`. Written in an `if` and returned, it publishes
+  `n?: number` alone; given a key after it, `'v' => $d` publishes `v: unknown`; and as an Inertia page's whole props it
+  publishes none. Write the key, `$d['n'] = 1;`, and `$d` joins.
 - One of those beside `$d` in a returned local:
   `$r = ['status' => EnumResource::make($this->status), 'n' => [...$d]]; return $r;` publishes
   `n: Record<string, unknown>`. Return the literal itself and `$d` joins.
