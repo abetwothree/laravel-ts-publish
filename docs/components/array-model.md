@@ -100,8 +100,8 @@ classes, the read flags, the flat type alias, variants and each channel map's or
   (`ArrayWalk::growsByNamedKeys()`): it has no doubt but those such writes left, so not where a parameter's caller, or a
   value read in part, may have given the local more, and the local holds no int key, which the spread renumbers. Any
   other spread of it counts as unread, and a ternary's local given a key makes that `+` alone read again, joins refused.
-  So `$props + [...]` past either publishes no prop, or in an `if` the keys a ternary set before it, while `[...$props,
-  ...]` publishes each.
+  So `$props + [...]` past either publishes no prop, or in an `if` the keys a ternary set before it. A spread in its
+  place, `[...$props, ...]`, publishes each, but a key a local holds, and any key of props that spread an int key.
 - **Who reads it.** [`ShapeLowering::into()`](../../src/Ast/Arrays/Print/ShapeLowering.php) writes a shape back into
   the `MethodAnalysis` publishers read; `BranchJoin::joinInto()` lifts its branches, joins and lowers them.
   [`ShapePrinter::inline()`](../../src/Ast/Arrays/Print/ShapePrinter.php) prints one as the inline object type it

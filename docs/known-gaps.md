@@ -386,13 +386,14 @@ cases follow, not all; `$d` holds a ternary that would join:
   publishes none either: write the key, `$data['k'] = 1;`, or pass the call itself.
 - An Inertia page's props rewritten by an `array_merge()` of themselves, or a `+`: on `$d` once given a key; on props a
   `match` set; with a helper's call on either side, `$props + $this->shared()`; or on props spread into themselves,
-  `$props = [...$props, 'n' => 1];`, past a key, beside another spread, or where a constant, a spread ternary or a
-  helper that reads the request set them. Each publishes no prop. In an `if`, where a key write comes last, such an
-  `array_merge()`, or a `+` on props a ternary set, publishes the keys the props held before the `if` and none written
-  in it; on props a `match` set, or with a helper's call, still none. Write every key in one spread in the render call,
-  `[...$props, 'n' => 1, 'k' => 1]`, or, as a `+` keeps the left's value, `[...$this->shared(), ...$props]`. Props that
-  spread themselves holding an int key, or beside a key a local holds, `[...$props, $key => 1]`, publish none past a
-  `+` either. There write the key, `$props[$key] = 1;`, in place of the spread.
+  `$props = [...$props, 'n' => 1];`, past a key, beside another spread, or where `[]`, a constant, a spread ternary, or
+  a helper that reads the request or spreads its own local set them. Each publishes no prop. In an `if` that holds the
+  render call too, where a key write comes last, such an `array_merge()`, or a `+` on props a ternary set, publishes the
+  keys the props held before the `if` and none written in it; on props a `match` set, or with a helper's call in the
+  render call, still none. Write every key in one spread in the render call, `[...$props, 'n' => 1, 'k' => 1]`, or, as a
+  `+` keeps the left's value, `[...$this->shared(), ...$props]`. Props that spread themselves holding an int key, or
+  beside a key a local holds, `[...$props, $key => 1]`, publish none past a `+` either. There write the key by its name,
+  `$props['w'] = 1;`, in place of the spread.
 - A closure that returns `$d` once given a key, such as a lazy prop: `'n' => fn () => $d` publishes `n: unknown`. Give
   the key `$d` itself.
 - A ternary from a helper with no return type that can end without a value, which counts one ending in an `if`/`else`.
