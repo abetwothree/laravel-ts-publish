@@ -331,7 +331,17 @@ final readonly class KeyValue
             $row['bodyType'] = $body;
         }
 
-        return new self($row, $this->row['ownChannels'] ?? $this->channels, $this->embedded);
+        $channels = $this->row['ownChannels'] ?? $this->channels;
+        $embedded = $this->embedded;
+
+        // The pattern's queues may be another entry's by now, so the classes of its own queues are keyed again.
+        foreach (isset($this->row['ownChannels']) ? self::SPLITS : [] as [$map, $queue]) {
+            foreach ($channels[$queue] ?? [] as $class) {
+                $embedded[$map][$class] = $class;
+            }
+        }
+
+        return new self($row, $channels, $embedded);
     }
 
     /**

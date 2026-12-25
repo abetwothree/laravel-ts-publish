@@ -15,6 +15,7 @@ use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\ClassCastSignatureResou
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\ClassCastUnderSignatureResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\CoverModelsBroadcastEvent;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\FoldedPatternResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\MergedEntryImportsResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\MethodCastFillBroadcastEvent;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\MethodCastFillResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\ModelCastFillResource;
@@ -219,6 +220,17 @@ test('entries of a signature cast apart join both types, a name one cast imports
         ])
         ->and(array_map(static fn (array $warning): string => explode('"', $warning['message'])[1], AnalysisWarnings::all()))
         ->toBe(['beside_model.[key: `by_${string}`]']);
+});
+
+test('an entry a docblock types in a merge keeps its class\'s import beside an untyped one', function () {
+    $transformer = new ResourceTransformer(MergedEntryImportsResource::class);
+
+    expect(array_column($transformer->properties, 'type'))->toBe([
+        'WorkbenchUser | undefined | unknown',
+        'CrmUser | undefined | unknown',
+        'StatusType | undefined | unknown',
+    ])->and(array_merge(...array_values($transformer->typeImports)))
+        ->toEqualCanonicalizing(['StatusType', 'User as WorkbenchUser', 'User as CrmUser']);
 });
 
 test('an event\'s signature takes in each model as the event presents it', function () {
