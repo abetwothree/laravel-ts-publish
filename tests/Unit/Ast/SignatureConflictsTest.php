@@ -213,6 +213,7 @@ test('a nested object names each key its signature cannot hold by the path to it
     'a signature nothing types' => ['{ a: string; [key: string]: unknown }', []],
     'typed keys beside an untyped one' => ['{ a: unknown; b: string; [key: string]: number }', ['row.a under [key: string]']],
     'an optional key' => ['{ a?: number; [key: string]: number }', ['row.a under [key: string]']],
+    'an untyped key under an imported name, which may stand for `any`' => ['{ a: unknown; [key: string]: Json }', []],
 ]);
 
 test('a signature that kept its own value over typed keys warns about each its type cannot hold', function () {

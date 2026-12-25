@@ -97,7 +97,7 @@ final class SignatureConflicts
      * nothing types it: the ones that kept a union out, else the ones whose type is sure not to fit.
      *
      * @param  array<array-key, KeyValue>  $members
-     * @param  array<string, true>|null  $declined  null where the shape is text alone, which any of them may have been
+     * @param  array<string, true>|null  $declined  null where the shape is text alone, which does not say
      * @return list<Conflict>
      */
     private static function between(array $members, ?array $declined = null): array
@@ -110,9 +110,13 @@ final class SignatureConflicts
             }
 
             $covered = SignatureCover::coveredBy((string) $name, $members);
-            $blocking = $declined !== null && ! isset($declined[$name]) ? [] : array_filter(
+            // A signature naming a type no class stands for joins nothing, so no key kept a union out.
+            $triedUnion = $declined === null
+                ? ! TsTypeString::shapeValueHasUnimportableToken($signature->type(), self::importableNames($signature))
+                : isset($declined[$name]);
+            $blocking = $triedUnion ? array_filter(
                 $covered, static fn (KeyValue $value): bool => self::blocks($signature, $value),
-            );
+            ) : [];
             $conflicting = $blocking !== [] ? $blocking : array_filter(
                 $covered, static fn (KeyValue $value): bool => self::misfits($signature, $value),
             );

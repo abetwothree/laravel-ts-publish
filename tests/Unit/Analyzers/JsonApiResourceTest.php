@@ -8,6 +8,8 @@ use AbeTwoThree\LaravelTsPublish\Ast\AstEngine;
 use AbeTwoThree\LaravelTsPublish\Ast\Resources\JsonApiResources;
 use AbeTwoThree\LaravelTsPublish\Cache\DependencyRecorder;
 use AbeTwoThree\LaravelTsPublish\ModelAttributeResolver;
+use AbeTwoThree\LaravelTsPublish\Support\AnalysisWarnings;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JsonApi\AliasSignatureApiResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JsonApi\CastSignatureAttributesApiResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JsonApi\ConstantResolverApiResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JsonApi\CoveredAttributesApiResource;
@@ -175,6 +177,12 @@ test('an attribute a class-level cast types joins the signature that covers it, 
     'a cast on the covered key' => [CoveredAttributesApiResource::class, '{ x_total?: number; [key: `x_${string}`]: string | number | undefined }'],
     'a cast on the signature' => [CastSignatureAttributesApiResource::class, '{ x_total: number; [key: `x_${string}`]: string | number }'],
 ]);
+
+test('an attribute nothing types draws no warning under a signature cast to an alias, which may stand for any', function () {
+    expect(new ResourceTransformer(AliasSignatureApiResource::class)->data()->properties['attributes']['type'] ?? null)
+        ->toBe('{ raw: unknown; [key: string]: Json }')
+        ->and(AnalysisWarnings::all())->toBe([]);
+});
 
 // GH-157: the attributes' objects are replayed from the fold, which no cast laid after it reaches, so a cast that keeps
 // a member's text would lose its import and class there.
