@@ -173,7 +173,7 @@ describe('a runtime key a signature covers reaches the reconcile wherever it is 
         'a class only the signature holds, at the top level' => ['x_a', 'WorkbenchUser'],
     ]);
 
-    it('keeps an earlier key required under a spread that may leave it unset beside a signature', function () {
+    it('keeps an earlier key required under a spread that may leave it unset, and leaves the spread\'s signature out', function () {
         expect(new ResourceTransformer(SignatureClassesResource::class)->properties['unset_over_earlier']['type'])->toBe('{ a: number | string }');
     });
 

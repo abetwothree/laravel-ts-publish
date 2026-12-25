@@ -1032,6 +1032,13 @@ object.
 types every key. A key with literal text around the variable, such as `"{$name}_label"`, publishes as an index
 signature, which that docblock types ([Interpolated keys](./components/resource-ast-analyzer.md#interpolated-keys)).
 
+### A spread of a local or a ternary leaves its array's index signature out
+
+With `$row = ['x_a' => 5, "x_{$k}" => 's'];`, `['n' => 1, ...$row]` publishes `n` and `x_a` alone, without a warning, and
+so does a ternary's arm. A local spread in a nested array keeps the signature in one case: where the signature holds a
+class no named key does, and a named key holds another class of that name. Spread a helper that returns the array,
+`...$this->row()`, or give the array a key of its own, `'row' => $row`, and the signature publishes.
+
 ### An index signature its body types can fail to compile beside a key it cannot take in
 
 `IndexSignatureReconciler` gives a signature its body's value back where a key or a signature it covers cannot join it:
@@ -1048,7 +1055,8 @@ counts.
 
 Where one return may send two entries of a pattern and a method's cast types one with an imported name, that name is
 the import's in the other too: the CRM's `User`, written beside a `User` cast from `@/types/user`, publishes as the
-imported one, without a warning. Give the imported type another name, or each entry a pattern of its own.
+imported one, without a warning. So does the very class the cast replaced, in another return. Give the imported type
+another name, or each entry a pattern of its own.
 
 A publisher warns about each covered key that keeps the union out or, where none does, each one whose type is sure not
 to fit the signature's. Type the untyped key, give the signature a wide enough type with `#[TsCasts]`, or rename the key
@@ -1056,6 +1064,7 @@ out of the pattern. A key that kept no union out and that the types leave in dou
 `tsc`. The common kinds:
 
 - a name no class of its own value stands for, such as an imported `Money`, or an intersection, on either side
+- a model in a nested array that holds two models of one name
 - anything under a resource, which may publish as an alias, or under a tuple; and either one under a list or an object
 - under a `Partial<>`, `Pick<>`, `Omit<>` or `AsEnum<>`, or an object type mixing keys and a signature, a key that
   cannot be `null` or `undefined`
