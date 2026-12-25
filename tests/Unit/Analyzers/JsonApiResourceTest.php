@@ -178,9 +178,18 @@ test('an attribute a class-level cast types joins the signature that covers it, 
     expect(new ResourceTransformer($class)->data()->properties['attributes']['type'] ?? null)->toBe($attributes);
 })->with([
     'a cast on the covered key' => [CoveredAttributesApiResource::class, '{ x_total?: number; [key: `x_${string}`]: string | number | undefined }'],
-    'a cast on the signature' => [CastSignatureAttributesApiResource::class, '{ x_total: number; [key: `x_${string}`]: string | number }'],
+    'a cast on the signature' => [CastSignatureAttributesApiResource::class, '{ x_total: number; x_raw: unknown; [key: `x_${string}`]: string | number }'],
     'a cast on the signature that repeats the method\'s' => [RepeatedCastApiResource::class, '{ x_total: number; [key: `x_${string}`]: string }'],
 ]);
+
+test('an attribute nothing types warns that the signature\'s cast does not admit `unknown`', function () {
+    new ResourceTransformer(CastSignatureAttributesApiResource::class);
+
+    expect(array_column(AnalysisWarnings::all(), 'message'))->toBe([
+        'The key "attributes.x_raw" publishes `unknown`, which the index signature "[key: `x_${string}`]" it matches does not admit; '
+            .'type the key, or rename it out of the pattern.',
+    ]);
+});
 
 test('a cast on one signature keeps its text beside another that takes a key in', function (string $class) {
     expect(new ResourceTransformer($class)->data()->properties['attributes']['type'] ?? null)->toBe(

@@ -299,7 +299,7 @@ describe('a covered key whose class no file can import leaves the signature its 
     test('each such key warns, by its path, that the signature cannot take it', function () {
         new ResourceTransformer(CoverShelfResource::class);
 
-        expect(array_column(AnalysisWarnings::all(), 'message'))->each->toContain('cannot share the index signature')
+        expect(array_column(AnalysisWarnings::all(), 'message'))->each->toContain('publishes `unknown`, which the index signature')
             ->and(array_map(
                 static fn (string $message): string => explode('"', $message)[1],
                 array_column(AnalysisWarnings::all(), 'message'),

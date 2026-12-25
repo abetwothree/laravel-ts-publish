@@ -292,7 +292,7 @@ test('a warning says to type only a key that nothing types', function (array $en
     'an untyped key' => [
         [['[key: `x_${string}`]', 'number']],
         [],
-        'The key "x_a" cannot share the index signature "[key: `x_${string}`]" it matches, so the signature keeps its own value; '
+        'The key "x_a" publishes `unknown`, which the index signature "[key: `x_${string}`]" it matches does not admit; '
             .'type the key, or rename it out of the pattern.',
     ],
     'a key cast to an imported type' => [

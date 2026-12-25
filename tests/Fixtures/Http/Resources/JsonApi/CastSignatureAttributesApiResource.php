@@ -10,7 +10,8 @@ use Illuminate\Http\Resources\JsonApi\JsonApiResource;
 use Workbench\App\Models\Post;
 
 /**
- * A JSON:API resource whose class-level cast types its attributes' runtime keys. Laravel 12.45 and later.
+ * A JSON:API resource whose class-level cast types its attributes' runtime keys, one attribute left untyped. Laravel
+ * 12.45 and later.
  *
  * @mixin Post
  */
@@ -20,6 +21,6 @@ class CastSignatureAttributesApiResource extends JsonApiResource
     /** @return array<string, mixed> */
     public function toAttributes(Request $request): array
     {
-        return ['x_total' => 1, "x_{$this->title}" => 'text'];
+        return ['x_total' => 1, 'x_raw' => json_decode($this->content), "x_{$this->title}" => 'text'];
     }
 }

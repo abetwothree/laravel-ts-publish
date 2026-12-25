@@ -1028,7 +1028,9 @@ out; where none did, or a publisher's cast types the signature, a key warns only
 [`CertainMisfit`](../../src/Ast/Composition/CertainMisfit.php) is sure `tsc` rejects it. A cast's text names the
 classes the signature's own value holds; any other name in it settles nothing. One model is no misfit under another
 whose columns it has, as `tsc` compares the columns and not the class
-([`ModelInterfaceKeys`](../../src/Ast/Composition/ModelInterfaceKeys.php)). The analyzer passes no subject, since a later
+([`ModelInterfaceKeys`](../../src/Ast/Composition/ModelInterfaceKeys.php)). Inside an object type, a JSON:API resource's
+`attributes` included, the text does not say which signature a cast types, so a key nothing types hides the typed misfits
+beside it until it has a type. The analyzer passes no subject, since a later
 write or cast may still make a key joinable.
 
 A key cannot join a union when any of these holds:
