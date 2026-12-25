@@ -16,7 +16,9 @@ use AbeTwoThree\LaravelTsPublish\Ast\Parsing\InertiaRenderLocator;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\MethodContext;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\MethodLocator;
 use AbeTwoThree\LaravelTsPublish\Ast\Resources\JsonApiResources;
+use AbeTwoThree\LaravelTsPublish\Attributes\TsCasts;
 use AbeTwoThree\LaravelTsPublish\Cache\PublishedModelRegistry;
+use AbeTwoThree\LaravelTsPublish\EnumResource;
 use AbeTwoThree\LaravelTsPublish\Generators\ResourceGenerator;
 use AbeTwoThree\LaravelTsPublish\LaravelTsPublish as LaravelTsPublishService;
 use AbeTwoThree\LaravelTsPublish\Support\AnalysisWarnings;
@@ -1421,6 +1423,30 @@ it('merges two renders of one component into a single page type and one import p
     expect($data['component'])->toBe('UserShapes/Branched')
         ->and($data['pageType'])->toBe('Inertia.SharedData & { post: Post | null, detail?: string }')
         ->and($data['classFqcns'])->toBe([Post::class]);
+});
+
+// A page's type names a class, an enum const or a cast's type only where the action's data brings its import, whichever
+// of its pages names it. PHP holds the name `404` as an int key.
+it('keeps what each page of an action imports, once', function () {
+    expect(pageData(PageImportsController::class.'@show'))->toBe([
+        'component' => ['404', 'Second'],
+        'pageType' => [
+            'Inertia.SharedData & { status: AsEnum<typeof Status>, role: RoleType, a: A }',
+            'Inertia.SharedData & { status: AsEnum<typeof Status>, priority: AsEnum<typeof Priority>, role: RoleType, tone: VisibilityType, b: B }',
+        ],
+        'classFqcns' => [Role::class, Visibility::class],
+        'pageQueues' => [[Role::class], [Role::class, Visibility::class]],
+        'pageConstQueues' => [[Status::class], [Status::class, Priority::class]],
+        'enumConstFqcns' => [Status::class, Priority::class],
+        'externalImports' => ['@js/types/a' => ['A'], '@js/types/b' => ['B']],
+    ]);
+});
+
+it('publishes the lone page of an action by the name it renders, a number too', function () {
+    $data = pageData(PageImportsController::class.'@missing');
+
+    expect($data['component'])->toBe('404')
+        ->and($data['pageType'])->toBe('Inertia.SharedData & { a: A }');
 });
 
 it('falls back to bare SharedData for a render with no props', function () {
@@ -3980,6 +4006,46 @@ class PageClaimsBuilder
         $sort['dir'] ??= 'asc';
 
         return $sort;
+    }
+}
+
+/** Pages that each name an import of their own beside one they share, the first by the name of a status code. */
+class PageImportsController
+{
+    /** Renders both pages. */
+    public function show(Request $request): Response
+    {
+        if ($request->boolean('x')) {
+            return Inertia::render('404', ['status' => EnumResource::make(Status::Draft), 'role' => Role::Admin, ...$this->first()]);
+        }
+
+        return Inertia::render('Second', [
+            'status' => EnumResource::make(Status::Draft),
+            'priority' => EnumResource::make(Priority::High),
+            'role' => Role::Admin,
+            'tone' => Visibility::Public,
+            ...$this->second(),
+        ]);
+    }
+
+    /** Renders the first alone. */
+    public function missing(): Response
+    {
+        return Inertia::render('404', [...$this->first()]);
+    }
+
+    /** @return array<string, mixed> */
+    #[TsCasts(['a' => ['type' => 'A', 'import' => '@js/types/a']])]
+    private function first(): array
+    {
+        return ['a' => 1];
+    }
+
+    /** @return array<string, mixed> */
+    #[TsCasts(['b' => ['type' => 'B', 'import' => '@js/types/b']])]
+    private function second(): array
+    {
+        return ['b' => 1];
     }
 }
 
