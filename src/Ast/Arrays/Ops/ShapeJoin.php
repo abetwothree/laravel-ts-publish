@@ -17,6 +17,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeSignature;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeWide;
 use AbeTwoThree\LaravelTsPublish\Ast\Composition\BranchJoin;
 use AbeTwoThree\LaravelTsPublish\Ast\Composition\TokenSlots;
+use AbeTwoThree\LaravelTsPublish\Facades\TsTypeString;
 use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\ShadowedArms;
 use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\VisibleGaps;
 
@@ -40,6 +41,8 @@ final class ShapeJoin
      */
     public static function exclusive(array $branches, JoinOptions $options): ArrayShape
     {
+        $branches = self::withOwnEntries($branches);
+
         if ($options->dropsUntypedBranches) {
             $branches = self::withUnalikeFillsUntyped($branches, $options);
         }
@@ -55,17 +58,10 @@ final class ShapeJoin
         $signatures = [];
 
         foreach ($branches as $index => $branch) {
-            $queued = [];
-
             foreach (self::written($branch) as $entry) {
                 $name = $entry->writtenName();
-                // Every entry of a pattern carries the queues the whole pattern shares, so only its first brings them.
-                $values[$name][] = isset($queued[$name]) ? self::unqueued($entry->value) : $entry->value;
+                $values[$name][] = $entry->value;
                 $holders[$name][] = $index;
-
-                if ($entry instanceof ShapeSignature) {
-                    $queued[$name] = true;
-                }
                 $signatures[$name] = $entry instanceof ShapeSignature;
 
                 if ($entry instanceof ShapeKey) {
@@ -188,6 +184,62 @@ final class ShapeJoin
         }
 
         return array_values($written);
+    }
+
+    /**
+     * The branches with each entry of a pattern one of them sends twice read as its own value, as every entry carries
+     * the classes its whole pattern shares. Beside an untyped entry only a branch's first keeps them, as that union is
+     * `unknown` either way.
+     *
+     * @param  list<ArrayShape>  $branches
+     * @return list<ArrayShape>
+     */
+    private static function withOwnEntries(array $branches): array
+    {
+        $senders = [];
+        $untyped = [];
+
+        foreach ($branches as $index => $branch) {
+            foreach ($branch->entries as $entry) {
+                if ($entry instanceof ShapeSignature) {
+                    $senders[$entry->pattern][] = $index;
+                    $arms = TsTypeString::splitTopLevelUnion($entry->value->uncovered()->type());
+                    $untyped[$entry->pattern] = ($untyped[$entry->pattern] ?? false) || in_array('unknown', $arms, true);
+                }
+            }
+        }
+
+        $twice = array_filter($senders, static fn (array $by): bool => count(array_unique($by)) < count($by));
+
+        foreach ($twice === [] ? [] : $branches as $index => $branch) {
+            $entries = [];
+            $queued = [];
+
+            foreach ($branch->entries as $entry) {
+                if ($entry instanceof ShapeSignature && isset($twice[$entry->pattern])) {
+                    $ownRead = ! $untyped[$entry->pattern];
+                    $holdsOwn = $ownRead && isset($entry->value->row['ownChannels']);
+                    $value = isset($queued[$entry->pattern]) && ! $holdsOwn ? self::unqueued($entry->value) : $entry->value;
+                    $queued[$entry->pattern] = true;
+                    $entry = new ShapeSignature($entry->pattern, $ownRead ? $value->uncovered()->byQueues() : $value);
+                }
+
+                $entries[] = $entry;
+            }
+
+            $branches[$index] = new ArrayShape(
+                $entries,
+                $branch->extras,
+                $branch->opaque,
+                $branch->nonEmptyProof,
+                $branch->wide,
+                $branch->presentUnlessEmpty,
+                $branch->arms,
+                $branch->list,
+            );
+        }
+
+        return $branches;
     }
 
     /**

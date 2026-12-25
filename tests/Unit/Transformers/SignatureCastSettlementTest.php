@@ -256,6 +256,16 @@ test('an entry a docblock types joins another of its pattern by the class both n
         ->and($event['[key: `user_${string}`]']['type'])->toBe('Partial<AppUser> | undefined');
 });
 
+test('an entry a docblock types joins one of another type a condition writes', function () {
+    $resource = new ResourceTransformer(SignatureEntryClassesResource::class)->properties;
+    $event = app(BroadcastEventTransformer::class, ['findable' => SignatureEntryClassesBroadcastEvent::class])->properties;
+
+    expect($resource['written_number']['type'])->toBe('{ id: number; [key: `user_${string}`]: WorkbenchUser | undefined | number }')
+        ->and($resource['written_enum']['type'])->toBe('{ id: number; [key: `user_${string}`]: WorkbenchUser | undefined | StatusType }')
+        ->and($resource['written_wrap']['type'])->toBe('{ id: number; [key: `user_${string}`]: WorkbenchUser | undefined | AsEnum<typeof WorkbenchStatus> }')
+        ->and($event['[key: `lead_${string}`]']['type'])->toBe('AppUser | undefined | number');
+});
+
 test('an entry a docblock types in a merge keeps its class\'s import beside an untyped one', function () {
     $transformer = new ResourceTransformer(MergedEntryImportsResource::class);
 

@@ -33,6 +33,7 @@ final class SignatureEntryClassesBroadcastEvent implements ShouldBroadcast
 
         if ($this->shelf->title !== '') {
             $users["user_{$this->shelf->title}"] = $this->shelf->owner;
+            $users["lead_{$this->shelf->title}"] = 1;
         }
 
         return $users;
@@ -53,6 +54,6 @@ final class SignatureEntryClassesBroadcastEvent implements ShouldBroadcast
     /** @return array<string, User> */
     private function lead(): array
     {
-        return ["user_{$this->shelf->title}" => Opaque::value(1)];
+        return ["user_{$this->shelf->title}" => Opaque::value(1), "lead_{$this->shelf->title}" => Opaque::value(1)];
     }
 }

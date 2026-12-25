@@ -24,6 +24,9 @@ final class SignatureEntryClassesResource extends JsonResource
     {
         return [
             'written' => $this->written($request),
+            'written_number' => $this->writtenNumber($request),
+            'written_enum' => $this->writtenEnum($request),
+            'written_wrap' => $this->writtenWrap($request),
             'written_cast' => $this->writtenCast($request),
             'spread' => ['b' => 2, ...($request->boolean('all') ? $this->pair($request) : [])],
             'spread_variable' => $this->spreadVariable($request),
@@ -42,6 +45,40 @@ final class SignatureEntryClassesResource extends JsonResource
 
         if ($request->boolean('all')) {
             $users["user_{$request->input('id')}"] = $this->resource->owner;
+        }
+
+        return $users;
+    }
+
+    /** A value of no class beside the docblock's. */
+    private function writtenNumber(Request $request): array
+    {
+        $users = ['id' => 1, ...$this->lead()];
+
+        if ($request->boolean('all')) {
+            $users["user_{$request->input('id')}"] = 1;
+        }
+
+        return $users;
+    }
+
+    private function writtenEnum(Request $request): array
+    {
+        $users = ['id' => 1, ...$this->lead()];
+
+        if ($request->boolean('all')) {
+            $users["user_{$request->input('id')}"] = $this->resource->status;
+        }
+
+        return $users;
+    }
+
+    private function writtenWrap(Request $request): array
+    {
+        $users = ['id' => 1, ...$this->lead()];
+
+        if ($request->boolean('all')) {
+            $users["user_{$request->input('id')}"] = EnumResource::make($this->resource->status);
         }
 
         return $users;
