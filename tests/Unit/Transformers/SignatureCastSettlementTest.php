@@ -203,11 +203,19 @@ test('a class-level cast that names its signature\'s own model warns about anoth
         ->toBe(['x_contact', 'x_total']);
 });
 
-test('a signature two methods cast apart takes in both types and admits an absent key', function () {
-    expect(array_column(new ResourceTransformer(TwoCastsOnSignatureResource::class)->properties, 'type'))->toBe([
-        '{ id: number; [key: `x_${string}`]: number | string | undefined }',
-        'number | string | undefined',
-    ]);
+test('entries of a signature cast apart join both types, a name one cast imports staying that import\'s', function () {
+    $transformer = new ResourceTransformer(TwoCastsOnSignatureResource::class);
+
+    expect($transformer->typeImports)->toBe(['@/types/user' => ['User']])
+        ->and(array_column($transformer->properties, 'type'))->toBe([
+            '{ id: number; [key: `x_${string}`]: number | string | undefined }',
+            '{ [key: `by_${string}`]: boolean | undefined | User | null; count?: number }',
+            '{ [key: `by_${string}`]: User | null; [key: `b${string}`]: number | undefined }',
+            'boolean | undefined | User | null',
+            'number | string | undefined',
+        ])
+        ->and(array_map(static fn (array $warning): string => explode('"', $warning['message'])[1], AnalysisWarnings::all()))
+        ->toBe(['beside_model.[key: `by_${string}`]']);
 });
 
 test('an event\'s signature takes in each model as the event presents it', function () {

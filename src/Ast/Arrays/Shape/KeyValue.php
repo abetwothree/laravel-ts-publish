@@ -6,9 +6,11 @@ namespace AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape;
 
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\MethodAnalysis;
 use AbeTwoThree\LaravelTsPublish\Ast\Composition\BranchJoin;
+use AbeTwoThree\LaravelTsPublish\Ast\Composition\CastChannels;
 use AbeTwoThree\LaravelTsPublish\Ast\Composition\TokenSlots;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionHandler;
 use AbeTwoThree\LaravelTsPublish\Ast\Values\ClassIdentity;
+use AbeTwoThree\LaravelTsPublish\Ast\Values\TokenKind;
 use AbeTwoThree\LaravelTsPublish\Ast\Values\ValueResult;
 
 /**
@@ -187,6 +189,7 @@ final readonly class KeyValue
         bool $keepsLoneNull = false,
         bool $keepsFirstUntyped = false,
     ): self {
+        $values = self::withoutDisplaced($values);
         $rows = array_column($values, 'row');
         $unalike = $keepsFirstUntyped && $rows[0]['type'] === 'unknown';
         // A dropping join has read an unalike fill as untyped already, so only a strict one meets one here.
@@ -622,6 +625,48 @@ final readonly class KeyValue
         }
 
         return [$channels, $embedded];
+    }
+
+    /**
+     * The values as they join once no cast stands for them all: a name one's cast imports is that import's in each, so
+     * no value keeps a class under it, which the name would read as.
+     *
+     * @param  non-empty-list<self>  $values
+     * @return non-empty-list<self>
+     */
+    private static function withoutDisplaced(array $values): array
+    {
+        $casts = array_map(static fn (self $value): ?array => $value->channels['casts'] ?? null, $values);
+        $brought = array_merge(...array_map(CastChannels::brings(...), array_values(array_filter($casts))));
+
+        return $brought === [] || BranchJoin::agreedCast($casts) !== null
+            ? $values
+            : array_map(static fn (self $value): self => $value->without($brought), $values);
+    }
+
+    /**
+     * The value without each class that publishes under one of these names, which a cast's import binds.
+     *
+     * @param  list<string>  $brought
+     */
+    private function without(array $brought): self
+    {
+        $kept = static fn (string $class): bool => ! in_array(TokenKind::ofClass($class)?->nameOf($class), $brought, true);
+        $channels = $this->channels;
+
+        foreach (self::SPLITS as [$map, $queue]) {
+            if (isset($channels[$map]) && ! $kept($channels[$map])) {
+                unset($channels[$map]);
+            }
+
+            if (isset($channels[$queue])) {
+                $channels[$queue] = array_values(array_filter($channels[$queue], $kept));
+            }
+        }
+
+        $embedded = array_map(static fn (array $classes): array => array_filter($classes, $kept), $this->embedded);
+
+        return new self($this->row, array_filter($channels), array_filter($embedded));
     }
 
     /**
