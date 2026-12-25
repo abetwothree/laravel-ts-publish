@@ -390,7 +390,9 @@ cases follow, not all; `$d` holds a ternary that would join:
   helper that reads the request set them. Each publishes no prop. In an `if`, where a key write comes last, such an
   `array_merge()`, or a `+` on props a ternary set, publishes the keys the props held before the `if` and none written
   in it; on props a `match` set, or with a helper's call, still none. Write every key in one spread in the render call,
-  `[...$props, 'n' => 1, 'k' => 1]`, or, as a `+` keeps the left's value, `[...$this->shared(), ...$props]`.
+  `[...$props, 'n' => 1, 'k' => 1]`, or, as a `+` keeps the left's value, `[...$this->shared(), ...$props]`. Props that
+  spread themselves holding an int key, or beside a key a local holds, `[...$props, $key => 1]`, publish none past a
+  `+` either. There write the key, `$props[$key] = 1;`, in place of the spread.
 - A closure that returns `$d` once given a key, such as a lazy prop: `'n' => fn () => $d` publishes `n: unknown`. Give
   the key `$d` itself.
 - A ternary from a helper with no return type that can end without a value, which counts one ending in an `if`/`else`.
