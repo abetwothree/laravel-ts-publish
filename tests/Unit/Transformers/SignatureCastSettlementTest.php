@@ -24,6 +24,7 @@ use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\OwnClassCastSignatureRe
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\RecordCastSignatureResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\SamePatternDeclinedResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\TwoCastsOnSignatureResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\TypedKeyBeforeFillResource;
 use AbeTwoThree\LaravelTsPublish\Transformers\BroadcastEventTransformer;
 use AbeTwoThree\LaravelTsPublish\Transformers\ResourceTransformer;
 use Workbench\App\Http\Resources\CastRestoredFillResource;
@@ -140,6 +141,13 @@ test('a class a docblock or a class-level cast names for its own key joins the s
         ->and(analyzeSharedDataFor(DocblockKeyUnderSignatureMiddleware::class)['sharedPageProps'] ?? null)
         ->toBe('{ owner: User, total: number, [key: string]: number | User }')
         ->and(AnalysisWarnings::all())->toBe([]);
+});
+
+test('a docblock\'s class types a runtime key after a typed one of its pattern', function () {
+    $transformer = new ResourceTransformer(TypedKeyBeforeFillResource::class);
+
+    expect(array_column($transformer->properties, 'type'))->toBe(['User | null | undefined'])
+        ->and(array_merge(...array_values($transformer->typeImports)))->toBe(['User']);
 });
 
 test('a string signature one level down takes in both runtime keys of a pattern', function () {
