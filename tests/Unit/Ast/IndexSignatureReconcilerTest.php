@@ -206,6 +206,35 @@ test('a template signature takes in each one whose every key its pattern matches
     'patterns that share no key' => [['a${string}_tag' => 'string | undefined', 'b${string}_tag' => 'number | undefined'], ['string | undefined', 'number | undefined']],
 ]);
 
+test('the first of two spellings of one pattern to settle takes every entry of the other', function (array $entries, string $type, array $classes) {
+    $analysis = new MethodAnalysis;
+
+    foreach ($entries as [$pattern, $value]) {
+        $analysis->addSignatureEntry("[key: `{$pattern}`]", ['optional' => false, ...$value]);
+    }
+
+    resolve(IndexSignatureReconciler::class)->reconcile($analysis);
+
+    expect($analysis->properties)->toHaveCount(2)
+        ->and($analysis->properties[0]['type'])->toBe($type)
+        ->and($analysis->classFqcns('[key: `by_${string}${string}`]'))->toBe($classes);
+})->with([
+    'scalars' => [
+        [['by_${string}${string}', ['type' => 'string']], ['by_${string}', ['type' => 'boolean']], ['by_${string}', ['type' => 'number']]],
+        'string | boolean | number | undefined',
+        [],
+    ],
+    'two models of one name' => [
+        [
+            ['by_${string}${string}', ['type' => 'number']],
+            ['by_${string}', ['type' => 'User', 'modelFqcn' => User::class]],
+            ['by_${string}', ['type' => 'User', 'modelFqcn' => CrmUser::class]],
+        ],
+        'number | User | User | undefined',
+        [User::class, CrmUser::class],
+    ],
+]);
+
 test('a key two patterns match joins both, though neither pattern holds the other', function () {
     $types = reconciledTypes(reconciled([['x_tag', 'boolean'], ['[key: `x${string}`]', 'number | undefined'], [TAG_SIGNATURE, 'string | undefined']]));
 

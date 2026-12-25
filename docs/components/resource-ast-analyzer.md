@@ -999,8 +999,9 @@ covered key a cast retypes leaves no earlier arm.
 - `[key: number]` covers each name JavaScript prints a number as: `-1`, `NaN` and `1e+21`, but not `1.0` or `1e3`
 - `[key: string]` covers every key and every other signature
 
-A signature that covers another covers more than it does, so the ones that cover least settle first, and each reads the
-values the ones it covers end with.
+A signature that covers another covers at least as much as it does, so the ones that cover least settle first, and each
+reads the values the ones it covers end with. Two spellings of one pattern, as with two variables side by side, cover each
+other: the first to settle reads every entry of the second.
 
 Each signature then gets one outcome:
 

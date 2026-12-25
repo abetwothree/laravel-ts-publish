@@ -54,14 +54,18 @@ final class IndexSignatureReconciler
             }
         }
 
-        $names = array_keys($signatures);
-        $covers = static fn (string $name): int => count(SignatureCover::coveredBy($name, $signatures));
-        // A signature reads the values the ones it covers settle on, and it covers more than any of them does.
-        usort($names, static fn (string $a, string $b): int => $covers($a) <=> $covers($b));
+        $covers = [];
+
+        foreach (array_keys($signatures) as $name) {
+            $covers[$name] = count(SignatureCover::coveredBy($name, $signatures));
+        }
+
+        // A signature reads the values the ones it covers settle on, and it covers at least as much as any of them.
+        asort($covers);
         $dropped = [];
         $declined = [];
 
-        foreach ($names as $name) {
+        foreach (array_keys($covers) as $name) {
             $indexes = $signatures[$name];
             $entries = array_map(
                 static fn (int $index): KeyValue => KeyValue::of($analysis, $analysis->properties[$index])->uncovered(),
@@ -185,7 +189,8 @@ final class IndexSignatureReconciler
 
     /**
      * Every key and then every signature as it is published, by name, or each one the given signature covers: its last
-     * entry, as a later write replaces the earlier one, with the text and the `?` a publisher's cast gives it.
+     * entry, as a later write replaces the earlier one, with the text and the `?` a publisher's cast gives it. Two
+     * spellings of one pattern cover each other, so the first to settle takes every entry of the other.
      *
      * @param  CastMap  $casts
      * @param  array<array-key, bool>  $optionalCasts
@@ -199,7 +204,8 @@ final class IndexSignatureReconciler
         ?string $signature = null,
         array $dropped = [],
     ): array {
-        $rows = array_column(array_diff_key($analysis->properties, $dropped), null, 'name');
+        $kept = array_diff_key($analysis->properties, $dropped);
+        $rows = array_column($kept, null, 'name');
         $isSignature = static fn (int|string $key): bool => JsEmitter::isIndexSignatureKey((string) $key);
         $signatures = array_filter($rows, $isSignature, ARRAY_FILTER_USE_KEY);
         $held = array_diff_key($rows, $signatures) + $signatures + $casts;
@@ -211,6 +217,14 @@ final class IndexSignatureReconciler
             $own = isset($rows[$key])
                 ? KeyValue::of($analysis, $rows[$key])
                 : new KeyValue(['type' => 'unknown', 'optional' => false, 'description' => '']);
+
+            if ($signature !== null && $isSignature($key)) {
+                $entries = array_values(array_filter($kept, static fn (array $row): bool => $row['name'] === $key));
+                $own = count($entries) < 2 ? $own : $this->joined((string) $key, array_map(
+                    static fn (array $entry): KeyValue => KeyValue::of($analysis, $entry)->uncovered(), $entries,
+                )) ?? $own;
+            }
+
             $member = isset($casts[$key]) ? $this->castValue($casts[$key], $own) : $own;
 
             // A signature takes no `?`, so an optional one publishes `undefined` in its value.
