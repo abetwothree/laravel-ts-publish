@@ -5,6 +5,10 @@ declare(strict_types=1);
 use AbeTwoThree\LaravelTsPublish\Analyzers\ResourceAnalysis;
 use AbeTwoThree\LaravelTsPublish\Analyzers\ResourceAstAnalyzer;
 use AbeTwoThree\LaravelTsPublish\Cache\PublishedModelRegistry;
+use AbeTwoThree\LaravelTsPublish\Support\AnalysisWarnings;
+use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\CoverReindexedResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\CoverShelfResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\CoverValuesResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\EnumThenStringSignatureResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\ExtendedNotesResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\IndexSignatureConflictResource;
@@ -12,11 +16,14 @@ use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\MergedAddressResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\MergedHeldEnumKeyResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\MergedResourceCollection;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\MergedValueReadsResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\SignatureClassesResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\SignatureEntryClassesResource;
 use AbeTwoThree\LaravelTsPublish\Transformers\ResourceTransformer;
 use Workbench\App\Http\Resources\MergedSignatureKeysResource;
 use Workbench\App\Http\Resources\PostResource;
 use Workbench\App\Models\Post;
 use Workbench\App\Models\Tag;
+use Workbench\App\Models\User;
 
 /**
  * Each property of one analyzed method as `name` => `?type`, a name's last entry winning as a publisher reads it.
@@ -132,11 +139,42 @@ describe('a runtime key a signature covers reaches the reconcile wherever it is 
         expect(signatureShape(MergedResourceCollection::class, 'toArray'))->toBe(['meta' => 'number']);
     });
 
-    test('a put-back signature folds its entries into one where their body values can join', function () {
+    test('a signature folds its entries and the resource-typed key beside them into one value', function () {
         expect(signatureShape(MergedValueReadsResource::class, 'putBackNotes'))->toMatchArray([
-            '[key: `${string}_note`]' => 'string | number | undefined',
+            '[key: `${string}_note`]' => 'string | number | PostResource | undefined',
             'main_note' => 'PostResource',
         ]);
+    });
+
+    // Both classes are `User`, so a signature that took the other's channel would publish the wrong alias.
+    it('publishes under a signature each class its keys hold, wherever the signature is merged', function (string $key, string $type) {
+        expect(new ResourceTransformer(SignatureClassesResource::class)->properties[$key]['type'])->toBe($type);
+    })->with([
+        'a key after it' => ['key_after', '{ x_a: WorkbenchUser; [key: `x_${string}`]: CrmUser | WorkbenchUser | number | undefined; x_b: number }'],
+        'a class key replaced' => ['key_replaced', '{ x_a: number; [key: `x_${string}`]: CrmUser | number | undefined }'],
+        'another entry after it' => ['entry_after', '{ x_a: WorkbenchUser; [key: `x_${string}`]: CrmUser | WorkbenchUser | undefined }'],
+        'another entry before it' => ['entry_before', '{ [key: `x_${string}`]: WorkbenchUser | CrmUser | undefined; x_a: WorkbenchUser }'],
+        'at the top level' => ['[key: `x_${string}`]', 'CrmUser | WorkbenchUser | undefined'],
+    ]);
+
+    it('spreads every named key of an object whose signature holds a class again, two classes sharing a name', function (string $key, string $type) {
+        expect(new ResourceTransformer(SignatureEntryClassesResource::class)->properties[$key]['type'])->toBe($type);
+    })->with([
+        'a conditional spread' => ['spread', '{ b: number; x_a?: CrmUser; owner?: WorkbenchUser }'],
+        'a variable' => ['spread_variable', '{ b: number; x_a: CrmUser; owner: WorkbenchUser }'],
+        'a class only the signature holds' => [
+            'spread_namesake', '{ b: number; x_a: WorkbenchUser; [key: `x_${string}`]: CrmUser | WorkbenchUser | undefined }',
+        ],
+        'a class only the signature holds, spread or not' => ['spread_namesake_maybe', '{ b: number; x_a?: WorkbenchUser }'],
+        'a class only one arm\'s signature holds' => [
+            'spread_namesake_either', '{ b: number; x_a?: WorkbenchUser; lead?: CrmUser }',
+        ],
+        'a model only the signature holds, beside its resource' => ['spread_two_kinds', '{ b: number; home: Address }'],
+        'a class only the signature holds, at the top level' => ['x_a', 'WorkbenchUser'],
+    ]);
+
+    it('keeps an earlier key required under a spread that may leave it unset, and leaves the spread\'s signature out', function () {
+        expect(new ResourceTransformer(SignatureClassesResource::class)->properties['unset_over_earlier']['type'])->toBe('{ a: number | string }');
     });
 
     it('keeps every entry a union folded when an extends clause puts the signature back', function () {
@@ -251,4 +289,55 @@ describe('a docblock fill a reconcile put back survives for a later one', functi
         expect(signatureShape(IndexSignatureConflictResource::class, 'castReplacesUnionArm'))
             ->toMatchArray(['[key: `${string}_tag`]' => 'string | boolean | undefined', 'main_tag' => 'boolean']);
     });
+});
+
+describe('a covered key whose class no file can import leaves the signature its own value', function () {
+    test('the key is `unknown` and the signature keeps the type its own runtime key has', function (?array $published, string $twice) {
+        if ($published !== null) {
+            PublishedModelRegistry::register($published);
+        }
+
+        $transformer = new ResourceTransformer(CoverShelfResource::class);
+
+        expect(array_column($transformer->properties, 'type'))->toBe([
+            '{ x_latest: unknown; [key: `x_${string}`]: string | undefined }',
+            '{ x_latest: unknown; [key: `x_${string}`]: User | undefined }',
+            '{ x_latest: unknown; x_owner: User; [key: `x_${string}`]: string | undefined }',
+            '{ x_latest: unknown; [key: `x_${string}`]: string | undefined; y_owner: User; [key: `y_${string}`]: number | User | undefined }',
+            '{ latest: unknown; [key: string]: number }',
+            '{ [key: `x_${string}`]: '.$twice.' }',
+            '{ ext: Post; x_latest: unknown; [key: `x_${string}`]: string | undefined }',
+        ])->and(array_merge(...array_values($transformer->typeImports)))->toEqualCanonicalizing(['Post', 'User']);
+    })->with([
+        'no registered models' => [null, 'unknown'],
+        'the app\'s models registered' => [[Post::class, User::class], 'unknown | undefined'],
+    ]);
+
+    test('each such key warns, by its path, that the signature cannot take it', function () {
+        new ResourceTransformer(CoverShelfResource::class);
+
+        expect(array_column(AnalysisWarnings::all(), 'message'))->each->toContain('publishes `unknown`, which the index signature')
+            ->and(array_map(
+                static fn (string $message): string => explode('"', $message)[1],
+                array_column(AnalysisWarnings::all(), 'message'),
+            ))->toBe(['text.x_latest', 'owner.x_latest', 'text_and_owner.x_latest', 'two_patterns.x_latest', 'cast.latest', 'imported.x_latest']);
+    });
+});
+
+test('the values of an array whose signature took in a key print each class once', function () {
+    $data = new ResourceTransformer(CoverValuesResource::class)->data();
+
+    expect(array_column($data->properties, 'type'))->toBe([
+        '(WorkbenchUser | CrmUser | undefined)[]',
+        '(WorkbenchUser | CrmUser | undefined)[]',
+        '{ user: WorkbenchUser | CrmUser | undefined | null }[]',
+    ]);
+});
+
+test('a signature over numeric-keyed arrays keeps each class of its own and its cast\'s text once they re-index', function () {
+    expect(array_column(new ResourceTransformer(CoverReindexedResource::class)->data()->properties, 'type'))->toBe([
+        'WorkbenchUser[]',
+        '(CrmUser | WorkbenchUser)[] | WorkbenchUser[] | undefined',
+        'Record<number, string> | WorkbenchUser[] | (CrmUser | WorkbenchUser)[] | undefined',
+    ]);
 });

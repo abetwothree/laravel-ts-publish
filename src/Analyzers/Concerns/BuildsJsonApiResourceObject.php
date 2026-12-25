@@ -7,6 +7,7 @@ namespace AbeTwoThree\LaravelTsPublish\Analyzers\Concerns;
 use AbeTwoThree\LaravelTsPublish\Analyzers\ResourceAnalysis;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\MethodAnalysis;
+use AbeTwoThree\LaravelTsPublish\Ast\Composition\IndexSignatureReconciler;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionHandler;
 use AbeTwoThree\LaravelTsPublish\Ast\Members\SubjectPropertyTypeResolver;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\MethodContext;
@@ -122,8 +123,9 @@ trait BuildsJsonApiResourceObject
      *
      * @param  TsCastMap  $types
      * @param  CastMap|null  $keptCasts  the casts a model's map never replaces
+     * @return list<string> the keys whose type the map gives now
      */
-    abstract private function layTsCasts(array $types, ResourceAnalysis $analysis, ?array $keptCasts = null): void;
+    abstract private function layTsCasts(array $types, ResourceAnalysis $analysis, ?array $keptCasts = null): array;
 
     /**
      * Whether this analysis reads the response of a JSON:API resource that runs as itself, not a body a caller located
@@ -375,22 +377,35 @@ trait BuildsJsonApiResourceObject
 
     /**
      * Lay the model's #[TsCasts] over the attribute keys no method cast retypes, then the resource's own over all of
-     * them, as ResourceTransformer lays both over a plain resource's top-level keys.
+     * them, as ResourceTransformer lays both over a plain resource's top-level keys, and settle each signature again
+     * over the types they give the keys it covers.
      */
     private function layJsonApiAttributeCasts(ResourceAnalysis $attributes): void
     {
-        $methodCasts = $attributes->casts;
+        $methodCasts = $attributes->methodCasts();
         $modelClass = $this->scope->modelClass;
+        $laid = [];
 
         if ($modelClass !== null && class_exists($modelClass)) {
             foreach ($this->tsCastsAttributes(new ReflectionClass($modelClass)) as $casts) {
-                $this->layTsCasts($casts->types, $attributes, $methodCasts);
+                array_push($laid, ...$this->layTsCasts($casts->types, $attributes, $methodCasts));
             }
         }
 
         foreach ($this->tsCastsAttributes($this->scope->runtime->class) as $casts) {
-            $this->layTsCasts($casts->types, $attributes);
+            array_push($laid, ...$this->layTsCasts($casts->types, $attributes));
         }
+
+        if ($laid === []) {
+            return;
+        }
+
+        // Printing the object would run this pass without the casts, whose text it cannot tell from a method's.
+        resolve(IndexSignatureReconciler::class)->overOwnValues(
+            $attributes,
+            static fn () => InlineObjectResult::readFillsClassLess($attributes),
+            array_intersect_key($attributes->casts, array_flip($laid)),
+        );
     }
 
     /**

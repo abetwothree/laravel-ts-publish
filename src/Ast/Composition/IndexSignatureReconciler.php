@@ -5,346 +5,441 @@ declare(strict_types=1);
 namespace AbeTwoThree\LaravelTsPublish\Ast\Composition;
 
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\MethodAnalysis;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Print\ShapeLowering;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Print\SignatureCover;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyPresence;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyValue;
 use AbeTwoThree\LaravelTsPublish\Facades\JsEmitter;
 use AbeTwoThree\LaravelTsPublish\Facades\TsTypeString;
-use AbeTwoThree\LaravelTsPublish\Support\AnalysisWarnings;
 use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\IndexSignatureKey;
+use Closure;
 
 /**
- * Settles each template-literal index signature against the keys published beside it.
+ * Settles each index signature against the keys and signatures published beside it.
  *
- * TypeScript checks a signature against every key and signature its pattern covers (TS2411, TS2413), so a value the
- * body did not give it — a docblock fill or a same-pattern union — is kept only where no such check can fail.
+ * TypeScript checks a signature against every key and signature it covers (TS2411, TS2413), so its value takes theirs
+ * in. Where one of them cannot join, the value the body gives it stands, without a docblock's fill.
  *
  * @phpstan-import-type AnalyzedProperty from MethodAnalysis
+ * @phpstan-import-type CastInForce from MethodAnalysis
+ * @phpstan-import-type CastMap from MethodAnalysis
  *
  * @internal
  */
 final class IndexSignatureReconciler
 {
     /**
-     * Union each signature with the same-pattern keys beside it, or, where one of them cannot join the union, another
-     * signature's pattern may overlap its own, or the published type inherits keys no analysis sees, put back the
-     * value its body alone gives it.
+     * Union each signature with what it covers, or put back its body's value where one cannot join.
      *
-     * @param  array<array-key, string>  $castKeys  keys a publisher lays over the analysis, by type: each is read in
-     *                                              place of the analysis's own type, and its channels are not checked
+     * A method's own cast is one more value a row holds; a publisher's is the text it writes, so it joins nothing.
+     *
+     * @param  CastMap  $casts  each key a publisher lays its own cast over, with that cast
      * @param  bool  $inheritsUnseenKeys  the published type also extends an interface whose keys no analysis sees
      * @param  string  $subject  the class or action a warning names, given only where this reconcile is the last one;
-     *                           a matched key that keeps a signature from its union then warns
+     *                           each key the settled types leave beside a signature it does not or may not fit warns
+     * @param  array<array-key, bool>  $optionalCasts  each key a publisher's cast makes optional, or required
+     * @param  list<string>  $unsent  each key the publisher prints in another form, which joins nothing
      */
     public function reconcile(
         MethodAnalysis $analysis,
-        array $castKeys = [],
+        array $casts = [],
         bool $inheritsUnseenKeys = false,
         string $subject = '',
+        array $optionalCasts = [],
+        array $unsent = [],
     ): void {
         $signatures = [];
-        $published = [];
 
         foreach ($analysis->properties as $index => $property) {
             if (JsEmitter::isIndexSignatureKey($property['name'])) {
                 $signatures[$property['name']][] = $index;
-
-                // An earlier reconcile put this fill back beside a key a later write or cast may have made joinable.
-                if (isset($property['fillType']) && ! isset($property['bodyType'])
-                    && $property['type'] !== $property['fillType']) {
-                    $analysis->properties[$index]['bodyType'] = $property['type'];
-                    $analysis->properties[$index]['type'] = $property['fillType'];
-                }
-            } else {
-                // A later write to a named key replaces the earlier one, so only the last entry is ever published.
-                $published[$property['name']] = $property['type'];
             }
         }
 
-        $segments = [];
+        $covers = [];
 
         foreach (array_keys($signatures) as $name) {
-            $parsed = IndexSignatureKey::literalSegments($name);
-
-            if ($parsed !== null) {
-                $segments[$name] = $parsed;
-            }
+            $covers[$name] = count(SignatureCover::coveredBy($name, $signatures));
         }
 
-        $published = array_replace($published, $castKeys);
+        // A signature reads the values the ones it covers settle on, and it covers at least as much as any of them.
+        asort($covers);
         $dropped = [];
+        $declined = [];
 
-        foreach ($signatures as $name => $indexes) {
-            if (! isset($segments[$name])) {
-                continue;
-            }
+        foreach (array_keys($covers) as $name) {
+            $indexes = $signatures[$name];
+            $entries = array_map(
+                static fn (int $index): KeyValue => KeyValue::of($analysis, $analysis->properties[$index])->uncovered(),
+                $indexes,
+            );
 
             if ($inheritsUnseenKeys) {
-                $dropped += $this->restoreBodyTypes($analysis, $name, $indexes);
+                // An inherited key may refuse a fill, but no value that only widens the body's.
+                $entries = array_map($this->body(...), $entries);
+            }
+
+            if (isset($casts[$name])) {
+                $dropped += $this->restoreBodyTypes($analysis, $name, $indexes, $entries);
+                ShapeLowering::layChannels($analysis, $name, self::together($entries));
 
                 continue;
             }
 
-            $pattern = IndexSignatureKey::keyPattern($segments[$name]);
-            $keys = [$name];
-            $types = [];
+            $members = $this->admitsEveryValue($entries)
+                ? []
+                : $this->members($analysis, $casts, $optionalCasts, $name, $dropped, $unsent);
 
-            foreach ($indexes as $index) {
-                $types[] = $this->ownValue($analysis->properties[$index]);
-            }
+            if ($members === [] && count($entries) === 1) {
+                $this->lay($analysis, $name, $indexes[0], $entries[0]);
 
-            foreach ($published as $key => $type) {
-                if (preg_match($pattern, (string) $key) === 1) {
-                    $keys[] = (string) $key;
-                    $types[] = $type;
-                }
-            }
-
-            $overlaps = $this->overlapsAnother($name, $segments[$name], array_keys($signatures), $segments);
-
-            if (! $overlaps && count($types) === 1) {
                 continue;
             }
 
-            $arms = $overlaps ? null : $this->unionArms($analysis, $keys, $types, $castKeys);
+            $fitted = fn (KeyValue $value): KeyValue => $this->fitted($analysis, $value);
+            $own = $this->joined($name, array_map($fitted, $entries));
+            $members = $own === null ? [] : array_map($fitted, $members);
+            $covering = $own === null || ! $this->canJoin($members) ? null : $this->union($name, $own, $members);
 
-            if ($arms === null && ! $overlaps && $subject !== '') {
-                $this->warnUnjoinableKeys($analysis, $name, $keys, $types, $castKeys, $subject);
+            if ($own !== null && $covering === null) {
+                $declined[$name] = true;
             }
 
-            if ($arms === null) {
-                $dropped += $this->restoreBodyTypes($analysis, $name, $indexes);
-            } else {
-                $dropped += $this->union($analysis, $name, $indexes, $arms);
-            }
+            $dropped += $own === null || $covering === null
+                ? $this->restoreBodyTypes($analysis, $name, $indexes, $entries)
+                : $this->cover($analysis, $name, $indexes, $entries, $own, $covering);
         }
 
         if ($dropped !== []) {
             $analysis->properties = array_values(array_diff_key($analysis->properties, $dropped));
         }
+
+        if ($subject !== '' && SignatureConflicts::mayHold($analysis, $casts)) {
+            SignatureConflicts::warn($this->members($analysis, $casts, $optionalCasts), $casts, $declined, $subject, $unsent);
+        }
     }
 
     /**
-     * Collapse a signature's entries into the first, typed with every arm.
+     * Run a pass that judges, retypes or forgets keys by their classes over each signature's own value, then join each
+     * with what the pass left: a union holds the classes of the keys it covers, which say nothing of its own value.
      *
-     * Their body values stay as its `bodyType`, joined, or the last entry's where they cannot join, so an outer
-     * conflict can still put them back. Where any entry has a fill, foldedFill() keeps one as its `fillType`.
+     * @param  Closure(): void  $pass
+     * @param  CastMap  $casts  each key a publisher has already laid its own cast over, with that cast
+     */
+    public function overOwnValues(MethodAnalysis $analysis, Closure $pass, array $casts = []): void
+    {
+        $rows = array_count_values(array_column($analysis->properties, 'name'));
+        $covers = false;
+
+        foreach ($analysis->properties as $index => $property) {
+            if (! isset($property['bodyType']) && ! isset($property['ownChannels'])) {
+                continue;
+            }
+
+            $own = KeyValue::of($analysis, $property)->uncovered();
+            $this->lay($analysis, $property['name'], $index, $rows[$property['name']] > 1 ? $own->heldApart() : $own);
+            $covers = true;
+        }
+
+        $pass();
+
+        if ($covers || $casts !== []) {
+            $this->reconcile($analysis, $casts);
+        }
+    }
+
+    /**
+     * Give a signature a cast is about to retype every class its entries hold by themselves, as the cast's text may
+     * spell any of them, and none a key it covers brought.
+     */
+    public function gatherOwnClasses(MethodAnalysis $analysis, string $name): void
+    {
+        $entries = [];
+
+        foreach ($analysis->properties as $property) {
+            if ($property['name'] === $name) {
+                $entries[] = KeyValue::of($analysis, $property)->uncovered();
+            }
+        }
+
+        if ($entries !== []) {
+            ShapeLowering::layChannels($analysis, $name, self::together($entries));
+        }
+    }
+
+    /**
+     * One signature's entries as the value holding every class any of them does.
+     *
+     * @param  non-empty-list<KeyValue>  $entries
+     */
+    private static function together(array $entries): KeyValue
+    {
+        return count($entries) === 1 ? $entries[0] : KeyValue::joined($entries, branches: array_fill(0, count($entries), 0));
+    }
+
+    /**
+     * Whether a signature's own value already takes in anything a key beside it holds, as `any` and `unknown` do.
+     *
+     * @param  non-empty-list<KeyValue>  $entries
+     */
+    private function admitsEveryValue(array $entries): bool
+    {
+        return array_any($entries, static fn (KeyValue $entry): bool => array_intersect(
+            ['any', 'unknown'], TsTypeString::splitTopLevelUnion($entry->type()),
+        ) !== []);
+    }
+
+    /**
+     * Every key and then every signature as it is published, by name, or each one the given signature covers: its last
+     * entry, as a later write replaces the earlier one, with the text and the `?` a publisher's cast gives it. Two
+     * spellings of one pattern cover each other, so the first to settle takes every entry of the other.
+     *
+     * @param  CastMap  $casts
+     * @param  array<array-key, bool>  $optionalCasts
+     * @param  array<int, true>  $dropped  the entries already folded into the first of their name
+     * @param  list<string>  $unsent  the keys that join nothing
+     * @return array<array-key, KeyValue>
+     */
+    private function members(
+        MethodAnalysis $analysis,
+        array $casts,
+        array $optionalCasts,
+        ?string $signature = null,
+        array $dropped = [],
+        array $unsent = [],
+    ): array {
+        $kept = array_diff_key($analysis->properties, $dropped);
+        $rows = array_column($kept, null, 'name');
+        $isSignature = static fn (int|string $key): bool => JsEmitter::isIndexSignatureKey((string) $key);
+        $signatures = array_filter($rows, $isSignature, ARRAY_FILTER_USE_KEY);
+        $held = array_diff_key(array_diff_key($rows, $signatures) + $signatures + $casts, array_flip($unsent));
+        $members = [];
+
+        foreach (array_keys($signature === null ? $held : SignatureCover::coveredBy($signature, $held)) as $key) {
+            $optional = $optionalCasts[$key] ?? $rows[$key]['optional'] ?? false;
+            // A docblock names the classes of a key it adds, which has no value of its own.
+            $own = isset($rows[$key])
+                ? KeyValue::of($analysis, $rows[$key])
+                : new KeyValue(['type' => 'unknown', 'optional' => false, 'description' => '']);
+
+            if ($signature !== null && $isSignature($key)) {
+                $entries = array_values(array_filter($kept, static fn (array $row): bool => $row['name'] === $key));
+                $own = count($entries) < 2 ? $own : $this->joined((string) $key, array_map(
+                    static fn (array $entry): KeyValue => KeyValue::of($analysis, $entry)->uncovered(), $entries,
+                )) ?? $own;
+            }
+
+            $member = isset($casts[$key]) ? $this->castValue($casts[$key], $own) : $own;
+
+            // A signature takes no `?`, so an optional one publishes `undefined` in its value.
+            $members[$key] = $optional && $isSignature($key)
+                ? $member->retyped(TsTypeString::orUndefined($member->type()))->withPresence(new KeyPresence)
+                : $member->withPresence(new KeyPresence($optional));
+        }
+
+        return $members;
+    }
+
+    /**
+     * A value a method casts, with the classes its cast's text spells and none the cast displaced, so a union queues a
+     * class only for a token it prints; any other value as it is.
+     */
+    private function fitted(MethodAnalysis $analysis, KeyValue $value): KeyValue
+    {
+        if (! isset($value->channels['casts'])) {
+            return $value;
+        }
+
+        $slice = $this->fittedSlice($value->channels['casts'], $value);
+        $analysis->carry($slice->carried);
+
+        return KeyValue::of($slice, $slice->properties[0]);
+    }
+
+    /**
+     * A key or signature as the cast a publisher lays over it publishes it: that text, with the classes of its own
+     * value the text spells and no import of the cast's brings.
+     *
+     * @param  CastInForce  $cast
+     */
+    private function castValue(array $cast, KeyValue $own): KeyValue
+    {
+        $slice = $this->fittedSlice($cast, $own);
+        unset($slice->casts['value']);
+
+        return KeyValue::of($slice, ['name' => 'value', 'type' => $cast['type'], 'optional' => false, 'description' => '']);
+    }
+
+    /**
+     * A value alone in an analysis, under the name `value`, its channels fitted to a cast's text.
+     *
+     * @param  CastInForce  $cast
+     */
+    private function fittedSlice(array $cast, KeyValue $value): MethodAnalysis
+    {
+        $slice = new MethodAnalysis(properties: [['name' => 'value', ...$value->row]]);
+        ShapeLowering::layChannels($slice, 'value', $value);
+        resolve(CastChannels::class)->fit($slice, ['value' => $cast]);
+
+        return $slice;
+    }
+
+    /**
+     * Collapse a signature's entries into the first, typed with every value it covers.
+     *
+     * Their body values stay as its `bodyType`, joined, or the last entry's where they cannot join, and any fill as its
+     * `fillType`, so an outer conflict can still put them back.
      *
      * @param  non-empty-list<int>  $indexes
-     * @param  list<string>  $arms
+     * @param  non-empty-list<KeyValue>  $entries  each entry's own value, as its body holds it
+     * @param  KeyValue  $own  the entries joined, their casts fitted
      * @return array<int, true> the later entries, now folded into the first
      */
-    private function union(MethodAnalysis $analysis, string $name, array $indexes, array $arms): array
-    {
-        $entries = array_map(fn (int $index): array => $analysis->properties[$index], $indexes);
-        $bodies = array_map(fn (array $entry): string => $entry['bodyType'] ?? $entry['type'], $entries);
-        $last = $bodies[count($bodies) - 1];
-        $bodyType = count($bodies) > 1 ? ($this->joinedValue($analysis, $name, $bodies) ?? $last) : $last;
-        $fillType = $this->foldedFill($analysis, $name, $entries);
-        $entry = $entries[0];
-
-        $entry['type'] = TsTypeString::orUndefined(TsTypeString::hoistNull($arms));
-        unset($entry['bodyType'], $entry['fillType']);
-
-        if ($entry['type'] !== $bodyType) {
-            $entry['bodyType'] = $bodyType;
-        }
-
-        if ($fillType !== null) {
-            $entry['fillType'] = $fillType;
-        }
-
-        $analysis->properties[$indexes[0]] = $entry;
-
-        return array_fill_keys(array_slice($indexes, 1), true);
-    }
-
-    /**
-     * Every arm of the given types except `undefined`, or null when one of them cannot join: a top-level `unknown`
-     * arm swallows the rest, and a token other than a primitive, `Record`, `Date` or a literal, or an FQCN channel, is
-     * rewritten under its own key's name.
-     *
-     * @param  list<string>  $keys  the signature's name and the named keys its pattern matches
-     * @param  list<string>  $types  the signature's entries' types and those keys' types
-     * @param  array<array-key, string>  $castKeys  keys whose published type is a cast, so no channel of theirs counts
-     * @return list<string>|null
-     */
-    private function unionArms(MethodAnalysis $analysis, array $keys, array $types, array $castKeys): ?array
-    {
-        foreach ($keys as $key) {
-            if (! isset($castKeys[$key]) && $analysis->hasFqcnChannel($key)) {
-                return null;
-            }
-        }
-
-        $arms = [];
-
-        foreach ($types as $type) {
-            if (TsTypeString::shapeValueHasUnimportableToken($type)) {
-                return null;
-            }
-
-            foreach (TsTypeString::splitTopLevelUnion($type) as $arm) {
-                if ($arm === 'unknown') {
-                    return null;
-                }
-
-                if ($arm !== 'undefined') {
-                    $arms[] = $arm;
-                }
-            }
-        }
-
-        return $arms;
-    }
-
-    /**
-     * Warn about each matched named key that alone keeps the signature from its union, once the signature's own
-     * entries could join: TypeScript then checks the key against the value the signature keeps (TS2411).
-     *
-     * @param  non-empty-list<string>  $keys  the signature's name, then the named keys its pattern matches
-     * @param  list<string>  $types  each of the signature's entries' own values, then each matched key's type
-     * @param  array<array-key, string>  $castKeys
-     */
-    private function warnUnjoinableKeys(
+    private function cover(
         MethodAnalysis $analysis,
         string $name,
-        array $keys,
-        array $types,
-        array $castKeys,
-        string $subject,
-    ): void {
-        $matched = array_slice($keys, 1);
-        $own = array_slice($types, 0, count($types) - count($matched));
+        array $indexes,
+        array $entries,
+        KeyValue $own,
+        KeyValue $covering,
+    ): array {
+        $bodies = array_map($this->body(...), $entries);
+        $bodyType = ($this->joined($name, $bodies) ?? $bodies[count($bodies) - 1])->type();
+        $row = $entries[0]->row;
+        unset($row['bodyType'], $row['fillType']);
+        // One entry keeps its cast and the classes that displaced, as a later cast over it may spell one.
+        $ownChannels = (count($entries) === 1 ? $entries[0] : $own)->ownChannels();
 
-        if ($this->unionArms($analysis, [$name], $own, $castKeys) === null) {
-            return;
-        }
+        $this->lay($analysis, $name, $indexes[0], new KeyValue([
+            ...$row,
+            'type' => $covering->type(),
+            ...($bodyType === $covering->type() ? [] : ['bodyType' => $bodyType]),
+            ...$this->fill($entries, $own),
+            ...($ownChannels === $covering->ownChannels() && ! $own->namesClass() ? [] : ['ownChannels' => $ownChannels]),
+        ], $covering->channels, $covering->embedded));
 
-        foreach ($matched as $position => $key) {
-            if ($this->unionArms($analysis, [$key], [$types[count($own) + $position]], $castKeys) === null) {
-                AnalysisWarnings::addOnce($subject, sprintf(
-                    'The key "%s" cannot share the index signature "%s" it matches, so the signature keeps its own '
-                        .'value; type the key, or rename it out of the pattern.',
-                    $key,
-                    $name,
-                ));
-            }
-        }
+        return array_fill_keys(array_slice($indexes, 1), true);
     }
 
     /**
      * Put back the value each entry's body gives it, then fold the entries into the first where those values can join.
      *
-     * Each entry a docblock fill or union changed goes back to its `bodyType`, and keeps its `fillType` for a later
-     * reconcile that may find every key joinable. Each entry is a runtime key the one published signature covers, so a
-     * later one must not replace an earlier one.
+     * Each entry keeps its `fillType` for a later reconcile that may find every key joinable. Each is a runtime key the
+     * one published signature covers, so a later one must not replace an earlier one.
      *
      * @param  non-empty-list<int>  $indexes
+     * @param  non-empty-list<KeyValue>  $entries  each entry's own value
      * @return array<int, true> the later entries, now folded into the first
      */
-    private function restoreBodyTypes(MethodAnalysis $analysis, string $name, array $indexes): array
+    private function restoreBodyTypes(MethodAnalysis $analysis, string $name, array $indexes, array $entries): array
     {
-        $types = [];
-
-        foreach ($indexes as $index) {
-            if (isset($analysis->properties[$index]['bodyType'])) {
-                $analysis->properties[$index]['type'] = $analysis->properties[$index]['bodyType'];
-                unset($analysis->properties[$index]['bodyType']);
-            }
-
-            $types[] = $analysis->properties[$index]['type'];
-        }
-
-        $joined = count($indexes) > 1 ? $this->joinedValue($analysis, $name, $types) : null;
+        $bodies = array_map($this->body(...), $entries);
+        $joined = count($bodies) > 1 ? $this->joined($name, array_map(
+            fn (KeyValue $body): KeyValue => $this->fitted($analysis, $body), $bodies,
+        )) : null;
 
         if ($joined === null) {
+            $apart = count($bodies) > 1 && KeyValue::mustHoldApart($bodies);
+
+            foreach ($bodies as $position => $body) {
+                $this->lay($analysis, $name, $indexes[$position], $apart ? $body->heldApart() : $body);
+            }
+
             return [];
         }
 
-        $entries = array_map(fn (int $index): array => $analysis->properties[$index], $indexes);
-        $fillType = $this->foldedFill($analysis, $name, $entries);
-        $entry = $entries[0];
+        $row = $bodies[0]->row;
+        unset($row['fillType']);
 
-        $entry['type'] = $joined;
-        unset($entry['fillType']);
-
-        if ($fillType !== null) {
-            $entry['fillType'] = $fillType;
-        }
-
-        $analysis->properties[$indexes[0]] = $entry;
+        $this->lay($analysis, $name, $indexes[0], new KeyValue(
+            [...$row, 'type' => $joined->type(), ...$this->fill($entries, $this->joined($name, $entries))],
+            $joined->channels,
+            $joined->embedded,
+        ));
 
         return array_fill_keys(array_slice($indexes, 1), true);
     }
 
     /**
-     * The fill entries folded into one keep: each one's own value joined, or none where no entry has a fill or the
-     * values cannot join, since the one entry left covers every folded entry's keys.
-     *
-     * @param  non-empty-list<AnalyzedProperty>  $entries
+     * Write a signature's value into the entry it is published from, with its channels.
      */
-    private function foldedFill(MethodAnalysis $analysis, string $name, array $entries): ?string
+    private function lay(MethodAnalysis $analysis, string $name, int $index, KeyValue $value): void
     {
-        if (array_column($entries, 'fillType') === []) {
-            return null;
-        }
-
-        $values = array_map($this->ownValue(...), $entries);
-
-        return count($values) > 1 ? $this->joinedValue($analysis, $name, $values) : $values[0];
+        $analysis->properties[$index] = ['name' => $name, ...$value->row];
+        ShapeLowering::layChannels($analysis, $name, $value);
     }
 
     /**
-     * The value an entry gives its signature before any named key joins it: its docblock fill, else the body value a
-     * union kept, else its type. A union re-unions from it, so a matched key's earlier arm never outlives a cast.
-     *
-     * @param  AnalyzedProperty  $property
+     * An entry's value as its body alone gives it, its fill kept beside it.
      */
-    private function ownValue(array $property): string
+    private function body(KeyValue $entry): KeyValue
     {
-        return $property['fillType'] ?? $property['bodyType'] ?? $property['type'];
+        $row = $entry->row;
+        $row['type'] = $row['bodyType'] ?? $row['type'];
+        unset($row['bodyType']);
+        $body = new KeyValue($row, $entry->channels, $entry->embedded);
+
+        // A body that spells no class holds none of its docblock's, which its row keeps for a later reconcile's fill.
+        return isset($entry->row['bodyType']) && $body->namesClass() && ! TsTypeString::shapeValueHasUnimportableToken($body->type())
+            ? new KeyValue($body->heldApart()->row, KeyValue::classless($entry->channels), $entry->embedded)
+            : $body;
+    }
+
+    /**
+     * The `fillType` the entries folded into one keep: their own values joined, or none where no entry has a fill or
+     * the values cannot join, since the one entry left covers every folded entry's keys.
+     *
+     * @param  non-empty-list<KeyValue>  $entries
+     * @return array{fillType?: string}
+     */
+    private function fill(array $entries, ?KeyValue $own): array
+    {
+        return $own === null || array_column(array_column($entries, 'row'), 'fillType') === []
+            ? []
+            : ['fillType' => $own->type()];
     }
 
     /**
      * One signature's entry values as the single value that covers them all, or null where one of them cannot join.
      *
-     * @param  list<string>  $types
+     * @param  non-empty-list<KeyValue>  $values
      */
-    private function joinedValue(MethodAnalysis $analysis, string $name, array $types): ?string
+    private function joined(string $name, array $values): ?KeyValue
     {
-        $arms = $this->unionArms($analysis, [$name], $types, []);
-
-        return $arms === null ? null : TsTypeString::orUndefined(TsTypeString::hoistNull($arms));
+        return match (true) {
+            ! $this->canJoin($values) => null,
+            count($values) === 1 => $values[0],
+            default => $this->union($name, $values[0], array_slice($values, 1)),
+        };
     }
 
     /**
-     * Whether another signature in the shape may cover a key this one covers. Only two template patterns whose
-     * leading or trailing literal text cannot both hold for one key are proven disjoint.
+     * A signature's value with the members it covers joined to it. A template one admits `undefined`, as a key its
+     * pattern matches may be absent, unless one cast types every value: its text stands.
      *
-     * @param  non-empty-list<string>  $own
-     * @param  list<string>  $names  every signature name in the shape
-     * @param  array<string, non-empty-list<string>>  $segments  each template-literal signature's literal segments
+     * @param  array<array-key, KeyValue>  $members
      */
-    private function overlapsAnother(string $name, array $own, array $names, array $segments): bool
+    private function union(string $name, KeyValue $own, array $members): ?KeyValue
     {
-        foreach ($names as $other) {
-            if ($other !== $name && (! isset($segments[$other]) || ! $this->disjoint($own, $segments[$other]))) {
-                return true;
-            }
-        }
+        $covering = SignatureCover::covering($own, $members);
 
-        return false;
+        return $covering === null || isset($covering->channels['casts']) || IndexSignatureKey::literalSegments($name) === null
+            ? $covering
+            : $covering->retyped(TsTypeString::orUndefined($covering->type()));
     }
 
     /**
-     * Whether no key can match both patterns: every match starts with its first literal segment and ends with its last.
+     * Whether every value can join a union: none holds a top-level `unknown` arm, which swallows the rest, or a name no
+     * import brings, which would publish with no class behind it.
      *
-     * @param  non-empty-list<string>  $a
-     * @param  non-empty-list<string>  $b
+     * @param  array<array-key, KeyValue>  $values
      */
-    private function disjoint(array $a, array $b): bool
+    private function canJoin(array $values): bool
     {
-        [$headA, $tailA, $headB, $tailB] = [$a[0], $a[count($a) - 1], $b[0], $b[count($b) - 1]];
-
-        return ! (str_starts_with($headA, $headB) || str_starts_with($headB, $headA))
-            || ! (str_ends_with($tailA, $tailB) || str_ends_with($tailB, $tailA));
+        return array_all(
+            $values,
+            static fn (KeyValue $value): bool => ! in_array('unknown', TsTypeString::splitTopLevelUnion($value->type()), true)
+                && ! TsTypeString::shapeValueHasUnimportableToken($value->type(), SignatureConflicts::importableNames($value)),
+        );
     }
 }

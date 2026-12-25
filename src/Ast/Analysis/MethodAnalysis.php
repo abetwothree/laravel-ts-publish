@@ -4,6 +4,10 @@ declare(strict_types=1);
 
 namespace AbeTwoThree\LaravelTsPublish\Ast\Analysis;
 
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Ops\ShapeWrites;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Print\ShapeLowering;
+use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyValue;
+use AbeTwoThree\LaravelTsPublish\Ast\Composition\BranchJoin;
 use AbeTwoThree\LaravelTsPublish\Ast\Composition\TokenSlots;
 use AbeTwoThree\LaravelTsPublish\Ast\Concerns\DispatchesFqcnResults;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionHandler;
@@ -39,6 +43,7 @@ use LogicException;
  * @phpstan-import-type ObjectSpreadArm from InlineObjectResult
  * @phpstan-import-type AbsorbRules from EnumValueTypes
  * @phpstan-import-type TokenSpelling from ClassTokenQueue
+ * @phpstan-import-type KeyChannels from KeyValue
  *
  * @phpstan-type ClassMapType = array<array-key, class-string>
  * @phpstan-type ImportMapType = TypesImportMap
@@ -67,6 +72,7 @@ use LogicException;
  *     description: string,
  *     bodyType?: string,
  *     fillType?: string,
+ *     ownChannels?: KeyChannels,
  *     keepsKeys?: bool,
  *     splitOf?: string,
  *     absent?: true,
@@ -160,8 +166,10 @@ class MethodAnalysis
 
     /**
      * @param  AnalyzedPropertyList  $properties  `bodyType` is set only on an index signature whose value a docblock
-     *                                            fill or a same-pattern union changed: the value its body gives it;
-     *                                            `fillType` is that signature's docblock fill, kept through a put-back
+     *                                            fill or a union changed: the value its body gives it;
+     *                                            `fillType` is that signature's docblock fill, kept through a put-back;
+     *                                            `ownChannels` is what both read their classes from, where a key the
+     *                                            signature covers joined a class of its own to it
      * @param  ClassMapType  $nestedResources  property name => resource FQCN
      * @param  ImportMapType  $customImports  import path => list of type names
      * @param  ClassMapType  $directEnumFqcns  property name => FQCN for direct access; FQCN => FQCN for embedded enums
@@ -359,8 +367,14 @@ class MethodAnalysis
      */
     public function addSignatureEntry(string $name, array $result): void
     {
+        $result = ValueResult::asIndexSignatureValue($result);
+        $written = new self;
+        $written->addProperty($name, $result);
+        $rows = self::sideBySide($this, $written);
+
         unset($this->casts[$name]);
-        $this->addProperty($name, ValueResult::asIndexSignatureValue($result));
+        $this->addProperty($name, $result);
+        $this->properties = $rows;
     }
 
     /**
@@ -380,7 +394,7 @@ class MethodAnalysis
             throw new LogicException('merge() takes only keys the analysis does not hold; a literal\'s fold writes each once.');
         }
 
-        $this->properties = [...$this->properties, ...$source->properties];
+        $this->properties = self::sideBySide($this, $source);
         $this->variants = null;
         $this->readsCompletely = $this->readsCompletely && $source->readsCompletely;
         $this->holdsUnreadKeys = $this->holdsUnreadKeys || $source->holdsUnreadKeys;
@@ -686,6 +700,26 @@ class MethodAnalysis
     }
 
     /**
+     * The cast a method declares for each key, by name: a signature that took other keys in holds its own beside them,
+     * and has one only where every entry of its name does.
+     *
+     * @return CastMap
+     */
+    public function methodCasts(): array
+    {
+        $held = [];
+
+        foreach ($this->properties as $property) {
+            // The one cast the analysis keeps for a name is its last entry's, so an entry with its own is read by that.
+            $held[$property['name']][] = isset($property['ownChannels'])
+                ? $property['ownChannels']['casts'] ?? null
+                : $this->casts[$property['name']] ?? null;
+        }
+
+        return array_filter(array_replace($this->casts, array_map(BranchJoin::agreedCast(...), $held)));
+    }
+
+    /**
      * Forget every import channel entry and cast entry keyed by this property name, when another value takes the key
      * over: an import channel entry left behind would alias the new type by the old one's classes or keep an import
      * nothing spells, and a cast entry would fit the new value to a text the key no longer publishes.
@@ -710,49 +744,50 @@ class MethodAnalysis
         $spelled = [];
         $others = [$type];
 
-        foreach ($this->properties as $index => $property) {
-            if ($property['name'] !== $name) {
+        foreach ($this->properties as $property) {
+            if ($property['name'] === $name) {
+                $spelled[] = $property['type'];
+            } else {
                 $others[] = $property['type'];
-
-                continue;
             }
-
-            $spelled[] = $property['type'];
-            $this->properties[$index]['type'] = $type;
-            unset($this->properties[$index]['bodyType'], $this->properties[$index]['fillType']);
         }
 
+        $this->retype($name, $type);
         $this->forgetChannels($name);
         $this->customImports = TokenSlots::keptImports($this->customImports, $spelled, $others);
     }
 
     /**
      * Publish `unknown` for each member whose own channels name a model with no published file, or a class publishing
-     * under a name the custom imports bring, and forget its channels; the other members keep theirs.
-     *
-     * A reader holding these members in one key declines it for such a model (ValueResult::namesOnlyPublishedModels())
-     * and aliases every token of one name alike, so such a class would take the custom import's tokens with it.
+     * under a name the custom imports bring, and forget its channels; the other members keep theirs. A signature's
+     * union holds other keys' classes too, so a caller runs this through IndexSignatureReconciler::overOwnValues().
      */
     public function forgetUnpublishableMembers(): void
     {
         $imported = ImportMaps::localNames($this->customImports);
+        $forgotten = [];
 
-        foreach (array_unique(array_column($this->properties, 'name')) as $name) {
-            $models = $this->channelClasses($name, $this->modelFqcns, $this->inlineModelFqcns);
+        foreach ($this->properties as $property) {
+            // Entries of one pattern share the maps' entry, so one holding its own channels is judged by those.
+            $held = isset($property['ownChannels']) ? new self : $this;
+            $name = $property['name'];
 
-            if (ValueResult::everyModelPublished($models)
-                && ($imported === [] || array_intersect($this->channelNames($name), $imported) === [])
+            if ($held !== $this) {
+                ShapeLowering::layChannels($held, $name, KeyValue::of($this, $property)->uncovered());
+            }
+
+            $models = $held->channelClasses($name, $held->modelFqcns, $held->inlineModelFqcns);
+
+            if (! ValueResult::everyModelPublished($models)
+                || ($imported !== [] && array_intersect($held->channelNames($name), $imported) !== [])
             ) {
-                continue;
+                $forgotten[$name] = true;
             }
+        }
 
-            foreach ($this->properties as $index => $property) {
-                if ($property['name'] === $name) {
-                    $this->properties[$index]['type'] = 'unknown';
-                }
-            }
-
-            $this->forgetChannels($name);
+        foreach (array_keys($forgotten) as $name) {
+            $this->retype((string) $name, 'unknown');
+            $this->forgetChannels((string) $name);
         }
     }
 
@@ -950,6 +985,36 @@ class MethodAnalysis
     }
 
     /**
+     * Two analyses' rows in order, each entry of a pattern both hold with its own channels where the one set merged
+     * maps keep for the pattern cannot stand for both (KeyValue::mustHoldApart()).
+     *
+     * @see ShapeWrites::apart() the same rule over a shape's entries, which a change here must keep to
+     *
+     * @return AnalyzedPropertyList
+     */
+    private static function sideBySide(self $first, self $second): array
+    {
+        $others = array_column($second->properties, null, 'name');
+        $apart = array_filter(
+            array_intersect_key(array_column($first->properties, null, 'name'), $others),
+            static fn (array $row): bool => KeyValue::mustHoldApart([
+                KeyValue::of($first, $row), KeyValue::of($second, $others[$row['name']]),
+            ]),
+        );
+        $rows = [];
+
+        foreach ([$first, $second] as $analysis) {
+            foreach ($analysis->properties as $row) {
+                $rows[] = isset($apart[$row['name']])
+                    ? ['name' => $row['name'], ...KeyValue::of($analysis, $row)->heldApart()->row]
+                    : $row;
+            }
+        }
+
+        return $rows;
+    }
+
+    /**
      * Set a key's queue on a map, or clear it where the queue is empty.
      *
      * @param  FqcnQueueMap  $map
@@ -961,6 +1026,19 @@ class MethodAnalysis
             unset($map[$name]);
         } else {
             $map[$name] = $fqcns;
+        }
+    }
+
+    /**
+     * Write a type into every row of a name, with the body type, fill and own channels its old value had dropped.
+     */
+    private function retype(string $name, string $type): void
+    {
+        foreach ($this->properties as &$property) {
+            if ($property['name'] === $name) {
+                $property['type'] = $type;
+                unset($property['bodyType'], $property['fillType'], $property['ownChannels']);
+            }
         }
     }
 

@@ -160,8 +160,19 @@ function shapeWriteMergeInto(MethodAnalysis $into, MethodAnalysis $write, bool $
         $properties[$at] = $laid;
     }
 
-    $into->properties = [];
+    $isSignature = static fn (array $row): bool => IndexSignatureKey::is($row['name']);
+    $into->properties = array_values(array_filter($into->properties, $isSignature));
+    $held = count($into->properties);
     $into->merge($write);
+    // merge() keeps a repeated pattern's own channels on each of its rows, so those rows are read back from it.
+    $merged = array_values(array_filter($into->properties, $isSignature));
+
+    foreach (array_keys(array_filter($properties, $isSignature)) as $position => $at) {
+        $properties[$at] = $position < $held
+            ? $merged[$position]
+            : KeyPresence::ofRow($properties[$at])->onRow($merged[$position]);
+    }
+
     $into->properties = $properties;
 }
 
@@ -282,6 +293,27 @@ it('appends each signature entry\'s queues under its one pattern, every entry ho
         ->toBe(['[key: string]' => [Status::class, CrmStatus::class, Status::class, CrmStatus::class]])
         ->and($shape->entries[0]->value->channels)->toBe($shape->entries[1]->value->channels);
 });
+
+it('keeps each entry\'s own channels where one pattern\'s casts differ, as merge() does', function (?string $first, ?string $second, bool $apart) {
+    [$held, $write] = array_map(static function (?string $cast): MethodAnalysis {
+        $analysis = shapeWriteAnalysis(['[key: string]' => 'plain']);
+        $analysis->casts = $cast === null ? [] : ['[key: string]' => ['type' => $cast, 'import' => null]];
+
+        return $analysis;
+    }, [$first, $second]);
+    $written = shapeWriteLowered(ShapeWrites::merged(ArrayShapes::ofAnalysis($held), ArrayShapes::ofAnalysis($write), false));
+    $held->merge($write);
+    $channels = static fn (?string $cast): array => $cast === null ? [] : ['casts' => ['type' => $cast, 'import' => null]];
+
+    expect($written->properties)->toBe($held->properties)
+        ->and(array_column($written->properties, 'ownChannels'))->toBe($apart ? [$channels($first), $channels($second)] : []);
+})->with([
+    'two casts' => ['number', 'string', true],
+    'a cast and none' => ['number', null, true],
+    'none and a cast' => [null, 'number', true],
+    'one cast twice' => ['number', 'number', false],
+    'no cast' => [null, null, false],
+]);
 
 it('keeps an overwritten key\'s embedded classes and custom imports, and moves it to the end of each map it clears', function () {
     $shape = ShapeWrites::keyWritten(new ArrayShape, 'a', shapeWriteValues()['embedded'], false, new KeyPresence);

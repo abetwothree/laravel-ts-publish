@@ -175,7 +175,7 @@ final class ShapePrinter
         // A member's own cast may have displaced a wrap, whose const the outer queue must not name.
         $embeddedEnumResourceFqcns = EnumWrapImports::written($type, [
             ...$armPrints['wrapConsts'],
-            ...array_merge([], ...array_values(ShapeLowering::queueMap($shape, 'inlineEnumResourceFqcns'))),
+            ...self::memberWrapConsts($rows, $channels),
         ]);
 
         if ($embeddedEnumResourceFqcns !== []) {
@@ -455,6 +455,25 @@ final class ShapePrinter
                 TokenKind::Enum->nameOf(...),
                 alsoSpelledAs: TokenKind::Enum->siblingNames(...),
             ));
+        }
+
+        return $fqcns;
+    }
+
+    /**
+     * The enum behind each const the members' types spell after `typeof`, member by member in the order the object
+     * spells them. Each queue is read by its own member's type, as a wrap a cast displaced names no token.
+     *
+     * @param  list<AnalyzedProperty>  $rows
+     * @param  array<array-key, KeyChannels>  $channels  each key's channels, by name
+     * @return list<class-string>
+     */
+    private static function memberWrapConsts(array $rows, array $channels): array
+    {
+        $fqcns = [];
+
+        foreach (array_column($rows, 'type', 'name') as $name => $type) {
+            array_push($fqcns, ...EnumWrapImports::written($type, $channels[$name]['inlineEnumResourceFqcns'] ?? []));
         }
 
         return $fqcns;

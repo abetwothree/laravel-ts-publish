@@ -480,7 +480,7 @@ class ResourceTransformer extends CoreTransformer
         ResourceAstAnalyzer::reindexNumericKeyedArrays($analysis, $this->reflectionResource);
 
         $this->castsOverAnalysisKeys(array_column($analysis->properties, 'name'));
-        $this->methodCasts = $analysis->casts;
+        $this->methodCasts = $analysis->methodCasts();
 
         $castKeys = $this->castKeys($analysis);
         $this->castsInForce = $this->collectCastsInForce($castKeys, $analysis);
@@ -489,14 +489,16 @@ class ResourceTransformer extends CoreTransformer
             VariantUnions::apply($analysis, array_map(strval(...), array_keys($this->castsInForce)));
         }
 
-        // applyOverrides() lays the casts over the analysis, and an extends clause adds keys no analysis sees. A method
-        // cast counts too, since CastChannels::fit() settles its key's import channels only after the reconcile.
+        // applyOverrides() lays the casts over the analysis, and an extends clause adds keys no analysis sees.
         resolve(IndexSignatureReconciler::class)->reconcile(
             $analysis,
-            array_map(fn (array $cast): string => $cast['type'], $this->castsInForce),
+            array_intersect_key($this->castsInForce, $castKeys),
             $this->tsExtends !== [],
             $this->findable,
+            $this->optionalCastsOver(array_column($analysis->properties, null, 'name')),
         );
+        // A method's cast on a signature that took keys in no longer says what the signature publishes.
+        $this->castsInForce = $this->collectCastsInForce($castKeys, $analysis);
         $analysis->absorbRedundantArms($this->queuesAccessorClasses(...));
         resolve(CastChannels::class)->fit($analysis, $this->castsInForce);
         $this->carried = $analysis->carried;
@@ -691,16 +693,29 @@ class ResourceTransformer extends CoreTransformer
     }
 
     /**
+     * The `optional` flag a cast sets on each key: the resource's own, else the model's on a key the analysis has,
+     * unless one of the resource's methods sets one.
+     *
+     * @param  array<array-key, mixed>  $keys  the analysis's keys, as array keys
+     * @return array<array-key, bool>
+     */
+    protected function optionalCastsOver(array $keys): array
+    {
+        $model = array_filter(
+            array_intersect_key($this->modelTsCastsOptionalOverrides, $keys),
+            fn (int|string $property): bool => ! isset($this->methodCasts[$property]['optional']),
+            ARRAY_FILTER_USE_KEY,
+        );
+
+        return array_replace($model, $this->optionalOverrides);
+    }
+
+    /**
      * Apply model #[TsCasts] then resource #[TsCasts] overrides on top of AST-inferred properties.
      */
     protected function applyOverrides(): self
     {
-        // The model cast's flag holds on each key the analysis has, unless one of the resource's own casts sets a flag.
-        $modelOptional = array_filter(
-            array_intersect_key($this->modelTsCastsOptionalOverrides, $this->properties),
-            fn (int|string $property): bool => ! isset($this->methodCasts[$property]['optional']),
-            ARRAY_FILTER_USE_KEY,
-        );
+        $optionalCasts = $this->optionalCastsOver($this->properties);
 
         foreach ($this->modelCastsOver($this->properties) as $property => $type) {
             $this->properties[$property] = [...$this->properties[$property], 'type' => $type];
@@ -724,7 +739,7 @@ class ResourceTransformer extends CoreTransformer
             }
         }
 
-        foreach (array_replace($modelOptional, $this->optionalOverrides) as $property => $optional) {
+        foreach ($optionalCasts as $property => $optional) {
             if (isset($this->properties[$property])) {
                 $this->properties[$property] = [
                     ...$this->properties[$property],

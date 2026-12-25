@@ -650,7 +650,7 @@ test('an enum-resource ternary publishes each bare enum type when the tolki pack
 });
 
 test('an EnumResource on a framework-owned key is skipped rather than fataling', function () {
-    // collectProps() drops `errors` for @inertiajs/core, but the key keeps its wrap's const queue, which no surviving
+    // buildResult() drops `errors` for @inertiajs/core, but the key keeps its wrap's const queue, which no surviving
     // prop indexes.
     $result = analyzeSharedDataFor(MiddlewareWithEnumResourceErrors::class);
 
@@ -679,10 +679,16 @@ test('a #[TsCasts] key that spells more than one index signature warns', functio
 
     analyzeSharedDataFor(MiddlewareWithAmbiguousCastSpelling::class);
 
-    expect(AnalysisWarnings::all())->toBe([[
-        'subject' => MiddlewareWithAmbiguousCastSpelling::class,
-        'message' => 'The #[TsCasts] key "[key: `${string}\\\\r`]" spells more than one index signature, so it retypes none; cast each by its exact name.',
-    ]]);
+    expect(AnalysisWarnings::all())->toBe([
+        [
+            'subject' => MiddlewareWithAmbiguousCastSpelling::class,
+            'message' => 'The #[TsCasts] key "[key: `${string}\\\\r`]" spells more than one index signature, so it retypes none; cast each by its exact name.',
+        ],
+        [
+            'subject' => MiddlewareWithAmbiguousCastSpelling::class,
+            'message' => 'The key "[key: `${string}\\\\\\\\r`]" does not fit the type a #[TsCasts] gives the index signature "[key: `${string}\\\\r`]" it matches; widen that cast to admit the key, or rename the key out of the pattern.',
+        ],
+    ]);
 
     AnalysisWarnings::reset();
 });

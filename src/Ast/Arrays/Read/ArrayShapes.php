@@ -20,6 +20,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeObserver;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeSignature;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeWide;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionHandler;
+use AbeTwoThree\LaravelTsPublish\Ast\Values\ClassIdentity;
 use AbeTwoThree\LaravelTsPublish\Ast\Values\ObjectMembers;
 use AbeTwoThree\LaravelTsPublish\Ast\Values\ValueResult;
 use AbeTwoThree\LaravelTsPublish\Facades\TsTypeString;
@@ -217,8 +218,8 @@ final class ArrayShapes
     public static function keys(array $value, Expr $at, AnalysisScope $scope): ?array
     {
         $value = ValueResult::unsplit($value);
-        $arms = TsTypeString::splitTopLevelUnion(TsTypeString::withoutNullArm(VisibleGaps::aside($value['type'])[0]));
-        $objects = array_values(array_diff($arms, ['never[]']));
+        $arms = self::armTexts($value['type']);
+        $objects = self::objectArms($value);
 
         if ($objects === []) {
             return null;
@@ -227,10 +228,8 @@ final class ArrayShapes
         $armKeys = [];
 
         foreach ($objects as $object) {
-            $named = self::namedObject($object);
-            $keys = $named === null
-                ? null
-                : ObjectMembers::seededWrittenMembers([...$value, 'type' => $named], $scope->carriesImports);
+            $named = self::namedObject($object, $object['type']);
+            $keys = $named === null ? null : ObjectMembers::seededWrittenMembers($named, $scope->carriesImports);
 
             // PHP renumbers a key it stores as an int, so the spread writes it under another key.
             if ($keys === null || array_any($keys, static fn (array $key): bool => PhpArrayKey::storedInt($key[0]) !== null)) {
@@ -243,6 +242,31 @@ final class ArrayShapes
         $keys = count($armKeys) === 1 ? $armKeys[0] : self::unionKeys($armKeys, $at, $scope);
 
         return count($objects) === count($arms) ? $keys : ObjectMembers::eachOptional($keys);
+    }
+
+    /**
+     * Whether an object's signature holds a class no named key does, under the name a named key prints for another:
+     * only a print of the whole object then tells the two apart.
+     *
+     * @param  ValueExpressionResult  $value
+     */
+    public static function signatureHoldsNamesake(array $value): bool
+    {
+        $value = ValueResult::unsplit($value);
+
+        return ClassIdentity::spellsTwoClassesAlike([$value]) && array_any(
+            self::objectArms($value),
+            static function (array $object): bool {
+                $named = self::namedObject($object, $object['type']);
+                $left = ['type' => $object['type'], 'optional' => false];
+
+                foreach (['embeddedModelFqcns', 'embeddedResourceFqcns', 'embeddedEnumFqcns'] as $queue) {
+                    $left[$queue] = array_values(array_diff($object[$queue] ?? [], $named[$queue] ?? []));
+                }
+
+                return $named !== null && ClassIdentity::namesAnother($left, $named);
+            },
+        );
     }
 
     /**
@@ -426,26 +450,79 @@ final class ArrayShapes
     }
 
     /**
-     * An object's text with its index-signature members and open marker left out, whose keys no name names; null where
-     * nothing named is left, or the object is no literal object.
+     * A type's arms, a gap arm and `null` left out.
+     *
+     * @return list<string>
      */
-    private static function namedObject(string $object): ?string
+    private static function armTexts(string $type): array
     {
-        [$members, $open] = VisibleGaps::members($object) ?? [null, false];
+        return TsTypeString::splitTopLevelUnion(TsTypeString::withoutNullArm(VisibleGaps::aside($type)[0]));
+    }
 
-        if ($members === null) {
-            return null;
+    /**
+     * A value's arms but its empty array, each as a value of its own that holds the classes of its own tokens.
+     *
+     * @param  ValueExpressionResult  $value
+     * @return list<ValueExpressionResult>
+     */
+    private static function objectArms(array $value): array
+    {
+        $textsOf = static fn (string $type): array => array_values(array_diff(self::armTexts($type), ['never[]']));
+        $texts = $textsOf($value['type']);
+
+        if (count($texts) === 1) {
+            return [[...$value, 'type' => $texts[0]]];
         }
 
+        $arms = [];
+
+        foreach ($texts as $index => $text) {
+            $arms[] = ClassIdentity::retyped($value, static fn (string $type): ?string => $textsOf($type)[$index] ?? null)
+                ?? [...$value, 'type' => $text];
+        }
+
+        return $arms;
+    }
+
+    /**
+     * A value as one of its objects, the index-signature members and open marker, whose keys no name names, left out of
+     * its text and the presence facts kept under the text left; null where nothing named is left, or for no literal
+     * object.
+     *
+     * @param  ValueExpressionResult  $value
+     * @return ValueExpressionResult|null
+     */
+    private static function namedObject(array $value, string $object): ?array
+    {
+        $type = self::namedText($object);
+
+        if ($type === null || $type === $object) {
+            return $type === null ? null : [...$value, 'type' => $object];
+        }
+
+        $facts = ObjectMembers::keyPresence($value, $object);
+        // A signature holds the class of each key it covers too, so that class goes with the signature's own token.
+        $named = ClassIdentity::retyped([...$value, 'type' => $object], self::namedText(...)) ?? [...$value, 'type' => $type];
+
+        return $facts === []
+            ? $named
+            : [...$named, 'keyPresence' => [...$value['keyPresence'] ?? [], VisibleGaps::stripped($type)[0] => $facts]];
+    }
+
+    /**
+     * An object literal's text without its index signatures and open marker; null where nothing named is left, or for
+     * no literal object.
+     */
+    private static function namedText(string $object): ?string
+    {
+        [$members, $open] = VisibleGaps::members($object) ?? [[], false];
         $named = array_filter($members, static fn (array $member): bool => ! IndexSignatureKey::is($member[0]));
 
-        if ($named === []) {
-            return null;
-        }
-
-        return count($named) === count($members) && ! $open
-            ? $object
-            : '{ '.implode('; ', array_map(static fn (array $member): string => $member[0].': '.$member[1], $named)).' }';
+        return match (true) {
+            $named === [] => null,
+            count($named) === count($members) && ! $open => $object,
+            default => '{ '.implode('; ', array_map(static fn (array $member): string => $member[0].': '.$member[1], $named)).' }',
+        };
     }
 
     /**

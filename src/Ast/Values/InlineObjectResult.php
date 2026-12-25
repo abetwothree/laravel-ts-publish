@@ -11,6 +11,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\ArrayShapes;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ArrayShape;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeArm;
 use AbeTwoThree\LaravelTsPublish\Ast\Composition\CastChannels;
+use AbeTwoThree\LaravelTsPublish\Ast\Composition\IndexSignatureReconciler;
 use AbeTwoThree\LaravelTsPublish\Ast\Composition\TokenSlots;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionHandler;
 
@@ -79,7 +80,11 @@ final class InlineObjectResult
      */
     private function printed(MethodAnalysis $analysis, array $spreadArms): ArrayShape
     {
-        self::readFillsClassLess($analysis);
+        if ($analysis->declaredTokenFqcns !== []) {
+            resolve(IndexSignatureReconciler::class)
+                ->overOwnValues($analysis, static fn () => self::readFillsClassLess($analysis));
+        }
+
         resolve(CastChannels::class)->fit($analysis, $analysis->casts);
 
         foreach ($spreadArms as $arm) {

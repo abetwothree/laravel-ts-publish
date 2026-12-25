@@ -2197,9 +2197,9 @@ describe('a docblock-filled index signature in page props merged from several br
         );
     });
 
-    test('a resource-typed key from the other ternary arm puts the fill back', function () {
+    test('a resource-typed key from the other ternary arm joins the union', function () {
         expect(pageData(ControllerWithTagSignatureBranches::class.'@ternary')['pageType'])->toBe(
-            'Inertia.SharedData & { [key: `${string}_tag`]: unknown | undefined, price_tag?: { data: PostResource } }',
+            'Inertia.SharedData & { [key: `${string}_tag`]: string | { data: PostResource } | undefined, price_tag?: { data: PostResource } }',
         );
     });
 
@@ -2234,10 +2234,16 @@ test('a controller method\'s cast key that spells more than one signature warns'
 
     pageData(ControllerWithAmbiguousCastSpelling::class.'@show');
 
-    expect(AnalysisWarnings::all())->toBe([[
-        'subject' => ControllerWithAmbiguousCastSpelling::class.'@show',
-        'message' => 'The #[TsCasts] key "[key: `${string}\\\\r`]" spells more than one index signature, so it retypes none; cast each by its exact name.',
-    ]]);
+    expect(AnalysisWarnings::all())->toBe([
+        [
+            'subject' => ControllerWithAmbiguousCastSpelling::class.'@show',
+            'message' => 'The #[TsCasts] key "[key: `${string}\\\\r`]" spells more than one index signature, so it retypes none; cast each by its exact name.',
+        ],
+        [
+            'subject' => ControllerWithAmbiguousCastSpelling::class.'@show',
+            'message' => 'The key "[key: `${string}\\\\\\\\r`]" does not fit the type a #[TsCasts] gives the index signature "[key: `${string}\\\\r`]" it matches; widen that cast to admit the key, or rename the key out of the pattern.',
+        ],
+    ]);
 
     AnalysisWarnings::reset();
 });

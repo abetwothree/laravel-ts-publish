@@ -30,8 +30,8 @@ final class IndexSignatureConflictResource extends JsonResource
         return [...$this->docTags(), ...$this->resourceTag()];
     }
 
-    /** Two filled signatures whose patterns overlap: every `_a_tag` key is also a `_tag` key. */
-    public function overlappingPatterns(): array
+    /** Two filled signatures, one pattern inside the other: every `_a_tag` key is also a `_tag` key. */
+    public function nestedPatterns(): array
     {
         return [...$this->docTags(), ...$this->docNumberedTags()];
     }

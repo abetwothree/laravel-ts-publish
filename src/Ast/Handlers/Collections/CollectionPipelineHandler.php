@@ -164,7 +164,7 @@ final class CollectionPipelineHandler implements ExpressionHandler
 
         unset($listed['keepsKeys'], $listed['unnamedKeys']);
 
-        return [...$listed, 'optional' => false, 'listKeys' => true];
+        return [...ValueResult::eachArmOnce($listed), 'optional' => false, 'listKeys' => true];
     }
 
     /**

@@ -581,6 +581,20 @@ it('reads a map spread\'s value past its gap arms and open marker', function (st
     'a signature beside the marker' => ['{ [key: string]: string; #$open: unknown }'],
 ]);
 
+// The facts are recorded under the whole printed text, so a read of the named keys without the signature keeps them.
+it('keeps what a member records about its presence where the signature beside it is stripped', function (array $facts, array $read) {
+    $type = '{ by: string; note?: string; [key: `x_${string}`]: number | undefined }';
+    $value = ['type' => $type, 'optional' => false, 'keyPresence' => [$type => ['note' => $facts]]];
+    $keys = InlineArrayHandler::spreadKeys(new Variable('held'), $value, new AnalysisScope(new ReflectionClass(NestedResourceSpreadResource::class)));
+
+    expect(array_map(static fn (array $key): array => array_intersect_key($key[1], ['type' => 1, 'optional' => 1, 'absent' => 1, 'removed' => 1]), array_column($keys ?? [], null, 0)))
+        ->toBe(['by' => ['type' => 'string', 'optional' => false], 'note' => ['type' => 'string', 'optional' => true, ...$read]]);
+})->with([
+    'one its writer may leave unset' => [['absent' => true], ['absent' => true]],
+    'one holding a value that may be removed' => [['removed' => true], []],
+    'one that may be either' => [['absent' => true, 'removed' => true], ['absent' => true, 'removed' => true]],
+]);
+
 // A value with no arm that may write a key is read no further, so the gate never resolves a receiver, which may warn.
 it('asks the by-value gate only of a spread value holding an arm that may write keys', function (string $type, bool $asks) {
     $receivers = new class

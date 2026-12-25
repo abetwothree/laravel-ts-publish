@@ -970,8 +970,19 @@ class InertiaPageAnalyzer
             ];
         }
 
+        $optionalCasts = JsEmitter::retargetCasts(
+            TopLevelRenumbering::rekey(array_intersect_key($optionalOverrides, $castKeys), $castKeys),
+            $targets,
+        );
+
         // Each props literal was reconciled alone, and the controller's own casts are laid over the props below.
-        resolve(IndexSignatureReconciler::class)->reconcile($analysis, $casts, subject: $subject);
+        resolve(IndexSignatureReconciler::class)->reconcile(
+            $analysis,
+            array_intersect_key($this->castsInForce($analysis, $casts, $paths), $casts),
+            subject: $subject,
+            optionalCasts: $optionalCasts,
+            unsent: DottedTopLevelKeys::rewritten([...$keys, ...array_keys($casts)]),
+        );
         $analysis->absorbRedundantArms();
         resolve(CastChannels::class)->fit($analysis, $this->castsInForce($analysis, $casts, $paths));
 
@@ -984,10 +995,7 @@ class InertiaPageAnalyzer
         $members = $this->buildMembersWithOverrides(
             $props,
             $casts,
-            JsEmitter::retargetCasts(
-                TopLevelRenumbering::rekey(array_intersect_key($optionalOverrides, $castKeys), $castKeys),
-                $targets,
-            ),
+            $optionalCasts,
             $this->renumberTopLevel($props, $casts, $subject),
         );
 

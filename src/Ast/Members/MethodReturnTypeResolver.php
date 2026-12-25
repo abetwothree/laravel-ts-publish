@@ -14,6 +14,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
 use AbeTwoThree\LaravelTsPublish\Ast\AstEngine;
 use AbeTwoThree\LaravelTsPublish\Ast\Calls\CallSite;
 use AbeTwoThree\LaravelTsPublish\Ast\Calls\ParameterBinder;
+use AbeTwoThree\LaravelTsPublish\Ast\Composition\IndexSignatureReconciler;
 use AbeTwoThree\LaravelTsPublish\Ast\Concerns\InspectsAstNodes;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionHandler;
 use AbeTwoThree\LaravelTsPublish\Ast\Effects\SentAsRead;
@@ -283,20 +284,22 @@ final class MethodReturnTypeResolver
             return null;
         }
 
-        // First: forgetUnpublishableMembers() would make a fill whose override and model share a name `unknown` whole.
-        InlineObjectResult::readFillsClassLess($analysis);
-        $analysis->forgetUnpublishableMembers();
+        resolve(IndexSignatureReconciler::class)->overOwnValues($analysis, static function () use ($analysis): void {
+            // First, or a fill whose override and model share a name would be forgotten whole below.
+            InlineObjectResult::readFillsClassLess($analysis);
+            $analysis->forgetUnpublishableMembers();
 
-        // Keys the walk never read reach the return, as a caller's do in a parameter it starts with no seed.
-        if ($analysis->holdsUnreadKeys) {
-            $signature = array_search('[key: string]', array_column($analysis->properties, 'name'), true);
-
-            if ($signature === false) {
-                $analysis->properties[] = ['name' => '[key: string]', 'type' => 'unknown', 'optional' => false, 'description' => ''];
-            } else {
-                $analysis->properties[$signature]['type'] = 'unknown';
+            // Keys the walk never read reach the return, as a caller's do in a parameter it starts with no seed.
+            if (! $analysis->holdsUnreadKeys) {
+                return;
             }
-        }
+
+            if (in_array('[key: string]', array_column($analysis->properties, 'name'), true)) {
+                $analysis->retypeClassLess('[key: string]', 'unknown');
+            } else {
+                $analysis->properties[] = ['name' => '[key: string]', 'type' => 'unknown', 'optional' => false, 'description' => ''];
+            }
+        });
 
         // Read once the rows are final; the declaration's other arms are each closed by their text.
         $mark = KeyMarks::ofAnalysis($analysis);

@@ -9,7 +9,7 @@ use Illuminate\Http\Resources\Json\JsonResource;
 use Workbench\App\Http\Resources\PostResource;
 use Workbench\App\Support\Opaque;
 
-/** Same-pattern keys the index-signature union declines: one names a resource, one is untyped. */
+/** Same-pattern keys beside an index signature: one names a resource, which joins its union, one is untyped. */
 final class SamePatternDeclinedResource extends JsonResource
 {
     /** Spreads each signature beside the named key it matches. */

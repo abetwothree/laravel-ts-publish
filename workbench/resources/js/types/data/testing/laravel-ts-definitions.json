@@ -23152,6 +23152,46 @@
                 }
             ]
         },
+        "Workbench\\App\\Http\\Resources\\Spreads\\SignatureCoverResource": {
+            "name": "SignatureCoverResource",
+            "properties": [
+                {
+                    "name": "classes_under_pattern",
+                    "type": "{ x_a: WorkbenchUser; [key: `x_${string}`]: CrmUser | WorkbenchUser | undefined }",
+                    "optional": false
+                },
+                {
+                    "name": "scalars_under_pattern",
+                    "type": "{ x_a: number; [key: `x_${string}`]: string | number | undefined }",
+                    "optional": false
+                },
+                {
+                    "name": "keys_under_string",
+                    "type": "{ name: string; [key: string]: number | string }",
+                    "optional": false
+                },
+                {
+                    "name": "class_under_string",
+                    "type": "{ owner: WorkbenchUser; [key: string]: number | WorkbenchUser }",
+                    "optional": false
+                },
+                {
+                    "name": "pattern_under_string",
+                    "type": "{ [key: `x_${string}`]: boolean | undefined; [key: string]: number | boolean | undefined }",
+                    "optional": false
+                },
+                {
+                    "name": "pattern_in_pattern",
+                    "type": "{ [key: `total_${string}`]: number | string | undefined; [key: `total_label_${string}`]: string | undefined }",
+                    "optional": false
+                },
+                {
+                    "name": "same_type_under_string",
+                    "type": "{ total: number; [key: string]: number }",
+                    "optional": false
+                }
+            ]
+        },
         "Workbench\\App\\Http\\Resources\\Spreads\\StatusWrapArmResource": {
             "name": "StatusWrapArmResource",
             "properties": [

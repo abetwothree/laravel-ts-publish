@@ -415,6 +415,7 @@
     "app\/Http\/Resources\/Spreads\/MapSpreadsResource.php",
     "app\/Http\/Resources\/Spreads\/NullNoteArmResource.php",
     "app\/Http\/Resources\/Spreads\/ReturnedTernaryResource.php",
+    "app\/Http\/Resources\/Spreads\/SignatureCoverResource.php",
     "app\/Http\/Resources\/Spreads\/StatusWrapArmResource.php",
     "app\/Http\/Resources\/Spreads\/TagSignatureArmResource.php",
     "app\/Http\/Resources\/Spreads\/TitleFlagArmResource.php",

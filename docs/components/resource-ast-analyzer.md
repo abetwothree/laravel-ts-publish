@@ -34,7 +34,9 @@ These are the classes a change to resource analysis usually touches:
 | [`ReturnShapeRefiner`](../../src/Ast/Composition/ReturnShape/ReturnShapeRefiner.php) | Each key merged with the method's own `@return` member: a vague key takes it whole |
 | [`DeclaredTypeMerge`](../../src/Ast/Composition/ReturnShape/DeclaredTypeMerge.php) | One typed key's reading merged with its `@return` member, position by position |
 | [`BranchJoin`](../../src/Ast/Composition/BranchJoin.php) | One key's branch types joined into one type beside its token slots, and the casts every branch agrees on |
-| [`IndexSignatureReconciler`](../../src/Ast/Composition/IndexSignatureReconciler.php) | Template-literal index signatures against the keys beside them |
+| [`IndexSignatureReconciler`](../../src/Ast/Composition/IndexSignatureReconciler.php) | Index signatures against the keys and signatures beside them |
+| [`CertainMisfit`](../../src/Ast/Composition/CertainMisfit.php) | Whether `tsc --strict` is sure to reject one type where another is expected; a rule added here needs an oracle run against `tsc` |
+| [`ModelInterfaceKeys`](../../src/Ast/Composition/ModelInterfaceKeys.php) | The columns a model's interface is sure to require, and whether another model lacks one |
 | [`ReflectedTypeAcceptor`](../../src/Ast/Values/ReflectedTypeAcceptor.php) | A reflected type into the FQCN channels, or a decline |
 | [`MethodAnalysis`](../../src/Ast/Analysis/MethodAnalysis.php) | The property list and the FQCN channels; `ResourceAnalysis` extends it |
 
@@ -965,56 +967,99 @@ entry's `bodyType` and the fill in its `fillType`, for the reconcile below.
 
 ### Index signatures are reconciled with the keys beside them
 
-TypeScript checks a signature against every named key its pattern covers (TS2411), and against a signature whose
-pattern contains its own (TS2413). So `IndexSignatureReconciler::reconcile()` keeps a value the body did not give a
-signature, a docblock fill or a union with other keys, only where no such check can fail. It runs wherever the keys
-beside a signature are all known:
+TypeScript checks a signature against every named key it covers (TS2411), and against each signature it covers
+(TS2413). So `IndexSignatureReconciler::reconcile()` joins to a signature's value the value of everything it covers,
+classes included, and keeps a docblock's fill only where all of that joins. It runs wherever the keys beside a signature
+are all known:
 
 - **In the analyzer**: at the end of `analyzeReturnArray()`, and again after the refiner and `#[TsCasts]` in
   `analyze()` and `analyzeThisMethodSpread()`.
-- **In each publisher, over every cast in force**, method casts included: `ResourceTransformer::runAstAnalysis()`,
-  `BroadcastEventTransformer::transformProperties()`, `InertiaPageAnalyzer::buildPageData()`,
-  `InertiaSharedDataAnalyzer::buildResult()`, and `AnalysisComposer::compose()` for `AstEngine::analyze()`. The two
-  Inertia analyzers pass only the action's or the middleware's casts, not a spread helper's own. The two
-  transformers also pass whether the interface has an extends clause, from `#[TsExtends]` or a `ts_extends.*` config
-  entry. A publisher that adds or retypes keys after analysis must pass them. The reconcile ignores a cast key's import
-  channels, since the cast type is what publishes. After the reconcile, every one of them fits them to the cast's
-  text through `CastChannels::fit()`; see
+- **In each publisher**, which passes the casts it writes over the keys itself, with their `optional` flags:
+  `ResourceTransformer::runAstAnalysis()` the class's and the model's,
+  `BroadcastEventTransformer::transformProperties()` the event's, `InertiaPageAnalyzer::buildPageData()` the action's,
+  `InertiaSharedDataAnalyzer::buildResult()` the middleware's, and `layJsonApiAttributeCasts()` the ones a JSON:API
+  resource lays over its attributes. `AnalysisComposer::compose()`, for `AstEngine::analyze()`, passes none. A
+  method's own cast is never passed: it is one more value of its key, on the row's `casts` channel, so its signature
+  joins like any other, in whichever reconcile first can. The two transformers also pass whether the interface has an
+  extends clause, from `#[TsExtends]` or a `ts_extends.*` config entry. A passed key counts with the cast's text and the
+  classes of its own value that text spells, never an import the cast brings. After the reconcile, every publisher fits
+  the key's channels to that text through `CastChannels::fit()`; see
   [`#[TsCasts]` overrides](ts-casts.md#a-cast-is-final-for-its-key).
 
 It reads the keys as they will be published. A named key counts once, by its last entry, since a later write replaces
-an earlier one, and a cast key counts with its cast type. Every entry of a signature's own name counts, with its own
-value: its `fillType`, else its `bodyType`, else its type, so a matched key a cast retypes leaves no earlier arm. The
-pattern is read back as TypeScript reads it, so `${string}` matches any run of characters, the empty one included.
+an earlier one, and a cast key counts with its cast type. No signature covers a variant row: it prints as an arm of
+an intersection, which TypeScript checks against none, though a conflict inside one of its objects still warns. Every
+entry of a signature's own name counts, with its own value: its `fillType`, else its `bodyType`, else its type, so a
+covered key a cast retypes leaves no earlier arm.
+
+The two Inertia publishers name the props they print in another form (`unsent`): a dotted key, and the key it is written
+into, whose object `DottedTopLevelKeys::nest()` joins to each signature over it. Such a prop joins nothing and conflicts
+with no signature beside it, though a conflict inside its own value still warns. Shared data drops the body's `errors`
+before the reconcile, as `@inertiajs/core` types it, unless a cast or the docblock types it.
+
+[`SignatureCover`](../../src/Ast/Arrays/Print/SignatureCover.php) says what a signature covers, as TypeScript checks it:
+
+- a template signature covers each key its pattern matches, where `${string}` matches any run of characters, the empty
+  one included, and each other template signature all of whose keys its pattern matches
+- `[key: number]` covers each name JavaScript prints a number as: `-1`, `NaN` and `1e+21`, but not `1.0` or `1e3`
+- `[key: string]` covers every key and every other signature
+
+A signature that covers another covers at least as much as it does, so the ones that cover least settle first, and each
+reads the values the ones it covers end with. Two spellings of one pattern, as with two variables side by side, cover
+each other: the first to settle reads every entry of the second.
+
 Each signature then gets one outcome:
 
-- **Union**: when its entries and every key its pattern matches can join, the entries fold into the first, typed with
-  every arm plus `| undefined`. The named keys keep their own types.
-- **Put back**: when an entry or a matched key cannot join, when another signature's pattern may overlap its own, or
-  when the interface has an extends clause. Each entry a fill or a union changed goes back to its `bodyType`, which
-  for a union holds its entries' body values joined where they can join; then the entries fold into the first where
-  those values can join. The fill stays in `fillType`, and the next reconcile re-arms it before it decides.
-- **Left alone**: a signature with no other entry, no matching key and no overlapping pattern, unless the interface
-  has an extends clause.
+- **Union**: when its entries and everything it covers can join, the entries fold into the first, typed with every arm,
+  each class still behind its own token. A template signature's value ends in `| undefined`; another one's holds
+  `undefined` only where a covered key may be absent or holds it. The named keys keep their own types.
+- **Put back**: when an entry, a covered key or a covered signature cannot join. Each entry a fill or a union changed
+  goes back to its `bodyType`, which for a union holds its entries' body values joined where they can join; then the
+  entries fold into the first where those values can join. The fill stays in `fillType`, and the next reconcile re-arms
+  it before it decides.
+- **Left alone**: a signature with no other entry that covers nothing, or whose own value is `any` or `unknown`.
 
-A publisher passes its subject, so a matched named key that alone keeps the union out, beside entries that could
-join, warns once: TypeScript checks that key against the value the signature keeps (TS2411). The analyzer passes
-none, since a later write or cast may still make the key joinable.
+Under an extends clause each signature starts from its `bodyType` instead, as a fill may refuse a key the interface
+inherits. A union still forms there: it only widens the body's value, so it admits whatever that value admitted.
+
+A publisher passes its subject, so [`SignatureConflicts`](../../src/Ast/Composition/SignatureConflicts.php) warns about
+the keys the settled types still leave beside a signature they do not or may not fit (TS2411, TS2413), at any depth of
+an object type, by path (`row.x_a`, `rows[].x_a`). A signature that kept its own value names only the keys that kept the
+union out; where none did, or a publisher's cast types the signature, a key warns only where
+[`CertainMisfit`](../../src/Ast/Composition/CertainMisfit.php) is sure `tsc` rejects it. A cast's text names the classes
+the signature's own value holds; any other name in it settles nothing. One model is no misfit under another whose
+columns it has, as `tsc` compares the columns and not the class
+([`ModelInterfaceKeys`](../../src/Ast/Composition/ModelInterfaceKeys.php)). Inside an object type, a JSON:API resource's
+`attributes` included, the text does not say which signature a cast types, so a key nothing types hides the typed
+misfits beside it until it has a type. The analyzer passes no subject, since a later write or cast may still make a key
+joinable.
 
 A key cannot join a union when any of these holds:
 
 - its type has a top-level `unknown` arm, which would swallow the typed arms
-- it holds a token `shapeValueHasUnimportableToken()` rejects, such as a class name or a global name, where a string
-  or number literal and a template literal's text are fine
-- it is not a cast key and carries an FQCN channel, whose token is rewritten under its own key's name
+- it holds a token `shapeValueHasUnimportableToken()` rejects, such as a cast's class name, that no channel of its own
+  imports; a string or number literal and a template literal's text are fine
 
-Two patterns are proven disjoint only when their leading literal texts, or their trailing ones, cannot both hold for
-one key. `bodyType` is how a later conflict finds the body value. The refiner sets it on a fill, and a union sets it
+A signature a publisher's own cast types joins nothing: that text publishes as written. Only the object Inertia nests a
+dotted prop into joins it, as that object is made after the reconcile (`DottedTopLevelKeys::nest()`).
+
+One analysis is reconciled several times, and is merged, joined and sliced in between, so what a reconcile added must
+come off again. The row keeps the signature's own value for that: `fillType` and `bodyType` its text, and
+`ownChannels` the classes behind it, set only where the published value's differ. `KeyValue::uncovered()` reads it
+back. So a pass that judges, retypes or forgets a key by its classes or its text runs through
+`IndexSignatureReconciler::overOwnValues()`, which shows it each signature's own value and joins again after: a
+helper's unpublishable members, a declared fill read class-less, a resource's re-indexed arrays and an event's
+`Partial<>`. A merge of two entries of one pattern, which share one channel set by name, stamps each row with its own
+first (`MethodAnalysis::sideBySide()`, `ShapeWrites::apart()`) where one names a class or their casts differ, so
+neither's token takes the other's class, nor its value the other's cast.
+
+`bodyType` is how a later conflict finds the body value. The refiner sets it on a fill, and a union sets it
 to its entries' body values joined, or to the last entry's where they cannot join. `mergeReturnBranches()` unions it
 across branches, and a method's `#[TsCasts]` clears it, since that type is the app's own. `fillType` follows it: the
 refiner sets it, a union and a put-back fold keep their entries' fills joined, `mergeReturnBranches()` unions it, and
-a method's `#[TsCasts]` clears it. `SamePatternKeysResource` pins the unions, and the test-only
-`IndexSignatureConflictResource` and `SamePatternDeclinedResource` pin the conflicts.
+a method's `#[TsCasts]` clears it. `SamePatternKeysResource` and `SignatureCoverResource` pin the unions, and the
+test-only `SignatureClassesResource`, `IndexSignatureConflictResource` and `SamePatternDeclinedResource` pin the merges
+and the conflicts.
 
 ## Import dispatch rules
 

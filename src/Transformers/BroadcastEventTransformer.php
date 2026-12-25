@@ -340,19 +340,20 @@ class BroadcastEventTransformer extends CoreTransformer
         $this->tsCastsImportPaths = JsEmitter::retargetCasts($this->tsCastsImportPaths, $targets);
         $this->optionalOverrides = JsEmitter::retargetCasts($this->optionalOverrides, $targets);
 
-        $castsInForce = $this->castsInForce($analysis);
-
-        // resolveProperties() lays each cast over its key, and an extends clause adds keys no analysis sees. A method
-        // cast counts too, since CastChannels::fit() settles its key's import channels only after the reconcile.
-        resolve(IndexSignatureReconciler::class)->reconcile(
+        // A signature takes in each model as the event presents it, so its own value and its keys' convert first.
+        $reconciler = resolve(IndexSignatureReconciler::class);
+        $reconciler->overOwnValues($analysis, fn () => $this->presentModels($analysis));
+        // resolveProperties() lays each cast over its key, and an extends clause adds keys no analysis sees.
+        $reconciler->reconcile(
             $analysis,
-            array_intersect_key(array_map(fn (array $cast): string => $cast['type'], $castsInForce), array_flip($keys)),
+            array_intersect_key($this->castsInForce($analysis), $this->tsTypeOverrides),
             $this->tsExtends !== [],
             $this->findable,
+            $this->optionalOverrides,
         );
         $analysis->absorbRedundantArms();
 
-        resolve(CastChannels::class)->fit($analysis, $castsInForce);
+        resolve(CastChannels::class)->fit($analysis, $this->castsInForce($analysis));
 
         $this->properties = $this->resolveProperties($analysis);
         $this->analysisCustomImports = $analysis->customImports;
@@ -427,7 +428,7 @@ class BroadcastEventTransformer extends CoreTransformer
                 );
             } else {
                 $result[$name] = [
-                    'type' => $this->convertClassType($name, $property['type'], $analysis),
+                    'type' => $property['type'],
                     'optional' => $property['optional'],
                 ];
             }
@@ -468,6 +469,35 @@ class BroadcastEventTransformer extends CoreTransformer
 
         foreach ($analysis->modelFqcns as $fqcn) {
             $this->modelFqcnMap[$fqcn] = class_basename($fqcn);
+        }
+    }
+
+    /**
+     * Present each key's own model the way broadcast events do, but not in a cast's text, which publishes as written.
+     */
+    protected function presentModels(MethodAnalysis $analysis): void
+    {
+        // Only a type's first model is presented, so alike arms fold into one before it.
+        $analysis->absorbRedundantArms();
+
+        foreach ($analysis->properties as $index => $property) {
+            $name = $property['name'];
+
+            if (isset($analysis->casts[$name])) {
+                continue;
+            }
+
+            $property['type'] = $this->convertClassType($name, $property['type'], $analysis);
+
+            if (isset($property['bodyType'])) {
+                $property['bodyType'] = $this->convertClassType($name, $property['bodyType'], $analysis);
+            }
+
+            if (isset($property['fillType'])) {
+                $property['fillType'] = $this->convertClassType($name, $property['fillType'], $analysis);
+            }
+
+            $analysis->properties[$index] = $property;
         }
     }
 

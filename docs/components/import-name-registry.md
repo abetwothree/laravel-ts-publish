@@ -78,15 +78,15 @@ enum behind each enum token, which a reader aliasing enum tokens reads before `e
 
 Two more builders write one queue entry per token. `ValueResult::unionResults()` reads a union by class, one member per
 class, when its arms spell one name for two classes, and keeps the merge by text when an arm queues a name for two
-classes more often than it spells it (`ClassTokenQueue::outrunsItsTokens()`). `ShapePrinter::memberClasses()`
-queues each member of an inline array through `ClassTokenQueue::perToken()`, as `mergeTypeScriptInfos()` does for each
-decorated arm. It repairs a queue to one entry per token only for a name with one class behind it that a model and a
-resource do not both queue, so `User[] | Record<string, User>` queues its class twice. A keyed list spells its list
-arm's tokens again in its `Record` arm, so `ValueResult::keyedList()` and `spelledTwice()` read each queue twice and
-the `Record` arm names the classes the list arm names. A later rewrite that merges those arms, such as a resource's
-re-index, `array_values()`, `values()` or an `(array)` cast, goes through `ValueResult::retypedByClass()`: each token
-carries its class through the text (`ClassIdentity::retyped()`), so arms merge only where their classes match and
-each queue keeps the classes of the tokens left.
+classes more often than it spells it (`ClassTokenQueue::outrunsItsTokens()`). `ShapePrinter::memberClasses()` and
+`memberEnumFqcns()` queue each member of an inline array through `ClassTokenQueue::perToken()`, as
+`mergeTypeScriptInfos()` does for each decorated arm. It repairs a queue to one entry per token only for a name with one
+class behind it that a model and a resource do not both queue, so `User[] | Record<string, User>` queues its class
+twice. A keyed list spells its list arm's tokens again in its `Record` arm, so `ValueResult::keyedList()` and
+`spelledTwice()` read each queue twice and the `Record` arm names the classes the list arm names. A later rewrite that
+merges those arms, such as a resource's re-index, `array_values()`, `values()` or an `(array)` cast, goes through
+`ValueResult::retypedByClass()`: each token carries its class through the text (`ClassIdentity::retyped()`), so arms
+merge only where their classes match and each queue keeps the classes of the tokens left.
 
 A model and a resource can print one name, as `Address` and `AddressResource` do. Each kind's channel keeps its own
 tokens' order only, so a union or an inline object holding both records which of those tokens is whose

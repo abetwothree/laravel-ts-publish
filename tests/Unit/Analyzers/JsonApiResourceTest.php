@@ -8,7 +8,11 @@ use AbeTwoThree\LaravelTsPublish\Ast\AstEngine;
 use AbeTwoThree\LaravelTsPublish\Ast\Resources\JsonApiResources;
 use AbeTwoThree\LaravelTsPublish\Cache\DependencyRecorder;
 use AbeTwoThree\LaravelTsPublish\ModelAttributeResolver;
+use AbeTwoThree\LaravelTsPublish\Support\AnalysisWarnings;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JsonApi\AliasSignatureApiResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JsonApi\CastSignatureAttributesApiResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JsonApi\ConstantResolverApiResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JsonApi\CoveredAttributesApiResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JsonApi\InheritedToAttributesSpreadApiResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JsonApi\JsonApiValueReadsResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JsonApi\KeylessToArrayApiResource;
@@ -21,10 +25,13 @@ use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JsonApi\ParentToA
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JsonApi\PartlyReadAttributesDocumentApiResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JsonApi\PartlyReadLinksDocumentApiResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JsonApi\PlainRelationshipApiResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JsonApi\RepeatedCastApiResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JsonApi\ResolveSpreadResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JsonApi\SerializingAttributesApiResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JsonApi\SummarizedPostApiResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JsonApi\ToAttributesBesideToArrayResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JsonApi\TwoSignaturesCastApiResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JsonApi\TwoSignaturesModelCastApiResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JsonApi\WireEditorApiResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JsonApi\WirePriorityApiResource;
 use AbeTwoThree\LaravelTsPublish\Transformers\ResourceTransformer;
@@ -165,6 +172,45 @@ test('a model #[TsCasts] key lays over the attributes member', function () {
             'description' => '',
         ],
     ]);
+});
+
+test('an attribute a class-level cast types joins the signature that covers it, whose own cast keeps its text', function (string $class, string $attributes) {
+    expect(new ResourceTransformer($class)->data()->properties['attributes']['type'] ?? null)->toBe($attributes);
+})->with([
+    'a cast on the covered key' => [CoveredAttributesApiResource::class, '{ x_total?: number; [key: `x_${string}`]: string | number | undefined }'],
+    'a cast on the signature' => [CastSignatureAttributesApiResource::class, '{ x_total: number; x_raw: unknown; [key: `x_${string}`]: string | number }'],
+    'a cast on the signature that repeats the method\'s' => [RepeatedCastApiResource::class, '{ x_total: number; [key: `x_${string}`]: string }'],
+]);
+
+test('a docblock\'s class joins the signature that took a key in another return, without a warning', function () {
+    expect(new ResourceTransformer(CoveredAttributesApiResource::class)->data()->properties['meta']['type'] ?? null)
+        ->toBe('{ [key: `user_${string}`]: User | number | undefined; user_count?: number }')
+        ->and(AnalysisWarnings::all())->toBe([]);
+});
+
+test('an attribute nothing types warns that the signature\'s cast does not admit `unknown`', function () {
+    new ResourceTransformer(CastSignatureAttributesApiResource::class);
+
+    expect(array_column(AnalysisWarnings::all(), 'message'))->toBe([
+        'The key "attributes.x_raw" publishes `unknown`, which the index signature "[key: `x_${string}`]" it matches does not admit; '
+            .'type the key, or rename it out of the pattern.',
+    ]);
+});
+
+test('a cast on one signature keeps its text beside another that takes a key in', function (string $class) {
+    expect(new ResourceTransformer($class)->data()->properties['attributes']['type'] ?? null)->toBe(
+        '{ total_all: number; [key: `total_${string}`]: string | number | undefined; label_all: User; [key: `label_${string}`]: number }',
+    )->and(AnalysisWarnings::all())->toHaveCount(1)
+        ->and(AnalysisWarnings::all()[0]['message'])->toContain('"attributes.label_all"');
+})->with([
+    'the resource\'s cast' => [TwoSignaturesCastApiResource::class],
+    'the model\'s cast' => [TwoSignaturesModelCastApiResource::class],
+]);
+
+test('an attribute nothing types draws no warning under a signature cast to an alias, which may stand for any', function () {
+    expect(new ResourceTransformer(AliasSignatureApiResource::class)->data()->properties['attributes']['type'] ?? null)
+        ->toBe('{ raw: unknown; [key: string]: Json }')
+        ->and(AnalysisWarnings::all())->toBe([]);
 });
 
 // GH-157: the attributes' objects are replayed from the fold, which no cast laid after it reaches, so a cast that keeps

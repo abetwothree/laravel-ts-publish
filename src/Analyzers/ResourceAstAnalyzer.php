@@ -268,7 +268,10 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
     public static function reindexNumericKeyedArrays(MethodAnalysis $analysis, ReflectionClass $resource): void
     {
         if (ResourceCollections::reindexesNumericKeys($resource)) {
-            $analysis->rewritePropertyTypes(ResourceReindexing::reindexedType(...));
+            resolve(IndexSignatureReconciler::class)->overOwnValues(
+                $analysis,
+                static fn () => $analysis->rewritePropertyTypes(ResourceReindexing::reindexedType(...)),
+            );
         }
     }
 
@@ -1911,14 +1914,16 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
                 }
             }
 
+            $printsArm = isset($arms?->arms[$index]);
+
             // A spread whose keys and map go unread publishes none of its value, so none of its read's warnings stands.
             $spread = $item->key === null && $item->unpack ? DroppedUnionArms::provisional(
                 fn (): array => $this->spreadRead(fn (): array => $this->analyzeValueExpression($item->value), $mark),
-                fn (array $read): bool => InlineArrayHandler::spreadShape($item->value, $read, $this->scope) !== null,
+                fn (array $read): bool => InlineArrayHandler::spreadShape($item->value, $read, $this->scope, $printsArm) !== null,
             ) : null;
 
             if ($spread !== null) {
-                $shape = InlineArrayHandler::spreadShape($item->value, $spread, $this->scope);
+                $shape = InlineArrayHandler::spreadShape($item->value, $spread, $this->scope, $printsArm);
                 $keyed = $shape !== null && $shape->extras === null;
 
                 // A printed arm stands before every key, so a spread a later arm follows stays an arm, over the keys
@@ -2658,9 +2663,11 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
      *
      * @param  TsCastMap  $types
      * @param  CastMap|null  $keptCasts  the casts a model's map never replaces
+     * @return list<string> the keys whose type the map gives now
      */
-    private function layTsCasts(array $types, ResourceAnalysis $analysis, ?array $keptCasts = null): void
+    private function layTsCasts(array $types, ResourceAnalysis $analysis, ?array $keptCasts = null): array
     {
+        $laid = [];
         $keys = array_column($analysis->properties, 'name');
         $types = JsEmitter::castsByKey($types, $keys);
 
@@ -2682,13 +2689,17 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
                 ['type' => $type, 'optional' => $optional] = JsEmitter::signatureSafeMember($property, $type, true);
             }
 
+            if (JsEmitter::isIndexSignatureKey($property)) {
+                resolve(IndexSignatureReconciler::class)->gatherOwnClasses($analysis, $property);
+            }
+
             $found = false;
 
             // Every entry of a key written twice: the last one publishes, and the reconciler reads them all.
             foreach ($analysis->properties as &$prop) {
                 if ($prop['name'] === $property) {
                     $prop['type'] = $type;
-                    unset($prop['bodyType'], $prop['fillType']);
+                    unset($prop['bodyType'], $prop['fillType'], $prop['ownChannels']);
 
                     if ($optional !== null) {
                         $prop['optional'] = $optional;
@@ -2715,6 +2726,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
             $analysis->casts[$property] = $optional === null
                 ? ['type' => $type, 'import' => $import]
                 : ['type' => $type, 'import' => $import, 'optional' => $optional];
+            $laid[] = $property;
 
             if ($import !== null) {
                 foreach (TsTypeString::extractImportableTypes($type) as $importName) {
@@ -2722,6 +2734,8 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
                 }
             }
         }
+
+        return $laid;
     }
 
     /**

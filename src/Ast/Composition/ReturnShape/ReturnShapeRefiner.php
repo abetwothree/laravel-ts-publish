@@ -83,6 +83,8 @@ final class ReturnShapeRefiner
                     $property['bodyType'] = $property['type'];
                     $property['type'] = TsTypeString::orUndefined($resolved['type']);
                     $property['fillType'] = $property['type'];
+                    // The fill's own classes are laid below; these stand for the value it replaces.
+                    unset($property['ownChannels']);
                 }
             } elseif (! $isSignature && $fillsPositions) {
                 $relistsKey = $relists && ! ($property['keepsKeys'] ?? false);

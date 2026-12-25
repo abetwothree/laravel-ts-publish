@@ -17,6 +17,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeSignature;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeWide;
 use AbeTwoThree\LaravelTsPublish\Ast\Composition\BranchJoin;
 use AbeTwoThree\LaravelTsPublish\Ast\Composition\TokenSlots;
+use AbeTwoThree\LaravelTsPublish\Facades\TsTypeString;
 use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\ShadowedArms;
 use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\VisibleGaps;
 
@@ -40,6 +41,8 @@ final class ShapeJoin
      */
     public static function exclusive(array $branches, JoinOptions $options): ArrayShape
     {
+        $branches = self::withJoinableEntries($branches);
+
         if ($options->dropsUntypedBranches) {
             $branches = self::withUnalikeFillsUntyped($branches, $options);
         }
@@ -55,17 +58,10 @@ final class ShapeJoin
         $signatures = [];
 
         foreach ($branches as $index => $branch) {
-            $queued = [];
-
             foreach (self::written($branch) as $entry) {
                 $name = $entry->writtenName();
-                // Every entry of a pattern carries the queues the whole pattern shares, so only its first brings them.
-                $values[$name][] = isset($queued[$name]) ? self::unqueued($entry->value) : $entry->value;
+                $values[$name][] = $entry->value;
                 $holders[$name][] = $index;
-
-                if ($entry instanceof ShapeSignature) {
-                    $queued[$name] = true;
-                }
                 $signatures[$name] = $entry instanceof ShapeSignature;
 
                 if ($entry instanceof ShapeKey) {
@@ -80,8 +76,12 @@ final class ShapeJoin
             $name = (string) $name;
 
             if ($signatures[$name]) {
+                $sentTogether = count(array_unique($holders[$name])) < count($keyValues);
+                $joined = self::joinedValue($sentTogether
+                    ? array_map(static fn (KeyValue $value): KeyValue => $value->byQueues(), $keyValues)
+                    : $keyValues, $options, sentBy: $holders[$name]);
                 // An index signature never carries `?:`, a syntax error, whatever its branches say.
-                $entries[] = new ShapeSignature($name, self::joinedValue($keyValues, $options)->withPresence(new KeyPresence));
+                $entries[] = new ShapeSignature($name, $joined->withPresence(new KeyPresence));
 
                 continue;
             }
@@ -187,6 +187,80 @@ final class ShapeJoin
     }
 
     /**
+     * The branches with each signature entry read as a join can compare it: by its queues where one of them covered its
+     * pattern, as a covered value has no slots to hold a docblock's against, and as its own value where one sends the
+     * pattern twice, as each entry carries the classes the whole pattern shares.
+     *
+     * @param  list<ArrayShape>  $branches
+     * @return list<ArrayShape>
+     */
+    private static function withJoinableEntries(array $branches): array
+    {
+        $values = [];
+        $twice = [];
+        $covered = [];
+
+        foreach ($branches as $branch) {
+            $sent = [];
+
+            foreach ($branch->entries as $entry) {
+                if ($entry instanceof ShapeSignature) {
+                    $twice += isset($sent[$entry->pattern]) ? [$entry->pattern => true] : [];
+                    $covered += isset($entry->value->row['ownChannels']) ? [$entry->pattern => true] : [];
+                    $sent[$entry->pattern] = true;
+                    $values[$entry->pattern][] = $entry->value;
+                }
+            }
+        }
+
+        $read = array_intersect_key($values, $twice + $covered);
+
+        if ($read === []) {
+            return $branches;
+        }
+
+        // Beside an untyped entry the union is `unknown` either way, so only a branch's first entry keeps its classes.
+        $untyped = array_filter($read, static fn (array $of): bool => array_any($of, self::isUntyped(...)));
+
+        return array_map(static function (ArrayShape $branch) use ($read, $twice, $untyped): ArrayShape {
+            $entries = [];
+            $queued = [];
+
+            foreach ($branch->entries as $entry) {
+                if ($entry instanceof ShapeSignature && isset($read[$entry->pattern])) {
+                    $isTyped = ! isset($untyped[$entry->pattern]);
+                    $holdsOwn = $isTyped && isset($entry->value->row['ownChannels']);
+                    $value = isset($queued[$entry->pattern]) && ! $holdsOwn ? self::unqueued($entry->value) : $entry->value;
+                    $value = $isTyped && isset($twice[$entry->pattern]) ? $value->uncovered() : $value;
+                    $queued[$entry->pattern] = true;
+                    $entry = new ShapeSignature($entry->pattern, $isTyped ? $value->byQueues() : $value);
+                }
+
+                $entries[] = $entry;
+            }
+
+            return new ArrayShape(
+                $entries,
+                $branch->extras,
+                $branch->opaque,
+                $branch->nonEmptyProof,
+                $branch->wide,
+                $branch->presentUnlessEmpty,
+                $branch->arms,
+                $branch->list,
+            );
+        }, $branches);
+    }
+
+    /**
+     * Whether a signature's own value is `unknown`, alone or beside other arms.
+     */
+    private static function isUntyped(KeyValue $value): bool
+    {
+        return in_array('unknown', TsTypeString::splitTopLevelUnion($value->uncovered()->type()), true);
+    }
+
+    /**
      * A value without the queues its key appends classes to, all else kept.
      */
     private static function unqueued(KeyValue $value): KeyValue
@@ -207,9 +281,14 @@ final class ShapeJoin
      *
      * @param  non-empty-list<KeyValue>  $values
      * @param  string|null  $ownName  the named key the values are each branch's own value of
+     * @param  list<int>|null  $sentBy  for a signature's entries, the branch that sends each; null for a key
      */
-    private static function joinedValue(array $values, JoinOptions $options, ?string $ownName = null): KeyValue
-    {
+    private static function joinedValue(
+        array $values,
+        JoinOptions $options,
+        ?string $ownName = null,
+        ?array $sentBy = null,
+    ): KeyValue {
         $types = array_map(static fn (KeyValue $value): string => $value->type(), $values);
         $dropsArms = $ownName !== null && $options->dropsArmsAt !== null && ($options->dropsArmsAt)($ownName)
             && ! self::leavesPlaceholder($types);
@@ -221,6 +300,7 @@ final class ShapeJoin
             $options->dropsUntypedBranches || $dropsArms,
             $options->keepsLoneNull,
             $options->keepsFirstUntyped,
+            $sentBy,
         );
 
         return $shadowed === [] ? $joined : $joined->withPresence(

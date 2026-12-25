@@ -100,9 +100,8 @@ final class IndexSignatureKey
     }
 
     /**
-     * Whether TypeScript checks a named key against a signature.
-     *
-     * Every key for `string`, a numeric one for `number`, and one its pattern matches for a template literal.
+     * Whether a signature may stand for a named key: any for `string`, one PHP reads as a number for `number`, and one
+     * its pattern matches for a template literal. SignatureCover::covers() says which TypeScript checks against it.
      */
     public static function covers(string $signature, string $key): bool
     {

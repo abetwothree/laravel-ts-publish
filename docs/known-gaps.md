@@ -395,10 +395,12 @@ cases follow, not all; `$d` holds a ternary that would join:
 - An `array_merge()` that takes a ternary or a `match`, spread in place, held by a local given no key, or read as a
   value: `['id' => 0, ...array_merge(['z' => 1], $c ? ['by' => 's'] : [])]` publishes `id` alone, and a `by` before the
   spread keeps its own type. Return the call from a helper and spread that, `...$this->row()`, and its keys publish.
-- A helper, spread, returned whole or given a key, that returns a `+`, an `array_merge()` of literals alone, or one
-  that takes a `parent::` call: `['id' => 0, ...$this->row()]`, where `row()` returns
-  `array_merge(['a' => 1], ['b' => 's'])`, publishes `id` alone. Return one literal, such as `['a' => 1, 'b' => 's']` or
-  `[...parent::row(), 'b' => 's']`, and its keys publish.
+- A helper that returns a `+`, an `array_merge()` of literals alone, or one that takes a `parent::` call, where it is
+  spread, returned whole, or held by a local that is then given a key: `['id' => 0, ...$this->row()]`, where `row()`
+  returns `array_merge(['a' => 1], ['b' => 's'])`, publishes `id` alone. Return one literal, such as
+  `['a' => 1, 'b' => 's']` or `[...parent::row(), 'b' => 's']`, and its keys publish. A `self::` or `static::` helper
+  returned whole, or held by a local, publishes none of its keys, whatever it returns: spread it, `[...self::row()]`.
+  Under a key of its own, `'row' => self::row()`, the keys of each of these publish.
 - An `array_merge()` that takes a local given a key after its first write, and in a resource a `+` too:
   `$r = ['a' => 1]; $r['b'] = 's'; return array_merge($r, ['k' => 1]);` publishes no key. Return `[...$r, 'k' => 1]`,
   and every key publishes. An `array_merge()` of a local that holds a model resource's `parent::toArray($request)`
@@ -431,9 +433,10 @@ Only an API resource and an Inertia page's props join. An event's `broadcastWith
 each such array as one not joined. A render call joins a ternary of literals it is given. Where an arm is a helper's
 call, as in `$c ? $this->member() : ['guest' => true]`, it publishes the literal's keys alone, as if always sent: spread
 the ternary in the props literal, `[...($c ? $this->member() : ['guest' => true]), 'id' => 1]`, and it joins. Given a
-`match`, an `array_merge()` that takes the ternary, or a helper that returns any of the three, a render call publishes
-no prop: spread the helper, `[...$this->props(), 'id' => 1]`, or hold the value in a local first, and it joins. A prop
-given to a render's `with()` publishes nowhere, whatever its form: write it in the props literal.
+`match`, an `array_merge()` that takes the ternary, or a call of the controller's own helper, even one that returns a
+single literal, a render call publishes no prop: spread the helper, `[...$this->props(), 'id' => 1]`, or hold a
+`$this->` call in a local first, and it reads as this section says. A prop given to a render's `with()` publishes
+nowhere, whatever its form: write it in the props literal.
 
 ### A key an array writes twice follows PHP and `filter()`, except where the write is out of the literal's sight
 
@@ -1029,16 +1032,54 @@ object.
 types every key. A key with literal text around the variable, such as `"{$name}_label"`, publishes as an index
 signature, which that docblock types ([Interpolated keys](./components/resource-ast-analyzer.md#interpolated-keys)).
 
+### A spread of a local or a ternary leaves its array's index signature out
+
+With `$row = ['x_a' => 5, "x_{$k}" => 's'];`, `['n' => 1, ...$row]` publishes `n` and `x_a` alone, without a warning, and
+so does a ternary's arm. A local spread in a nested array keeps the signature in one case: where the signature holds a
+class no named key does, and a named key holds another class of that name. Spread a helper that returns the array,
+`...$this->row()`, or give the array a key of its own, `'row' => $row`, and the signature publishes.
+
 ### An index signature its body types can fail to compile beside a key it cannot take in
 
-`IndexSignatureReconciler` gives a signature its body's value back wherever a docblock fill or a same-pattern union
-could conflict with a neighboring key, and under any extends clause, including one from `ts_extends.resources` or
-`ts_extends.broadcast_events`, since it cannot see inherited keys. The body value can still fail `tsc`: TS2411 when a
-key the pattern matches cannot take it, such as `main_tag: PostResource` beside
-``[key: `${string}_tag`]: string | undefined``, and TS2413 when the pattern sits inside another signature's that
-rejects its value. Where the union is declined, by this reconcile or a later one, and the entries' body values cannot
-join, the signature publishes the last entry's value alone. A publisher warns about each matched key that keeps the
-union out; type the key, or rename it out of the pattern. The rules are under
+`IndexSignatureReconciler` gives a signature its body's value back where a key or a signature it covers cannot join it:
+one nothing types, one a `#[TsCasts]` types with a class its own value does not hold, or one in a nested array that only
+the method's `@return` types, as that array settles before the docblock is read. A signature whose own type a method's
+cast imports takes in no key either. Under any extends clause, including one from `ts_extends.resources` or
+`ts_extends.broadcast_events`, it drops a docblock's fill, since it cannot see inherited keys. The body value can still
+fail `tsc`: TS2411 when a covered key does not fit it, such as `main_tag: unknown` beside
+``[key: `${string}_tag`]: string | undefined``, and TS2413 when a covered signature does not, such as an untyped
+``[key: `${string}_a_tag`]`` there. A signature a class-level, model, action or middleware `#[TsCasts]` retypes keeps
+the cast's text beside any key but a dotted prop's, whose nested object joins it. Where the union is declined, by this
+reconcile or a later one, or a fill is dropped, and the entries' body values cannot join, only the last entry's value
+counts.
+
+Where one return may send two entries of a pattern and a method's cast types one with an imported name, that name is
+the import's in the other too: the CRM's `User`, written beside a `User` cast from `@/types/user`, publishes as the
+imported one, without a warning. So does the very class the cast replaced, in another return. Give the imported type
+another name, or each entry a pattern of its own.
+
+A publisher warns about each covered key that keeps the union out or, where none does, each one whose type is sure not
+to fit the signature's. Type the untyped key, give the signature a wide enough type with `#[TsCasts]`, or rename the key
+out of the pattern. A key that kept no union out and that the types leave in doubt gets no warning, though it may fail
+`tsc`. The common kinds:
+
+- a name no class of its own value stands for, such as an imported `Money`, or an intersection, on either side
+- a model in a nested array that holds two models of one name
+- anything under a resource, which may publish as an alias, or under a tuple; and either one under a list or an object
+- under a `Partial<>`, `Pick<>`, `Omit<>` or `AsEnum<>`, or an object type mixing keys and a signature, a key that
+  cannot be `null` or `undefined`
+- a key that lacks only a member whose own type is an object, as a number does under `{ data: { id: number } }`
+- a model, `Pick<>`, `Omit<>` or `AsEnum<>` under an object type; the last three, a `Partial<>` or a model with an
+  extends clause under a `Record`; and the last three or an object literal under a model
+- a model under another whose column names it has, an appended attribute of that other aside, though a type differs; one
+  with an extends clause under any other; and any pair where one has no table
+- anything under a union of object types, under a `Record` keyed by numbers or by literals, or under an object with
+  an `unknown` member
+- a string under a template literal
+
+A model transformer or template of your own that leaves columns out can draw a false warning between two models.
+
+The rules are under
 [Index signatures](./components/resource-ast-analyzer.md#index-signatures-are-reconciled-with-the-keys-beside-them).
 
 ### `Model::toArray()` on a receiver publishes `Record<string, unknown>`, deliberately
