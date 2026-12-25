@@ -140,15 +140,20 @@ final class SignatureConflicts
 
     /**
      * Whether a value keeps a signature from its union: an arm the signature's type lacks is `unknown`, which no other
-     * type admits, or a name with no class behind it.
+     * type admits, or a name with no class behind it. An arm spelled alike is another where only the signature's name
+     * has a class.
      */
     private static function blocks(KeyValue $signature, KeyValue $value): bool
     {
         $arms = TsTypeString::splitTopLevelUnion($signature->type());
-        $left = array_diff(TsTypeString::splitTopLevelUnion($value->type()), $arms);
+        $unnamed = static fn (string $arm, KeyValue $of): bool => TsTypeString::shapeValueHasUnimportableToken($arm, self::importableNames($of));
+        $left = array_filter(
+            TsTypeString::splitTopLevelUnion($value->type()),
+            static fn (string $arm): bool => ! in_array($arm, $arms, true) || ($unnamed($arm, $value) && ! $unnamed($arm, $signature)),
+        );
 
         return $left !== [] && array_intersect(['any', 'unknown'], $arms) === [] && (in_array('unknown', $left, true)
-            || TsTypeString::shapeValueHasUnimportableToken(implode(' | ', $left), self::importableNames($value)));
+            || $unnamed(implode(' | ', $left), $value));
     }
 
     /**

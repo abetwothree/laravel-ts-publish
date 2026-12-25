@@ -242,6 +242,15 @@ test('two classes of one name each join, so neither warns', function () {
     }))->toBe([]);
 });
 
+test('a key cast to an imported type warns where the signature names a class of its own alike, and one of that class does not', function () {
+    $entries = [['x_a', 'User'], ['x_b', 'User'], ['[key: `x_${string}`]', 'User | null | undefined']];
+    $cast = ['x_a' => ['type' => 'User', 'import' => '@/types/user']];
+
+    expect(signatureConflicts($entries, $cast, static function (MethodAnalysis $analysis): void {
+        $analysis->modelFqcns = array_fill_keys(['x_a', 'x_b', '[key: `x_${string}`]'], CrmUser::class);
+    }))->toBe(['x_a under [key: `x_${string}`]']);
+});
+
 test('a signature whose own entries cannot join warns only about a sure misfit', function () {
     $entries = [['x_a', 'Money'], ['x_b', 'number | undefined'], ['x_c', 'unknown'], ['x_d', 'boolean']];
     $cast = ['x_a' => ['type' => 'Money', 'import' => '@/types/money']];
