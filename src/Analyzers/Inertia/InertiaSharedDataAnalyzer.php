@@ -150,6 +150,11 @@ class InertiaSharedDataAnalyzer
             array_intersect_key($this->castsInForce($analysis, $mergedOverrides, $castPaths, $docblockByKey), $mergedOverrides),
             subject: $middlewareClass,
             optionalCasts: array_map(fn (array $override): bool => $override['optional'], $mergedOverrides),
+            unsent: [
+                ...DottedTopLevelKeys::rewritten([...$keys, ...array_keys($mergedOverrides)]),
+                // A cast or the docblock puts back a prop collectProps() leaves to Inertia.
+                ...array_diff(self::FRAMEWORK_OWNED_PROPS, array_keys($mergedOverrides)),
+            ],
         );
         $analysis->absorbRedundantArms();
 

@@ -981,6 +981,7 @@ class InertiaPageAnalyzer
             array_intersect_key($this->castsInForce($analysis, $casts, $paths), $casts),
             subject: $subject,
             optionalCasts: $optionalCasts,
+            unsent: DottedTopLevelKeys::rewritten([...$keys, ...array_keys($casts)]),
         );
         $analysis->absorbRedundantArms();
         resolve(CastChannels::class)->fit($analysis, $this->castsInForce($analysis, $casts, $paths));

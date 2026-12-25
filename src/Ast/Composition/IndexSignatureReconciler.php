@@ -38,6 +38,7 @@ final class IndexSignatureReconciler
      * @param  string  $subject  the class or action a warning names, given only where this reconcile is the last one;
      *                           each key the settled types still leave beside a signature it does not fit then warns
      * @param  array<array-key, bool>  $optionalCasts  each key a publisher's cast makes optional, or required
+     * @param  list<string>  $unsent  each key the publisher prints in another form or not at all, which joins nothing
      */
     public function reconcile(
         MethodAnalysis $analysis,
@@ -45,6 +46,7 @@ final class IndexSignatureReconciler
         bool $inheritsUnseenKeys = false,
         string $subject = '',
         array $optionalCasts = [],
+        array $unsent = [],
     ): void {
         $signatures = [];
 
@@ -86,7 +88,7 @@ final class IndexSignatureReconciler
 
             $members = $this->admitsEveryValue($entries)
                 ? []
-                : $this->members($analysis, $casts, $optionalCasts, $name, $dropped);
+                : $this->members($analysis, $casts, $optionalCasts, $name, $dropped, $unsent);
 
             if ($members === [] && count($entries) === 1) {
                 $this->lay($analysis, $name, $indexes[0], $entries[0]);
@@ -113,7 +115,7 @@ final class IndexSignatureReconciler
         }
 
         if ($subject !== '' && SignatureConflicts::mayHold($analysis, $casts)) {
-            SignatureConflicts::warn($this->members($analysis, $casts, $optionalCasts), $casts, $declined, $subject);
+            SignatureConflicts::warn($this->members($analysis, $casts, $optionalCasts), $casts, $declined, $subject, $unsent);
         }
     }
 
@@ -195,6 +197,7 @@ final class IndexSignatureReconciler
      * @param  CastMap  $casts
      * @param  array<array-key, bool>  $optionalCasts
      * @param  array<int, true>  $dropped  the entries already folded into the first of their name
+     * @param  list<string>  $unsent  the keys that join nothing
      * @return array<array-key, KeyValue>
      */
     private function members(
@@ -203,12 +206,13 @@ final class IndexSignatureReconciler
         array $optionalCasts,
         ?string $signature = null,
         array $dropped = [],
+        array $unsent = [],
     ): array {
         $kept = array_diff_key($analysis->properties, $dropped);
         $rows = array_column($kept, null, 'name');
         $isSignature = static fn (int|string $key): bool => JsEmitter::isIndexSignatureKey((string) $key);
         $signatures = array_filter($rows, $isSignature, ARRAY_FILTER_USE_KEY);
-        $held = array_diff_key($rows, $signatures) + $signatures + $casts;
+        $held = array_diff_key(array_diff_key($rows, $signatures) + $signatures + $casts, array_flip($unsent));
         $members = [];
 
         foreach (array_keys($signature === null ? $held : SignatureCover::coveredBy($signature, $held)) as $key) {

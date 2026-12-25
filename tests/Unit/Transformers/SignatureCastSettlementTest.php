@@ -7,6 +7,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\AstEngine;
 use AbeTwoThree\LaravelTsPublish\Support\AnalysisWarnings;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Analyzers\Inertia\Fixtures\DocblockKeyUnderSignatureMiddleware;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Analyzers\Inertia\Fixtures\MiddlewareWithOptionalSignatureCast;
+use AbeTwoThree\LaravelTsPublish\Tests\Unit\Analyzers\Inertia\Fixtures\NestedKeyUnderSignatureMiddleware;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Analyzers\Inertia\Fixtures\OptionalCastUnderSignatureController;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Analyzers\Inertia\Fixtures\OptionalCastUnderSignatureMiddleware;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\CastKeysUnderSignatureResource;
@@ -134,13 +135,24 @@ test('an action\'s or a middleware\'s cast that makes a covered key optional add
         ->toBe('{ total?: number, [key: string]: number | undefined }');
 });
 
+test('a prop that publishes in another form joins no signature as it stood', function () {
+    $page = static fn (string $action): ?string => pageData(OptionalCastUnderSignatureController::class.'@'.$action)['pageType'] ?? null;
+
+    expect($page('nested'))->toBe('Inertia.SharedData & { auth: { id: number; user: User | null }, '
+        .'[key: string]: number | { id: number; user: User | null } | { a: unknown }, raw: { a: unknown } }')
+        ->and($page('nestedUnderCast'))->toBe('Inertia.SharedData & { [key: string]: number | object | { name: string }, auth: { name: string } }')
+        ->and(analyzeSharedDataFor(NestedKeyUnderSignatureMiddleware::class)['sharedPageProps'] ?? null)
+        ->toBe('{ [key: string]: boolean | object[] | { name: string }, app: { name: string } }')
+        ->and(AnalysisWarnings::all())->toBe([]);
+});
+
 test('a class a docblock or a class-level cast names for its own key joins the signature that covers it', function () {
     $transformer = new ResourceTransformer(ClassCastUnderSignatureResource::class);
 
     expect(array_column($transformer->properties, 'type'))->toBe(['User | null', 'string | User | null | undefined'])
         ->and(array_merge(...array_values($transformer->typeImports)))->toBe(['User'])
         ->and(analyzeSharedDataFor(DocblockKeyUnderSignatureMiddleware::class)['sharedPageProps'] ?? null)
-        ->toBe('{ owner: User, total: number, [key: string]: number | User | Post | null, latest: Post | null }')
+        ->toBe('{ owner: User, total: number, [key: string]: number | string[] | User | Post | null, errors: string[], latest: Post | null }')
         ->and(AnalysisWarnings::all())->toBe([]);
 });
 

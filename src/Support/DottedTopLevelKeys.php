@@ -76,6 +76,20 @@ final class DottedTopLevelKeys
     }
 
     /**
+     * The top-level names nest() does not publish as they stand: each dotted key, and each key one is written into. It
+     * joins the object each leaves to the signatures that cover it.
+     *
+     * @param  list<array-key>  $keys
+     * @return list<string>
+     */
+    public static function rewritten(array $keys): array
+    {
+        $dotted = array_values(array_filter($keys, self::isDotted(...)));
+
+        return [...$dotted, ...array_map(static fn (string $key): string => explode('.', $key, 2)[0], $dotted)];
+    }
+
+    /**
      * Whether Inertia unpacks a top-level key: a string holding a dot, which a generated index signature is not.
      */
     private static function isDotted(int|string $key): bool
