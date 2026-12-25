@@ -42,6 +42,7 @@ final class SignatureEntryClassesResource extends JsonResource
             'covered_either' => $this->coveredEither($request),
             'covered_else' => $this->coveredElse($request),
             'covered_untyped' => $this->coveredUntyped($request),
+            'uncast' => $this->uncast($request),
             'spread' => ['b' => 2, ...($request->boolean('all') ? $this->pair($request) : [])],
             'spread_variable' => $this->spreadVariable($request),
             'spread_namesake' => ['b' => 2, ...$this->namesake($request)],
@@ -193,6 +194,18 @@ final class SignatureEntryClassesResource extends JsonResource
         return ["user_{$request->input('id')}" => Opaque::value(1)];
     }
 
+    /** A cast's text without the class of its own value, joined by an entry no cast types. */
+    private function uncast(Request $request): array
+    {
+        $row = [...$this->castCount($request), 'owner' => $this->resource->owner];
+
+        if ($request->boolean('all')) {
+            $row["user_{$request->input('name')}"] = 'none';
+        }
+
+        return $row;
+    }
+
     /** One return's cast imports the name of the other's own model. */
     private function castKey(Request $request): array
     {
@@ -270,6 +283,12 @@ final class SignatureEntryClassesResource extends JsonResource
     private function homeLead(): array
     {
         return ["user_{$this->resource->title}" => Opaque::value(1)];
+    }
+
+    #[TsCasts(['[key: `user_${string}`]' => 'number'])]
+    private function castCount(Request $request): array
+    {
+        return ["user_{$request->input('id')}" => $this->resource->contact];
     }
 
     #[TsCasts(['[key: `user_${string}`]' => 'User | null'])]

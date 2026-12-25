@@ -663,9 +663,9 @@ final readonly class KeyValue
     }
 
     /**
-     * The values as they join once no cast stands for them all: a name one's cast imports is that import's in each, so
-     * no value keeps a class under it. Values of exclusive branches keep theirs where one no cast types holds a class
-     * of that name: for a signature's entries, a class no cast displaced, in a branch that sends no cast entry.
+     * The values as they join once no cast stands for them all: a cast one with the classes its text spells, and none
+     * with a class under a name a cast imports. Values of exclusive branches keep those where one no cast types holds
+     * such a class: for a signature's entries, one no cast displaced, in a branch that sends no cast entry.
      *
      * @param  non-empty-list<self>  $values
      * @param  list<int>|null  $branches
@@ -674,15 +674,23 @@ final readonly class KeyValue
     private static function withoutDisplaced(array $values, ?array $branches): array
     {
         $casts = array_map(static fn (self $value): ?array => $value->channels['casts'] ?? null, $values);
-        $brought = array_merge(...array_map(CastChannels::brings(...), array_values(array_filter($casts))));
+        $laid = array_filter($casts);
 
-        if ($brought === [] || BranchJoin::agreedCast($casts) !== null) {
+        if ($laid === [] || BranchJoin::agreedCast($casts) !== null) {
             return $values;
+        }
+
+        // A cast's text prints on without its cast, so a class it does not spell would take a sibling key's token.
+        $spelled = array_map(static fn (self $value): self => isset($value->channels['casts']) ? $value->spelled() : $value, $values);
+        $brought = array_merge(...array_map(CastChannels::brings(...), array_values($laid)));
+
+        if ($brought === []) {
+            return $spelled;
         }
 
         $displaced = [];
         $own = [];
-        $casting = $branches === null ? [] : array_intersect_key($branches, array_filter($casts));
+        $casting = $branches === null ? [] : array_intersect_key($branches, $laid);
 
         foreach ($values as $index => $value) {
             $named = array_filter($value->classes(), static fn (string $class): bool => self::isBrought($class, $brought));
@@ -695,8 +703,8 @@ final readonly class KeyValue
         }
 
         return array_diff($own, $branches === null ? [] : $displaced) !== []
-            ? $values
-            : array_map(static fn (self $value): self => $value->without($brought), $values);
+            ? $spelled
+            : array_map(static fn (self $value): self => $value->without($brought), $spelled);
     }
 
     /**
@@ -723,6 +731,27 @@ final readonly class KeyValue
         }
 
         return $classes;
+    }
+
+    /**
+     * The value with the classes its type spells alone, one per token of each kind.
+     */
+    private function spelled(): self
+    {
+        $channels = $this->channels;
+        $nameOf = static fn (string $class): string => TokenKind::ofClass($class)?->nameOf($class) ?? '';
+
+        foreach (self::SPLITS as [$map, $queue]) {
+            $classes = [...(isset($channels[$map]) ? [$channels[$map]] : []), ...$channels[$queue] ?? []];
+            $kept = CastChannels::spells($classes, $this->row['type'], [], $nameOf);
+
+            if ($kept !== $classes) {
+                unset($channels[$map], $channels[$queue]);
+                $channels += $kept === [] ? [] : [$queue => $kept];
+            }
+        }
+
+        return new self($this->row, $channels, $this->embedded);
     }
 
     /**

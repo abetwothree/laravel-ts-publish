@@ -26,7 +26,7 @@ final class SignatureEntryClassesBroadcastEvent implements ShouldBroadcast
     public function broadcastWith(): array
     {
         if ($this->shelf->flag) {
-            return ["by_{$this->shelf->title}" => $this->shelf->contact, 'wraps' => $this->wraps()];
+            return ["by_{$this->shelf->title}" => $this->shelf->contact, 'wraps' => $this->wraps(), 'uncast' => $this->uncast()];
         }
 
         $users = [...$this->castBy(), ...$this->lead()];
@@ -49,6 +49,22 @@ final class SignatureEntryClassesBroadcastEvent implements ShouldBroadcast
     private function wraps(): array
     {
         return ['x_a' => EnumResource::make($this->shelf->status), "x_{$this->shelf->title}" => 'text', 'state' => EnumResource::make(CrmStatus::Lead)];
+    }
+
+    /** One return's cast leaves out the class of its own value, and the other's docblock names one spelled alike. */
+    private function uncast(): array
+    {
+        if ($this->shelf->flag) {
+            return [...$this->castCount()];
+        }
+
+        return ['user_count' => 1, "user_{$this->shelf->title}" => 'text', ...$this->lead()];
+    }
+
+    #[TsCasts(['[key: `user_${string}`]' => 'number'])]
+    private function castCount(): array
+    {
+        return ["user_{$this->shelf->title}" => $this->shelf->contact];
     }
 
     /** @return array<string, User> */

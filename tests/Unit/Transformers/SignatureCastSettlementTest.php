@@ -295,6 +295,14 @@ test('a docblock\'s class joins a signature that took a key in another return, a
         ->and(AnalysisWarnings::all())->toBe([]);
 });
 
+test('a class a cast\'s text leaves out takes no other key\'s name once another entry joins the cast one', function () {
+    $resource = new ResourceTransformer(SignatureEntryClassesResource::class)->properties;
+    $event = app(BroadcastEventTransformer::class, ['findable' => SignatureEntryClassesBroadcastEvent::class])->properties;
+
+    expect($resource['uncast']['type'])->toBe('{ [key: `user_${string}`]: number | string | undefined; owner: WorkbenchUser }')
+        ->and($event['uncast']['type'])->toContain('[key: `user_${string}`]: number | string | AppUser | undefined;');
+});
+
 test('an entry a docblock types in a merge keeps its class\'s import beside an untyped one', function () {
     $transformer = new ResourceTransformer(MergedEntryImportsResource::class);
 
