@@ -415,8 +415,8 @@ final class ShapePrinter
 
         foreach (array_unique(array_column($rows, 'name')) as $name) {
             $own = $channels[$name] ?? [];
-            $models = $own['inlineModelFqcns'] ?? (isset($own['modelFqcns']) ? [$own['modelFqcns']] : []);
-            $resources = $own['inlineResourceFqcns'] ?? (isset($own['nestedResources']) ? [$own['nestedResources']] : []);
+            $models = self::channelFqcns($own['modelFqcns'] ?? null, $own['inlineModelFqcns'] ?? []);
+            $resources = self::channelFqcns($own['nestedResources'] ?? null, $own['inlineResourceFqcns'] ?? []);
             // A name queued on both channels says which token is whose only while each keeps the entries it came with.
             $shared = array_values(array_intersect(
                 array_map(TokenKind::Model->nameOf(...), $models),

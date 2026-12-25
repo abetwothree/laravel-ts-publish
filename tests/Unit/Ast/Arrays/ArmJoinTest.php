@@ -23,6 +23,7 @@ use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\Returne
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\ValueObjects\GapFillBox;
 use AbeTwoThree\LaravelTsPublish\Transformers\ResourceTransformer;
 use Illuminate\Http\Request;
+use Illuminate\Http\Resources\Json\JsonResource;
 use PhpParser\Node;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\MethodCall;
@@ -32,8 +33,11 @@ use PhpParser\Node\Stmt\Expression;
 use PhpParser\NodeTraverser;
 use PhpParser\NodeVisitorAbstract;
 use PhpParser\PrettyPrinter\Standard;
+use Workbench\App\Http\Resources\CommentResource;
 use Workbench\App\Http\Resources\PostResource;
 use Workbench\App\Http\Resources\Spreads\BaseFormsSpreadResource;
+use Workbench\App\Http\Resources\UserResource;
+use Workbench\App\Models\Post;
 
 beforeEach(function () {
     SealLedger::reset();
@@ -637,3 +641,57 @@ it('publishes a joined walked local beside a when() default it cannot type, leav
         ->and($sent(['x' => '1']))->toBe(['row' => ['a' => 2, 'k' => 1]])
         ->and($sent([]))->toBe(['row' => 'str']);
 })->group('gap-mode');
+
+// A key may hold one class itself in one arm and another inside an object in the other: the file imports both.
+it('imports every class a joined key names, its own beside the ones inside its object', function (string $resource, string $row, array $imported) {
+    $published = new ResourceTransformer($resource);
+
+    expect($published->properties['row']['type'])->toBe($row)
+        ->and(collect($published->typeImports)->flatten()->sort()->values()->all())->toBe($imported);
+})->with([
+    'resources' => [
+        JoinedResourceRowResource::class,
+        '{ by: { user: UserResource } | CommentResource[]; id: number }',
+        ['CommentResource', 'UserResource'],
+    ],
+    'models' => [JoinedModelRowResource::class, '{ by: { user: User } | Comment[]; id: number }', ['Comment', 'User']],
+]);
+
+/**
+ * A row whose `by` is a resource collection in one arm and an object holding another resource in the other.
+ *
+ * @mixin Post
+ */
+class JoinedResourceRowResource extends JsonResource
+{
+    /** @return array<string, mixed> */
+    public function toArray(Request $request): array
+    {
+        $row = $this->is_pinned
+            ? ['by' => ['user' => UserResource::make($this->author)]]
+            : ['by' => CommentResource::collection($this->comments)];
+        $row['id'] = $this->id;
+
+        return ['row' => $row];
+    }
+}
+
+/**
+ * The same row with the models themselves, built by a `match`.
+ *
+ * @mixin Post
+ */
+class JoinedModelRowResource extends JsonResource
+{
+    /** @return array<string, mixed> */
+    public function toArray(Request $request): array
+    {
+        $row = match ($this->is_pinned) {
+            true => ['by' => ['user' => $this->author]],
+            default => ['by' => $this->comments],
+        };
+        $row['id'] = $this->id;
+
+        return ['row' => $row];
+    }
+}
