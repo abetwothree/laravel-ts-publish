@@ -258,7 +258,7 @@ final class ArrayShapes
             self::objectArms($value),
             static function (array $object): bool {
                 $named = self::namedObject($object, $object['type']);
-                $left = ['type' => $object['type']];
+                $left = ['type' => $object['type'], 'optional' => false];
 
                 foreach (['embeddedModelFqcns', 'embeddedResourceFqcns', 'embeddedEnumFqcns'] as $queue) {
                     $left[$queue] = array_values(array_diff($object[$queue] ?? [], $named[$queue] ?? []));
@@ -468,9 +468,15 @@ final class ArrayShapes
     private static function objectArms(array $value): array
     {
         $textsOf = static fn (string $type): array => array_values(array_diff(self::armTexts($type), ['never[]']));
+        $texts = $textsOf($value['type']);
+
+        if (count($texts) === 1) {
+            return [[...$value, 'type' => $texts[0]]];
+        }
+
         $arms = [];
 
-        foreach ($textsOf($value['type']) as $index => $text) {
+        foreach ($texts as $index => $text) {
             $arms[] = ClassIdentity::retyped($value, static fn (string $type): ?string => $textsOf($type)[$index] ?? null)
                 ?? [...$value, 'type' => $text];
         }

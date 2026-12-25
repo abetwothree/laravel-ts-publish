@@ -211,7 +211,7 @@ final class ShapeJoin
 
         $twice = array_filter($senders, static fn (array $by): bool => count(array_unique($by)) < count($by));
 
-        foreach ($twice === [] ? [] : $branches as $index => $branch) {
+        return $twice === [] ? $branches : array_map(static function (ArrayShape $branch) use ($twice, $untyped): ArrayShape {
             $entries = [];
             $queued = [];
 
@@ -227,7 +227,7 @@ final class ShapeJoin
                 $entries[] = $entry;
             }
 
-            $branches[$index] = new ArrayShape(
+            return new ArrayShape(
                 $entries,
                 $branch->extras,
                 $branch->opaque,
@@ -237,9 +237,7 @@ final class ShapeJoin
                 $branch->arms,
                 $branch->list,
             );
-        }
-
-        return $branches;
+        }, $branches);
     }
 
     /**
