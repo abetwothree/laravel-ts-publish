@@ -1003,12 +1003,15 @@ Each signature then gets one outcome:
 - **Union**: when its entries and everything it covers can join, the entries fold into the first, typed with every arm,
   each class still behind its own token. A template signature's value ends in `| undefined`; another one's holds
   `undefined` only where a covered key may be absent or holds it. The named keys keep their own types.
-- **Put back**: when an entry or a covered key cannot join, when another signature may overlap a template one, or
-  when the interface has an extends clause. Each entry a fill or a union changed goes back to its `bodyType`, which
-  for a union holds its entries' body values joined where they can join; then the entries fold into the first where
-  those values can join. The fill stays in `fillType`, and the next reconcile re-arms it before it decides.
+- **Put back**: when an entry or a covered key cannot join, or when another template signature may overlap a template
+  one. Each entry a fill or a union changed goes back to its `bodyType`, which for a union holds its entries' body
+  values joined where they can join; then the entries fold into the first where those values can join. The fill stays
+  in `fillType`, and the next reconcile re-arms it before it decides.
 - **Left alone**: a signature with no other entry that covers nothing and overlaps none, or whose own value is `any` or
-  `unknown`, unless the interface has an extends clause.
+  `unknown`.
+
+Under an extends clause each signature starts from its `bodyType` instead, as a fill may refuse a key the interface
+inherits. A union still forms there: it only widens the body's value, so it admits whatever that value admitted.
 
 A publisher passes its subject, so [`SignatureConflicts`](../../src/Ast/Composition/SignatureConflicts.php) warns about
 the keys the settled types still leave beside a signature they do not fit (TS2411, TS2413), at any depth of an object

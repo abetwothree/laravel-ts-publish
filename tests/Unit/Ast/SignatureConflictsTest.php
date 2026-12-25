@@ -245,18 +245,47 @@ test('two classes of one name each join, so neither warns', function () {
     }))->toBe([]);
 });
 
-test('a signature an overlap or an extends clause keeps from its union warns only about a sure misfit', function (array $overlap, bool $unseen) {
-    $entries = [['x_a', 'Money'], ['x_b', 'number | undefined'], ['x_c', 'unknown'], ['x_d', 'boolean'], ['[key: `x_${string}`]', 'number'], ...$overlap];
+test('a signature an overlap keeps from its union warns only about a sure misfit', function () {
+    $entries = [['x_a', 'Money'], ['x_b', 'number | undefined'], ['x_c', 'unknown'], ['x_d', 'boolean'], ['[key: `x_${string}`]', 'number'], ['[key: `${string}_z`]', 'number']];
 
-    expect(signatureConflicts($entries, ['x_a' => ['type' => 'Money', 'import' => '@/types/money']], unseen: $unseen))->toBe([
+    expect(signatureConflicts($entries, ['x_a' => ['type' => 'Money', 'import' => '@/types/money']]))->toBe([
         'x_b under [key: `x_${string}`]', 'x_c under [key: `x_${string}`]', 'x_d under [key: `x_${string}`]',
     ]);
+});
+
+test('an extends clause keeps no key from a signature', function (string $key, array $expected) {
+    expect(signatureConflicts([['x_a', 'boolean'], ['x_b', $key], ['[key: `x_${string}`]', 'number']], unseen: true))->toBe($expected);
 })->with([
-    'an overlap' => [[['[key: `${string}_z`]', 'number']], false],
-    'an extends clause' => [[], true],
+    'typed keys' => ['string | null', []],
+    'an untyped key' => ['unknown', ['x_b under [key: `x_${string}`]']],
 ]);
 
 test('a cast\'s signature never warns about a variant row, which prints as an intersection\'s arm', function () {
     expect(signatureConflicts([['id', 'number'], [VariantRows::key('kind'), "{ kind: 'a' } | { kind: 'b' }"]], [STRING_SIGNATURE => 'number']))
         ->toBe([]);
 });
+
+test('a warning says to type only the key that kept a signature from its union', function (array $entries, array $casts, string $expected) {
+    signatureConflicts([['x_a', 'unknown'], ...$entries], $casts);
+
+    expect(array_column(AnalysisWarnings::all(), 'message'))->toBe([$expected]);
+})->with([
+    'an untyped key' => [
+        [['[key: `x_${string}`]', 'number']],
+        [],
+        'The key "x_a" cannot share the index signature "[key: `x_${string}`]" it matches, so the signature keeps its own value; '
+            .'type the key, or rename it out of the pattern.',
+    ],
+    'a typed key an overlap keeps out' => [
+        [['[key: `x_${string}`]', 'number'], ['[key: `${string}_a`]', 'string']],
+        ['x_a' => 'string'],
+        'The key "x_a" does not fit the type of the index signature "[key: `x_${string}`]" it matches, which could not take the '
+            .'key in; give the signature a wider type with #[TsCasts], or rename the key out of the pattern.',
+    ],
+    'a cast signature' => [
+        [],
+        [STRING_SIGNATURE => 'number'],
+        'The key "x_a" does not fit the type a #[TsCasts] gives the index signature "[key: string]" it matches; widen that cast '
+            .'to admit the key, or rename the key out of the pattern.',
+    ],
+]);

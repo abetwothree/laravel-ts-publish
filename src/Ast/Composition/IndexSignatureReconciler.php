@@ -70,7 +70,12 @@ final class IndexSignatureReconciler
                 $indexes,
             );
 
-            if (isset($casts[$name]) || $inheritsUnseenKeys || $this->overlapsAnother($name, $names)) {
+            if ($inheritsUnseenKeys) {
+                // An inherited key may refuse a fill, but no value that only widens the body's.
+                $entries = array_map($this->body(...), $entries);
+            }
+
+            if (isset($casts[$name]) || $this->overlapsAnother($name, $names)) {
                 $dropped += $this->restoreBodyTypes($analysis, $name, $indexes, $entries);
 
                 if (isset($casts[$name])) {

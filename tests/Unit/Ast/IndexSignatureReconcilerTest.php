@@ -511,7 +511,7 @@ test('a string signature keeps its own value beside a key nothing types', functi
     expect(reconciledTypes(reconciled([['x', 'unknown'], ['y', 'string'], ['[key: string]', 'number']]))['[key: string]'])->toBe('number');
 });
 
-test('a union under a later reconcile that sees unseen keys puts the own value and channels back', function () {
+test('a union stands under a later reconcile that sees unseen keys, as it only widens the own value', function () {
     $analysis = reconciled(
         [[TAG_SIGNATURE, 'User | undefined'], ['main_tag', 'PostResource'], ['x_tag', 'User']],
         function (MethodAnalysis $a): void {
@@ -520,12 +520,11 @@ test('a union under a later reconcile that sees unseen keys puts the own value a
         },
     );
 
-    expect(reconciledTypes($analysis)[TAG_SIGNATURE])->toBe('User | PostResource | User | undefined');
-
     resolve(IndexSignatureReconciler::class)->reconcile($analysis, inheritsUnseenKeys: true);
 
-    expect($analysis->properties[0])->toBe(['name' => TAG_SIGNATURE, 'type' => 'User | undefined', 'optional' => false, 'description' => ''])
-        ->and($analysis->channelFqcns(TAG_SIGNATURE))->toBe([CrmUser::class]);
+    expect(reconciledTypes($analysis)[TAG_SIGNATURE])->toBe('User | PostResource | User | undefined')
+        ->and($analysis->properties[0]['bodyType'])->toBe('User | undefined')
+        ->and($analysis->channelFqcns(TAG_SIGNATURE))->toBe([CrmUser::class, User::class, PostResource::class]);
 });
 
 test('a union merged into another analysis starts again from its own value and class', function () {

@@ -21,10 +21,9 @@ use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\PrintedKey;
  * Warns about each key TypeScript will reject beside an index signature it matches (TS2411, TS2413), at any depth of
  * what one class publishes. It reads the settled types, so a key a signature took in never warns.
  *
- * A signature that kept its own value names only the keys that kept it from its union, as typing those settles the
- * rest. Every other key warns only where its type is sure not to fit (CertainMisfit), as a cast may admit it.
- *
  * @phpstan-import-type SpelledNames from CertainMisfit
+ *
+ * @phpstan-type Conflict = array{string, string, bool}
  *
  * @internal
  */
@@ -57,8 +56,8 @@ final class SignatureConflicts
      */
     public static function warn(array $members, array $casts, array $declined, string $subject): void
     {
-        foreach (self::between($members, $declined) as [$key, $signature]) {
-            self::warnOf($key, $signature, isset($casts[$signature]), $subject);
+        foreach (self::between($members, $declined) as [$key, $signature, $keptUnionOut]) {
+            self::warnOf($key, $signature, isset($casts[$signature]), $keptUnionOut, $subject);
         }
 
         foreach ($members as $name => $member) {
@@ -67,8 +66,8 @@ final class SignatureConflicts
                 continue;
             }
 
-            foreach (self::nested($member, (string) $name) as [$path, $signature]) {
-                self::warnOf($path, $signature, false, $subject);
+            foreach (self::nested($member, (string) $name) as [$path, $signature, $keptUnionOut]) {
+                self::warnOf($path, $signature, false, $keptUnionOut, $subject);
             }
         }
     }
@@ -90,12 +89,12 @@ final class SignatureConflicts
     }
 
     /**
-     * Each key of one shape beside a signature it conflicts with: the ones that kept the signature from its union, else
-     * the ones whose type is sure not to fit.
+     * Each key of one shape beside a signature it conflicts with, and whether it kept the signature from its union: the
+     * ones that did, else the ones whose type is sure not to fit.
      *
      * @param  array<array-key, KeyValue>  $members
      * @param  array<string, true>|null  $declined  null where the shape is text alone, which any of them may have been
-     * @return list<array{string, string}>
+     * @return list<Conflict>
      */
     private static function between(array $members, ?array $declined = null): array
     {
@@ -115,7 +114,7 @@ final class SignatureConflicts
             );
 
             foreach (array_keys($conflicting) as $key) {
-                $found[] = [(string) $key, (string) $name];
+                $found[] = [(string) $key, (string) $name, $blocking !== []];
             }
         }
 
@@ -183,10 +182,10 @@ final class SignatureConflicts
     }
 
     /**
-     * Each key an object literal inside a value leaves beside a signature it conflicts with, as its path and that
-     * signature. The value's classes stand for every member's, as its text does not say whose each is.
+     * Each key an object literal inside a value leaves beside a signature it conflicts with, named by its path. The
+     * value's classes stand for every member's, as its text does not say whose each is.
      *
-     * @return list<array{string, string}>
+     * @return list<Conflict>
      */
     private static function nested(KeyValue $value, string $path): array
     {
@@ -218,8 +217,8 @@ final class SignatureConflicts
                 array_push($found, ...self::nested($member, $path.'.'.$key));
             }
 
-            foreach (self::between($members) as [$key, $signature]) {
-                $found[] = [$path.'.'.$key, $signature];
+            foreach (self::between($members) as [$key, $signature, $keptUnionOut]) {
+                $found[] = [$path.'.'.$key, $signature, $keptUnionOut];
             }
         }
 
@@ -227,16 +226,19 @@ final class SignatureConflicts
     }
 
     /**
-     * Warn about one key a signature cannot hold.
+     * Warn about one key a signature cannot hold; a type helps only the one that kept the signature from its union.
      */
-    private static function warnOf(string $key, string $signature, bool $isCast, string $subject): void
+    private static function warnOf(string $key, string $signature, bool $isCast, bool $keptUnionOut, string $subject): void
     {
         AnalysisWarnings::addOnce($subject, sprintf(
-            $isCast
-                ? 'The key "%s" does not fit the type a #[TsCasts] gives the index signature "%s" it matches; widen that '
-                    .'cast to admit the key, or rename the key out of the pattern.'
-                : 'The key "%s" cannot share the index signature "%s" it matches, so the signature keeps its own '
-                    .'value; type the key, or rename it out of the pattern.',
+            match (true) {
+                $isCast => 'The key "%s" does not fit the type a #[TsCasts] gives the index signature "%s" it matches; widen '
+                    .'that cast to admit the key, or rename the key out of the pattern.',
+                $keptUnionOut => 'The key "%s" cannot share the index signature "%s" it matches, so the signature keeps its '
+                    .'own value; type the key, or rename it out of the pattern.',
+                default => 'The key "%s" does not fit the type of the index signature "%s" it matches, which could not take '
+                    .'the key in; give the signature a wider type with #[TsCasts], or rename the key out of the pattern.',
+            },
             $key,
             $signature,
         ));
