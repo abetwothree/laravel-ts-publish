@@ -5,6 +5,7 @@ declare(strict_types=1);
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\MethodAnalysis;
 use AbeTwoThree\LaravelTsPublish\Ast\Composition\IndexSignatureReconciler;
 use AbeTwoThree\LaravelTsPublish\Support\AnalysisWarnings;
+use AbeTwoThree\LaravelTsPublish\Support\VariantRows;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JsonApi\SameColumnsSignatureApiResource;
 use AbeTwoThree\LaravelTsPublish\Transformers\ResourceTransformer;
 use Illuminate\Http\Resources\JsonApi\JsonApiResource;
@@ -254,3 +255,8 @@ test('a signature an overlap or an extends clause keeps from its union warns onl
     'an overlap' => [[['[key: `${string}_z`]', 'number']], false],
     'an extends clause' => [[], true],
 ]);
+
+test('a cast\'s signature never warns about a variant row, which prints as an intersection\'s arm', function () {
+    expect(signatureConflicts([['id', 'number'], [VariantRows::key('kind'), "{ kind: 'a' } | { kind: 'b' }"]], [STRING_SIGNATURE => 'number']))
+        ->toBe([]);
+});

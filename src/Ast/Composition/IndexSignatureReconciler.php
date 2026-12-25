@@ -12,6 +12,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyValue;
 use AbeTwoThree\LaravelTsPublish\Facades\JsEmitter;
 use AbeTwoThree\LaravelTsPublish\Facades\TsTypeString;
 use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\IndexSignatureKey;
+use AbeTwoThree\LaravelTsPublish\Support\VariantRows;
 use Closure;
 
 /**
@@ -183,7 +184,8 @@ final class IndexSignatureReconciler
 
     /**
      * Every key and then every signature as it is published, by name, or each one the given signature covers: its last
-     * entry, as a later write replaces the earlier one, with the text and the `?` a publisher's cast gives it.
+     * entry, as a later write replaces the earlier one, with the text and the `?` a publisher's cast gives it. A
+     * variant row prints as an intersection's arm, which TypeScript checks against no signature.
      *
      * @param  CastMap  $casts
      * @param  array<array-key, bool>  $optionalCasts
@@ -200,7 +202,11 @@ final class IndexSignatureReconciler
         $rows = array_column(array_diff_key($analysis->properties, $dropped), null, 'name');
         $isSignature = static fn (int|string $key): bool => JsEmitter::isIndexSignatureKey((string) $key);
         $signatures = array_filter($rows, $isSignature, ARRAY_FILTER_USE_KEY);
-        $held = array_diff_key($rows, $signatures) + $signatures + $casts;
+        $held = array_filter(
+            array_diff_key($rows, $signatures) + $signatures + $casts,
+            static fn (int|string $key): bool => ! VariantRows::isKey((string) $key),
+            ARRAY_FILTER_USE_KEY,
+        );
         $members = [];
 
         foreach (array_keys($signature === null ? $held : SignatureCover::coveredBy($signature, $held)) as $key) {

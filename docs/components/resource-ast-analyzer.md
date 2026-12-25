@@ -986,7 +986,8 @@ can fail. It runs wherever the keys beside a signature are all known:
   `CastChannels::fit()`; see [`#[TsCasts]` overrides](ts-casts.md#a-cast-is-final-for-its-key).
 
 It reads the keys as they will be published. A named key counts once, by its last entry, since a later write replaces
-an earlier one, and a cast key counts with its cast type. Every entry of a signature's own name counts, with its own
+an earlier one, and a cast key counts with its cast type. A variant row counts not at all: it prints as an arm of an
+intersection, which TypeScript checks against no signature. Every entry of a signature's own name counts, with its own
 value: its `fillType`, else its `bodyType`, else its type, so a covered key a cast retypes leaves no earlier arm.
 
 [`SignatureCover`](../../src/Ast/Arrays/Print/SignatureCover.php) says what a signature covers, as TypeScript checks it:

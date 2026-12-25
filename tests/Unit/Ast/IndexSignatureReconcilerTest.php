@@ -9,6 +9,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\ArrayShapes;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ArrayShape;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyValue;
 use AbeTwoThree\LaravelTsPublish\Ast\Composition\IndexSignatureReconciler;
+use AbeTwoThree\LaravelTsPublish\Support\VariantRows;
 use Workbench\App\Enums\Status;
 use Workbench\App\Http\Resources\PostResource;
 use Workbench\App\Models\User;
@@ -465,6 +466,12 @@ test('a string signature takes in every entry of a pattern beside it, not the la
     'scalars' => [['boolean', 'string'], [], 'number | boolean | string | undefined'],
     'two models of one name' => [['User', 'User'], [User::class, CrmUser::class], 'number | User | User | undefined'],
 ]);
+
+test('a string signature takes in no key a variant row holds, which prints as an intersection\'s arm', function () {
+    $types = reconciledTypes(reconciled([['id', 'string'], [VariantRows::key('kind'), "{ kind: 'a' } | { kind: 'b' }"], ['[key: string]', 'number']]));
+
+    expect($types['[key: string]'])->toBe('number | string');
+});
 
 test('a signature that already admits every value takes in no key', function (string $own, string $named) {
     expect(reconciledTypes(reconciled([['[key: string]', $own], ['x', $named]]))['[key: string]'])->toBe($own);
