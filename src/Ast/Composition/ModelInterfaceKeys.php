@@ -53,6 +53,18 @@ final class ModelInterfaceKeys
     }
 
     /**
+     * Whether a model's interface has an extends clause, whose keys and signatures no analysis sees.
+     *
+     * @param  class-string  $model
+     */
+    public function extendsAnother(string $model): bool
+    {
+        $reflection = $this->models->getReflection($model);
+
+        return $reflection !== null && $this->parseTsExtendsFromReflection($reflection, 'models')['extends'] !== [];
+    }
+
+    /**
      * Every key a model's interface may hold, or none where its columns are not at hand or an extends clause may bring
      * any.
      *
@@ -65,7 +77,7 @@ final class ModelInterfaceKeys
 
         if ($reflection === null
             || $this->models->databaseColumnNames($model) === []
-            || $this->parseTsExtendsFromReflection($reflection, 'models')['extends'] !== []) {
+            || $this->extendsAnother($model)) {
             return [];
         }
 

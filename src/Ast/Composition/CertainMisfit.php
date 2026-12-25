@@ -248,7 +248,12 @@ final readonly class CertainMisfit
 
                 return $this->armsMisfit($defined === [] ? $held : $defined, $taken);
             }),
-            'list', 'model', 'Date' => ! in_array('any', $taken, true),
+            'model' => ! in_array('any', $taken, true) && ! array_any(
+                $this->valueNames['models'][$value],
+                // An extends clause may bring an index signature.
+                resolve(ModelInterfaceKeys::class)->extendsAnother(...),
+            ),
+            'list', 'Date' => ! in_array('any', $taken, true),
             default => true,
         };
     }

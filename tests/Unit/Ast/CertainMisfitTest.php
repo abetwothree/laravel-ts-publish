@@ -8,12 +8,13 @@ use Workbench\App\Models\Laravel13Connection;
 use Workbench\App\Models\Post;
 use Workbench\App\Models\User;
 use Workbench\App\Models\Venue;
+use Workbench\App\Models\Warehouse;
 
 const NO_NAMES = ['models' => [], 'resources' => [], 'enums' => []];
 const KNOWN_NAMES = [
     'models' => [
         'User' => [User::class], 'Post' => [Post::class], 'Venue' => [Venue::class], 'Artist' => [Artist::class],
-        'Empty' => [Laravel13Connection::class],
+        'Empty' => [Laravel13Connection::class], 'Warehouse' => [Warehouse::class],
     ],
     'resources' => ['PostResource'],
     'enums' => ['StatusType' => [0, 1]],
@@ -65,6 +66,7 @@ test('a type tsc may take is no certain misfit', function (string $value, string
     'a list under a resource' => ['User[]', 'PostResource'],
     'a tuple under a list' => ['[string, string]', 'string[]'],
     'anything under a record of any' => ['User', 'Record<string, any>'],
+    'a model whose extends clause may bring an index signature under a record' => ['Warehouse', 'Record<string, unknown>'],
     'a model under an object' => ['User', 'object'],
     'a key a model may have' => ['User', '{ id: number }'],
     'a literal under a model' => ['{ id: number }', 'User'],
