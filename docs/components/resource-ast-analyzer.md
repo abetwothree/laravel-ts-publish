@@ -981,9 +981,10 @@ can fail. It runs wherever the keys beside a signature are all known:
   resource lays over its attributes. `AnalysisComposer::compose()`, for `AstEngine::analyze()`, passes none. A
   method's own cast is never passed: it is one more value of its key, on the row's `casts` channel, so its signature
   joins like any other, in whichever reconcile first can. The two transformers also pass whether the interface has an
-  extends clause, from `#[TsExtends]` or a `ts_extends.*` config entry. The reconcile ignores a passed key's import
-  channels, since the cast type is what publishes. After it, every publisher fits them to the cast's text through
-  `CastChannels::fit()`; see [`#[TsCasts]` overrides](ts-casts.md#a-cast-is-final-for-its-key).
+  extends clause, from `#[TsExtends]` or a `ts_extends.*` config entry. A passed key counts with the cast's text and the
+  classes of its own value that text spells, never an import the cast brings. After the reconcile, every publisher fits
+  the key's channels to that text through `CastChannels::fit()`; see
+  [`#[TsCasts]` overrides](ts-casts.md#a-cast-is-final-for-its-key).
 
 It reads the keys as they will be published. A named key counts once, by its last entry, since a later write replaces
 an earlier one, and a cast key counts with its cast type. A variant row counts not at all: it prints as an arm of an

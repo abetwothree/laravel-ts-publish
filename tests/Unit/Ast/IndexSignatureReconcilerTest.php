@@ -473,6 +473,21 @@ test('a string signature takes in no key a variant row holds, which prints as an
     expect($types['[key: string]'])->toBe('number | string');
 });
 
+test('a key a publisher casts to a class its own value holds joins with that class', function (string $cast, string $expected, array $classes) {
+    $analysis = reconciled(
+        [['main_tag', 'User'], [TAG_SIGNATURE, 'number | undefined']],
+        fn (MethodAnalysis $a) => $a->modelFqcns['main_tag'] = User::class,
+        ['main_tag' => $cast],
+    );
+
+    expect(reconciledTypes($analysis)[TAG_SIGNATURE])->toBe($expected)
+        ->and($analysis->channelFqcns(TAG_SIGNATURE))->toBe($classes);
+})->with([
+    'the class' => ['User[] | null', 'number | User[] | null | undefined', [User::class]],
+    'no class' => ['string', 'number | string | undefined', []],
+    'a class its value does not hold' => ['Post', 'number | undefined', []],
+]);
+
 test('a signature that already admits every value takes in no key', function (string $own, string $named) {
     expect(reconciledTypes(reconciled([['[key: string]', $own], ['x', $named]]))['[key: string]'])->toBe($own);
 })->with([

@@ -213,7 +213,7 @@ final class IndexSignatureReconciler
             $optional = $optionalCasts[$key] ?? $rows[$key]['optional'] ?? false;
             $member = match (true) {
                 ! isset($casts[$key]) => KeyValue::of($analysis, $rows[$key]),
-                $isSignature($key) && isset($rows[$key]) => $this->castSignature($casts[$key], KeyValue::of($analysis, $rows[$key])),
+                isset($rows[$key]) => $this->castValue($casts[$key], KeyValue::of($analysis, $rows[$key])),
                 default => new KeyValue(['type' => $casts[$key]['type'], 'optional' => $optional, 'description' => '']),
             };
 
@@ -243,12 +243,12 @@ final class IndexSignatureReconciler
     }
 
     /**
-     * A signature as the cast a publisher lays over it publishes it: that text, with the classes of the signature's own
-     * the text spells and no import of the cast's brings.
+     * A key or signature as the cast a publisher lays over it publishes it: that text, with the classes of its own
+     * value the text spells and no import of the cast's brings.
      *
      * @param  CastInForce  $cast
      */
-    private function castSignature(array $cast, KeyValue $own): KeyValue
+    private function castValue(array $cast, KeyValue $own): KeyValue
     {
         $slice = $this->fittedSlice($cast, $own);
         unset($slice->casts['value']);

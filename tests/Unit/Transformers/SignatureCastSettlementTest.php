@@ -5,11 +5,13 @@ declare(strict_types=1);
 use AbeTwoThree\LaravelTsPublish\Analyzers\Inertia\InertiaSharedDataAnalyzer;
 use AbeTwoThree\LaravelTsPublish\Ast\AstEngine;
 use AbeTwoThree\LaravelTsPublish\Support\AnalysisWarnings;
+use AbeTwoThree\LaravelTsPublish\Tests\Unit\Analyzers\Inertia\Fixtures\DocblockKeyUnderSignatureMiddleware;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Analyzers\Inertia\Fixtures\MiddlewareWithOptionalSignatureCast;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Analyzers\Inertia\Fixtures\OptionalCastUnderSignatureController;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Analyzers\Inertia\Fixtures\OptionalCastUnderSignatureMiddleware;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\CastKeysUnderSignatureResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\ClassCastSignatureResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\ClassCastUnderSignatureResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\CoverModelsBroadcastEvent;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\FoldedPatternResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\MethodCastFillBroadcastEvent;
@@ -128,6 +130,16 @@ test('an action\'s or a middleware\'s cast that makes a covered key optional add
         ->toBe('Inertia.SharedData & { total?: number, [key: string]: number | undefined }')
         ->and(analyzeSharedDataFor(OptionalCastUnderSignatureMiddleware::class)['sharedPageProps'] ?? null)
         ->toBe('{ total?: number, [key: string]: number | undefined }');
+});
+
+test('a class a docblock or a class-level cast names for its own key joins the signature that covers it', function () {
+    $transformer = new ResourceTransformer(ClassCastUnderSignatureResource::class);
+
+    expect(array_column($transformer->properties, 'type'))->toBe(['User | null', 'string | User | null | undefined'])
+        ->and(array_merge(...array_values($transformer->typeImports)))->toBe(['User'])
+        ->and(analyzeSharedDataFor(DocblockKeyUnderSignatureMiddleware::class)['sharedPageProps'] ?? null)
+        ->toBe('{ owner: User, total: number, [key: string]: number | User }')
+        ->and(AnalysisWarnings::all())->toBe([]);
 });
 
 test('a string signature one level down takes in both runtime keys of a pattern', function () {
