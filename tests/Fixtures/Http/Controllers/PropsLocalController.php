@@ -937,7 +937,7 @@ class PropsLocalController
         return Inertia::render('PropsLocal/PlusReplacedFilters', $props + ['k' => 1]);
     }
 
-    /** Renders filters only a join reads, beside a `+` whose left spreads itself past a key, so it goes unread (#192). */
+    /** Renders filters only a join reads, beside a `+` whose left spreads itself past a key and goes unread (#192). */
     public function plusSelfSpreadBesideRows(Request $request): Response
     {
         $filters = $request->boolean('saved') ? ['page' => 2] : ['search' => 'a'];

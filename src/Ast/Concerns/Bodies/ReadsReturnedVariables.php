@@ -3009,7 +3009,7 @@ trait ReadsReturnedVariables
 
     /**
      * Read the array a whole write or a `+=` of the variable lands at the level of the walk; null where nothing reads
-     * it. Where it may take a key's value there, a spread left unread below a key counts there, as in inValue(), while a
+     * it. Where it may take a key's value there, a spread left unread below a key counts there, as in inValue(). A
      * literal's spread of the variable, first in it, counts as none.
      *
      * @param  ArrayWalk<TAnalysis>  $walk
