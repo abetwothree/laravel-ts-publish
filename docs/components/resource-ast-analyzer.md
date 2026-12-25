@@ -1039,7 +1039,8 @@ A key cannot join a union when any of these holds:
 - it holds a token `shapeValueHasUnimportableToken()` rejects, such as a cast's class name, that no channel of its own
   imports; a string or number literal and a template literal's text are fine
 
-A signature a publisher's own cast types joins nothing: that text publishes as written.
+A signature a publisher's own cast types joins nothing: that text publishes as written. Only the object Inertia nests a
+dotted prop into joins it, as that object is made after the reconcile (`DottedTopLevelKeys::nest()`).
 
 One analysis is reconciled several times, and is merged, joined and sliced in between, so what a reconcile added must
 come off again. The row keeps the signature's own value for that: `fillType` and `bodyType` its text, and

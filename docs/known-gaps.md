@@ -1041,8 +1041,13 @@ cast imports takes in no key either. Under any extends clause, including one fro
 fail `tsc`: TS2411 when a covered key does not fit it, such as `main_tag: unknown` beside
 ``[key: `${string}_tag`]: string | undefined``, and TS2413 when a covered signature does not, such as an untyped
 ``[key: `${string}_a_tag`]`` there. A signature a class-level, model, action or middleware `#[TsCasts]` retypes keeps
-the cast's text beside any key. Where the union is declined, by this reconcile or a later one, or a fill is dropped, and
-the entries' body values cannot join, only the last entry's value counts.
+the cast's text beside any key but a dotted prop's, whose nested object joins it. Where the union is declined, by this
+reconcile or a later one, or a fill is dropped, and the entries' body values cannot join, only the last entry's value
+counts.
+
+Where one return may send two entries of a pattern and a method's cast types one with an imported name, that name is
+the import's in the other too: the CRM's `User`, written beside a `User` cast from `@/types/user`, publishes as the
+imported one, without a warning. Give the imported type another name, or each entry a pattern of its own.
 
 A publisher warns about each covered key that keeps the union out or, where none does, each one whose type is sure not
 to fit the signature's. Type the untyped key, give the signature a wide enough type with `#[TsCasts]`, or rename the key
@@ -1054,8 +1059,8 @@ out of the pattern. A key that kept no union out and that the types leave in dou
 - under a `Partial<>`, `Pick<>`, `Omit<>` or `AsEnum<>`, or an object type mixing keys and a signature, a key that
   cannot be `null` or `undefined`
 - a key that lacks only a member whose own type is an object, as a number does under `{ data: { id: number } }`
-- a model, `Pick<>`, `Omit<>` or `AsEnum<>` under an object type; the last three or a `Partial<>` under a `Record`; and
-  the last three or an object literal under a model
+- a model, `Pick<>`, `Omit<>` or `AsEnum<>` under an object type; the last three, a `Partial<>` or a model with an
+  extends clause under a `Record`; and the last three or an object literal under a model
 - a model under another whose column names it has, an appended attribute of that other aside, though a type differs; one
   with an extends clause under any other; and any pair where one has no table
 - anything under a union of object types, under a `Record` keyed by numbers or by literals, or under an object with

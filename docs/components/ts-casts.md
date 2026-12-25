@@ -76,8 +76,8 @@ A method's cast on an index signature is the one exception. It types what the me
 array sends keys the signature covers, their types join it (`number` publishes `number | User` beside a `User` key). One
 that imports its type takes in no key: an imported `Money` stands alone, without a warning, as nothing says what it
 admits. A class-level, model, action or middleware cast on a signature publishes its text as written, and a key sure not
-to fit that text warns; see
-[Index signatures](resource-ast-analyzer.md#index-signatures-are-reconciled-with-the-keys-beside-them).
+to fit that text warns. A dotted prop is the exception: the object Inertia nests it into joins even a cast signature,
+without a warning. See [Index signatures](resource-ast-analyzer.md#index-signatures-are-reconciled-with-the-keys-beside-them).
 
 `CastChannels::fit()` applies the rule once, over the casts in force, so no `AsEnum` rewrite, `Partial<>` or alias
 queue meets the displaced value. `ResourceTransformer::runAstAnalysis()`,
