@@ -349,7 +349,7 @@ built outside any block and given another scalar key (`$d['q'] = 1;`). A local t
 write often joins too, so check the type it publishes.
 
 Under `toArray()`'s `@return`, a joined local given a key keeps what its body reads, as one an `if`/`else` writes does,
-and so does a helper's ternary, `match` or `array_merge()` spread under a key, whatever that helper's own `@return`.
+and so does a helper's joined ternary, `match` or `array_merge()` spread under a key, even if its `@return` is exact.
 Declared `array{order: array{by: string, n: int}}`, `$order = $c ? ['by' => $this->author->name] : ['by' => 'x'];` then
 `$order['n'] = 1;` publishes `by: string | null` where `name` is nullable, and a key declared as always sent publishes
 optional where an arm leaves it out for an `if` to write. Build the whole array in a helper with that `@return`, read as
@@ -395,6 +395,10 @@ cases follow, not all; `$d` holds a ternary that would join:
 - An `array_merge()` that takes a ternary or a `match`, spread in place, held by a local given no key, or read as a
   value: `['id' => 0, ...array_merge(['z' => 1], $c ? ['by' => 's'] : [])]` publishes `id` alone, and a `by` before the
   spread keeps its own type. Return the call from a helper and spread that, `...$this->row()`, and its keys publish.
+- A helper, spread, returned whole or given a key, that returns a `+`, an `array_merge()` of literals alone, or one
+  that takes a `parent::` call: `['id' => 0, ...$this->row()]`, where `row()` returns
+  `array_merge(['a' => 1], ['b' => 's'])`, publishes `id` alone. Return one literal, such as `['a' => 1, 'b' => 's']` or
+  `[...parent::row(), 'b' => 's']`, and its keys publish.
 - An `array_merge()` that takes a local given a key after its first write, and in a resource a `+` too:
   `$r = ['a' => 1]; $r['b'] = 's'; return array_merge($r, ['k' => 1]);` publishes no key. Return `[...$r, 'k' => 1]`,
   and every key publishes. An `array_merge()` of a local that holds a model resource's `parent::toArray($request)`
