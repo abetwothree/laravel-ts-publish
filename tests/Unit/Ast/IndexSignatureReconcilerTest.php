@@ -448,6 +448,24 @@ test('a string signature beside a template one takes the value the template sett
     ]);
 });
 
+test('a string signature takes in every entry of a pattern beside it, not the last alone', function (array $types, array $models, string $expected) {
+    $analysis = new MethodAnalysis;
+
+    foreach ($types as $index => $type) {
+        $analysis->addSignatureEntry(TAG_SIGNATURE, ['type' => $type, 'optional' => false, ...(isset($models[$index]) ? ['modelFqcn' => $models[$index]] : [])]);
+    }
+
+    $analysis->addProperty('[key: string]', ['type' => 'number', 'optional' => false]);
+    resolve(IndexSignatureReconciler::class)->reconcile($analysis);
+
+    expect(reconciledTypes($analysis)['[key: string]'])->toBe($expected)
+        ->and($analysis->channelFqcns('[key: string]'))->toBe($models)
+        ->and(array_is_list($analysis->properties))->toBeTrue();
+})->with([
+    'scalars' => [['boolean', 'string'], [], 'number | boolean | string | undefined'],
+    'two models of one name' => [['User', 'User'], [User::class, CrmUser::class], 'number | User | User | undefined'],
+]);
+
 test('a signature that already admits every value takes in no key', function (string $own, string $named) {
     expect(reconciledTypes(reconciled([['[key: string]', $own], ['x', $named]]))['[key: string]'])->toBe($own);
 })->with([

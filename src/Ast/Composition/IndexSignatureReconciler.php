@@ -79,7 +79,9 @@ final class IndexSignatureReconciler
                 continue;
             }
 
-            $members = $this->admitsEveryValue($entries) ? [] : $this->members($analysis, $casts, $optionalCasts, $name);
+            $members = $this->admitsEveryValue($entries)
+                ? []
+                : $this->members($analysis, $casts, $optionalCasts, $name, $dropped);
 
             if ($members === [] && count($entries) === 1) {
                 $this->lay($analysis, $name, $indexes[0], $entries[0]);
@@ -185,11 +187,17 @@ final class IndexSignatureReconciler
      *
      * @param  CastMap  $casts
      * @param  array<array-key, bool>  $optionalCasts
+     * @param  array<int, true>  $dropped  the entries already folded into the first of their name
      * @return array<array-key, KeyValue>
      */
-    private function members(MethodAnalysis $analysis, array $casts, array $optionalCasts, ?string $signature = null): array
-    {
-        $rows = array_column($analysis->properties, null, 'name');
+    private function members(
+        MethodAnalysis $analysis,
+        array $casts,
+        array $optionalCasts,
+        ?string $signature = null,
+        array $dropped = [],
+    ): array {
+        $rows = array_column(array_diff_key($analysis->properties, $dropped), null, 'name');
         $isSignature = static fn (int|string $key): bool => JsEmitter::isIndexSignatureKey((string) $key);
         $signatures = array_filter($rows, $isSignature, ARRAY_FILTER_USE_KEY);
         $held = array_diff_key($rows, $signatures) + $signatures + $casts;

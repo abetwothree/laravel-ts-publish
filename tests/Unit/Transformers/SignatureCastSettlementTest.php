@@ -11,6 +11,7 @@ use AbeTwoThree\LaravelTsPublish\Tests\Unit\Analyzers\Inertia\Fixtures\OptionalC
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\CastKeysUnderSignatureResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\ClassCastSignatureResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\CoverModelsBroadcastEvent;
+use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\FoldedPatternResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\MethodCastFillBroadcastEvent;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\MethodCastFillResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\ModelCastFillResource;
@@ -127,6 +128,13 @@ test('an action\'s or a middleware\'s cast that makes a covered key optional add
         ->toBe('Inertia.SharedData & { total?: number, [key: string]: number | undefined }')
         ->and(analyzeSharedDataFor(OptionalCastUnderSignatureMiddleware::class)['sharedPageProps'] ?? null)
         ->toBe('{ total?: number, [key: string]: number | undefined }');
+});
+
+test('a string signature one level down takes in both runtime keys of a pattern', function () {
+    expect(array_column(new ResourceTransformer(FoldedPatternResource::class)->data()->properties, 'type'))->toBe([
+        '{ [key: `x_${string}`]: boolean | string | undefined; [key: string]: number | boolean | string | undefined }',
+        '{ [key: `x_${string}`]: WorkbenchUser | CrmUser | undefined; [key: string]: number | WorkbenchUser | CrmUser | undefined }',
+    ])->and(AnalysisWarnings::all())->toBe([]);
 });
 
 test('a class-level cast\'s signature publishes its own text and warns about each key that text does not admit', function () {
