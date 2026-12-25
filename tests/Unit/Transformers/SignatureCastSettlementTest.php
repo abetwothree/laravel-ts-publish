@@ -159,7 +159,7 @@ test('a class a docblock or a class-level cast names for its own key joins the s
     expect(array_column($transformer->properties, 'type'))->toBe(['User | null', 'string | User | null | undefined'])
         ->and(array_merge(...array_values($transformer->typeImports)))->toBe(['User'])
         ->and(analyzeSharedDataFor(DocblockKeyUnderSignatureMiddleware::class)['sharedPageProps'] ?? null)
-        ->toBe('{ owner: User, total: number, [key: string]: number | string[] | User | Post | null, errors: string[], latest: Post | null }')
+        ->toBe('{ owner: User, total: number, [key: string]: number | User | string[] | Post | null, errors: string[], latest: Post | null }')
         ->and(AnalysisWarnings::all())->toBe([]);
 });
 
@@ -225,15 +225,14 @@ test('entries of a signature cast apart join both types, a name one cast imports
         ->toBe(['beside_model.[key: `by_${string}`]']);
 });
 
-test('an entry a docblock types in a merge keeps its class\'s import beside an untyped one', function () {
-    $transformer = new ResourceTransformer(MergedEntryImportsResource::class);
+test('a value of one return keeps its own model where another return\'s cast imports that name', function () {
+    $resource = new ResourceTransformer(SignatureEntryClassesResource::class)->properties;
+    $event = app(BroadcastEventTransformer::class, ['findable' => SignatureEntryClassesBroadcastEvent::class])->properties;
 
-    expect(array_column($transformer->properties, 'type'))->toBe([
-        'WorkbenchUser | undefined | unknown',
-        'CrmUser | undefined | unknown',
-        'StatusType | undefined | unknown',
-    ])->and(array_merge(...array_values($transformer->typeImports)))
-        ->toEqualCanonicalizing(['StatusType', 'User as WorkbenchUser', 'User as CrmUser']);
+    expect($resource['author']['type'])->toBe('WorkbenchUser | CrmUser | null')
+        ->and($resource['editor']['type'])->toBe('WorkbenchUser | null')
+        ->and($resource['lead']['type'])->toBe('string | User | null')
+        ->and($event['[key: `by_${string}`]']['type'])->toBe('CrmUser | undefined | AppUser | null');
 });
 
 test('an entry a docblock types joins another of its pattern by the class both name', function () {
@@ -245,14 +244,15 @@ test('an entry a docblock types joins another of its pattern by the class both n
         ->and($event['[key: `user_${string}`]']['type'])->toBe('Partial<AppUser> | undefined');
 });
 
-test('a value of one return keeps its own model where another return\'s cast imports that name', function () {
-    $resource = new ResourceTransformer(SignatureEntryClassesResource::class)->properties;
-    $event = app(BroadcastEventTransformer::class, ['findable' => SignatureEntryClassesBroadcastEvent::class])->properties;
+test('an entry a docblock types in a merge keeps its class\'s import beside an untyped one', function () {
+    $transformer = new ResourceTransformer(MergedEntryImportsResource::class);
 
-    expect($resource['author']['type'])->toBe('WorkbenchUser | CrmUser | null')
-        ->and($resource['editor']['type'])->toBe('WorkbenchUser | null')
-        ->and($resource['lead']['type'])->toBe('string | User | null')
-        ->and($event['[key: `by_${string}`]']['type'])->toBe('CrmUser | undefined | AppUser | null');
+    expect(array_column($transformer->properties, 'type'))->toBe([
+        'WorkbenchUser | undefined | unknown',
+        'CrmUser | undefined | unknown',
+        'StatusType | undefined | unknown',
+    ])->and(array_merge(...array_values($transformer->typeImports)))
+        ->toEqualCanonicalizing(['StatusType', 'User as WorkbenchUser', 'User as CrmUser']);
 });
 
 test('a model\'s cast types a signature a helper casts for only one of its entries', function () {

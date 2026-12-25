@@ -144,17 +144,19 @@ class InertiaSharedDataAnalyzer
         );
         $docblockByKey = JsEmitter::retargetCasts($this->docblockByName($docblock), $overrideTargets);
 
+        // Inertia types these props, so the body's own value of one publishes nowhere and sits beside no signature.
+        $analysis->properties = array_values(array_filter(
+            $analysis->properties,
+            static fn (array $property): bool => ! in_array($property['name'], self::FRAMEWORK_OWNED_PROPS, true),
+        ));
+
         // The overrides are laid over the props below, so they can add or retype a key a signature covers.
         resolve(IndexSignatureReconciler::class)->reconcile(
             $analysis,
             array_intersect_key($this->castsInForce($analysis, $mergedOverrides, $castPaths, $docblockByKey), $mergedOverrides),
             subject: $middlewareClass,
             optionalCasts: array_map(fn (array $override): bool => $override['optional'], $mergedOverrides),
-            unsent: [
-                ...DottedTopLevelKeys::rewritten([...$keys, ...array_keys($mergedOverrides)]),
-                // A cast or the docblock puts back a prop collectProps() leaves to Inertia.
-                ...array_diff(self::FRAMEWORK_OWNED_PROPS, array_keys($mergedOverrides)),
-            ],
+            unsent: DottedTopLevelKeys::rewritten([...$keys, ...array_keys($mergedOverrides)]),
         );
         $analysis->absorbRedundantArms();
 
@@ -205,10 +207,6 @@ class InertiaSharedDataAnalyzer
                 ...(isset($analysis->closedToDottedKeys[$property['name']]) ? ['closed' => true] : []),
                 ...(MethodAnalysis::isSplit($property) ? ['split' => true] : []),
             ];
-        }
-
-        foreach (self::FRAMEWORK_OWNED_PROPS as $name) {
-            unset($props[$name]);
         }
 
         return $props;

@@ -9,7 +9,7 @@ use Illuminate\Http\Request;
 use Inertia\Middleware;
 use Workbench\App\Enums\Role;
 
-/** An EnumResource on the one key collectProps() drops, so its FQCN channel outlives its prop. */
+/** An EnumResource on the one key buildResult() drops, so its FQCN channel outlives its prop. */
 final class MiddlewareWithEnumResourceErrors extends Middleware
 {
     public function share(Request $request): array
