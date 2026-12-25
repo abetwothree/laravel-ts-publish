@@ -1230,8 +1230,8 @@ describe('the cost guard', function () {
         expect($allowed)->toBe([$left, $left]);
     });
 
-    // Past the cap a helper reads with no claim, and so does what holds it, which the memo would replay to a next page.
-    it('drops the answers of a budgeted read that passed the cap, and of no other', function (int $reads, int $computed) {
+    // Past the cap a helper reads with no claim, and so does what holds it, which the memo would replay to a next root.
+    it('replays no answer that holds a read past the cap, and each other', function (int $reads, bool $nested) {
         $memo = resolve(AnalysisMemo::class);
         $claims = static function (): array {
             SealLedger::noteSealable();
@@ -1245,23 +1245,27 @@ describe('the cost guard', function () {
         $unclaiming = static function () use (&$runs): int {
             return ++$runs;
         };
+        $first = static fn (): array => sealUnit(static fn (): array => [
+            $memo->remember('unclaiming', $unclaiming),
+            array_map(static fn (): array => $memo->remember('helper', $claims), range(1, $reads)),
+            $holder(),
+        ], sealsOf: static fn (array $read): array => sealsListed([$read[1], $read[2]]));
+        $next = static fn (): array => sealUnit(
+            static fn (): array => [$memo->remember('unclaiming', $unclaiming), $holder()],
+            sealsOf: static fn (array $read): array => sealsListed([$read[1]]),
+        );
 
-        [$first, $next] = SealLedger::publishing(fn (): array => sealUnit(fn (): array => [
-            SealLedger::budgeted(static fn (): array => [
-                $memo->remember('unclaiming', $unclaiming),
-                array_map(static fn (): array => $memo->remember('helper', $claims), range(1, $reads)),
-                $holder(),
-            ]),
-            SealLedger::budgeted(static fn (): array => [$memo->remember('unclaiming', $unclaiming), $holder()]),
-        ], sealsOf: static fn (array $pages): array => sealsListed([$pages[0][1], $pages[0][2], $pages[1][1]])));
+        [$before, $after] = $nested
+            ? SealLedger::publishing(static fn (): array => [SealLedger::publishing($first), SealLedger::publishing($next)])
+            : [SealLedger::publishing($first), SealLedger::publishing($next)];
 
-        expect(KeyMarks::sealsIn($first[2]))->toHaveCount($reads < SealLedger::RECOMPUTE_CAP ? 1 : 0)
-            ->and(KeyMarks::sealsIn($next[1]))->toHaveCount(1)
-            ->and($runs)->toBe($computed);
+        expect(KeyMarks::sealsIn($before[2]))->toHaveCount($reads < SealLedger::RECOMPUTE_CAP ? 1 : 0)
+            ->and(KeyMarks::sealsIn($after[1]))->toHaveCount(1)
+            ->and($runs)->toBe(1);
     })->with([
-        'at the cap' => [SealLedger::RECOMPUTE_CAP - 1, 1],
-        'past it' => [SealLedger::RECOMPUTE_CAP, 2],
-    ]);
+        'at the cap' => [SealLedger::RECOMPUTE_CAP - 1],
+        'past it' => [SealLedger::RECOMPUTE_CAP],
+    ])->with(['one root after another' => [false], 'two roots within one' => [true]]);
 });
 
 describe('a walk\'s export (C1)', function () {

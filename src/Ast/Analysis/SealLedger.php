@@ -414,6 +414,14 @@ final class SealLedger
     }
 
     /**
+     * How many reads this run has made past the cap; a memo frame compares two readings.
+     */
+    public static function capped(): int
+    {
+        return self::$stats['capped'];
+    }
+
+    /**
      * Whether any seal has been minted this run, so a memo answer may hold one.
      */
     public static function anyMinted(): bool
@@ -620,17 +628,10 @@ final class SealLedger
     public static function budgeted(Closure $read): mixed
     {
         $spent = self::$recomputes;
-        $memo = self::$memo ?? resolve(AnalysisMemo::class);
-        $generation = $memo->generation();
 
         try {
             return $read();
         } finally {
-            // What holds a read made past the cap lacks its claim too, and the memo would replay it to the next page.
-            if (array_any(self::$recomputes, static fn (int $count): bool => $count > self::RECOMPUTE_CAP)) {
-                $memo->evictSince($generation);
-            }
-
             self::$recomputes = $spent;
         }
     }

@@ -45,6 +45,7 @@ use LogicException;
  *     enums: int,
  *     sealMark: int,
  *     sealables: int,
+ *     capped: int,
  * }
  * @phpstan-type MemoEntry = array{
  *     value: mixed,
@@ -690,6 +691,7 @@ final class AnalysisMemo
             'enums' => $enums,
             'sealMark' => SealLedger::mark(),
             'sealables' => SealLedger::sealables(),
+            'capped' => SealLedger::capped(),
         ];
 
         try {
@@ -841,6 +843,11 @@ final class AnalysisMemo
      */
     private function store(string $key, mixed $value, array $frame, bool $sealing): void
     {
+        // It holds a read made past the cap, which lacks its claim, so no page or root after this one may replay it.
+        if ($sealing && SealLedger::capped() !== $frame['capped']) {
+            return;
+        }
+
         $paths = $frame['recording'] ? DependencyRecorder::since($frame['pathMark']) : [];
         $held = array_intersect_key($frame['held'], $frame['footprint']);
         // A guard a cut read entered held is in its footprint uncounted, so such an answer replays its own count.

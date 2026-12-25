@@ -1980,6 +1980,62 @@ class ParentRowSpreadResource extends ParentRowsResource
     }
 }
 
+// A read past the cap keeps no claim, and the memo outlives a resource, so a stored one costs the next one its key.
+it('publishes a helper\'s default in a resource read after one whose own calls passed the cap', function () {
+    $type = '{ id: string; edit: { label: string; tone: string; size: string } }';
+    $sent = static fn (string $id): string => '{"id":"'.$id.'","edit":{"label":"Edit","tone":"plain","size":"md"}}';
+
+    expect(joinFloorKey(ActionBarResource::class, 'row')[1])->toBe([$sent('1')])
+        ->and(joinFloorKey(ActionRowResource::class, 'row'))->toBe([$type, [$sent('2')]]);
+});
+
+/** Builds eight buttons in a local a note is written to, beside a row that holds one more. */
+class ActionBarResource extends JsonResource
+{
+    /** @return array<string, mixed> */
+    public static function row(string $id): array
+    {
+        return ['id' => $id, 'edit' => self::button('Edit')];
+    }
+
+    /** @return array<string, mixed> */
+    public function toArray(Request $request): array
+    {
+        $actions = [
+            'a' => self::button('a'), 'b' => self::button('b'), 'c' => self::button('c'), 'd' => self::button('d'),
+            'e' => self::button('e'), 'f' => self::button('f'), 'g' => self::button('g'), 'h' => self::button('h'),
+        ];
+        $actions['note'] = $request->input('note');
+
+        if ($request->has('c')) {
+            $actions['compact'] = true;
+
+            return ['actions' => $actions, 'row' => self::row('1')];
+        }
+
+        return ['actions' => $actions, 'row' => self::row('1')];
+    }
+
+    /** @return array<string, mixed> */
+    private static function button(string $label): array
+    {
+        $button = ['label' => $label, 'tone' => 'plain'];
+        $button['size'] ??= 'md';
+
+        return $button;
+    }
+}
+
+/** Holds such a row alone. */
+class ActionRowResource extends JsonResource
+{
+    /** @return array<string, mixed> */
+    public function toArray(Request $request): array
+    {
+        return ['row' => ActionBarResource::row('2')];
+    }
+}
+
 // PR #192 round 5, N1: a value read in a block is set aside for an `unknown`, which here only a join read.
 it('keeps the keys of a row written in a block that returns it, off a local a join reads', function () {
     expect(joinFloorKey(BlockRowResource::class, 'row'))->toBe([
