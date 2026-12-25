@@ -206,10 +206,11 @@ A method that builds an array in a variable and returns it publishes the keys it
   `when()` value, though the key may be unset there and the default sent: with `@param array{k?: int} $d`,
   `$d['k'] ??= 'x';` publishes `k?: number`, and so does `$d['in']['k'] ??= 'x';` where `$d['in']` took a local whose
   `k` a branch set. Where the branch writes `$d['in']['k'] = 5;` in place, no `k` publishes.
-- A `+=` in a helper publishes its default's type alone over an argument that is a ternary, holds one, or was built by
-  an `if`/`else`, and was given no key: with `$d = $c ? ['a' => 1] : ['b' => 's'];`, a helper that runs
-  `$x += ['a' => 'def', 'b' => 2];` on `$d` publishes `a: string; b: number`. Give `$d` a key first, or write the `+=`
-  where `$d` is built.
+- A `+=` in a helper may publish one side's types alone where its argument is a ternary or a `match`, spreads one, or
+  was built by an `if`/`else`: with `$d = $c ? ['a' => 1] : ['b' => 's'];`, a helper that runs
+  `$x += ['a' => 'def', 'b' => 2];` publishes `a: string; b: number` for `$d`, and `a?: number; b?: string` for
+  `[...$d]`. Write the `+=` where `$d` is built, or spread `$d` over the defaults there,
+  `['a' => 'def', 'b' => 2, ...$d]`, and both types publish.
 - A `??=` of a key the walk proves the variable lacks publishes its default only where every later write, spread,
   `merge()`, join, helper call and closure on its way keeps the variable's keys. Elsewhere it reads as before: past a
   render's or stored response's `with()`, a closure capturing the variable after a write, or a write no scan records, as
