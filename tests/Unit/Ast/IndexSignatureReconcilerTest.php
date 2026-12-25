@@ -9,6 +9,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\ArrayShapes;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ArrayShape;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyValue;
 use AbeTwoThree\LaravelTsPublish\Ast\Composition\IndexSignatureReconciler;
+use AbeTwoThree\LaravelTsPublish\Support\AnalysisWarnings;
 use AbeTwoThree\LaravelTsPublish\Support\VariantRows;
 use Workbench\App\Enums\Status;
 use Workbench\App\Http\Resources\PostResource;
@@ -234,6 +235,16 @@ test('the first of two spellings of one pattern to settle takes every entry of t
         [User::class, CrmUser::class],
     ],
 ]);
+
+test('a signature whose cast imports its type takes in no key, and none warns', function () {
+    $analysis = new MethodAnalysis(casts: ['[key: string]' => ['type' => 'Money', 'import' => '@/types/money']]);
+    $analysis->addProperty('total', ['type' => 'number', 'optional' => false]);
+    $analysis->addProperty('[key: string]', ['type' => 'Money', 'optional' => false]);
+    resolve(IndexSignatureReconciler::class)->reconcile($analysis, subject: 'S');
+
+    expect(reconciledTypes($analysis))->toBe(['total' => 'number', '[key: string]' => 'Money'])
+        ->and(AnalysisWarnings::all())->toBe([]);
+});
 
 test('a key two patterns match joins both, though neither pattern holds the other', function () {
     $types = reconciledTypes(reconciled([['x_tag', 'boolean'], ['[key: `x${string}`]', 'number | undefined'], [TAG_SIGNATURE, 'string | undefined']]));

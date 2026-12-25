@@ -73,9 +73,10 @@ name, to alias them, never to reshape the text. Every other displaced class is i
 published text still needs it.
 
 A method's cast on an index signature is the one exception. It types what the method returns, so where the enclosing
-array sends keys the signature covers, their types join it (`number` publishes `number | User` beside a `User` key). A
-class-level, model, action or middleware cast on a signature publishes its text as written, and a key sure not to fit
-that text warns; see
+array sends keys the signature covers, their types join it (`number` publishes `number | User` beside a `User` key). One
+that imports its type takes in no key: an imported `Money` stands alone, without a warning, as nothing says what it
+admits. A class-level, model, action or middleware cast on a signature publishes its text as written, and a key sure not
+to fit that text warns; see
 [Index signatures](resource-ast-analyzer.md#index-signatures-are-reconciled-with-the-keys-beside-them).
 
 `CastChannels::fit()` applies the rule once, over the casts in force, so no `AsEnum` rewrite, `Partial<>` or alias
