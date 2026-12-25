@@ -249,7 +249,7 @@ describe('a unit', function () {
             MissedSelfReads::record($reader);
 
             return $read(static function () use ($reader): array {
-                UnreadSpreads::replay(['all' => 3, 'below' => 1]);
+                UnreadSpreads::replay(['all' => 3, 'below' => 1, 'held' => 2]);
                 MissedSelfReads::record($reader);
 
                 return [registeredSeal()];
@@ -258,7 +258,7 @@ describe('a unit', function () {
 
         // What the unit around it met before stands, as that read does.
         expect($kept)->toBe([])
-            ->and(UnreadSpreads::since($unread))->toBe(['all' => 1, 'below' => 0])
+            ->and(UnreadSpreads::since($unread))->toBe(['all' => 1, 'below' => 0, 'held' => 0])
             ->and(MissedSelfReads::mark() - $missed)->toBe(1)
             ->and(MissedSelfReads::since($missed, $reader))->toBeTrue()
             ->and(MissedSelfReads::since($missed + 1, $reader))->toBeFalse()

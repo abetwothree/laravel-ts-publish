@@ -6,6 +6,7 @@ use AbeTwoThree\LaravelTsPublish\Analyzers\ResourceAnalysis;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\BaseReadMemo;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\UnreadSpreads;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\KeyMarks;
 use AbeTwoThree\LaravelTsPublish\Cache\DependencyRecorder;
 use PhpParser\Node\Expr\Variable;
@@ -321,6 +322,29 @@ it('refuses the join of each read past its budget where a join may be read, and 
         [BaseReadMemo::BUDGET + 1, 0, [0, 0], true],
     ]);
 });
+
+// A page's `+` compares both counts, and a reused answer replays neither.
+it('never stores a read that counted a spread', function (Closure $counts) {
+    $memo = new BaseReadMemo;
+    $node = new Variable('a');
+    $computes = 0;
+    $read = function () use ($counts, &$computes): bool {
+        $counts();
+        $computes++;
+
+        return true;
+    };
+
+    inMemoSession($memo, static fn (): array => array_map(
+        static fn (): bool => $memo->remembered('read', [$node], [], $read, declined: null),
+        range(1, 2),
+    ));
+
+    expect($computes)->toBe(2);
+})->with([
+    'one left unread' => [UnreadSpreads::record(...)],
+    'one whose keys a walk held' => [UnreadSpreads::recordHeld(...)],
+]);
 
 it('never stores a read that asked after one local twice with two answers', function (bool $twice, int $computes) {
     $scope = new AnalysisScope(new ReflectionClass(stdClass::class));

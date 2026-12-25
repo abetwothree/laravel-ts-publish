@@ -88,10 +88,11 @@ classes, the read flags, the flat type alias, variants and each channel map's or
   ([`UnreadSpreads::atLevel()`](../../src/Ast/Analysis/UnreadSpreads.php)). One below a key hides none beside that key
   (`belowKey()`), unless a value read takes that key's value out (`inValue()`), or a local's own write takes it out of
   the keys its walk holds (`ArrayWalk::leftUnreadBelowKey()`), as its type does not say what it hides.
-  Where either operand's ternary leaves an arm out, as a helper's call, one at any depth of the left declines the `+`:
-  that operand's props are one arm's alone (`InertiaPageAnalyzer::leavesArmOut()`), and develop reads none there. With
-  no such spread the `+` publishes that arm's keys, as on develop. An arm that throws is not left out, and an operand
-  read from a local's walk leaves none out, whatever the local held before a block replaced it.
+  Where either operand's ternary leaves an arm out, as a helper's call, one at any depth of the left declines the `+`,
+  even one a walk held the keys of (`UnreadSpreads::held()`): that operand's props are one arm's alone
+  (`InertiaPageAnalyzer::leavesArmOut()`), and develop reads none there. With no such spread the `+` publishes that
+  arm's keys, as on develop. An arm that throws is not left out, and an operand read from a local's walk leaves none
+  out, whatever the local held before a block replaced it.
   A write that spreads the whole local into itself first and names each key it adds, `$props = [...$props, 'n' => 1]`,
   lands on the keys its walk holds. That spread is none left unread (`UnreadSpreads::HELD`) where the walk knows every
   key it holds (`ArrayWalk::growsByNamedKeys()`): it has no doubt but those such writes left, so not where a parameter's

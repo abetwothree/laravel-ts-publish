@@ -317,6 +317,11 @@ it('reads a + past a spread below a key, and none past one beside its keys', fun
         'Inertia.SharedData & { heading: string, n: number, m: number, k: number }',
         ['heading' => 'x', 'n' => 1, 'm' => 1, 'k' => 1],
     ],
+    'past props spread into themselves, both arms of a ternary read' => [
+        'plusArmsPastOwnSpread',
+        'Inertia.SharedData & { heading: string, n: number, m?: number, guest?: boolean }',
+        ['heading' => 'x', 'n' => 1, 'guest' => true],
+    ],
     'below a key, beside a ternary arm that throws' => [
         'plusThrowingArm',
         'Inertia.SharedData & { guest: boolean, filters: { page: number }, k: number }',
@@ -351,6 +356,11 @@ it('reads no + past an unread spread of the left where an operand leaves out a t
         'plusHelperArmSession',
         'Inertia.SharedData',
         [['member' => 1, 'k' => 'member'], ['guest' => true, 'filters' => (object) ['k' => 's', 'page' => 1], 'k' => 1]],
+    ],
+    'on the right, past props spread into themselves' => [
+        'plusHelperArmPastOwnSpread',
+        'Inertia.SharedData',
+        [['heading' => 'x', 'n' => 1, 'member' => 1, 'k' => 'member'], ['heading' => 'x', 'n' => 1, 'guest' => true]],
     ],
     'an array_merge(), in a nested ternary' => [
         'plusHelperArmNested',

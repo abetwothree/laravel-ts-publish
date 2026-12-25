@@ -19,11 +19,12 @@ use PhpParser\Node;
  *
  * @phpstan-import-type SealIds from SealLedger
  * @phpstan-import-type SealStats from SealLedger
+ * @phpstan-import-type UnreadCounts from UnreadSpreads
  *
  * @phpstan-type Asked array<string, bool>
  * @phpstan-type Asking array{asked: Asked, mixed: bool}
  * @phpstan-type Versions array{int, int, int}
- * @phpstan-type Effects array{int, int, int, int, int, int, int, int, int, int, SealStats}
+ * @phpstan-type Effects array{int, int, int, int, int, int, int, int, UnreadCounts, int, SealStats}
  * @phpstan-type Entry array{
  *     nodes: list<Node>,
  *     asked: Asked,
@@ -230,7 +231,7 @@ final class BaseReadMemo
             DroppedUnionArms::auditMark(),
             DroppedUnionArms::gapMark(),
             AnalysisWarnings::mark(),
-            UnreadSpreads::count(),
+            UnreadSpreads::mark(),
             SealLedger::refusals(),
             $stats,
         ];

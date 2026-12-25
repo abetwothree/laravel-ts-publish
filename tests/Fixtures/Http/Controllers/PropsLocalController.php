@@ -1100,6 +1100,24 @@ class PropsLocalController
         return Inertia::render('PropsLocal/PlusOpenBesideOwnSpread', $props + ['k' => 1]);
     }
 
+    /** Adds a helper's props or a guest's to props that spread themselves (GH-161 PR #192 round 9). */
+    public function plusHelperArmPastOwnSpread(Request $request): Response
+    {
+        $props = ['heading' => 'x'];
+        $props = [...$props, 'n' => 1];
+
+        return Inertia::render('PropsLocal/PlusHelperArmPastOwnSpread', $props + ($request->boolean('x') ? $this->memberProps() : ['guest' => true]));
+    }
+
+    /** Adds one of two literals to such props. */
+    public function plusArmsPastOwnSpread(): Response
+    {
+        $props = ['heading' => 'x'];
+        $props = [...$props, 'n' => 1];
+
+        return Inertia::render('PropsLocal/PlusArmsPastOwnSpread', $props + (request()->boolean('x') ? ['m' => 1] : ['guest' => true]));
+    }
+
     /** Adds a key to props that spread themselves twice, each time past keys that are all read. */
     public function plusSpreadTwice(): Response
     {

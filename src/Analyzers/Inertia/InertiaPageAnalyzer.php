@@ -1071,9 +1071,9 @@ class InertiaPageAnalyzer
             return null;
         }
 
-        // As on develop, an operand that lacks an arm's keys declines the `+` only where a left hides a spread too. The
-        // read alone tells: a local its block replaces whole lacks none its earlier value lost. That decline takes its
-        // left-out-arm warnings back; a `+` with an operand it cannot read keeps them.
+        // As on develop, an operand that lacks an arm's keys declines the `+` only where a left hides a spread, or held
+        // its keys. The read alone tells: a local its block replaces whole lacks none its earlier value lost. That
+        // decline takes its left-out-arm warnings back; a `+` with an operand it cannot read keeps them.
         $stands = static fn (?array $sum): bool => $sum === null || ! $sum['lacksArm'] || ! $sum['hidesSpread'];
         $sum = DroppedUnionArms::provisional(fn (): ?array => SealLedger::declinable(
             fn (): ?array => $this->plusOperand($propsArg, $context, $analyzer, $scope, $keepsUntypedKeys),
@@ -1098,7 +1098,7 @@ class InertiaPageAnalyzer
         AnalysisScope $scope,
         ?Closure $keepsUntypedKeys,
     ): ?array {
-        [$anywhere, $atLevel] = [UnreadSpreads::count(), UnreadSpreads::atLevel()];
+        [$anywhere, $atLevel, $held] = [UnreadSpreads::count(), UnreadSpreads::atLevel(), UnreadSpreads::held()];
         $left = $this->operand($plus->left, $context, $analyzer, $scope, $keepsUntypedKeys);
 
         // `+` keeps each key its left side holds, so a key the left may hold unread, or a signature may stand for, may
@@ -1110,7 +1110,7 @@ class InertiaPageAnalyzer
             return null;
         }
 
-        $hidesSpread = UnreadSpreads::count() !== $anywhere;
+        $hidesSpread = UnreadSpreads::count() !== $anywhere || UnreadSpreads::held() !== $held;
         $right = $this->operand($plus->right, $context, $analyzer, $scope, $keepsUntypedKeys);
 
         return $right === null ? null : [

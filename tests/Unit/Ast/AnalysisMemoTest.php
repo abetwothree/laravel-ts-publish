@@ -337,6 +337,7 @@ test('counts the unread spreads of a reused answer where it is reused, not where
     $read = fn (): int => $memo->remember('k', function () use ($counting, $runs): int {
         UnreadSpreads::record();
         UnreadSpreads::belowKey(UnreadSpreads::record(...));
+        UnreadSpreads::recordHeld();
 
         return $counting($runs)();
     });
@@ -349,7 +350,10 @@ test('counts the unread spreads of a reused answer where it is reused, not where
     $below = fn (): int => UnreadSpreads::belowKey($read);
     $counts = $belowFirst ? ['below' => $met($below), 'beside' => $met($read)] : ['beside' => $met($read), 'below' => $met($below)];
 
-    expect($counts)->toEqual(['below' => ['all' => 2, 'below' => 2], 'beside' => ['all' => 2, 'below' => 1]])
+    expect($counts)->toEqual([
+        'below' => ['all' => 2, 'below' => 2, 'held' => 1],
+        'beside' => ['all' => 2, 'below' => 1, 'held' => 1],
+    ])
         ->and(count($runs))->toBe(1);
 })->with(['computed below a key' => [true], 'computed beside the keys' => [false]]);
 
