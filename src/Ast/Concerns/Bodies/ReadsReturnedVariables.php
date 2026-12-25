@@ -3038,15 +3038,17 @@ trait ReadsReturnedVariables
     }
 
     /**
-     * Whether an array may land keys it reads from the variable at its own level: a literal's item keeps what it reads
-     * below its key, save one the literal unpacks.
+     * Whether an array may land keys it reads from a value the variable holds at its own level: a literal's item keeps
+     * what it reads below its key, save one the literal unpacks, and the variable unpacked whole keeps each value so.
      */
     private function landsReadOf(Expr $value, string $varName): bool
     {
         return $value instanceof Array_
             ? array_any(
                 $value->items,
-                fn (ArrayItem $item): bool => $item->unpack && $this->landsReadOf($item->value, $varName),
+                fn (ArrayItem $item): bool => $item->unpack
+                    && ! ($item->value instanceof Variable && $item->value->name === $varName)
+                    && $this->landsReadOf($item->value, $varName),
             )
             : $this->readsVariableIn($value, $varName);
     }

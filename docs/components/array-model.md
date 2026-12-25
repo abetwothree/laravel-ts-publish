@@ -87,7 +87,8 @@ classes, the read flags, the flat type alias, variants and each channel map's or
   hold a key it does not name: under an index signature, or in a spread left unread at the left's own level
   ([`UnreadSpreads::atLevel()`](../../src/Ast/Analysis/UnreadSpreads.php)). One below a key hides none beside that key
   (`belowKey()`), unless a value read takes that key's value out (`inValue()`), or a local's own write takes it out of
-  the keys its walk holds (`ArrayWalk::leftUnreadBelowKey()`), as its type does not say what it hides.
+  the keys its walk holds (`ArrayWalk::leftUnreadBelowKey()`), as its type does not say what it hides. A spread of the
+  whole local takes none out.
   Where either operand's ternary leaves an arm out, as a helper's call, one at any depth of the left declines the `+`,
   even one a walk held the keys of (`UnreadSpreads::held()`): that operand's props are one arm's alone
   (`InertiaPageAnalyzer::leavesArmOut()`), and develop reads none there. With no such spread the `+` publishes that

@@ -1100,6 +1100,33 @@ class PropsLocalController
         return Inertia::render('PropsLocal/PlusOpenBesideOwnSpread', $props + ['k' => 1]);
     }
 
+    /** Adds a key to props that spread themselves, the session's filters below a key (GH-161 PR #192 round 9). */
+    public function plusOwnSpreadBelowKey(): Response
+    {
+        $props = ['heading' => 'x', 'filters' => [...$this->saved(), 'page' => 1]];
+        $props = [...$props, 'n' => 1];
+
+        return Inertia::render('PropsLocal/PlusOwnSpreadBelowKey', $props + ['k' => 1]);
+    }
+
+    /** Adds a key to such props, spread past a key. */
+    public function plusOwnSpreadPastKey(): Response
+    {
+        $props = ['heading' => 'x', 'filters' => [...$this->saved(), 'page' => 1]];
+        $props = ['n' => 1, ...$props];
+
+        return Inertia::render('PropsLocal/PlusOwnSpreadPastKey', $props + ['k' => 1]);
+    }
+
+    /** Adds a key to such props, spread through a call. */
+    public function plusOwnSpreadFiltered(): Response
+    {
+        $props = ['heading' => 'x', 'filters' => [...$this->saved(), 'page' => 1]];
+        $props = [...array_filter($props), 'n' => 1];
+
+        return Inertia::render('PropsLocal/PlusOwnSpreadFiltered', $props + ['k' => 1]);
+    }
+
     /** Adds a helper's props or a guest's to props that spread themselves (GH-161 PR #192 round 9). */
     public function plusHelperArmPastOwnSpread(Request $request): Response
     {

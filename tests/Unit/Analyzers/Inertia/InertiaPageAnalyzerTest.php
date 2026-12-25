@@ -317,6 +317,13 @@ it('reads a + past a spread below a key, and none past one beside its keys', fun
         'Inertia.SharedData & { heading: string, n: number, m: number, k: number }',
         ['heading' => 'x', 'n' => 1, 'm' => 1, 'k' => 1],
     ],
+    'below a key of props spread into themselves' => [
+        'plusOwnSpreadBelowKey',
+        'Inertia.SharedData & { heading: string, filters: { page: number }, n: number, k: number }',
+        ['heading' => 'x', 'filters' => (object) ['k' => 's', 'page' => 1], 'n' => 1, 'k' => 1],
+    ],
+    'below a key of props spread into themselves past a key' => ['plusOwnSpreadPastKey', 'Inertia.SharedData', ['heading' => 'x', 'filters' => (object) ['k' => 's', 'page' => 1], 'n' => 1, 'k' => 1]],
+    'below a key of props spread into themselves through a call' => ['plusOwnSpreadFiltered', 'Inertia.SharedData', ['heading' => 'x', 'filters' => (object) ['k' => 's', 'page' => 1], 'n' => 1, 'k' => 1]],
     'past props spread into themselves, both arms of a ternary read' => [
         'plusArmsPastOwnSpread',
         'Inertia.SharedData & { heading: string, n: number, m?: number, guest?: boolean }',
