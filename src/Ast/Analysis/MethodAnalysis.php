@@ -710,10 +710,13 @@ class MethodAnalysis
         $held = [];
 
         foreach ($this->properties as $property) {
-            $held[$property['name']][] = $property['ownChannels']['casts'] ?? null;
+            // The one cast the analysis keeps for a name is its last entry's, so an entry with its own is read by that.
+            $held[$property['name']][] = isset($property['ownChannels'])
+                ? $property['ownChannels']['casts'] ?? null
+                : $this->casts[$property['name']] ?? null;
         }
 
-        return $this->casts + array_filter(array_map(BranchJoin::agreedCast(...), $held));
+        return array_filter(array_replace($this->casts, array_map(BranchJoin::agreedCast(...), $held)));
     }
 
     /**

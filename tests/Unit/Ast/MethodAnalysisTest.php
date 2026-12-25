@@ -256,6 +256,20 @@ it('reads a signature\'s own cast once it took in the keys it covers', function 
     expect($analysis->methodCasts())->toBe(['title' => ['type' => 'string', 'import' => null], '[key: string]' => $cast]);
 });
 
+it('reads no cast for a signature one of its entries goes without, wherever that entry stands', function (bool $castLast) {
+    $cast = ['type' => 'string', 'import' => null];
+    $entry = static fn (array $ownChannels): array => ['name' => '[key: string]', 'type' => 'string', 'optional' => false, 'description' => '', 'ownChannels' => $ownChannels];
+    $entries = [$entry([]), $entry(['casts' => $cast])];
+    $analysis = new MethodAnalysis(properties: $castLast ? $entries : array_reverse($entries));
+
+    // The analysis keeps one cast for a name, its last entry's.
+    if ($castLast) {
+        $analysis->casts['[key: string]'] = $cast;
+    }
+
+    expect($analysis->methodCasts())->toBe([]);
+})->with(['the cast entry last' => [true], 'the cast entry first' => [false]]);
+
 // The key holding these members aliases every token of a name alike, so the enum would take the composed class's.
 it('publishes unknown for a member whose class publishes under a name a custom import brings, its siblings kept', function () {
     $analysis = new MethodAnalysis;
