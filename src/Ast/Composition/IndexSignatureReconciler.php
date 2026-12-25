@@ -174,7 +174,7 @@ final class IndexSignatureReconciler
      */
     private static function together(array $entries): KeyValue
     {
-        return count($entries) === 1 ? $entries[0] : KeyValue::joined($entries, sentTogether: true);
+        return count($entries) === 1 ? $entries[0] : KeyValue::joined($entries, branches: array_fill(0, count($entries), 0));
     }
 
     /**

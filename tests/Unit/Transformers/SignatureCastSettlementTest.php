@@ -232,6 +232,7 @@ test('a value of one return keeps its own model where another return\'s cast imp
     expect($resource['author']['type'])->toBe('WorkbenchUser | CrmUser | null')
         ->and($resource['editor']['type'])->toBe('WorkbenchUser | null')
         ->and($resource['lead']['type'])->toBe('string | User | null')
+        ->and($resource['[key: `by_${string}`]']['type'])->toBe('CrmUser | undefined | WorkbenchUser | string | null')
         ->and($event['[key: `by_${string}`]']['type'])->toBe('CrmUser | undefined | AppUser | null');
 });
 

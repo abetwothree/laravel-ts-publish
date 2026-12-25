@@ -63,10 +63,16 @@ final class SignatureEntryClassesResource extends JsonResource
     private function castKey(Request $request): array
     {
         if ($request->boolean('all')) {
-            return [...$this->castAuthor(), 'editor' => $this->resource->owner, 'lead' => $this->resource->title];
+            return [
+                ...$this->castAuthor(), 'editor' => $this->resource->owner, 'lead' => $this->resource->title,
+                "by_{$request->input('id')}" => $this->resource->contact,
+            ];
         }
 
-        return ['author' => $this->resource->contact, ...$this->castEditor()];
+        return [
+            'author' => $this->resource->contact, ...$this->castEditor(),
+            ...$this->castBy($request), "by_{$request->input('name')}" => 'text',
+        ];
     }
 
     private function spreadVariable(Request $request): array
@@ -104,6 +110,12 @@ final class SignatureEntryClassesResource extends JsonResource
     private function castUsers(Request $request): array
     {
         return ["user_{$request->input('id')}" => $this->resource->owner];
+    }
+
+    #[TsCasts(['[key: `by_${string}`]' => ['type' => 'User | null', 'import' => '@/types/user']])]
+    private function castBy(Request $request): array
+    {
+        return ["by_{$request->input('id')}" => $this->resource->owner];
     }
 
     #[TsCasts(['author' => ['type' => 'User | null', 'import' => '@/types/user']])]

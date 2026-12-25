@@ -104,7 +104,7 @@ final class SignatureCover
             return $index;
         }
 
-        $joined = KeyValue::joined($values, sentTogether: true);
+        $joined = KeyValue::joined($values, branches: array_fill(0, count($values), 0));
 
         return match (true) {
             $joined->type() === 'unknown' => null,

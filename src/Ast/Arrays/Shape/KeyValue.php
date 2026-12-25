@@ -182,16 +182,16 @@ final readonly class KeyValue
      * @param  bool  $dropsUntypedBranches  drop an untyped value beside a typed one, an unalike fill already untyped
      * @param  bool  $keepsLoneNull  keep the `null` left alone once the untyped values are gone, as a merge call does
      * @param  bool  $keepsFirstUntyped  keep `unknown` where the first value is untyped, as a literal's key does
-     * @param  bool|null  $sentTogether  for a signature's entries, whether one array sends them; null for a named key
+     * @param  list<int>|null  $branches  for a signature's entries, the branch that sends each; null for a named key
      */
     public static function joined(
         array $values,
         bool $dropsUntypedBranches = false,
         bool $keepsLoneNull = false,
         bool $keepsFirstUntyped = false,
-        ?bool $sentTogether = null,
+        ?array $branches = null,
     ): self {
-        $values = self::withoutDisplaced($values, $sentTogether);
+        $values = self::withoutDisplaced($values, $branches);
         $rows = array_column($values, 'row');
         $unalike = $keepsFirstUntyped && $rows[0]['type'] === 'unknown';
         // A dropping join has read an unalike fill as untyped already, so only a strict one meets one here.
@@ -228,7 +228,7 @@ final readonly class KeyValue
             $dropsUntypedBranches,
             $keepsLoneNull,
             $keepsFirstUntyped,
-            $sentTogether,
+            $branches,
         );
 
         if ($own !== null) {
@@ -660,12 +660,13 @@ final readonly class KeyValue
     /**
      * The values as they join once no cast stands for them all: a name one's cast imports is that import's in each, so
      * no value keeps a class under it. Values of exclusive branches keep theirs where one no cast types holds a class
-     * of that name: for a signature's entries, a class no cast displaced.
+     * of that name: for a signature's entries, a class no cast displaced, in a branch that sends no cast entry.
      *
      * @param  non-empty-list<self>  $values
+     * @param  list<int>|null  $branches
      * @return non-empty-list<self>
      */
-    private static function withoutDisplaced(array $values, ?bool $sentTogether): array
+    private static function withoutDisplaced(array $values, ?array $branches): array
     {
         $casts = array_map(static fn (self $value): ?array => $value->channels['casts'] ?? null, $values);
         $brought = array_merge(...array_map(CastChannels::brings(...), array_values(array_filter($casts))));
@@ -676,13 +677,19 @@ final readonly class KeyValue
 
         $displaced = [];
         $own = [];
+        $casting = $branches === null ? [] : array_intersect_key($branches, array_filter($casts));
 
         foreach ($values as $index => $value) {
             $named = array_filter($value->classes(), static fn (string $class): bool => self::isBrought($class, $brought));
-            $casts[$index] === null ? array_push($own, ...$named) : array_push($displaced, ...$named);
+
+            if ($casts[$index] !== null) {
+                array_push($displaced, ...$named);
+            } elseif ($branches === null || ! in_array($branches[$index], $casting, true)) {
+                array_push($own, ...$named);
+            }
         }
 
-        return $sentTogether !== true && array_diff($own, $sentTogether === null ? [] : $displaced) !== []
+        return array_diff($own, $branches === null ? [] : $displaced) !== []
             ? $values
             : array_map(static fn (self $value): self => $value->without($brought), $values);
     }

@@ -83,7 +83,7 @@ final class ShapeJoin
                 $sentTogether = count(array_unique($holders[$name])) < count($keyValues);
                 $joined = self::joinedValue($sentTogether
                     ? array_map(static fn (KeyValue $value): KeyValue => $value->byQueues(), $keyValues)
-                    : $keyValues, $options, sentTogether: $sentTogether);
+                    : $keyValues, $options, sentBy: $holders[$name]);
                 // An index signature never carries `?:`, a syntax error, whatever its branches say.
                 $entries[] = new ShapeSignature($name, $joined->withPresence(new KeyPresence));
 
@@ -211,13 +211,13 @@ final class ShapeJoin
      *
      * @param  non-empty-list<KeyValue>  $values
      * @param  string|null  $ownName  the named key the values are each branch's own value of
-     * @param  bool|null  $sentTogether  for a signature's entries, whether one branch sends two of them; null for a key
+     * @param  list<int>|null  $sentBy  for a signature's entries, the branch that sends each; null for a key
      */
     private static function joinedValue(
         array $values,
         JoinOptions $options,
         ?string $ownName = null,
-        ?bool $sentTogether = null,
+        ?array $sentBy = null,
     ): KeyValue {
         $types = array_map(static fn (KeyValue $value): string => $value->type(), $values);
         $dropsArms = $ownName !== null && $options->dropsArmsAt !== null && ($options->dropsArmsAt)($ownName)
@@ -230,7 +230,7 @@ final class ShapeJoin
             $options->dropsUntypedBranches || $dropsArms,
             $options->keepsLoneNull,
             $options->keepsFirstUntyped,
-            $sentTogether,
+            $sentBy,
         );
 
         return $shadowed === [] ? $joined : $joined->withPresence(
