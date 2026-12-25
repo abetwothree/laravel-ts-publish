@@ -78,7 +78,6 @@ use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\MergedM
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\NestedJoinSpreadResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\NullReturningArmResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\ObjectArmJoinResource;
-use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\ReturnedHelperFilledArmResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\ReturnedJoinedLocalResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\ThrowingJoinHelperResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\VoidReturningArmResource;
@@ -3055,6 +3054,33 @@ class FilledLineResource extends JsonResource
     {
         $row = ['b' => 's'];
         $row['q'] ??= 2;
+
+        return $row;
+    }
+}
+
+/**
+ * Returns a ternary one arm of which a helper fills from a literal argument.
+ *
+ * @property-read CreditLine $resource
+ */
+class ReturnedHelperFilledArmResource extends JsonResource
+{
+    /** @return array<string, mixed> */
+    public function toArray(Request $request): array
+    {
+        return $this->resource->flag ? $this->filled(['a' => 1]) : ['b' => 'x'];
+    }
+
+    /**
+     * The row given, with a key added.
+     *
+     * @param  array<string, mixed>  $row
+     * @return array<string, mixed>
+     */
+    private function filled(array $row): array
+    {
+        $row['k'] = 1;
 
         return $row;
     }
