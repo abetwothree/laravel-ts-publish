@@ -1165,6 +1165,15 @@ class PropsLocalController
         return Inertia::render('PropsLocal/PlusOwnSpreadLocalKey', $props + ['k' => 1]);
     }
 
+    /** Adds a key to props spread into themselves beside that key, which a call names. */
+    public function plusOwnSpreadCallKey(): Response
+    {
+        $props = ['heading' => 'x'];
+        $props = [...$props, $this->slot() => 's'];
+
+        return Inertia::render('PropsLocal/PlusOwnSpreadCallKey', $props + ['k' => 1]);
+    }
+
     /** Adds a key to props whose int key a spread into themselves renumbers. */
     public function plusOwnSpreadIntKey(): Response
     {
@@ -1855,5 +1864,11 @@ class PropsLocalController
         }
 
         return 1;
+    }
+
+    /** Names the key a write adds. */
+    private function slot(): string
+    {
+        return 'k';
     }
 }

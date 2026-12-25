@@ -322,6 +322,11 @@ it('reads a + past a spread below a key, and none past one beside its keys', fun
         'Inertia.SharedData',
         ['heading' => 'x', 'k' => 's'],
     ],
+    'where the props spread themselves beside a key a call names' => [
+        'plusOwnSpreadCallKey',
+        'Inertia.SharedData',
+        ['heading' => 'x', 'k' => 's'],
+    ],
     'where the props spread themselves holding an int key, which PHP renumbers' => [
         'plusOwnSpreadIntKey',
         'Inertia.SharedData',
