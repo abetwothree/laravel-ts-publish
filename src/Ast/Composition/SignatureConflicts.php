@@ -54,7 +54,7 @@ final class SignatureConflicts
      * @param  array<array-key, KeyValue>  $members  each key and signature by name, as it publishes
      * @param  array<array-key, mixed>  $casts  the members a publisher's own cast types, by name
      * @param  array<string, true>  $declined  the signatures a member they cover kept from their union
-     * @param  list<string>  $unsent  each key the publisher prints in another form or not at all
+     * @param  list<string>  $unsent  each key the publisher prints in another form
      */
     public static function warn(array $members, array $casts, array $declined, string $subject, array $unsent = []): void
     {

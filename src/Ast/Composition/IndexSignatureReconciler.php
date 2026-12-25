@@ -38,7 +38,7 @@ final class IndexSignatureReconciler
      * @param  string  $subject  the class or action a warning names, given only where this reconcile is the last one;
      *                           each key the settled types leave beside a signature it does not or may not fit warns
      * @param  array<array-key, bool>  $optionalCasts  each key a publisher's cast makes optional, or required
-     * @param  list<string>  $unsent  each key the publisher prints in another form or not at all, which joins nothing
+     * @param  list<string>  $unsent  each key the publisher prints in another form, which joins nothing
      */
     public function reconcile(
         MethodAnalysis $analysis,

@@ -992,9 +992,10 @@ an intersection, which TypeScript checks against none, though a conflict inside 
 entry of a signature's own name counts, with its own value: its `fillType`, else its `bodyType`, else its type, so a
 covered key a cast retypes leaves no earlier arm.
 
-The two Inertia publishers name the props they print otherwise (`unsent`), which join nothing and warn about nothing:
-a dotted key, the key it is written into, whose object `DottedTopLevelKeys::nest()` joins to each signature over it, and
-the `errors` of shared data, which `@inertiajs/core` types, unless a cast or the docblock puts it back.
+The two Inertia publishers name the props they print in another form (`unsent`): a dotted key, and the key it is written
+into, whose object `DottedTopLevelKeys::nest()` joins to each signature over it. Such a prop joins nothing and conflicts
+with no signature beside it, though a conflict inside its own value still warns. Shared data drops the body's `errors`
+before the reconcile, as `@inertiajs/core` types it, unless a cast or the docblock types it.
 
 [`SignatureCover`](../../src/Ast/Arrays/Print/SignatureCover.php) says what a signature covers, as TypeScript checks it:
 
