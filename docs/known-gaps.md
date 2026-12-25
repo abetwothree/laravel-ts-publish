@@ -398,7 +398,8 @@ cases follow, not all; `$d` holds a ternary that would join:
 - A helper, spread, returned whole or given a key, that returns a `+`, an `array_merge()` of literals alone, or one
   that takes a `parent::` call: `['id' => 0, ...$this->row()]`, where `row()` returns
   `array_merge(['a' => 1], ['b' => 's'])`, publishes `id` alone. Return one literal, such as `['a' => 1, 'b' => 's']` or
-  `[...parent::row(), 'b' => 's']`, and its keys publish.
+  `[...parent::row(), 'b' => 's']`, and its keys publish. A `self::` or `static::` helper returned whole or given a key
+  publishes none, whatever it returns: spread it, `[...self::row()]`.
 - An `array_merge()` that takes a local given a key after its first write, and in a resource a `+` too:
   `$r = ['a' => 1]; $r['b'] = 's'; return array_merge($r, ['k' => 1]);` publishes no key. Return `[...$r, 'k' => 1]`,
   and every key publishes. An `array_merge()` of a local that holds a model resource's `parent::toArray($request)`
@@ -431,9 +432,10 @@ Only an API resource and an Inertia page's props join. An event's `broadcastWith
 each such array as one not joined. A render call joins a ternary of literals it is given. Where an arm is a helper's
 call, as in `$c ? $this->member() : ['guest' => true]`, it publishes the literal's keys alone, as if always sent: spread
 the ternary in the props literal, `[...($c ? $this->member() : ['guest' => true]), 'id' => 1]`, and it joins. Given a
-`match`, an `array_merge()` that takes the ternary, or a helper that returns any of the three, a render call publishes
-no prop: spread the helper, `[...$this->props(), 'id' => 1]`, or hold the value in a local first, and it joins. A prop
-given to a render's `with()` publishes nowhere, whatever its form: write it in the props literal.
+`match`, an `array_merge()` that takes the ternary, or a call of the controller's own helper, even one that returns a
+single literal, a render call publishes no prop: spread the helper, `[...$this->props(), 'id' => 1]`, or hold a
+`$this->` call in a local first, and it reads as this section says. A prop given to a render's `with()` publishes
+nowhere, whatever its form: write it in the props literal.
 
 ### A key an array writes twice follows PHP and `filter()`, except where the write is out of the literal's sight
 
