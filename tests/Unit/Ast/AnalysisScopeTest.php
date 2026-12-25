@@ -1130,7 +1130,7 @@ it('counts a spread a key\'s value leaves unread at any depth, and not at the ke
     } catch (RuntimeException) {
     }
 
-    expect(UnreadSpreads::since($mark))->toBe(['all' => 1, 'below' => 1]);
+    expect(UnreadSpreads::since($mark))->toBe(['all' => 1, 'below' => 1, 'held' => 0]);
 })->with([
     'an untyped key' => [[], false],
     'a typed key' => [['body'], false],
@@ -1145,7 +1145,7 @@ it('counts a spread a value leaves unread below a key of it at the level that ta
         return '{ page: number }';
     }));
 
-    expect([$value, UnreadSpreads::since($mark)])->toBe(['{ page: number }', ['all' => 1, 'below' => 0]]);
+    expect([$value, UnreadSpreads::since($mark)])->toBe(['{ page: number }', ['all' => 1, 'below' => 0, 'held' => 0]]);
 });
 
 it('reads a level in the gap mode where the set given, else the frame\'s own, types a key', function (array|bool $typed, array|bool|null $given, bool $shows) {

@@ -337,6 +337,7 @@ test('counts the unread spreads of a reused answer where it is reused, not where
     $read = fn (): int => $memo->remember('k', function () use ($counting, $runs): int {
         UnreadSpreads::record();
         UnreadSpreads::belowKey(UnreadSpreads::record(...));
+        UnreadSpreads::recordHeld();
 
         return $counting($runs)();
     });
@@ -349,7 +350,10 @@ test('counts the unread spreads of a reused answer where it is reused, not where
     $below = fn (): int => UnreadSpreads::belowKey($read);
     $counts = $belowFirst ? ['below' => $met($below), 'beside' => $met($read)] : ['beside' => $met($read), 'below' => $met($below)];
 
-    expect($counts)->toEqual(['below' => ['all' => 2, 'below' => 2], 'beside' => ['all' => 2, 'below' => 1]])
+    expect($counts)->toEqual([
+        'below' => ['all' => 2, 'below' => 2, 'held' => 1],
+        'beside' => ['all' => 2, 'below' => 1, 'held' => 1],
+    ])
         ->and(count($runs))->toBe(1);
 })->with(['computed below a key' => [true], 'computed beside the keys' => [false]]);
 
@@ -843,6 +847,23 @@ describe('the plain and sealing slots', function () {
 
         expect([$memo->remember('k', $noting), $memo->remember('k', $noting)])->toBe([1, 1]);
     });
+
+    // A read its caller declines reads again only where it met a base it may join, so a replay says it met one.
+    it('notes a base it may join each time it replays an answer that met one', function (bool $meets, int $noted) {
+        $memo = resolve(AnalysisMemo::class);
+        $runs = 0;
+        $read = static function () use ($meets, &$runs): int {
+            if ($meets) {
+                SealLedger::noteJoinable();
+            }
+
+            return ++$runs;
+        };
+
+        memoSealing(static fn (): array => array_map(static fn (): int => $memo->remember('k', $read), range(1, 3)));
+
+        expect([$runs, SealLedger::joinables()])->toBe([1, $noted]);
+    })->with(['an answer that met one' => [true, 3], 'an answer that met none' => [false, 0]]);
 
     // D2: an outside-sealing computation never overwrites the sealing slot, so alternating consumers cost no more.
     it('leaves the sealing slot to sealing reads, so a key read by turns costs at most the cap in a root', function () {

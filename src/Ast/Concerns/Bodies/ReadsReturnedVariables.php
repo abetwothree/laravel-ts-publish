@@ -393,6 +393,7 @@ trait ReadsReturnedVariables
         return SealLedger::declinable(
             fn (): ?MethodAnalysis => $this->standingWalk($name, $stmts, $before, $plain !== null, $keepsUntypedKeys),
             static fn (?MethodAnalysis $walk): bool => $walk !== null,
+            'claims',
         );
     }
 
@@ -1621,9 +1622,22 @@ trait ReadsReturnedVariables
     private function untypedOnPath(?MethodAnalysis $branch, bool $belowKeys = false): bool
     {
         return $branch !== null && array_any(
-            $branch->properties,
-            static fn (array $property): bool => ! ($belowKeys && $property['type'] === 'unknown')
-                && ShadowedArms::namesUnknown($property['type']),
+            $this->typesWithoutGaps($branch),
+            static fn (string $type): bool => ! ($belowKeys && $type === 'unknown') && ShadowedArms::namesUnknown($type),
+        );
+    }
+
+    /**
+     * Each key's type a walk holds, as printed out of the gap mode, so a block read is set aside in it only as out of
+     * it: the mode's open marker spells an `unknown` no value holds, and its gaps set two like types apart.
+     *
+     * @return array<array-key, string>
+     */
+    private function typesWithoutGaps(MethodAnalysis $walk): array
+    {
+        return array_map(
+            static fn (string $type): string => VisibleGaps::stripped($type)[0],
+            array_column($walk->properties, 'type', 'name'),
         );
     }
 
@@ -1703,9 +1717,12 @@ trait ReadsReturnedVariables
             return false;
         }
 
-        $types = array_column($whole->properties, 'type', 'name');
+        $types = $this->typesWithoutGaps($whole);
 
-        return array_all($branch->properties, static fn (array $property): bool => ($types[$property['name']] ?? null) === $property['type']);
+        return array_all(
+            $this->typesWithoutGaps($branch),
+            static fn (string $type, int|string $name): bool => ($types[$name] ?? null) === $type,
+        );
     }
 
     /**
@@ -1908,7 +1925,7 @@ trait ReadsReturnedVariables
         resolve(ShapeObserver::class)->observed($analysis);
         // A value left out with a warning leaves no trace in the record: a join drops it, or `??` or `+=` does.
         $record = $walk->provenance();
-        $complete = $walk->readsEveryKey() && DroppedUnionArms::warningMark() === $warned && ! $record->voids($walk->shape());
+        $complete = $walk->readsEveryKey() && DroppedUnionArms::warningsSince($warned) === [] && ! $record->voids($walk->shape());
         $this->walkedRecords ??= new WeakMap;
         $this->walkedRecords[$analysis] = $record;
 
@@ -2594,6 +2611,7 @@ trait ReadsReturnedVariables
         }, static fn (): bool => false);
         $frame->again = $outer;
         MissedSelfReads::rollBackTo($missed);
+        // Its unread spreads stay counted: only this read sees what an earlier turn of the loop left below a key.
     }
 
     /**
@@ -2991,7 +3009,8 @@ trait ReadsReturnedVariables
 
     /**
      * Read the array a whole write or a `+=` of the variable lands at the level of the walk; null where nothing reads
-     * it. Where it may take a key's value there, a spread left unread below a key counts there, as in inValue().
+     * it. Where it may take a key's value there, a spread left unread below a key counts there, as in inValue(). A
+     * literal's spread of the variable counts as none where it only adds to keys the walk knows.
      *
      * @param  ArrayWalk<TAnalysis>  $walk
      */
@@ -3005,20 +3024,31 @@ trait ReadsReturnedVariables
             $value,
             $varName,
             $walk->state(...),
-            fn (Expr $read): ?MethodAnalysis => $this->analyzeArrayExpression($read, $topLevel),
+            function (Expr $read) use ($topLevel, $value, $walk): ?MethodAnalysis {
+                $first = $read instanceof Array_ ? $read->items[0] ?? null : null;
+
+                // The walk lays the literal over the keys it holds, as PHP does where it spreads them first.
+                if ($first !== null && AnalysisScope::isWalkAlias($first->value) && $walk->growsByNamedKeys($value)) {
+                    $first->value->setAttribute(UnreadSpreads::HELD, true);
+                }
+
+                return $this->analyzeArrayExpression($read, $topLevel);
+            },
         ));
     }
 
     /**
-     * Whether an array may land keys it reads from the variable at its own level: a literal's item keeps what it reads
-     * below its key, save one the literal unpacks.
+     * Whether an array may land keys it reads from a value the variable holds at its own level: a literal's item keeps
+     * what it reads below its key, save one the literal unpacks, and the variable unpacked whole keeps each value so.
      */
     private function landsReadOf(Expr $value, string $varName): bool
     {
         return $value instanceof Array_
             ? array_any(
                 $value->items,
-                fn (ArrayItem $item): bool => $item->unpack && $this->landsReadOf($item->value, $varName),
+                fn (ArrayItem $item): bool => $item->unpack
+                    && ! ($item->value instanceof Variable && $item->value->name === $varName)
+                    && $this->landsReadOf($item->value, $varName),
             )
             : $this->readsVariableIn($value, $varName);
     }

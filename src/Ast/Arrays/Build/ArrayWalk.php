@@ -26,6 +26,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ShapeSignature;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionHandler;
 use AbeTwoThree\LaravelTsPublish\Ast\Values\ValueResult;
 use AbeTwoThree\LaravelTsPublish\Facades\TsTypeString;
+use AbeTwoThree\LaravelTsPublish\Support\PhpArrayKey;
 use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\IndexSignatureKey;
 use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\VisibleGaps;
 use ArrayObject;
@@ -218,6 +219,21 @@ final class ArrayWalk
     public function leftUnreadBelowKey(): bool
     {
         return UnreadSpreads::since($this->unread)['below'] > 0;
+    }
+
+    /**
+     * Whether a write only adds named keys to keys the walk knows: it spreads the variable into itself first, and no
+     * doubt stands but those such writes left. A parameter, or a value read in part, may hold a key no write names, and
+     * the spread renumbers an int key the walk holds.
+     */
+    public function growsByNamedKeys(Expr $value): bool
+    {
+        return $this->addsNamedKeys($value)
+            && array_all($this->provenance->doubts, fn (WalkDoubt $doubt): bool => $this->addsNamedKeys($doubt->site))
+            && array_all(
+                $this->held->entries,
+                static fn (ShapeKey|ShapeSignature $key): bool => PhpArrayKey::storedInt($key->writtenName()) === null,
+            );
     }
 
     /**
@@ -1127,11 +1143,30 @@ final class ArrayWalk
      */
     private function namesEveryKey(Expr $value, ArrayShape $shape): bool
     {
-        return $value instanceof Array_ && $shape->isSealed() && $shape->wide->readsCompletely && array_all(
-            $value->items,
-            fn (ArrayItem $item): bool => $item->key !== null && ! $item->unpack
-                && ($item->key instanceof String_ || $item->key instanceof Int_ || ($this->namedKey)($item->key) !== null),
-        );
+        return $value instanceof Array_ && $shape->isSealed() && $shape->wide->readsCompletely
+            && array_all($value->items, $this->isNamed(...));
+    }
+
+    /**
+     * Whether a node is an array literal that spreads the variable first and names every key after it. A key a local
+     * holds is not one: the host names it for a key write, but the literal's reader leaves it out of the type.
+     */
+    private function addsNamedKeys(Node $node): bool
+    {
+        return $node instanceof Array_ && $node->items !== [] && self::spreadsVariable($node, $this->varName)
+            && array_all(
+                array_slice($node->items, 1),
+                fn (ArrayItem $item): bool => ! $item->key instanceof Variable && $this->isNamed($item),
+            );
+    }
+
+    /**
+     * Whether an array literal's item sets one key the host names.
+     */
+    private function isNamed(ArrayItem $item): bool
+    {
+        return $item->key !== null && ! $item->unpack
+            && ($item->key instanceof String_ || $item->key instanceof Int_ || ($this->namedKey)($item->key) !== null);
     }
 
     /**

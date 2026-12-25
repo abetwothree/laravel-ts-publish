@@ -782,7 +782,7 @@ text that names every key it may hold (`KeyMarks::closedByText()`) is complete w
   literal may write over it (`LiteralMark::restsOn()`, which spares the item's own seals), not from a spread's
   classifying read, and not past a whole write or a `+=` (`ArrayWalk::inherit()`).
 - **Spreads past a merge.** Past a merge item that may be empty, `filter()` may renumber the keys a spread brings, so a
-  spread claims there only what develop's read, with no guard and no join, claims. `LiteralMark::spreadClaims()` says so
+  spread claims there only what a read with no guard and no join claims. `LiteralMark::spreadClaims()` says so
   ([`SpreadClaims`](../../src/Ast/Arrays/Shape/SpreadClaims.php)) before the spread is read, and
   `ResourceAstAnalyzer::spreadRead()` reads it as a unit of its own, so a claim it may not make costs no sibling its
   own. It claims nothing past an item that rests or a spread that holds a merge, nor where
@@ -791,14 +791,15 @@ text that names every key it may hold (`KeyMarks::closedByText()`) is complete w
   the spread claims or stands on a `+`'s right, and keeps the answer for its later spreads
   (`InlineArrayHandler::askedOnce()`). The literal a `+` equals puts the right's spreads first, each with the left's
   items PHP lays before it (`LiteralArms::laidBefore()`). As the item loop reads those later, one read whole leaves the
-  spread what develop claims, a spread that holds a merge too. A value under a key and a later merge keep their claims.
-  At a unit's floor no unproven fill stands past a spread, whatever that holds, as on develop.
+  spread what a read with no guard and no join claims, a spread that holds a merge too. A value under a key and a later
+  merge keep their claims.
+  At a unit's floor no unproven fill stands past a spread, whatever that holds.
 
 ### Seal units
 
 A complete mark carries seals: run-unique ids for a claim no unsealed read makes. [`SealLedger`] tracks them inside a
 publish root (`SealLedger::publishing()`, opened by the resource and route transformers). A unit (`SealLedger::unit()`:
-a method, value or closure read, a resource subject, spread or merge, an Inertia page from its props reads through the
+a method, value or closure read, a resource subject, spread or merge, a page's `+`, an Inertia page from props to the
 render join and the rewrites after it) passes only where its result carries every id its reads registered. Otherwise it
 settles its drops as `DroppedUnionArms::unitRead()` does, retires its ids, rolls `AnalysisWarnings` back to its mark (a
 `durable()` entry, which a cache outside the memo will not replay, stays, moved by `AnalysisWarnings::reorder()` to
@@ -806,13 +807,27 @@ follow the warning the re-read raises again), evicts the memo answers it stored 
 puts back what readers compare a count of: the spreads left unread (`UnreadSpreads`) and the reads of a variable by its
 own write that missed (`MissedSelfReads`), as a `parent::` spread or a page's props would decline for a read that does
 not stand. `SealLedger::attempt()` puts the same back for a read it declines. A new count or flag a caller compares
-belongs there too. The unit then reads again one step down: with joins refused, then at its floor, then with sealing
-off. A frame that refuses joins from its first read starts at the second step, and the `joinless` and `floored` stats
-count the units each re-read passes. A unit holds only a gap's warnings and raises the rest where the unsealed read
-does, so a unit that passes prints its warnings in the same order. While sealing, the memo keeps a sealed answer in a
-second slot, so a sealed read never replays an unsealed one. A walk's start re-mints a passed template's seals and
-owes, tied to the whole value, none plain and no owe paid, and `ParameterBinder` retires the argument's. A `??=` fill
-mints; a merge closure's body reads its captures as a closure does, incomplete.
+belongs there too. The drops' warning log is the exception: a withdrawn entry stays in its length, which
+`DroppedUnionArms::warningMark()` returns, so a reader asks whether a read warned with `warningsSince($mark) === []`,
+never by comparing two marks. Only `BaseReadMemo` compares two: one moved in vain costs it a remembered answer, no type.
+The unit then reads again one step down: with joins refused, then at its floor, then with sealing off. A frame that
+refuses joins from its first read starts at the second step, as does a `'part'` whose first read met no base it may join
+(`SealLedger::noteJoinable()`), and the `joinless` and `floored` stats count the units each re-read passes. A unit holds
+only a gap's warnings and raises the rest where the unsealed read does, so a unit that passes prints its warnings in the
+same order. A page's `+` instead holds each left-out arm's until it is read, so those print after its other warnings,
+and only those go, where it declines for an arm left out; with an operand it cannot read it keeps them. While sealing,
+the memo keeps a sealed answer in a second slot, so a sealed read never replays an unsealed one, and computes a key at
+most `SealLedger::RECOMPUTE_CAP` times a root, past which its reads claim nothing. It stores no answer that holds a read
+past the cap (`AnalysisMemo::store()`), so none reaches the next root. A walk's start re-mints a passed template's seals
+and owes, tied to the whole value, none plain and no owe paid, and `ParameterBinder` retires the argument's. A `??=`
+fill mints; a merge closure's body reads its captures as a closure does, incomplete.
+
+Each component of an Inertia action is a root of its own within the action's (`SealLedger::rooted()`), with one page
+unit in it, so its ids, its refusals and its budget are its own: a claim one page loses, in its props, their join or a
+rewrite after it, costs no other page. The budget is the cap for each of the page's render calls, and spans every read
+of the page, so a page that reads again step by step stops claiming what it keeps losing. An analyzer that overrides
+`collectComponentBranches()` or `buildPageData()` has its action read as one, so there a claim one page loses may cost
+another.
 
 - **Owes and `paid`.** A mark's owes say its read may be empty, and every join owes. Each stamp decides afresh whether
   they are paid: a row the read always sends pays them, an exclusive join (a branched base or a joined local) is paid
@@ -827,8 +842,8 @@ mints; a merge closure's body reads its captures as a closure does, incomplete.
   helper whose value is dropped outside it. Lost, it would cost the unit each claim beside it. At a unit's floor
   (`SealLedger::atFloor()`) a mark that rests says its keys were not all read (`KeyMarks::asRead()`), so nothing rests:
   no `??=` fills past a guard and nothing is refused for one. Every unit inside is at its floor from its first read. A
-  unit whose read there holds a fill a `merge()` may void reads once more, as one within a floor: develop publishes such
-  a fill only where it keeps every claim beside it, which the wider claims of a unit's own body would hide.
+  unit whose read there holds a fill a `merge()` may void reads once more, as one within a floor: such a fill publishes
+  only where every claim beside it is kept, which the wider claims of a unit's own body would hide.
 - **Within a floor.** Inside a unit that a unit at its floor reads (`SealLedger::withinFloor()`), nothing says a claim
   that leaves is kept, so no place hands one on that the least read of the same code would lose there. A walk takes
   over no claim of a value (`ArrayWalk::inherit()`), a lone return the sweep cannot read is read suspended
@@ -870,12 +885,15 @@ mints; a merge closure's body reads its captures as a closure does, incomplete.
   (`SealLedger::unit()`'s `$refusesJoins`). `ResourceAstAnalyzer` reads a `toArray()` whose returns the sweep cannot
   read sealed only where its lone own return is the one value the body can end with.
 - **Declined reads.** A reader may set a finished read aside for what it holds: a value that reads the local it is
-  written to, an `unknown` in a block's render, an unread spread. Where only a join read that, the read with joins
-  refused may stand, so it goes through `SealLedger::declinable()`: a unit that refuses where its caller declines, so
-  that read alone is made again. A claim lost in it is for the unit around it to miss, which then reads again unsealed,
-  as it would have. `walkedAnalysis()`, a local's walk to the block that reads it (`walkedLocal()`), a page's `+`
-  (`pathProps()`) and a `parent::` spread (`relativeMethodSpread()`) read so; a new reader that declines a finished read
-  must too.
+  written to, an `unknown` in a block's render, an unread spread. Where only a claim read that, the read without it may
+  stand, so it goes through `SealLedger::declinable()`: a unit that refuses where its caller declines the read, so that
+  read alone is made again. A new reader that declines a finished read must too, and names what it reads again for:
+  - `'joins'`, where the read met a base it may join (`noteJoinable()`, which both memos replay): a local's walk to the
+    block that reads it (`walkedLocal()`) and a `parent::` spread (`relativeMethodSpread()`). Each local read again
+    doubles the reads of the locals below it, so one that met no such base is not.
+  - `'claims'`, for a join or any id it registered: `walkedAnalysis()` and a page's whole `+` (`pathProps()`).
+
+  A claim lost in a read that stands is for the unit around it to miss, which then reads again without it.
 - **Remembered base reads.** [`BaseReadMemo`], one per scope, keeps the gates and joins of one base read, so a chain of
   locals whose writes read earlier ones reads each link once, not once a path. A session lasts the outermost remembered
   read; a call into the host's readers (a literal, a host base, a walk) is a barrier, and a remembered read behind one
@@ -885,8 +903,9 @@ mints; a merge closure's body reads its captures as a closure does, incomplete.
   ids re-minted one per group (`KeyMarks::rereadInto()`). A unit that passes inside a read leaves nothing behind, one
   that falls back does. A helper's body is read afresh at each call, so a chain of helpers that each read the one before
   twice doubles with each link. A chain of locals that each spread the one before in a nested literal,
-  `['x' => [...$previous]]`, grows about as fast, as a literal is a barrier. Past `BaseReadMemo::BUDGET` computed reads in one outermost
-  session, which such locals reach at four to six links, each read refuses its join, and its unit re-reads with joins
+  `['x' => [...$previous]]`, grows about as fast, as a literal is a barrier, and keeps its type. Where each such link is
+  a ternary given a key, the chain passes `BaseReadMemo::BUDGET` computed reads in one outermost session at five or six
+  links, or from three where both arms spread: each read past it refuses its join, and its unit re-reads with joins
   refused.
 
 `InlineArrayHandler::planArms()` reads each spread to classify it, and that read registers claims of its own.

@@ -45,6 +45,8 @@ use LogicException;
  *     enums: int,
  *     sealMark: int,
  *     sealables: int,
+ *     capped: int,
+ *     joinables: int,
  * }
  * @phpstan-type MemoEntry = array{
  *     value: mixed,
@@ -67,6 +69,7 @@ use LogicException;
  *     enums: int,
  *     seals: list<int>,
  *     sealable: bool,
+ *     joinable: bool,
  *     root: int,
  *     generation: int,
  * }
@@ -541,7 +544,7 @@ final class AnalysisMemo
     /**
      * A key's answer while sealing: the sealing slot's where it holds no seal, or its ids may be registered in this
      * root; else the plain slot's where it holds none and noted none; else a fresh sealing computation, until
-     * the key is past SealLedger::RECOMPUTE_CAP in this root, from where it reads as a read outside sealing does.
+     * the key is past the cap of this root (SealLedger::recompute()), from where it reads as one outside sealing does.
      *
      * @template T
      *
@@ -690,6 +693,8 @@ final class AnalysisMemo
             'enums' => $enums,
             'sealMark' => SealLedger::mark(),
             'sealables' => SealLedger::sealables(),
+            'capped' => SealLedger::capped(),
+            'joinables' => SealLedger::joinables(),
         ];
 
         try {
@@ -779,6 +784,10 @@ final class AnalysisMemo
             SealLedger::noteSealable();
         }
 
+        if ($entry['joinable']) {
+            SealLedger::noteJoinable();
+        }
+
         $this->reentries += $entry['reentries'] ?? count(array_intersect_key($entry['footprint'], $this->lifted));
         foreach ($entry['cuts'] as $guard => $count) {
             $this->cuts[$guard] = ($this->cuts[$guard] ?? 0) + $count;
@@ -841,6 +850,11 @@ final class AnalysisMemo
      */
     private function store(string $key, mixed $value, array $frame, bool $sealing): void
     {
+        // It holds a read made past the cap, which lacks its claim, so no page or root after this one may replay it.
+        if ($sealing && SealLedger::capped() !== $frame['capped']) {
+            return;
+        }
+
         $paths = $frame['recording'] ? DependencyRecorder::since($frame['pathMark']) : [];
         $held = array_intersect_key($frame['held'], $frame['footprint']);
         // A guard a cut read entered held is in its footprint uncounted, so such an answer replays its own count.
@@ -875,6 +889,7 @@ final class AnalysisMemo
             'enums' => $frame['enums'],
             'seals' => $seals,
             'sealable' => $sealable,
+            'joinable' => SealLedger::joinables() !== $frame['joinables'],
             'root' => SealLedger::root(),
             'generation' => ++$this->generation,
         ];

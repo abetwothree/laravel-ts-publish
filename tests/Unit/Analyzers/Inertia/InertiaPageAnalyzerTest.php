@@ -3,6 +3,8 @@
 declare(strict_types=1);
 
 use AbeTwoThree\LaravelTsPublish\Analyzers\Inertia\InertiaPageAnalyzer;
+use AbeTwoThree\LaravelTsPublish\Analyzers\ResourceAnalysis;
+use AbeTwoThree\LaravelTsPublish\Analyzers\ResourceAstAnalyzer;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisMemo;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisScope;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\MethodAnalysis;
@@ -10,9 +12,13 @@ use AbeTwoThree\LaravelTsPublish\Ast\Analysis\Reading;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
 use AbeTwoThree\LaravelTsPublish\Ast\AstEngine;
 use AbeTwoThree\LaravelTsPublish\Ast\Composition\FileImportNames;
+use AbeTwoThree\LaravelTsPublish\Ast\Parsing\InertiaRenderLocator;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\MethodContext;
+use AbeTwoThree\LaravelTsPublish\Ast\Parsing\MethodLocator;
 use AbeTwoThree\LaravelTsPublish\Ast\Resources\JsonApiResources;
+use AbeTwoThree\LaravelTsPublish\Attributes\TsCasts;
 use AbeTwoThree\LaravelTsPublish\Cache\PublishedModelRegistry;
+use AbeTwoThree\LaravelTsPublish\EnumResource;
 use AbeTwoThree\LaravelTsPublish\Generators\ResourceGenerator;
 use AbeTwoThree\LaravelTsPublish\LaravelTsPublish as LaravelTsPublishService;
 use AbeTwoThree\LaravelTsPublish\Support\AnalysisWarnings;
@@ -92,6 +98,7 @@ use Illuminate\Http\Resources\Json\JsonResource;
 use Illuminate\Routing\Router;
 use Illuminate\Support\Facades\Auth;
 use Inertia\Inertia;
+use Inertia\Response;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Workbench\App\Enums\Priority;
 use Workbench\App\Enums\Role;
@@ -285,7 +292,496 @@ it('reads a + past a spread below a key, and none past one beside its keys', fun
         'Inertia.SharedData & { page: number, a: number, k: number }',
         ['page' => 1, 'a' => 1, 'k' => 1],
     ],
+    'in such a value a later turn of a loop takes' => [
+        'plusTakenByLoop',
+        'Inertia.SharedData',
+        ['k' => 's', 'page' => 1, 'n' => 1, 'filters' => (object) ['k' => 's', 'page' => 1]],
+    ],
+    'in a parameter a helper spreads into itself' => [
+        'plusOpenParameter',
+        'Inertia.SharedData',
+        ['k' => 's', 'total' => 1, 'per' => 10],
+    ],
+    'in a parameter whose docblock does not name the key' => [
+        'plusOpenTypedParameter',
+        'Inertia.SharedData',
+        ['k' => 's', 'from' => 1, 'a' => 1],
+    ],
+    'in such a parameter, spread beside the props themselves' => [
+        'plusOpenBesideOwnSpread',
+        'Inertia.SharedData',
+        ['heading' => 'x', 'k' => 's', 'from' => 1],
+    ],
+    'where the props spread themselves twice, their keys all read' => [
+        'plusSpreadTwice',
+        'Inertia.SharedData & { heading: string, n: number, m: number, k: number }',
+        ['heading' => 'x', 'n' => 1, 'm' => 1, 'k' => 1],
+    ],
+    'where the props spread themselves beside a key a local holds' => [
+        'plusOwnSpreadLocalKey',
+        'Inertia.SharedData',
+        ['heading' => 'x', 'k' => 's'],
+    ],
+    'where the props spread themselves beside a key a call names' => [
+        'plusOwnSpreadCallKey',
+        'Inertia.SharedData',
+        ['heading' => 'x', 'k' => 's'],
+    ],
+    'where the props spread themselves holding an int key, which PHP renumbers' => [
+        'plusOwnSpreadIntKey',
+        'Inertia.SharedData',
+        ['heading' => 'x', 0 => 1, 1 => 's', 'k' => 1],
+    ],
+    'below a key of props spread into themselves' => [
+        'plusOwnSpreadBelowKey',
+        'Inertia.SharedData & { heading: string, filters: { page: number }, n: number, k: number }',
+        ['heading' => 'x', 'filters' => (object) ['k' => 's', 'page' => 1], 'n' => 1, 'k' => 1],
+    ],
+    'below a key of props spread into themselves past a key' => ['plusOwnSpreadPastKey', 'Inertia.SharedData', ['heading' => 'x', 'filters' => (object) ['k' => 's', 'page' => 1], 'n' => 1, 'k' => 1]],
+    'below a key of props spread into themselves through a call' => ['plusOwnSpreadFiltered', 'Inertia.SharedData', ['heading' => 'x', 'filters' => (object) ['k' => 's', 'page' => 1], 'n' => 1, 'k' => 1]],
+    'past props spread into themselves, both arms of a ternary read' => [
+        'plusArmsPastOwnSpread',
+        'Inertia.SharedData & { heading: string, n: number, m?: number, guest?: boolean }',
+        ['heading' => 'x', 'n' => 1, 'guest' => true],
+    ],
+    'below a key, beside a ternary arm that throws' => [
+        'plusThrowingArm',
+        'Inertia.SharedData & { guest: boolean, filters: { page: number }, k: number }',
+        ['guest' => true, 'filters' => (object) ['k' => 's', 'page' => 1], 'k' => 1],
+    ],
 ]);
+
+// PR #192 round 6, T3: the literals read for such an operand leave out an arm no literal spells, so an unread spread at
+// any depth of the left declines the `+`, which would publish the other arm's keys as always sent.
+it('reads no + past an unread spread of the left where an operand leaves out a ternary arm', function (string $action, string $type, array $sent) {
+    session(['filters' => ['k' => 's']]);
+    $props = array_map(function (array $query) use ($action): array {
+        $request = Request::create('/', 'GET', $query);
+
+        return (array) inertiaProps(new PropsLocalController()->{$action}($request), $request);
+    }, [['x' => 1], []]);
+
+    expect(pageData(PropsLocalController::class.'@'.$action)['pageType'])->toBe($type)
+        ->and($props)->toEqual($sent);
+})->with([
+    'a helper\'s props, in a local' => [
+        'plusHelperArm',
+        'Inertia.SharedData',
+        [['member' => 1, 'k' => 'member'], ['guest' => true, 'filters' => (object) ['page' => 1], 'k' => 1]],
+    ],
+    'in place' => [
+        'plusHelperArmInline',
+        'Inertia.SharedData',
+        [['member' => 1, 'k' => 'member'], ['guest' => true, 'filters' => (object) ['page' => 1], 'k' => 1]],
+    ],
+    'past the session\'s filters' => [
+        'plusHelperArmSession',
+        'Inertia.SharedData',
+        [['member' => 1, 'k' => 'member'], ['guest' => true, 'filters' => (object) ['k' => 's', 'page' => 1], 'k' => 1]],
+    ],
+    'on the right, past props spread into themselves' => [
+        'plusHelperArmPastOwnSpread',
+        'Inertia.SharedData',
+        [['heading' => 'x', 'n' => 1, 'member' => 1, 'k' => 'member'], ['heading' => 'x', 'n' => 1, 'guest' => true]],
+    ],
+    'an array_merge(), in a nested ternary' => [
+        'plusHelperArmNested',
+        'Inertia.SharedData',
+        [['member' => 1, 'k' => 'member', 'z' => 1], ['guest' => true, 'filters' => (object) ['k' => 's', 'page' => 1], 'k' => 1]],
+    ],
+    'the condition of a short ternary' => [
+        'plusHelperArmShort',
+        'Inertia.SharedData',
+        [['member' => 1, 'k' => 'member'], ['guest' => true, 'filters' => (object) ['k' => 's', 'page' => 1], 'k' => 1]],
+    ],
+    'a literal local, the condition of a short ternary, past props spread into themselves' => [
+        'plusLocalShortPastOwnSpread',
+        'Inertia.SharedData',
+        [['heading' => 'x', 'n' => 1, 'm' => 1], ['heading' => 'x', 'n' => 1, 'guest' => true]],
+    ],
+    'beside a spread on the other side of a nested +' => [
+        'plusHelperArmBesideFilters',
+        'Inertia.SharedData',
+        [
+            ['member' => 1, 'k' => 'member', 'filters' => (object) ['k' => 's']],
+            ['guest' => true, 'filters' => (object) ['k' => 's'], 'k' => 1],
+        ],
+    ],
+    'on the right, past the left\'s spread' => [
+        'plusHelperArmAdded',
+        'Inertia.SharedData',
+        [['filters' => (object) ['x' => 1, 'page' => 1], 'member' => 1, 'k' => 'member'], ['filters' => (object) ['page' => 1], 'guest' => true]],
+    ],
+    'in a local on the right' => [
+        'plusHelperArmAddedLocal',
+        'Inertia.SharedData',
+        [
+            ['heading' => 'x', 'filters' => (object) ['k' => 's'], 'member' => 1, 'k' => 'member'],
+            ['heading' => 'x', 'filters' => (object) ['k' => 's'], 'guest' => true],
+        ],
+    ],
+    'on the left of a + whose own left holds the spread' => [
+        'plusHelperArmBeforeSum',
+        'Inertia.SharedData',
+        [
+            ['member' => 1, 'k' => 'member', 'filters' => (object) ['k' => 's']],
+            ['guest' => true, 'filters' => (object) ['k' => 's'], 'k' => 1],
+        ],
+    ],
+    'between two operands' => [
+        'plusHelperArmMiddle',
+        'Inertia.SharedData',
+        [
+            ['filters' => (object) ['k' => 's'], 'member' => 1, 'k' => 'member'],
+            ['filters' => (object) ['k' => 's'], 'guest' => true, 'k' => 1],
+        ],
+    ],
+    'last of three operands' => [
+        'plusHelperArmLast',
+        'Inertia.SharedData',
+        [['filters' => (object) ['k' => 's'], 'k' => 1, 'member' => 1], ['filters' => (object) ['k' => 's'], 'k' => 1, 'guest' => true]],
+    ],
+    'no arm, each a literal' => [
+        'plusLiteralArms',
+        'Inertia.SharedData & { member?: number, guest?: boolean, filters?: { page: number }, k: number }',
+        [['member' => 1, 'k' => 1], ['guest' => true, 'filters' => (object) ['k' => 's', 'page' => 1], 'k' => 1]],
+    ],
+]);
+
+// PR #192 round 6, fix round 3: a block's walk holds each key of a local it replaces whole, so an arm that the value
+// before it lost is not left out of the `+`.
+it('reads a + of a local its block replaces whole, past a ternary arm the value before it lost', function (string $action, string $type, array $sent) {
+    session(['filters' => ['k' => 's']]);
+    $request = Request::create('/', 'GET', ['x' => 1]);
+
+    expect(pageData(PropsLocalController::class.'@'.$action)['pageType'])->toBe([$type, 'Inertia.SharedData & { heading: string }'])
+        ->and((array) inertiaProps(new PropsLocalController()->{$action}($request), $request))->toEqual($sent);
+})->with([
+    'on the right, past the left\'s spread' => [
+        'plusReplacedOnRight',
+        'Inertia.SharedData & { filters: { page: number }, z: number, n: number }',
+        ['filters' => (object) ['x' => 1, 'page' => 1], 'z' => 1, 'n' => 1],
+    ],
+    'on the left' => [
+        'plusReplacedOnLeft',
+        'Inertia.SharedData & { z: number, n: number, filters: { page: number } }',
+        ['z' => 1, 'n' => 1, 'filters' => (object) ['x' => 1, 'page' => 1]],
+    ],
+    'first of three operands' => [
+        'plusReplacedFirst',
+        'Inertia.SharedData & { z: number, n: number, filters: { page: number }, k: number }',
+        ['z' => 1, 'n' => 1, 'filters' => (object) ['x' => 1, 'page' => 1], 'k' => 1],
+    ],
+    'on the left, a spread below its own key' => [
+        'plusReplacedHolding',
+        'Inertia.SharedData & { z: number, own: { page: number }, n: number, m: number }',
+        ['z' => 1, 'own' => (object) ['k' => 's', 'page' => 1], 'n' => 1, 'm' => 1],
+    ],
+    'on the right, a spread below its own key' => [
+        'plusReplacedHoldingOnRight',
+        'Inertia.SharedData & { m: number, z: number, own: { page: number }, n: number }',
+        ['m' => 1, 'z' => 1, 'own' => (object) ['k' => 's', 'page' => 1], 'n' => 1],
+    ],
+]);
+
+// A claim the declined read left behind would cost the other page its join, and no page publishes what it warned about.
+it('keeps the other page\'s joins and warns of nothing where a + declines past its right side', function () {
+    AnalysisWarnings::reset();
+
+    expect(pageData(PropsLocalController::class.'@plusDeclinedLate')['pageType'])->toBe([
+        'Inertia.SharedData',
+        'Inertia.SharedData & { page?: number, search?: string, heading: string }',
+    ])->and(AnalysisWarnings::all())->toBe([]);
+});
+
+// PR #192 round 7, T1: a sum carries no claim of what it added, so a `+` whose operands claim reads again alone, and
+// the action's other page keeps its own. The first page is the `+`; each oracle is what one request gets from a page.
+it('reads a + that loses a claim again, and no page beside it', function (string $action, array $types, array $sent) {
+    session(['filters' => ['k' => 's']]);
+    $props = array_map(function (array $query) use ($action): array {
+        $request = Request::create('/', 'GET', $query);
+
+        return (array) inertiaProps(new PropsLocalController()->{$action}($request), $request);
+    }, [['x' => 1], []]);
+
+    expect(pageData(PropsLocalController::class.'@'.$action)['pageType'])->toBe(array_map(
+        static fn (string $type): string => rtrim('Inertia.SharedData & '.$type, ' &'),
+        $types,
+    ))->and($props)->toEqual($sent);
+})->with([
+    'a default, past the left\'s spread' => [
+        'plusFillPastSpread',
+        [
+            '{ heading: string, query: { page: number }, sorting: { by: string; size: number; [key: string]: unknown } }',
+            '{ heading: string, sorting: { by: string; size: number; dir: string } }',
+        ],
+        [
+            ['heading' => 'x', 'query' => (object) ['x' => 1, 'page' => 1], 'sorting' => (object) ['by' => 'name', 'size' => 20, 'dir' => 'asc']],
+            ['heading' => 'y', 'sorting' => (object) ['by' => 'name', 'size' => 20, 'dir' => 'asc']],
+        ],
+    ],
+    'a default the other page spreads' => [
+        'plusFillBesideSpread',
+        [
+            '{ heading: string, query: { page: number }, sorting: { by: string; size: number; [key: string]: unknown } }',
+            '{ heading: string, by: string, size: number, dir: string }',
+        ],
+        [
+            ['heading' => 'x', 'query' => (object) ['x' => 1, 'page' => 1], 'sorting' => (object) ['by' => 'name', 'size' => 20, 'dir' => 'asc']],
+            ['heading' => 'y', 'by' => 'name', 'size' => 20, 'dir' => 'asc'],
+        ],
+    ],
+    'a default, before an operand that does not read' => [
+        'plusFillThenHelper',
+        ['', '{ heading: string, sorting: { by: string; size: number; dir: string } }'],
+        [
+            [
+                'heading' => 'x',
+                'query' => (object) ['x' => 1, 'page' => 1],
+                'row' => (object) ['by' => 'name', 'size' => 20, 'dir' => 'asc'],
+                'member' => 1,
+                'k' => 'member',
+            ],
+            ['heading' => 'y', 'sorting' => (object) ['by' => 'name', 'size' => 20, 'dir' => 'asc']],
+        ],
+    ],
+    'a default, past no spread' => [
+        'plusFill',
+        [
+            '{ heading: string, sorting: { by: string; size: number; [key: string]: unknown } }',
+            '{ heading: string, sorting: { by: string; size: number; dir: string } }',
+        ],
+        [
+            ['heading' => 'x', 'sorting' => (object) ['by' => 'name', 'size' => 20, 'dir' => 'asc']],
+            ['heading' => 'y', 'sorting' => (object) ['by' => 'name', 'size' => 20, 'dir' => 'asc']],
+        ],
+    ],
+    'a default in a left that declines the +' => [
+        'plusFillDeclinedOnLeft',
+        ['', '{ heading: string, sorting: { by: string; size: number; dir: string } }'],
+        [
+            ['x' => 1, 'sorting' => (object) ['by' => 'name', 'size' => 20, 'dir' => 'asc'], 'k' => 1],
+            ['heading' => 'y', 'sorting' => (object) ['by' => 'name', 'size' => 20, 'dir' => 'asc']],
+        ],
+    ],
+    'a join' => [
+        'plusJoinedProps',
+        ['', '{ member?: number, guest?: boolean, id: number }'],
+        [['guest' => true, 'id' => 1, 'edit' => true], ['guest' => true, 'id' => 1]],
+    ],
+    'a join, before an operand that does not read' => [
+        'plusJoinedThenHelper',
+        ['', '{ filters: { q?: string; page?: number; sort: string }, title: string }'],
+        [
+            ['filters' => (object) ['page' => 1, 'sort' => 'name'], 'member' => 1, 'k' => 'member'],
+            ['filters' => (object) ['page' => 1, 'sort' => 'name'], 'title' => 'Orders'],
+        ],
+    ],
+]);
+
+// Each table is a call to one helper with a default, which a page reads sealed SealLedger::RECOMPUTE_CAP times at most.
+// Three tables read again a step down pass that, so a budget the pages shared would leave the other page no default.
+it('reads each page on a recompute budget of its own', function (string $action, string $type, array $sent) {
+    [$first, $other] = array_map(function (array $query) use ($action): array {
+        $request = Request::create('/', 'GET', $query);
+
+        return (array) inertiaProps(new PropsLocalController()->{$action}($request), $request);
+    }, [['x' => 1], []]);
+
+    expect(pageData(PropsLocalController::class.'@'.$action)['pageType'])->toBe([
+        'Inertia.SharedData & '.$type,
+        'Inertia.SharedData & { heading: string, sorting: { name: string; size: number; dir: string } }',
+    ])
+        ->and($first)->toEqual($sent)
+        ->and($other)->toEqual(['heading' => 'y', 'sorting' => (object) ['name' => 'z', 'size' => 20, 'dir' => 'asc']]);
+})->with(function (): array {
+    $open = '{ name: string; size: number; [key: string]: unknown }';
+    $table = static fn (string $name): object => (object) ['name' => $name, 'size' => 20, 'dir' => 'asc'];
+    $tables = ['orders' => $table('o'), 'items' => $table('i'), 'users' => $table('u')];
+    $queried = ['heading' => 'x', 'query' => (object) ['x' => 1, 'page' => 1]];
+
+    return [
+        'three tables a + adds' => [
+            'plusTables',
+            "{ heading: string, query: { page: number }, orders: {$open}, items: {$open}, users: {$open} }",
+            [...$queried, ...$tables, 'search' => null],
+        ],
+        'eight tables in a literal a + adds' => [
+            'plusColumns',
+            "{ heading: string, query: { page: number }, columns: {$open}[] }",
+            [...$queried, 'columns' => array_map($table, range('a', 'h'))],
+        ],
+        'three tables in a chain of locals, with no +' => [
+            'spreadTables',
+            '{ page: number }',
+            [
+                'tables' => (object) [...$tables, 'filters' => (object) ['search' => null], 'open' => true],
+                'heading' => 'x',
+                'page' => 1,
+            ],
+        ],
+    ];
+});
+
+// A page is a publish root of its own from its props to the rewrites after their join, so what one page loses or spends
+// there costs no other page a claim, whichever way it is lost and whichever page comes first.
+it('costs no page of an action a claim another page loses', function (string $action, array $lost, ?array $held = null) {
+    $data = pageData(PageClaimsController::class.'@'.$action);
+    $published = array_combine($data['component'], $data['pageType']);
+    $read = static fn (string $component, array $query): array => [
+        $published[$component],
+        inertiaPropsJson(new PageClaimsController()->{$action}($request = Request::create('/', 'GET', $query)), $request),
+    ];
+    $held ??= [
+        '{ heading: string, sorting: { page: number; dir: string } }',
+        '{"heading":"y","sorting":{"page":1,"dir":"asc"}}',
+        [],
+    ];
+
+    expect($published)->toHaveCount(2)
+        ->and($read('Lost', $lost[2] ?? ['x' => 1]))->toBe(["Inertia.SharedData & {$lost[0]}", $lost[1]])
+        ->and($read('Held', $held[2]))->toBe(["Inertia.SharedData & {$held[0]}", $held[1]]);
+})->with(function (): array {
+    $open = '{ name: string; size: number; [key: string]: unknown }';
+    $whole = '{ name: string; size: number; dir: string }';
+    $sent = static fn (string $name): string => '{"name":"'.$name.'","size":20,"dir":"asc"}';
+    $columns = static fn (string $type): string => implode(', ', array_map(static fn (string $key): string => "{$key}: {$type}", range('a', 'h')));
+    $sentColumns = implode(',', array_map(static fn (string $key): string => "\"{$key}\":{$sent($key)}", range('a', 'h')));
+
+    return [
+        'the cap, in a spread of eight tables' => ['spreadColumns', [
+            "{ {$columns($open)}, search: unknown, open: boolean }",
+            "{{$sentColumns},\"search\":null,\"open\":true}",
+        ]],
+        'an arm of a ternary, beside a page of eight tables' => [
+            'besideTernary',
+            ["{ table: {$open} | null }", "{\"table\":{$sent('z')}}", ['y' => 1]],
+            ["{ {$columns($whole)} }", "{{$sentColumns}}", ['x' => 1]],
+        ],
+        'the cap, in one of two renders of a component, beside a page that reads the same helper' => [
+            'renderedTwice',
+            ["{ {$columns($open)} }", "{{$sentColumns}}"],
+            ["{ heading: string, table: {$whole} }", "{\"heading\":\"y\",\"table\":{$sent('z')}}", []],
+        ],
+        'a local rendered whole in the block that writes it' => [
+            'wholeInBlock',
+            ["{ table: {$open} }", "{\"table\":{$sent('a')},\"search\":null}"],
+        ],
+        'a local written past the block of the other page, spread' => ['spreadPastBlock', [
+            "{ table: {$open}, search: unknown, open: boolean }",
+            "{\"table\":{$sent('a')},\"search\":null,\"open\":true}",
+        ]],
+        'such a local as a value' => ['valuePastBlock', [
+            "{ row: { table: {$open}; late: number; search: unknown } }",
+            "{\"row\":{\"table\":{$sent('a')},\"late\":1,\"search\":null}}",
+        ]],
+        'a ternary of two renders of a component' => [
+            'ternaryOfRenders',
+            ["{ table: {$open} | number }", "{\"table\":{$sent('a')}}", ['x' => 1, 'y' => 1]],
+        ],
+        'the renumbering of an int key' => ['renumbered', ["{ \"0\": {$open}, \"1\": number }", "[{$sent('a')},1]"]],
+        'delegated props' => ['delegated', ['{ name: string }', '{"name":"a","dir":"asc"}']],
+        'a key read off a table' => ['indexed', ['{ dir: unknown }', '{"dir":"asc"}']],
+        'the keys of a table' => ['listed', ['{ keys: unknown }', '{"keys":["name","size","dir"]}']],
+        'an arm nothing types' => [
+            'besideUntyped',
+            ["{ table: {$open} }", "{\"table\":{$sent('a')}}", ['x' => 1, 'y' => 1]],
+        ],
+    ];
+});
+
+// The cap spans every read of a page, so the tables its join loses stop claiming and the last prop keeps its own claim.
+it('keeps a claim beside a local of eight tables in the one page of an action', function () {
+    $open = '{ name: string; size: number; [key: string]: unknown }';
+    $columns = implode('; ', array_map(static fn (string $key): string => "{$key}: {$open}", range('a', 'h')));
+
+    expect(pageData(PageClaimsController::class.'@alone')['pageType'])
+        ->toBe("Inertia.SharedData & { columns?: { {$columns} }, empty?: boolean, sorting: { page: number; dir: string } }")
+        ->and(inertiaPropsJson(new PageClaimsController()->alone($request = Request::create('/')), $request))
+        ->toBe('{"empty":true,"sorting":{"page":1,"dir":"asc"}}');
+});
+
+// Each render call of a page may read a helper SealLedger::RECOMPUTE_CAP times: past it, one call's tables would lose
+// their default where the other's keep it, and the types the calls then disagree on cost the page every claim.
+it('keeps each claim of a page two render calls send, up to the cap a call', function (string $action, int $tables) {
+    $names = array_map(static fn (int $table): string => "t{$table}", range(1, $tables));
+    $types = array_map(static fn (string $name): string => "{$name}: { name: string; size: number; dir: string }, ", $names);
+    $sent = array_map(static fn (string $name): string => "\"{$name}\":{\"name\":\"{$name}\",\"size\":20,\"dir\":\"asc\"},", $names);
+
+    expect(pageData(PageClaimsController::class.'@'.$action)['pageType'])->toBe(
+        'Inertia.SharedData & { filters: { q?: string; page?: number; sort: string }, '.implode('', $types).'k?: number }',
+    )
+        ->and(inertiaPropsJson(new PageClaimsController()->{$action}($request = Request::create('/')), $request))
+        ->toBe('{"filters":{"page":1,"sort":"x"},'.implode('', $sent).'"k":1}');
+})->with([
+    'nine tables a call' => ['nineEach', 9],
+    'twelve' => ['twelveEach', 12],
+    'as many as the cap' => ['sixteenEach', 16],
+]);
+
+// A local a search is written to reads again for a join alone: reading for the claim it loses left the page no prop.
+it('keeps the keys of a literal a + adds one of two rows to, beside a local a search is written to', function () {
+    $data = pageData(PageClaimsController::class.'@addedToRow');
+
+    expect($data['pageType'][0])->toBe('Inertia.SharedData & { total: number, row: unknown, h: number }')
+        ->and(inertiaPropsJson(new PageClaimsController()->addedToRow($request = Request::create('/', 'GET', ['x' => 1])), $request))
+        ->toBe('{"total":5,"row":{"a":1,"page":1,"dir":"asc","late":1,"search":null},"h":1}');
+});
+
+// The search leaves both locals untyped whatever is read. Meeting no join, neither is read again for one, so their
+// reads leave the last prop a claim within the cap.
+it('keeps a claim beside a local that nests one a search is written to', function () {
+    $data = pageData(PageClaimsController::class.'@besideNested');
+    $props = inertiaProps(new PageClaimsController()->besideNested($request = Request::create('/', 'GET', ['x' => 1])), $request);
+
+    expect($data['pageType'][0])
+        ->toBe('Inertia.SharedData & { view: unknown, table: { name: string; size: number; dir: string } }')
+        ->and($props->view)->toHaveKeys(['tables', 'open'])
+        ->and($props->table)->toEqual((object) ['name' => 'z', 'size' => 20, 'dir' => 'asc']);
+});
+
+// A write that spreads the left local into itself first lands on keys its walk holds. A spread after a key hides which
+// value stands, so the `+` takes no such local; but where a ternary set it first, which is a join, develop reads the
+// last literal written whole, and its keys stand, though PHP sends `late` and `size` too.
+it('reads the left local of a + that a write spread into itself', function (string $action, string $type, string $sent) {
+    expect(pageData(PageClaimsController::class.'@'.$action)['pageType'][0])->toBe("Inertia.SharedData & {$type}")
+        ->and(inertiaPropsJson(new PageClaimsController()->{$action}($request = Request::create('/', 'GET', ['x' => 1])), $request))
+        ->toBe($sent);
+})->with([
+    'spread first' => [
+        'addedToSpread',
+        '{ sort: string, late: number, size: number, embed: boolean }',
+        '{"sort":"x","late":1,"size":3,"embed":true}',
+    ],
+    'spread first, past a ternary' => [
+        'addedToRewritten',
+        '{ sort: string, late: number, size: number, embed: boolean }',
+        '{"sort":"x","late":1,"size":3,"embed":true}',
+    ],
+    'spread after a key, past a ternary' => [
+        'addedToPrepended',
+        '{ sort: string, embed: boolean }',
+        '{"late":1,"sort":"x","size":3,"embed":true}',
+    ],
+]);
+
+// Only the join reads the spread the `+` declines for, so the read without it stands, as on develop.
+it('reads a + declined for what only a join read again without the join', function (string $action) {
+    expect(pageData(PropsLocalController::class.'@'.$action)['pageType'])
+        ->toBe('Inertia.SharedData & { filters: unknown, guest: boolean }');
+})->with([
+    'a spread one of its arms holds' => ['plusJoinHoldingSpread'],
+    'a walk that leaves the join behind, so no claim is lost with it' => ['plusReplacedJoinBesideArm'],
+]);
+
+// The page publishes no prop of its own, yet its arm was dropped, as on develop: only a `+` declined for an arm left
+// out takes its warnings back.
+it('keeps the warning of a + it cannot read whole', function () {
+    AnalysisWarnings::reset();
+
+    expect(pageData(PropsLocalController::class.'@plusHelperPastDrop')['pageType'])->toBe('Inertia.SharedData')
+        ->and(AnalysisWarnings::all())->toHaveCount(1);
+});
 
 // Each oracle is what Inertia sends for one request; the render call copies the array, so a later write never lands.
 it('reads a props local through its writes', function (string $action, string $type, array $queries, array $sent) {
@@ -725,11 +1221,14 @@ it('keeps the filters a join reads in a render beside a + it reads no props of',
     ]);
 });
 
-// A walk set aside past a `??=` leaves its claim to the page, which reads again unsealed, where that walk stands.
-it('reads a props local set aside past a default as the page around it reads again', function () {
+// A default types the filters, which then hold an `unknown` a block's walk is set aside for; the one without it stands.
+it('reads a props local set aside past a default again without it, whatever the page beside it', function () {
     expect(pageData(PropsLocalController::class.'@previewedFilters')['pageType'])->toBe([
         'Inertia.SharedData & { heading: string, total: number, filters: unknown, late: number }',
         'Inertia.SharedData & { heading: string, total: number, filters: unknown, k: number }',
+    ])->and(pageData(PropsLocalController::class.'@previewedAlone')['pageType'])->toBe([
+        'Inertia.SharedData & { heading: string, filters: unknown, late: number }',
+        'Inertia.SharedData & { heading: string }',
     ]);
 });
 
@@ -983,6 +1482,30 @@ it('merges two renders of one component into a single page type and one import p
         ->and($data['classFqcns'])->toBe([Post::class]);
 });
 
+// A page's type names a class, an enum const or a cast's type only where the action's data brings its import, whichever
+// of its pages names it. PHP holds the name `404` as an int key.
+it('keeps what each page of an action imports, once', function () {
+    expect(pageData(PageImportsController::class.'@show'))->toBe([
+        'component' => ['404', 'Second'],
+        'pageType' => [
+            'Inertia.SharedData & { status: AsEnum<typeof Status>, role: RoleType, a: A }',
+            'Inertia.SharedData & { status: AsEnum<typeof Status>, priority: AsEnum<typeof Priority>, role: RoleType, tone: VisibilityType, b: B }',
+        ],
+        'classFqcns' => [Role::class, Visibility::class],
+        'pageQueues' => [[Role::class], [Role::class, Visibility::class]],
+        'pageConstQueues' => [[Status::class], [Status::class, Priority::class]],
+        'enumConstFqcns' => [Status::class, Priority::class],
+        'externalImports' => ['@js/types/a' => ['A'], '@js/types/b' => ['B']],
+    ]);
+});
+
+it('publishes the lone page of an action by the name it renders, a number too', function () {
+    $data = pageData(PageImportsController::class.'@missing');
+
+    expect($data['component'])->toBe('404')
+        ->and($data['pageType'])->toBe('Inertia.SharedData & { a: A }');
+});
+
 it('falls back to bare SharedData for a render with no props', function () {
     $data = pageData(PostInertiaController::class.'@show');
     $none = pageData(PostInertiaController::class.'@create');
@@ -1223,6 +1746,162 @@ it('publishes through a buildPageData() override with the six parameters it was 
     expect(SealLedger::publishing(fn (): ?array => $pages->analyze(['uses' => $uses])))->toBe(pageData($uses))
         ->and($pages->built)->toBe([$uses])
         ->and(AnalysisWarnings::all())->toBe([]);
+});
+
+// Both were released as called once an action, with every component in sight, so an override of either has the action
+// read as one. One that collects without the parent proves no render returned, so it loses its claims and reads again.
+it('calls an override of collectComponentBranches() or buildPageData() for every page of an action at once', function (InertiaPageAnalyzer $pages, array $published, int $calls = 1) {
+    $uses = ['uses' => PageClaimsController::class.'@versioned'];
+    $data = SealLedger::publishing(fn (): ?array => $pages->analyze($uses));
+
+    expect(array_replace($published, array_intersect_key($data, $published)))->toBe($published)
+        ->and($pages->calls)->toBe($calls);
+})->with(function (): array {
+    $index = 'Inertia.SharedData & { total: number, sorting: { page: number; dir: string } }';
+    $second = 'Inertia.SharedData & { heading: string, sorting: { page: number; dir: string } }';
+
+    return [
+        'an extra component' => [new class extends InertiaPageAnalyzer
+        {
+            public int $calls = 0;
+
+            /** @return array<string, list<ResourceAnalysis>> */
+            #[Override]
+            protected function collectComponentBranches(MethodContext $context, ResourceAstAnalyzer $analyzer, AnalysisScope $scope): array
+            {
+                $this->calls++;
+                $branches = parent::collectComponentBranches($context, $analyzer, $scope);
+
+                return [...$branches, 'Added' => [new ResourceAnalysis]];
+            }
+        }, [
+            'component' => ['Users/Index', 'Users/Index@v2', 'Added'],
+            'pageType' => [$index, $second, 'Inertia.SharedData'],
+        ]],
+        'two names folded onto one page' => [new class extends InertiaPageAnalyzer
+        {
+            public int $calls = 0;
+
+            /** @return array<string, list<ResourceAnalysis>> */
+            #[Override]
+            protected function collectComponentBranches(MethodContext $context, ResourceAstAnalyzer $analyzer, AnalysisScope $scope): array
+            {
+                $this->calls++;
+                $pages = [];
+
+                foreach (parent::collectComponentBranches($context, $analyzer, $scope) as $name => $branches) {
+                    $page = explode('@', $name)[0];
+                    $pages[$page] = [...$pages[$page] ?? [], ...$branches];
+                }
+
+                return $pages;
+            }
+        }, [
+            'component' => 'Users/Index',
+            'pageType' => 'Inertia.SharedData & { total?: number, sorting: { page: number; dir: string }, heading?: string }',
+        ]],
+        'every page collected without the parent' => [new class extends InertiaPageAnalyzer
+        {
+            public int $calls = 0;
+
+            /** @return array<string, list<ResourceAnalysis>> */
+            #[Override]
+            protected function collectComponentBranches(MethodContext $context, ResourceAstAnalyzer $analyzer, AnalysisScope $scope): array
+            {
+                $this->calls++;
+                $pages = [];
+
+                foreach (resolve(InertiaRenderLocator::class)->findRenderCalls($context->method) as $call) {
+                    $pages[$call->nameArg->value] = $this->analyzeProps($call->propsArg, $context, $analyzer, $scope);
+                }
+
+                return $pages;
+            }
+        }, [
+            'component' => ['Users/Index', 'Users/Index@v2'],
+            'pageType' => str_replace('dir: string', '[key: string]: unknown', [$index, $second]),
+        ], 4],
+        'one page given no type' => [new class extends InertiaPageAnalyzer
+        {
+            public int $calls = 0;
+
+            /** @return InertiaPageData */
+            #[Override]
+            protected function buildPageData(
+                array $branches,
+                ResourceAstAnalyzer $analyzer,
+                array $overrides,
+                array $importPaths,
+                array $optionalOverrides = [],
+                string $subject = '',
+            ): array {
+                $this->calls++;
+                $page = parent::buildPageData($branches, $analyzer, $overrides, $importPaths, $optionalOverrides, $subject);
+
+                return ['pageType' => [null, $page['pageType'][1]]] + $page;
+            }
+        }, [
+            'component' => ['Users/Index', 'Users/Index@v2'],
+            'pageType' => [null, $second],
+        ]],
+        'a key the override adds' => [new class extends InertiaPageAnalyzer
+        {
+            public int $calls = 0;
+
+            /** @return InertiaPageData */
+            #[Override]
+            protected function buildPageData(
+                array $branches,
+                ResourceAstAnalyzer $analyzer,
+                array $overrides,
+                array $importPaths,
+                array $optionalOverrides = [],
+                string $subject = '',
+            ): array {
+                $this->calls++;
+                $page = parent::buildPageData($branches, $analyzer, $overrides, $importPaths, $optionalOverrides, $subject);
+
+                return $page + ['names' => array_keys($branches)];
+            }
+        }, [
+            'component' => ['Users/Index', 'Users/Index@v2'],
+            'pageType' => [$index, $second],
+            'names' => ['Users/Index', 'Users/Index@v2'],
+        ]],
+    ];
+});
+
+// Read as one, an action's pages share a unit, so the claim one of them loses costs the other its own.
+it('publishes no claim of an action read as one where one of its pages loses a claim', function () {
+    $pages = new SixParameterPageDataAnalyzer;
+    $uses = PageClaimsController::class.'@listed';
+
+    expect(SealLedger::publishing(fn (): ?array => $pages->analyze(['uses' => $uses]))['pageType'])->toBe([
+        'Inertia.SharedData & { keys: unknown }',
+        'Inertia.SharedData & { heading: string, sorting: { page: number; [key: string]: unknown } }',
+    ])->and($pages->built)->toHaveCount(4);
+});
+
+it('collects every page for an analyzeAction() override that asks outside a page', function () {
+    $pages = new class extends InertiaPageAnalyzer
+    {
+        /** @var list<string> */
+        public array $collected = [];
+
+        #[Override]
+        protected function analyzeAction(string $controllerClass, string $methodName): ?array
+        {
+            $page = parent::analyzeAction($controllerClass, $methodName);
+            $context = resolve(MethodLocator::class)->locateDeclared($controllerClass, $methodName);
+            $scope = resolve(AstEngine::class)->bindingsFor($context);
+            $this->collected = array_keys($this->collectComponentBranches($context, $this->analyzerFor($context, $scope), $scope));
+
+            return $page;
+        }
+    };
+    $pages->analyze(['uses' => PageClaimsController::class.'@indexed']);
+
+    expect($pages->collected)->toBe(['Lost', 'Held']);
 });
 
 // ─── #[TsCasts] overrides ─────────────────────────────────────────
@@ -3373,3 +4052,421 @@ it('spells each wrap in a kept map of a resource a page resolves', function () {
     ])
         ->and($analysis->wrapConstFqcns('pair'))->toBe([Role::class, Status::class]);
 });
+
+/** Props a page delegates, one key filled by a default. */
+class PageClaimsBuilder
+{
+    /** @return array<string, mixed> */
+    public function build(): array
+    {
+        $sort = ['name' => 'a'];
+        $sort['dir'] ??= 'asc';
+
+        return $sort;
+    }
+}
+
+/** Pages that each name an import of their own beside one they share, the first by the name of a status code. */
+class PageImportsController
+{
+    /** Renders both pages. */
+    public function show(Request $request): Response
+    {
+        if ($request->boolean('x')) {
+            return Inertia::render('404', ['status' => EnumResource::make(Status::Draft), 'role' => Role::Admin, ...$this->first()]);
+        }
+
+        return Inertia::render('Second', [
+            'status' => EnumResource::make(Status::Draft),
+            'priority' => EnumResource::make(Priority::High),
+            'role' => Role::Admin,
+            'tone' => Visibility::Public,
+            ...$this->second(),
+        ]);
+    }
+
+    /** Renders the first alone. */
+    public function missing(): Response
+    {
+        return Inertia::render('404', [...$this->first()]);
+    }
+
+    /** @return array<string, mixed> */
+    #[TsCasts(['a' => ['type' => 'A', 'import' => '@js/types/a']])]
+    private function first(): array
+    {
+        return ['a' => 1];
+    }
+
+    /** @return array<string, mixed> */
+    #[TsCasts(['b' => ['type' => 'B', 'import' => '@js/types/b']])]
+    private function second(): array
+    {
+        return ['b' => 1];
+    }
+}
+
+/** Two pages an action: `Lost` loses the claim its props make, each in its own way, beside a `Held` that keeps one. */
+class PageClaimsController
+{
+    public function __construct(private readonly PageClaimsBuilder $builder = new PageClaimsBuilder) {}
+
+    /** Spreads a local of eight tables and a search in the block that returns it. */
+    public function spreadColumns(Request $request): Response
+    {
+        $props = [
+            'a' => $this->table('a'), 'b' => $this->table('b'), 'c' => $this->table('c'), 'd' => $this->table('d'),
+            'e' => $this->table('e'), 'f' => $this->table('f'), 'g' => $this->table('g'), 'h' => $this->table('h'),
+        ];
+        $props['search'] = $request->input('search');
+
+        if ($request->boolean('x')) {
+            return Inertia::render('Lost', [...$props, 'open' => true]);
+        }
+
+        return Inertia::render('Held', ['heading' => 'y', 'sorting' => $this->sorting()]);
+    }
+
+    /** Holds one table as an arm of a ternary, beside a page of eight. */
+    public function besideTernary(Request $request): Response
+    {
+        if ($request->boolean('x')) {
+            return Inertia::render('Held', [
+                'a' => $this->table('a'), 'b' => $this->table('b'), 'c' => $this->table('c'), 'd' => $this->table('d'),
+                'e' => $this->table('e'), 'f' => $this->table('f'), 'g' => $this->table('g'), 'h' => $this->table('h'),
+            ]);
+        }
+
+        return Inertia::render('Lost', ['table' => $request->boolean('y') ? $this->table('z') : null]);
+    }
+
+    /** Renders one component in a block that writes eight tables a search, and again after it, beside a page of one. */
+    public function renderedTwice(Request $request): Response
+    {
+        $props = [
+            'a' => $this->table('a'), 'b' => $this->table('b'), 'c' => $this->table('c'), 'd' => $this->table('d'),
+            'e' => $this->table('e'), 'f' => $this->table('f'), 'g' => $this->table('g'), 'h' => $this->table('h'),
+        ];
+
+        if ($request->has('b')) {
+            $props['search'] = $request->input('b');
+
+            return Inertia::render('Lost', $props);
+        }
+
+        if ($request->boolean('x')) {
+            return Inertia::render('Lost', $props);
+        }
+
+        return Inertia::render('Held', ['heading' => 'y', 'table' => $this->table('z')]);
+    }
+
+    /** Renders a local whole in the block that writes it a search. */
+    public function wholeInBlock(Request $request): Response
+    {
+        $props = ['table' => $this->table('a')];
+
+        if ($request->boolean('x')) {
+            $props['search'] = $request->input('search');
+
+            return Inertia::render('Lost', $props);
+        }
+
+        return Inertia::render('Held', ['heading' => 'y', 'sorting' => $this->sorting()]);
+    }
+
+    /** Spreads a local a search is written to, past the block that returns the other page. */
+    public function spreadPastBlock(Request $request): Response
+    {
+        $props = ['table' => $this->table('a')];
+
+        if (! $request->boolean('x')) {
+            return Inertia::render('Held', ['heading' => 'y', 'sorting' => $this->sorting()]);
+        }
+
+        $props['search'] = $request->input('search');
+
+        return Inertia::render('Lost', [...$props, 'open' => true]);
+    }
+
+    /** Sends such a local as one prop. */
+    public function valuePastBlock(Request $request): Response
+    {
+        $row = ['table' => $this->table('a')];
+        $row['late'] = 1;
+
+        if (! $request->boolean('x')) {
+            return Inertia::render('Held', ['heading' => 'y', 'sorting' => $this->sorting()]);
+        }
+
+        $row['search'] = $request->input('search');
+
+        return Inertia::render('Lost', ['row' => $row]);
+    }
+
+    /** Returns one of two renders of a component as the arms of a ternary. */
+    public function ternaryOfRenders(Request $request): Response
+    {
+        if ($request->boolean('x')) {
+            return $request->boolean('y')
+                ? Inertia::render('Lost', ['table' => $this->table('a')])
+                : Inertia::render('Lost', ['table' => 1]);
+        }
+
+        return Inertia::render('Held', ['heading' => 'y', 'sorting' => $this->sorting()]);
+    }
+
+    /** Sends a table under an int key, which Laravel renumbers. */
+    public function renumbered(Request $request): Response
+    {
+        if ($request->boolean('x')) {
+            return Inertia::render('Lost', [5 => $this->table('a'), 9 => 1]);
+        }
+
+        return Inertia::render('Held', ['heading' => 'y', 'sorting' => $this->sorting()]);
+    }
+
+    /** Sends the props a collaborator builds. */
+    public function delegated(Request $request): Response
+    {
+        if ($request->boolean('x')) {
+            return Inertia::render('Lost', $this->builder->build());
+        }
+
+        return Inertia::render('Held', ['heading' => 'y', 'sorting' => $this->sorting()]);
+    }
+
+    /** Reads one key of a table. */
+    public function indexed(Request $request): Response
+    {
+        if ($request->boolean('x')) {
+            return Inertia::render('Lost', ['dir' => $this->table('a')['dir']]);
+        }
+
+        return Inertia::render('Held', ['heading' => 'y', 'sorting' => $this->sorting()]);
+    }
+
+    /** Lists the keys of a table. */
+    public function listed(Request $request): Response
+    {
+        if ($request->boolean('x')) {
+            return Inertia::render('Lost', ['keys' => array_keys($this->table('a'))]);
+        }
+
+        return Inertia::render('Held', ['heading' => 'y', 'sorting' => $this->sorting()]);
+    }
+
+    /** Sends a table beside an arm nothing types. */
+    public function besideUntyped(Request $request): Response
+    {
+        if ($request->boolean('x')) {
+            return Inertia::render('Lost', ['table' => $request->boolean('y') ? $this->table('a') : $request->input('table')]);
+        }
+
+        return Inertia::render('Held', ['heading' => 'y', 'sorting' => $this->sorting()]);
+    }
+
+    /** Adds one of two rows to a literal that holds a local a search is written to. */
+    public function addedToRow(Request $request): Response
+    {
+        $row = ['a' => 1, ...$this->sorting()];
+        $row['late'] = 1;
+
+        if ($request->boolean('x')) {
+            $row['search'] = $request->input('search');
+
+            return Inertia::render('Lost', ['total' => 5, 'row' => $row] + ($request->boolean('y') ? $this->plain() : ['h' => 1]));
+        }
+
+        return Inertia::render('Held', ['heading' => 'y', 'sorting' => $this->sorting()]);
+    }
+
+    /** Adds a key to a local spread, in the block, into itself. */
+    public function addedToSpread(Request $request): Response
+    {
+        $filters = ['sort' => 'x'];
+
+        if ($request->boolean('x')) {
+            $filters = [...$filters, 'late' => 1];
+            $filters['size'] = 3;
+
+            return Inertia::render('Lost', $filters + ['embed' => true]);
+        }
+
+        return Inertia::render('Held', ['id' => 1]);
+    }
+
+    /** Adds the same to one a ternary set first, then replaced whole and, in the block, spread after a key. */
+    public function addedToPrepended(Request $request): Response
+    {
+        $filters = $request->boolean('y') ? ['size' => 1] : ['page' => 2];
+        $filters = ['sort' => 'x'];
+
+        if ($request->boolean('x')) {
+            $filters = ['late' => 1, ...$filters];
+            $filters['size'] = 3;
+
+            return Inertia::render('Lost', $filters + ['embed' => true]);
+        }
+
+        return Inertia::render('Held', ['id' => 1]);
+    }
+
+    /** Adds a key to a local a ternary set first, then replaced whole and, in the block, spread into itself. */
+    public function addedToRewritten(Request $request): Response
+    {
+        $filters = $request->boolean('y') ? ['size' => 1] : ['page' => 2];
+        $filters = ['sort' => 'x'];
+
+        if ($request->boolean('x')) {
+            $filters = [...$filters, 'late' => 1];
+            $filters['size'] = 3;
+
+            return Inertia::render('Lost', $filters + ['embed' => true]);
+        }
+
+        return Inertia::render('Held', ['id' => 1]);
+    }
+
+    /** Renders two pages by names an app's resolver may read as versions of one. */
+    public function versioned(Request $request): Response
+    {
+        if ($request->boolean('x')) {
+            return Inertia::render('Users/Index', ['total' => 1, 'sorting' => $this->sorting()]);
+        }
+
+        return Inertia::render('Users/Index@v2', ['heading' => 'y', 'sorting' => $this->sorting()]);
+    }
+
+    /** Nests a local of eight tables a search is written to in another, beside a table of its own. */
+    public function besideNested(Request $request): Response
+    {
+        $tables = [
+            'a' => $this->table('a'), 'b' => $this->table('b'), 'c' => $this->table('c'), 'd' => $this->table('d'),
+            'e' => $this->table('e'), 'f' => $this->table('f'), 'g' => $this->table('g'), 'h' => $this->table('h'),
+        ];
+
+        if ($request->boolean('x')) {
+            $tables['search'] = $request->input('search');
+            $view = ['tables' => $tables];
+            $view['open'] = true;
+
+            return Inertia::render('Held', ['view' => $view, 'table' => $this->table('z')]);
+        }
+
+        return Inertia::render('Lost', ['id' => 1]);
+    }
+
+    /** Renders one page twice, nine tables a call. */
+    public function nineEach(Request $request): Response
+    {
+        $filters = $request->boolean('c') ? ['q' => 'a'] : ['page' => 1];
+        $filters['sort'] = 'x';
+
+        if ($request->boolean('x')) {
+            return Inertia::render('Both', [
+                'filters' => $filters,
+                't1' => $this->table('t1'), 't2' => $this->table('t2'), 't3' => $this->table('t3'), 't4' => $this->table('t4'),
+                't5' => $this->table('t5'), 't6' => $this->table('t6'), 't7' => $this->table('t7'), 't8' => $this->table('t8'),
+                't9' => $this->table('t9'),
+            ]);
+        }
+
+        return Inertia::render('Both', [
+            'filters' => $filters,
+            't1' => $this->table('t1'), 't2' => $this->table('t2'), 't3' => $this->table('t3'), 't4' => $this->table('t4'),
+            't5' => $this->table('t5'), 't6' => $this->table('t6'), 't7' => $this->table('t7'), 't8' => $this->table('t8'),
+            't9' => $this->table('t9'),
+            'k' => 1,
+        ]);
+    }
+
+    /** Renders one page twice, twelve tables a call. */
+    public function twelveEach(Request $request): Response
+    {
+        $filters = $request->boolean('c') ? ['q' => 'a'] : ['page' => 1];
+        $filters['sort'] = 'x';
+
+        if ($request->boolean('x')) {
+            return Inertia::render('Both', [
+                'filters' => $filters,
+                't1' => $this->table('t1'), 't2' => $this->table('t2'), 't3' => $this->table('t3'), 't4' => $this->table('t4'),
+                't5' => $this->table('t5'), 't6' => $this->table('t6'), 't7' => $this->table('t7'), 't8' => $this->table('t8'),
+                't9' => $this->table('t9'), 't10' => $this->table('t10'), 't11' => $this->table('t11'), 't12' => $this->table('t12'),
+            ]);
+        }
+
+        return Inertia::render('Both', [
+            'filters' => $filters,
+            't1' => $this->table('t1'), 't2' => $this->table('t2'), 't3' => $this->table('t3'), 't4' => $this->table('t4'),
+            't5' => $this->table('t5'), 't6' => $this->table('t6'), 't7' => $this->table('t7'), 't8' => $this->table('t8'),
+            't9' => $this->table('t9'), 't10' => $this->table('t10'), 't11' => $this->table('t11'), 't12' => $this->table('t12'),
+            'k' => 1,
+        ]);
+    }
+
+    /** Renders one page twice, sixteen tables a call. */
+    public function sixteenEach(Request $request): Response
+    {
+        $filters = $request->boolean('c') ? ['q' => 'a'] : ['page' => 1];
+        $filters['sort'] = 'x';
+
+        if ($request->boolean('x')) {
+            return Inertia::render('Both', [
+                'filters' => $filters,
+                't1' => $this->table('t1'), 't2' => $this->table('t2'), 't3' => $this->table('t3'), 't4' => $this->table('t4'),
+                't5' => $this->table('t5'), 't6' => $this->table('t6'), 't7' => $this->table('t7'), 't8' => $this->table('t8'),
+                't9' => $this->table('t9'), 't10' => $this->table('t10'), 't11' => $this->table('t11'), 't12' => $this->table('t12'),
+                't13' => $this->table('t13'), 't14' => $this->table('t14'), 't15' => $this->table('t15'), 't16' => $this->table('t16'),
+            ]);
+        }
+
+        return Inertia::render('Both', [
+            'filters' => $filters,
+            't1' => $this->table('t1'), 't2' => $this->table('t2'), 't3' => $this->table('t3'), 't4' => $this->table('t4'),
+            't5' => $this->table('t5'), 't6' => $this->table('t6'), 't7' => $this->table('t7'), 't8' => $this->table('t8'),
+            't9' => $this->table('t9'), 't10' => $this->table('t10'), 't11' => $this->table('t11'), 't12' => $this->table('t12'),
+            't13' => $this->table('t13'), 't14' => $this->table('t14'), 't15' => $this->table('t15'), 't16' => $this->table('t16'),
+            'k' => 1,
+        ]);
+    }
+
+    /** Renders one page: a local of eight tables in one branch, spread beside a table of its own. */
+    public function alone(Request $request): Response
+    {
+        if ($request->boolean('x')) {
+            $props = ['columns' => [
+                'a' => $this->table('a'), 'b' => $this->table('b'), 'c' => $this->table('c'), 'd' => $this->table('d'),
+                'e' => $this->table('e'), 'f' => $this->table('f'), 'g' => $this->table('g'), 'h' => $this->table('h'),
+            ]];
+        } else {
+            $props = ['empty' => true];
+        }
+
+        return Inertia::render('Held', [...$props, 'sorting' => $this->sorting()]);
+    }
+
+    /** @return array<string, mixed> */
+    private function plain(): array
+    {
+        return ['h' => 2, 'i' => 3];
+    }
+
+    /** @return array<string, mixed> */
+    private function sorting(): array
+    {
+        $sorting = ['page' => 1];
+        $sorting['dir'] ??= 'asc';
+
+        return $sorting;
+    }
+
+    /** @return array<string, mixed> */
+    private function table(string $name): array
+    {
+        $table = ['name' => $name, 'size' => 20];
+        $table['dir'] ??= 'asc';
+
+        return $table;
+    }
+}

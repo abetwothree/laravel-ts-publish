@@ -2916,17 +2916,15 @@ function sealedWalk(string $body, Closure $analyzer): array
 }
 
 /**
- * The sealed walk of `$d` with `$this->basics()` standing for a join that may be empty: it reads `{ a?: number }` whole
- * and, while the read seals, owes an id, as a join with an arm that has no required key does. `$this->paidBasics()`
- * reads the same, its owe paid, as a join of arms that are never empty. `$this->unsureBasics()` reads `{ a: number }`
- * owing an id, unsure, as a helper that can end without a value does. With $row, the read is instead of the body's
- * first returned literal, which reads `$d` as a value.
+ * The sealed walk of `$d`, whose helpers each owe an id: `basics()` as a join that may be empty, `paidBasics()` as one
+ * that never is, and `unsureBasics()` as a helper that can end without a value. With $row, the read of the body's first
+ * returned literal, which reads `$d` as a value.
  *
  * @return array{string, list<array{list<int>, list<int>, bool}>, array<string, int>}
  */
 function owedWalk(string $body, bool $row = false): array
 {
-    return sealedWalk($body, static fn (): ResourceAstAnalyzer => new class($row, new ReflectionClass(ReturnedHelperVariableResource::class), Post::class) extends ResourceAstAnalyzer
+    return sealedWalk($body, static fn (): ResourceAstAnalyzer => new class($row, new ReflectionClass(OwedHelpersResource::class), Post::class) extends ResourceAstAnalyzer
     {
         /**
          * Read a body's returned literal where $row says so, and walk `$d` otherwise.
@@ -3403,3 +3401,21 @@ test('a refused join in a spread helper\'s local falls back alone, beside a fill
         true,
     ))->toBe(['row: { a: number; k: string }; other: Record<string, unknown>', ['part' => 1]]);
 });
+
+/**
+ * ReturnedHelperVariableResource with two more helpers of the same keys, which owedWalk() reads as joins.
+ */
+class OwedHelpersResource extends ReturnedHelperVariableResource
+{
+    /** @return array<string, mixed> */
+    protected function paidBasics(): array
+    {
+        return $this->basics();
+    }
+
+    /** @return array<string, mixed> */
+    protected function unsureBasics(): array
+    {
+        return $this->basics();
+    }
+}

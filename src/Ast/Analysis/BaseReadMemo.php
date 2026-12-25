@@ -19,17 +19,19 @@ use PhpParser\Node;
  *
  * @phpstan-import-type SealIds from SealLedger
  * @phpstan-import-type SealStats from SealLedger
+ * @phpstan-import-type UnreadCounts from UnreadSpreads
  *
  * @phpstan-type Asked array<string, bool>
  * @phpstan-type Asking array{asked: Asked, mixed: bool}
  * @phpstan-type Versions array{int, int, int}
- * @phpstan-type Effects array{int, int, int, int, int, int, int, int, int, int, SealStats}
+ * @phpstan-type Effects array{int, int, int, int, int, int, int, int, UnreadCounts, int, SealStats}
  * @phpstan-type Entry array{
  *     nodes: list<Node>,
  *     asked: Asked,
  *     value: MethodAnalysis|bool|null,
  *     ids: SealIds,
  *     sealable: bool,
+ *     joinable: bool,
  *     paths: list<string>,
  *     recording: bool,
  *     versions: Versions,
@@ -126,6 +128,7 @@ final class BaseReadMemo
         }
 
         if (++$this->computes > self::BUDGET && SealLedger::joining()) {
+            SealLedger::noteJoinable();
             SealLedger::refuse();
 
             return $declined;
@@ -197,6 +200,10 @@ final class BaseReadMemo
             SealLedger::noteSealable();
         }
 
+        if ($entry['joinable']) {
+            SealLedger::noteJoinable();
+        }
+
         return [$value];
     }
 
@@ -224,7 +231,7 @@ final class BaseReadMemo
             DroppedUnionArms::auditMark(),
             DroppedUnionArms::gapMark(),
             AnalysisWarnings::mark(),
-            UnreadSpreads::count(),
+            UnreadSpreads::mark(),
             SealLedger::refusals(),
             $stats,
         ];
@@ -255,6 +262,7 @@ final class BaseReadMemo
         $effects = self::effects();
         $sealMark = SealLedger::mark();
         $sealables = SealLedger::sealables();
+        $joinables = SealLedger::joinables();
         $pathMark = DependencyRecorder::mark();
         $recording = DependencyRecorder::isRecording();
         $this->asking[$level][] = ['asked' => [], 'mixed' => false];
@@ -288,6 +296,7 @@ final class BaseReadMemo
             'value' => $stored,
             'ids' => $ids,
             'sealable' => SealLedger::sealables() !== $sealables,
+            'joinable' => SealLedger::joinables() !== $joinables,
             'paths' => $recording ? array_values(array_unique(DependencyRecorder::since($pathMark))) : [],
             'recording' => $recording,
             'versions' => self::versions(),

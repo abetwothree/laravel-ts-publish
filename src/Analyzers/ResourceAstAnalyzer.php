@@ -1992,7 +1992,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
 
             if ($item->key === null) {
                 if ($spread !== null) {
-                    UnreadSpreads::record();
+                    $item->value->hasAttribute(UnreadSpreads::HELD) ? UnreadSpreads::recordHeld() : UnreadSpreads::record();
 
                     if (! ObjectMembers::isClosed($spread)->yes()) {
                         $writes->holdUnnamedKeys($item->value, OpaqueKind::UnreadSpread);

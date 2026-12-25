@@ -14,7 +14,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Composition\BranchJoin;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\BranchArms;
 use AbeTwoThree\LaravelTsPublish\Support\AnalysisWarnings;
 use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\IndexSignatureKey;
-use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\TypeScanner;
+use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\ShadowedArms;
 use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\VisibleGaps;
 use Closure;
 use PhpParser\Node\ArrayItem;
@@ -81,6 +81,8 @@ final class ArmJoin
             return null;
         }
 
+        SealLedger::noteJoinable();
+
         return $form;
     }
 
@@ -111,6 +113,8 @@ final class ArmJoin
 
             return null;
         }
+
+        SealLedger::noteJoinable();
 
         return BaseForm::JoinedLocal;
     }
@@ -203,7 +207,7 @@ final class ArmJoin
         $warnings = AnalysisWarnings::mark();
         $read = $readArm($arm);
 
-        $unchanged = DroppedUnionArms::dropped() === $dropped && DroppedUnionArms::warningMark() === $dropWarnings
+        $unchanged = DroppedUnionArms::dropped() === $dropped && DroppedUnionArms::warningsSince($dropWarnings) === []
             && AnalysisWarnings::mark() === $warnings;
 
         return $unchanged && $read !== null && self::readWhole($read) && self::typed($read) && self::keyedByNames($read)
@@ -412,7 +416,7 @@ final class ArmJoin
         return array_all(
             $read->properties,
             static fn (array $row): bool => ! VisibleGaps::holdsUntyped($row['type'])
-                && preg_match('/\bunknown\b/', TypeScanner::maskLiterals($row['type'])) !== 1,
+                && ! ShadowedArms::namesUnknown($row['type']),
         );
     }
 }

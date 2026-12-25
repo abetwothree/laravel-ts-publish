@@ -937,13 +937,13 @@ class PropsLocalController
         return Inertia::render('PropsLocal/PlusReplacedFilters', $props + ['k' => 1]);
     }
 
-    /** Renders filters only a join reads, beside a `+` whose left spreads itself, so it goes unread (#192). */
+    /** Renders filters only a join reads, beside a `+` whose left spreads itself past a key and goes unread (#192). */
     public function plusSelfSpreadBesideRows(Request $request): Response
     {
         $filters = $request->boolean('saved') ? ['page' => 2] : ['search' => 'a'];
         $filters['n'] = count($filters);
         $props = ['heading' => 'x', 'total' => 1];
-        $props = [...$props, 'filters' => $filters];
+        $props = ['filters' => $filters, ...$props];
 
         if ($request->boolean('x')) {
             return Inertia::render('PropsLocal/Rows', ['heading' => 'y', 'row' => $filters]);
@@ -1061,6 +1061,520 @@ class PropsLocalController
         $props = [...$props['filters'], 'a' => 1];
 
         return Inertia::render('PropsLocal/PlusTakenClosedKey', $props + ['k' => 1]);
+    }
+
+    /** Adds a key to props that replace themselves in each turn of a loop with what the last one left below a key. */
+    public function plusTakenByLoop(): Response
+    {
+        $props = ['heading' => 'x', 'filters' => ['page' => 0]];
+
+        for ($turn = 0; $turn < 2; $turn++) {
+            $props = [...$props['filters'], 'n' => $turn];
+            $props['filters'] = [...$this->saved(), 'page' => 1];
+        }
+
+        return Inertia::render('PropsLocal/PlusTakenByLoop', $props + ['k' => 1]);
+    }
+
+    /** Adds a key to the filters a helper takes as a parameter and spreads into themselves (GH-161 PR #192 round 9). */
+    public function plusOpenParameter(): Response
+    {
+        return Inertia::render('PropsLocal/PlusOpenParameter', [...$this->paged($this->saved())] + ['k' => 1]);
+    }
+
+    /** Adds a key to such filters, the helper's docblock naming none of the keys they hold. */
+    public function plusOpenTypedParameter(): Response
+    {
+        $props = $this->pagedFrom($this->saved());
+        $props = [...$props, 'a' => 1];
+
+        return Inertia::render('PropsLocal/PlusOpenTypedParameter', $props + ['k' => 1]);
+    }
+
+    /** Adds a key to props that spread themselves and, beside, such filters. */
+    public function plusOpenBesideOwnSpread(): Response
+    {
+        $props = ['heading' => 'x'];
+        $props = [...$props, ...$this->pagedFrom($this->saved())];
+
+        return Inertia::render('PropsLocal/PlusOpenBesideOwnSpread', $props + ['k' => 1]);
+    }
+
+    /** Adds a key to props that spread themselves, the session's filters below a key (GH-161 PR #192 round 9). */
+    public function plusOwnSpreadBelowKey(): Response
+    {
+        $props = ['heading' => 'x', 'filters' => [...$this->saved(), 'page' => 1]];
+        $props = [...$props, 'n' => 1];
+
+        return Inertia::render('PropsLocal/PlusOwnSpreadBelowKey', $props + ['k' => 1]);
+    }
+
+    /** Adds a key to such props, spread past a key. */
+    public function plusOwnSpreadPastKey(): Response
+    {
+        $props = ['heading' => 'x', 'filters' => [...$this->saved(), 'page' => 1]];
+        $props = ['n' => 1, ...$props];
+
+        return Inertia::render('PropsLocal/PlusOwnSpreadPastKey', $props + ['k' => 1]);
+    }
+
+    /** Adds a key to such props, spread through a call. */
+    public function plusOwnSpreadFiltered(): Response
+    {
+        $props = ['heading' => 'x', 'filters' => [...$this->saved(), 'page' => 1]];
+        $props = [...array_filter($props), 'n' => 1];
+
+        return Inertia::render('PropsLocal/PlusOwnSpreadFiltered', $props + ['k' => 1]);
+    }
+
+    /** Adds a helper's props or a guest's to props that spread themselves (GH-161 PR #192 round 9). */
+    public function plusHelperArmPastOwnSpread(Request $request): Response
+    {
+        $props = ['heading' => 'x'];
+        $props = [...$props, 'n' => 1];
+
+        return Inertia::render('PropsLocal/PlusHelperArmPastOwnSpread', $props + ($request->boolean('x') ? $this->memberProps() : ['guest' => true]));
+    }
+
+    /** Adds one of two literals to such props. */
+    public function plusArmsPastOwnSpread(): Response
+    {
+        $props = ['heading' => 'x'];
+        $props = [...$props, 'n' => 1];
+
+        return Inertia::render('PropsLocal/PlusArmsPastOwnSpread', $props + (request()->boolean('x') ? ['m' => 1] : ['guest' => true]));
+    }
+
+    /** Adds a key to props that spread themselves twice, each time past keys that are all read. */
+    public function plusSpreadTwice(): Response
+    {
+        $props = ['heading' => 'x'];
+        $props = [...$props, 'n' => 1];
+        $props = [...$props, 'm' => 1];
+
+        return Inertia::render('PropsLocal/PlusSpreadTwice', $props + ['k' => 1]);
+    }
+
+    /** Adds a key to props spread into themselves beside that key, which a local holds (GH-161 PR #192 round 9). */
+    public function plusOwnSpreadLocalKey(): Response
+    {
+        $key = 'k';
+        $props = ['heading' => 'x'];
+        $props = [...$props, $key => 's'];
+
+        return Inertia::render('PropsLocal/PlusOwnSpreadLocalKey', $props + ['k' => 1]);
+    }
+
+    /** Adds a local literal, or a literal in its place, to props spread into themselves. */
+    public function plusLocalShortPastOwnSpread(Request $request): Response
+    {
+        $extra = $request->boolean('x') ? ['m' => 1] : [];
+        $props = ['heading' => 'x'];
+        $props = [...$props, 'n' => 1];
+
+        return Inertia::render('PropsLocal/PlusLocalShortPastOwnSpread', $props + ($extra ?: ['guest' => true]));
+    }
+
+    /** Adds a key to props spread into themselves beside that key, which a call names. */
+    public function plusOwnSpreadCallKey(): Response
+    {
+        $props = ['heading' => 'x'];
+        $props = [...$props, $this->slot() => 's'];
+
+        return Inertia::render('PropsLocal/PlusOwnSpreadCallKey', $props + ['k' => 1]);
+    }
+
+    /** Adds a key to props whose int key a spread into themselves renumbers. */
+    public function plusOwnSpreadIntKey(): Response
+    {
+        $props = ['heading' => 'x', 7 => 1];
+        $props = [...$props, 7 => 's'];
+
+        return Inertia::render('PropsLocal/PlusOwnSpreadIntKey', $props + ['k' => 1]);
+    }
+
+    /** Adds a key to a local that holds a helper's props or a guest's (GH-161 PR #192 round 6). */
+    public function plusHelperArm(Request $request): Response
+    {
+        $props = $request->boolean('x')
+            ? $this->memberProps()
+            : ['guest' => true, 'filters' => [...$request->all(), 'page' => 1]];
+
+        return Inertia::render('PropsLocal/PlusHelperArm', $props + ['k' => 1]);
+    }
+
+    /** Adds a key to such a ternary in place. */
+    public function plusHelperArmInline(Request $request): Response
+    {
+        return Inertia::render('PropsLocal/PlusHelperArmInline', ($request->boolean('x')
+            ? $this->memberProps()
+            : ['guest' => true, 'filters' => [...$request->all(), 'page' => 1]]) + ['k' => 1]);
+    }
+
+    /** Adds a key to such a local whose guest's filters the session holds. */
+    public function plusHelperArmSession(Request $request): Response
+    {
+        $props = $request->boolean('x')
+            ? $this->memberProps()
+            : ['guest' => true, 'filters' => [...$this->saved(), 'page' => 1]];
+
+        return Inertia::render('PropsLocal/PlusHelperArmSession', $props + ['k' => 1]);
+    }
+
+    /** Adds a key to a ternary that holds such a ternary, the helper's props in an `array_merge()`. */
+    public function plusHelperArmNested(Request $request): Response
+    {
+        $props = $request->boolean('y') ? ['tour' => 1] : ($request->boolean('x')
+            ? array_merge($this->memberProps(), ['z' => 1])
+            : ['guest' => true, 'filters' => [...$this->saved(), 'page' => 1]]);
+
+        return Inertia::render('PropsLocal/PlusHelperArmNested', $props + ['k' => 1]);
+    }
+
+    /** Adds a key to a helper's props, or a guest's where it gives none. */
+    public function plusHelperArmShort(Request $request): Response
+    {
+        $props = $this->memberProps($request->boolean('x'))
+            ?: ['guest' => true, 'filters' => [...$this->saved(), 'page' => 1]];
+
+        return Inertia::render('PropsLocal/PlusHelperArmShort', $props + ['k' => 1]);
+    }
+
+    /** Adds a key to a `+` of a ternary that holds a helper's props, whose other side holds the session's filters. */
+    public function plusHelperArmBesideFilters(Request $request): Response
+    {
+        $props = $request->boolean('x') ? $this->memberProps() : ['guest' => true];
+
+        return Inertia::render('PropsLocal/PlusHelperArmBesideFilters', $props + ['filters' => [...$this->saved()]] + ['k' => 1]);
+    }
+
+    /** Adds a helper's props or a guest's to the request's filters (GH-161 PR #192 round 6, fix round 2). */
+    public function plusHelperArmAdded(Request $request): Response
+    {
+        return Inertia::render('PropsLocal/PlusHelperArmAdded', ['filters' => [...$request->all(), 'page' => 1]]
+            + ($request->boolean('x') ? $this->memberProps() : ['guest' => true]));
+    }
+
+    /** Adds a local that holds such a ternary to a local that holds the session's filters. */
+    public function plusHelperArmAddedLocal(Request $request): Response
+    {
+        $props = ['heading' => 'x', 'filters' => [...$this->saved()]];
+        $member = $request->boolean('x') ? $this->memberProps() : ['guest' => true];
+
+        return Inertia::render('PropsLocal/PlusHelperArmAddedLocal', $props + $member);
+    }
+
+    /** Adds the session's filters and a key, as one operand, to such a ternary. */
+    public function plusHelperArmBeforeSum(Request $request): Response
+    {
+        $props = $request->boolean('x') ? $this->memberProps() : ['guest' => true];
+
+        return Inertia::render('PropsLocal/PlusHelperArmBeforeSum', $props + (['filters' => [...$this->saved()]] + ['k' => 1]));
+    }
+
+    /** Adds such a ternary, then a key, to the session's filters. */
+    public function plusHelperArmMiddle(Request $request): Response
+    {
+        $props = $request->boolean('x') ? $this->memberProps() : ['guest' => true];
+
+        return Inertia::render('PropsLocal/PlusHelperArmMiddle', ['filters' => [...$this->saved()]] + $props + ['k' => 1]);
+    }
+
+    /** Adds a key, then such a ternary, to the session's filters. */
+    public function plusHelperArmLast(Request $request): Response
+    {
+        $props = $request->boolean('x') ? $this->memberProps() : ['guest' => true];
+
+        return Inertia::render('PropsLocal/PlusHelperArmLast', ['filters' => [...$this->saved()]] + ['k' => 1] + $props);
+    }
+
+    /** Adds a key to a guest's props, where a member's request throws. */
+    public function plusThrowingArm(): Response
+    {
+        $props = request()->boolean('x')
+            ? throw new RuntimeException('No member here.')
+            : ['guest' => true, 'filters' => [...$this->saved(), 'page' => 1]];
+
+        return Inertia::render('PropsLocal/PlusThrowingArm', $props + ['k' => 1]);
+    }
+
+    /** Adds a local its block replaces whole, past a helper's props, to the filters (PR #192 round 6, fix round 3). */
+    public function plusReplacedOnRight(Request $request): Response
+    {
+        $props = $request->boolean('y') ? $this->memberProps() : ['guest' => true];
+
+        if ($request->boolean('x')) {
+            $props = ['z' => 1];
+            $props['n'] = 1;
+
+            return Inertia::render('PropsLocal/PlusReplacedOnRight', ['filters' => [...$request->all(), 'page' => 1]] + $props);
+        }
+
+        return Inertia::render('PropsLocal/Plain', ['heading' => 'y']);
+    }
+
+    /** Adds the filters to such a local. */
+    public function plusReplacedOnLeft(Request $request): Response
+    {
+        $props = $request->boolean('y') ? $this->memberProps() : ['guest' => true];
+
+        if ($request->boolean('x')) {
+            $props = ['z' => 1];
+            $props['n'] = 1;
+
+            return Inertia::render('PropsLocal/PlusReplacedOnLeft', $props + ['filters' => [...$request->all(), 'page' => 1]]);
+        }
+
+        return Inertia::render('PropsLocal/Plain', ['heading' => 'y']);
+    }
+
+    /** Adds the filters, then a key, to such a local. */
+    public function plusReplacedFirst(Request $request): Response
+    {
+        $props = $request->boolean('y') ? $this->memberProps() : ['guest' => true];
+
+        if ($request->boolean('x')) {
+            $props = ['z' => 1];
+            $props['n'] = 1;
+
+            return Inertia::render('PropsLocal/PlusReplacedFirst', $props + ['filters' => [...$request->all(), 'page' => 1]] + ['k' => 1]);
+        }
+
+        return Inertia::render('PropsLocal/Plain', ['heading' => 'y']);
+    }
+
+    /** Adds a key to such a local that holds the session's filters. */
+    public function plusReplacedHolding(Request $request): Response
+    {
+        $props = $request->boolean('y') ? $this->memberProps() : ['guest' => true];
+
+        if ($request->boolean('x')) {
+            $props = ['z' => 1, 'own' => [...$this->saved(), 'page' => 1]];
+            $props['n'] = 1;
+
+            return Inertia::render('PropsLocal/PlusReplacedHolding', $props + ['m' => 1]);
+        }
+
+        return Inertia::render('PropsLocal/Plain', ['heading' => 'y']);
+    }
+
+    /** Adds such a local to a key. */
+    public function plusReplacedHoldingOnRight(Request $request): Response
+    {
+        $props = $request->boolean('y') ? $this->memberProps() : ['guest' => true];
+
+        if ($request->boolean('x')) {
+            $props = ['z' => 1, 'own' => [...$this->saved(), 'page' => 1]];
+            $props['n'] = 1;
+
+            return Inertia::render('PropsLocal/PlusReplacedHoldingOnRight', ['m' => 1] + $props);
+        }
+
+        return Inertia::render('PropsLocal/Plain', ['heading' => 'y']);
+    }
+
+    /** Adds a helper's props, or a spread of the remembered page, to the filters; another page spreads it too. */
+    public function plusDeclinedLate(Request $request): Response
+    {
+        if ($request->boolean('x')) {
+            return Inertia::render('PropsLocal/PlusDeclinedLate', ['filters' => [...$request->all(), 'page' => 1]] + (
+                $request->boolean('y')
+                    ? $this->memberProps()
+                    : [...$this->remembered($request), 'size' => $request->boolean('z') ? $request->input('w') : 1]
+            ));
+        }
+
+        return Inertia::render('PropsLocal/Remembered', [...$this->remembered($request), 'heading' => 'x']);
+    }
+
+    /** Adds a sorting with a default to props holding the request's query; another page holds it too (#192 round 7). */
+    public function plusFillPastSpread(Request $request): Response
+    {
+        $props = ['heading' => 'x', 'query' => [...$request->all(), 'page' => 1]];
+
+        if ($request->boolean('x')) {
+            return Inertia::render('PropsLocal/PlusFillPastSpread', $props + ['sorting' => $this->sorting()]);
+        }
+
+        return Inertia::render('PropsLocal/Sorted', ['heading' => 'y', 'sorting' => $this->sorting()]);
+    }
+
+    /** Adds the same, beside a page that spreads it. */
+    public function plusFillBesideSpread(Request $request): Response
+    {
+        $props = ['heading' => 'x', 'query' => [...$request->all(), 'page' => 1]];
+
+        if ($request->boolean('x')) {
+            return Inertia::render('PropsLocal/PlusFillBesideSpread', $props + ['sorting' => $this->sorting()]);
+        }
+
+        return Inertia::render('PropsLocal/SortedWhole', ['heading' => 'y', ...$this->sorting()]);
+    }
+
+    /** Adds the same, then a helper's props, which publish nothing here. */
+    public function plusFillThenHelper(Request $request): Response
+    {
+        $props = ['heading' => 'x', 'query' => [...$request->all(), 'page' => 1]];
+
+        if ($request->boolean('x')) {
+            return Inertia::render('PropsLocal/PlusFillThenHelper', $props + ['row' => $this->sorting()] + $this->memberProps());
+        }
+
+        return Inertia::render('PropsLocal/Sorted', ['heading' => 'y', 'sorting' => $this->sorting()]);
+    }
+
+    /** Adds the same to props that hold no spread. */
+    public function plusFill(Request $request): Response
+    {
+        if ($request->boolean('x')) {
+            return Inertia::render('PropsLocal/PlusFill', ['heading' => 'x'] + ['sorting' => $this->sorting()]);
+        }
+
+        return Inertia::render('PropsLocal/Sorted', ['heading' => 'y', 'sorting' => $this->sorting()]);
+    }
+
+    /** Adds a local of three tables, searched in the block, beside a page that sorts one (#192 round 7, fix 1). */
+    public function plusTables(Request $request): Response
+    {
+        $props = ['orders' => $this->table('o'), 'items' => $this->table('i'), 'users' => $this->table('u')];
+
+        if ($request->boolean('x')) {
+            $props['search'] = $request->input('search');
+
+            return Inertia::render('PropsLocal/PlusTables', ['heading' => 'x', 'query' => [...$request->all(), 'page' => 1]] + $props);
+        }
+
+        return Inertia::render('PropsLocal/Sorted', ['heading' => 'y', 'sorting' => $this->table('z')]);
+    }
+
+    /** Adds eight columns to props holding the request's query, beside the same page. */
+    public function plusColumns(Request $request): Response
+    {
+        if ($request->boolean('x')) {
+            return Inertia::render('PropsLocal/PlusColumns', ['heading' => 'x', 'query' => [...$request->all(), 'page' => 1]] + [
+                'columns' => [
+                    $this->table('a'), $this->table('b'), $this->table('c'), $this->table('d'),
+                    $this->table('e'), $this->table('f'), $this->table('g'), $this->table('h'),
+                ],
+            ]);
+        }
+
+        return Inertia::render('PropsLocal/Sorted', ['heading' => 'y', 'sorting' => $this->table('z')]);
+    }
+
+    /** Spreads, with no `+`, a local that holds three tables and a search, both written in the block. */
+    public function spreadTables(Request $request): Response
+    {
+        $tables = ['orders' => $this->table('o'), 'items' => $this->table('i'), 'users' => $this->table('u')];
+        $tables['filters'] = ['search' => $request->input('search')];
+
+        if ($request->boolean('x')) {
+            $tables['open'] = true;
+            $props = ['tables' => $tables];
+            $props['heading'] = 'x';
+
+            return Inertia::render('PropsLocal/SpreadTables', [...$props, 'page' => 1]);
+        }
+
+        return Inertia::render('PropsLocal/Sorted', ['heading' => 'y', 'sorting' => $this->table('z')]);
+    }
+
+    /** Adds a key to the same beside the request's keys, any of which may be that key. */
+    public function plusFillDeclinedOnLeft(Request $request): Response
+    {
+        if ($request->boolean('x')) {
+            return Inertia::render('PropsLocal/PlusFillDeclinedOnLeft', [...$request->all(), 'sorting' => $this->sorting()] + ['k' => 1]);
+        }
+
+        return Inertia::render('PropsLocal/Sorted', ['heading' => 'y', 'sorting' => $this->sorting()]);
+    }
+
+    /** Adds a key to props only a join reads, which publishes nothing here; another page sends them as they are. */
+    public function plusJoinedProps(Request $request): Response
+    {
+        $props = $request->boolean('member') ? ['member' => 1] : ['guest' => true];
+        $props['id'] = 1;
+
+        if ($request->boolean('x')) {
+            return Inertia::render('PropsLocal/PlusJoinedProps', $props + ['edit' => true]);
+        }
+
+        return Inertia::render('PropsLocal/Joined', $props);
+    }
+
+    /** Adds a helper's props, which publish nothing here, to filters only a join reads; another page holds them too. */
+    public function plusJoinedThenHelper(Request $request): Response
+    {
+        $filters = $request->has('q') ? ['q' => $request->string('q')->toString()] : ['page' => 1];
+        $filters['sort'] = 'name';
+
+        if ($request->boolean('x')) {
+            return Inertia::render('PropsLocal/PlusJoinedThenHelper', ['filters' => $filters] + $this->memberProps());
+        }
+
+        return Inertia::render('PropsLocal/Orders', ['filters' => $filters, 'title' => 'Orders']);
+    }
+
+    /** Adds a helper's props, or a guest's, to filters that hold a spread only a join reads. */
+    public function plusJoinHoldingSpread(Request $request): Response
+    {
+        $filters = $request->boolean('x') ? ['saved' => [...$this->saved(), 'page' => 1]] : ['search' => 'a'];
+        $filters['sort'] = 'name';
+
+        return Inertia::render('PropsLocal/PlusJoinHoldingSpread', ['filters' => $filters] + (
+            $request->boolean('member') ? $this->memberProps() : ['guest' => true]
+        ));
+    }
+
+    /** Adds the same to filters written whole again past a ternary, whose walk only a join admits. */
+    public function plusReplacedJoinBesideArm(Request $request): Response
+    {
+        $filters = $request->boolean('saved') ? ['page' => 2] : ['search' => 'a'];
+
+        $filters = ['page' => 1, 'sort' => null];
+        $filters = ['per' => 10, ...$filters];
+        $filters['sort'] ??= count($filters);
+
+        return Inertia::render('PropsLocal/PlusReplacedJoinBesideArm', ['filters' => $filters] + (
+            $request->boolean('member') ? $this->memberProps() : ['guest' => true]
+        ));
+    }
+
+    /** Adds a helper's props, which publish nothing here, to a size the request may give. */
+    public function plusHelperPastDrop(Request $request): Response
+    {
+        return Inertia::render(
+            'PropsLocal/PlusHelperPastDrop',
+            ['size' => $request->boolean('x') ? $request->input('w') : 1] + $this->memberProps(),
+        );
+    }
+
+    /** Renders, in a block, props holding filters with a default and a request's value; another page holds neither. */
+    public function previewedAlone(Request $request): Response
+    {
+        $filters = ['search' => 'a'];
+        $filters['page'] ??= 1;
+        $filters['sort'] = $request->input('sort');
+        $props = ['heading' => 'x'];
+        $props['filters'] = $filters;
+
+        if ($request->boolean('x')) {
+            $props['late'] = 1;
+
+            return Inertia::render('PropsLocal/PreviewedAlone', $props);
+        }
+
+        return Inertia::render('PropsLocal/Plain', ['heading' => 'y']);
+    }
+
+    /** Adds a key to a ternary of two literals, one of which holds the session's filters below a key. */
+    public function plusLiteralArms(Request $request): Response
+    {
+        $props = $request->boolean('x')
+            ? ['member' => 1]
+            : ['guest' => true, 'filters' => [...$this->saved(), 'page' => 1]];
+
+        return Inertia::render('PropsLocal/PlusLiteralArms', $props + ['k' => 1]);
     }
 
     /** Writes a prop in the block that renders it, off filters a request value is in (GH-161 PR #192 round 5). */
@@ -1249,6 +1763,16 @@ class PropsLocalController
     }
 
     /**
+     * A member's own props, or none for a guest.
+     *
+     * @return array<string, mixed>
+     */
+    private function memberProps(bool $member = true): array
+    {
+        return $member ? ['member' => 1, 'k' => 'member'] : [];
+    }
+
+    /**
      * Those filters spread past a key.
      *
      * @return array<string, mixed>
@@ -1256,6 +1780,33 @@ class PropsLocalController
     private function loose(): array
     {
         return ['b' => 2, ...$this->saved()];
+    }
+
+    /**
+     * The given filters with a page's counts beside their keys.
+     *
+     * @param  array<string, mixed>  $filters
+     * @return array<string, mixed>
+     */
+    private function paged(array $filters): array
+    {
+        $filters['total'] = 1;
+        $filters = [...$filters, 'per' => 10];
+
+        return $filters;
+    }
+
+    /**
+     * The given filters with the page they start from.
+     *
+     * @param  array{page?: int}  $filters
+     * @return array<string, mixed>
+     */
+    private function pagedFrom(array $filters): array
+    {
+        $filters['from'] = 1;
+
+        return $filters;
     }
 
     /**
@@ -1269,6 +1820,32 @@ class PropsLocalController
         $data += [...$data['filters'], 'a' => 1];
 
         return $data;
+    }
+
+    /**
+     * A page's sorting, its direction a default no page wrote.
+     *
+     * @return array<string, mixed>
+     */
+    private function sorting(): array
+    {
+        $sorting = ['by' => 'name', 'size' => 20];
+        $sorting['dir'] ??= 'asc';
+
+        return $sorting;
+    }
+
+    /**
+     * A table's name and size, its direction a default no page wrote.
+     *
+     * @return array<string, mixed>
+     */
+    private function table(string $name): array
+    {
+        $table = ['name' => $name, 'size' => 20];
+        $table['dir'] ??= 'asc';
+
+        return $table;
     }
 
     /**
@@ -1297,5 +1874,11 @@ class PropsLocalController
         }
 
         return 1;
+    }
+
+    /** Names the key a write adds. */
+    private function slot(): string
+    {
+        return 'k';
     }
 }

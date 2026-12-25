@@ -87,7 +87,22 @@ classes, the read flags, the flat type alias, variants and each channel map's or
   hold a key it does not name: under an index signature, or in a spread left unread at the left's own level
   ([`UnreadSpreads::atLevel()`](../../src/Ast/Analysis/UnreadSpreads.php)). One below a key hides none beside that key
   (`belowKey()`), unless a value read takes that key's value out (`inValue()`), or a local's own write takes it out of
-  the keys its walk holds (`ArrayWalk::leftUnreadBelowKey()`), as its type does not say what it hides.
+  the keys its walk holds (`ArrayWalk::leftUnreadBelowKey()`), as its type does not say what it hides. A spread of the
+  whole local takes none out.
+  Where either operand's ternary leaves an arm out, as a helper's call, one at any depth of the left declines the `+`,
+  even one a walk held the keys of (`UnreadSpreads::held()`): that operand's props are one arm's alone
+  (`InertiaPageAnalyzer::leavesArmOut()`). With no such spread the `+` publishes that arm's keys. An arm that throws is
+  not left out, and an operand read from a local's walk leaves none out, whatever the local held before a block replaced
+  it.
+  A write that spreads the whole local into itself first and names each key it adds, `$props = [...$props, 'n' => 1]`,
+  lands on the keys its walk holds; `$key => 1` names none, as a literal's reader leaves out a key a local holds. That
+  spread is none left unread (`UnreadSpreads::HELD`) where the walk knows every key it holds
+  (`ArrayWalk::growsByNamedKeys()`): it has no doubt but those such writes left, so not where a parameter's caller, or a
+  value read in part, may have given the local more, and the local holds no int key, which the spread renumbers. Any
+  other spread of it counts as unread, and a ternary's local given a key makes that `+` alone read again, joins refused.
+  So `$props + [...]` past either publishes no prop, or in an `if` the keys a ternary set before it. A spread in its
+  place, `[...$props, ...]`, publishes each, but a key a local holds, any key of props that spread an int key, and those
+  held before a spread into themselves that is the last write of props given a key first.
 - **Who reads it.** [`ShapeLowering::into()`](../../src/Ast/Arrays/Print/ShapeLowering.php) writes a shape back into
   the `MethodAnalysis` publishers read; `BranchJoin::joinInto()` lifts its branches, joins and lowers them.
   [`ShapePrinter::inline()`](../../src/Ast/Arrays/Print/ShapePrinter.php) prints one as the inline object type it

@@ -95,6 +95,7 @@ class FillPastMergeResource extends JsonResource
             'plusSelfFill' => [...$this->plusSelfFill()],
             'plusLocalFill' => [...$this->plusLocalFill()],
             'plusTwoLiterals' => [...$this->plusTwoLiterals()],
+            'plusTwoLiteralsOwnFill' => [...$this->plusTwoLiteralsOwnFill()],
             'plusInPlus' => [...$this->plusInPlus()],
             'plusBase' => [...$this->plusBase()],
             'resourceArm' => [...$this->resourceArm()],
@@ -799,6 +800,21 @@ class FillPastMergeResource extends JsonResource
         $fill['q'] ??= 2;
 
         return ['row' => $row + $this->filledGuard(), 'fill' => $fill];
+    }
+
+    /** @return array<string, mixed> */
+    private function plusTwoLiteralsOwnFill(): array
+    {
+        $row = ['id' => 1];
+
+        if ($this->resource->flag) {
+            $row = ['ib' => 1];
+        }
+
+        $fill = ['b' => 's'];
+        $fill['q'] ??= 2;
+
+        return ['row' => $row + $this->ownFilled(), 'fill' => $fill];
     }
 
     /** @return array<string, mixed> */

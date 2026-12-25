@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisMemo;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\BaseReadMemo;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\ChainedClosureValueLinksResource;
@@ -77,7 +78,6 @@ use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\MergedM
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\NestedJoinSpreadResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\NullReturningArmResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\ObjectArmJoinResource;
-use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\ReturnedHelperFilledArmResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\ReturnedJoinedLocalResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\ThrowingJoinHelperResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\VoidReturningArmResource;
@@ -1119,6 +1119,14 @@ it('keeps the fill beside a + of an operand that holds no claim', function (stri
             '{"row":{"id":1,"w":1,"q":2},"fill":{"b":"s","q":2}}',
         ],
     ],
+    'a method that always sends its keys, beside such a local' => [
+        'plusTwoLiteralsOwnFill',
+        '{ row: { b: string; c: number; id: number } | { b: string; c: number; ib: number }; fill: { b: string; q: number } }',
+        [
+            '{"row":{"ib":1,"b":"s","c":1,"q":2},"fill":{"b":"s","q":2}}',
+            '{"row":{"id":1,"b":"s","c":1,"q":2},"fill":{"b":"s","q":2}}',
+        ],
+    ],
     'a self:: method that holds a + of its own' => [
         'plusInPlus',
         '{ row: { in: { w?: number; a: number }; id: number }; fill: { b: string; q: number } }',
@@ -1407,7 +1415,11 @@ it('joins a local written in each statement that branches', function (string $ke
 })->with([
     'J1: a try and its catch' => ['tried', '{ a: number | string; z: number }', ['{"a":"x","z":1}', '{"a":1,"z":1}']],
     'J2: a loop' => ['looped', '{ a: number | string; z: number }', ['{"a":"x","z":1}', '{"a":1,"z":1}']],
-    'J3: a switch' => ['switched', '{ a: number | string; z: number }', ['{"a":"x","z":1}', '{"a":1,"z":1}']],
+    'J3: a switch past an earlier write' => [
+        'switched',
+        '{ a: number | string; z: number }',
+        ['{"a":"x","z":1}', '{"a":1,"z":1}'],
+    ],
     'J4: an elseif' => [
         'elseIf',
         '{ a: number | string | boolean; z: number }',
@@ -1900,11 +1912,16 @@ it('keeps the keys of a parent:: spread that holds what a join reads', function 
         ['{"id":1,"meta":{"kind":"a","k":1},"x":1}', '{"id":1,"meta":{"labels":{"o":"v"},"k":1},"x":1}'],
         '{ k: number }',
     ],
-    'a local whose walk only a join admits' => ['replaced', ['{"id":1,"meta":{"kind":"c","n":2,"k":1},"x":1}']],
+    'a local spread into itself, which leaves no spread unread' => [
+        'replaced',
+        ['{"id":1,"meta":{"kind":"c","n":2,"k":1},"x":1}'],
+        '{ kind: string; n: number; k: number }',
+    ],
 ]);
 
 /**
- * Holds rows a child spreads: two whose join a helper's unread spread fails, two with a spread only a join reads.
+ * Holds rows a child spreads: two whose join a helper's unread spread fails, one with a spread only a join reads, and
+ * one a write spreads into itself.
  *
  * @property-read CreditLine $resource
  */
@@ -1976,6 +1993,152 @@ class ParentRowSpreadResource extends ParentRowsResource
     }
 }
 
+// A `parent::` spread is read again for a join alone: reading for the claim its body loses left it none of its keys.
+it('keeps the keys of a parent:: spread whose body loses a claim', function () {
+    expect(joinFloorKey(ParentFiltersSpreadResource::class, 'meta'))->toBe([
+        '{ id: number; filters: { page: number; by: string; dir: string }; x: number }',
+        [
+            '{"id":1,"filters":{"page":1,"by":"name","dir":"asc","search":null},"x":1}',
+            '{"id":1,"filters":{"page":1,"by":"name","dir":"asc"},"x":1}',
+        ],
+    ]);
+});
+
+/** Holds a row a child spreads, one local of it written a search in the block that returns it. */
+class ParentFiltersResource extends JsonResource
+{
+    /** @return array<string, mixed> */
+    protected function meta(Request $request): array
+    {
+        $filters = ['page' => 1, ...$this->sorting()];
+
+        if ($request->has('c')) {
+            $filters['search'] = $request->input('search');
+
+            return ['id' => 1, 'filters' => $filters];
+        }
+
+        return ['id' => 1, 'filters' => $filters];
+    }
+
+    /** @return array<string, mixed> */
+    private function sorting(): array
+    {
+        $sorting = ['by' => 'name'];
+        $sorting['dir'] ??= 'asc';
+
+        return $sorting;
+    }
+}
+
+/** Spreads its parent's row. */
+class ParentFiltersSpreadResource extends ParentFiltersResource
+{
+    /** @return array<string, mixed> */
+    public function toArray(Request $request): array
+    {
+        return ['meta' => [...parent::meta($request), 'x' => 1]];
+    }
+}
+
+// Each local read again doubles the reads of every local below it.
+it('reads a chain of locals that hold each other twice in as few computations as it has links', function () {
+    $memo = resolve(AnalysisMemo::class);
+    $before = $memo->computations();
+
+    expect((new ResourceTransformer(LinkedFiltersResource::class))->properties)->toHaveKey('filters')
+        ->and($memo->computations() - $before)->toBeLessThanOrEqual(5);
+});
+
+/** Nests filters in a chain of five locals, each of which holds the one before it twice. */
+class LinkedFiltersResource extends JsonResource
+{
+    /** @return array<string, mixed> */
+    public function toArray(Request $request): array
+    {
+        $filters = ['by' => $this->field()];
+
+        if ($request->has('c')) {
+            $filters['search'] = $request->input('search');
+            $first = ['main' => $filters, 'other' => $filters];
+            $first['page'] ??= 1;
+            $second = ['main' => $first, 'other' => $first];
+            $second['page'] ??= 1;
+            $third = ['main' => $second, 'other' => $second];
+            $third['page'] ??= 1;
+            $fourth = ['main' => $third, 'other' => $third];
+            $fourth['page'] ??= 1;
+            $fifth = ['main' => $fourth, 'other' => $fourth];
+            $fifth['page'] ??= 1;
+
+            return ['filters' => $fifth];
+        }
+
+        return ['filters' => $filters];
+    }
+
+    private function field(): string
+    {
+        return 'name';
+    }
+}
+
+// A read past the cap keeps no claim, and the memo outlives a resource, so a stored one costs the next one its key.
+it('publishes a helper\'s default in a resource read after one whose own calls passed the cap', function () {
+    $type = '{ id: string; edit: { label: string; tone: string; size: string } }';
+    $sent = static fn (string $id): string => '{"id":"'.$id.'","edit":{"label":"Edit","tone":"plain","size":"md"}}';
+
+    expect(joinFloorKey(ActionBarResource::class, 'row')[1])->toBe([$sent('1')])
+        ->and(joinFloorKey(ActionRowResource::class, 'row'))->toBe([$type, [$sent('2')]]);
+});
+
+/** Builds eight buttons in a local a note is written to, beside a row that holds one more. */
+class ActionBarResource extends JsonResource
+{
+    /** @return array<string, mixed> */
+    public static function row(string $id): array
+    {
+        return ['id' => $id, 'edit' => self::button('Edit')];
+    }
+
+    /** @return array<string, mixed> */
+    public function toArray(Request $request): array
+    {
+        $actions = [
+            'a' => self::button('a'), 'b' => self::button('b'), 'c' => self::button('c'), 'd' => self::button('d'),
+            'e' => self::button('e'), 'f' => self::button('f'), 'g' => self::button('g'), 'h' => self::button('h'),
+        ];
+        $actions['note'] = $request->input('note');
+
+        if ($request->has('c')) {
+            $actions['compact'] = true;
+
+            return ['actions' => $actions, 'row' => self::row('1')];
+        }
+
+        return ['actions' => $actions, 'row' => self::row('1')];
+    }
+
+    /** @return array<string, mixed> */
+    private static function button(string $label): array
+    {
+        $button = ['label' => $label, 'tone' => 'plain'];
+        $button['size'] ??= 'md';
+
+        return $button;
+    }
+}
+
+/** Holds such a row alone. */
+class ActionRowResource extends JsonResource
+{
+    /** @return array<string, mixed> */
+    public function toArray(Request $request): array
+    {
+        return ['row' => ActionBarResource::row('2')];
+    }
+}
+
 // PR #192 round 5, N1: a value read in a block is set aside for an `unknown`, which here only a join read.
 it('keeps the keys of a row written in a block that returns it, off a local a join reads', function () {
     expect(joinFloorKey(BlockRowResource::class, 'row'))->toBe([
@@ -2011,6 +2174,72 @@ class BlockRowResource extends JsonResource
     private function labels(): array
     {
         return array_merge(['kind' => 'a'], $this->resource->flag ? ['b' => 2] : []);
+    }
+}
+
+// A `@return` that types a key has it read in the gap mode, where an open object spells an `unknown` no value holds and
+// a union a gap for the arm it left out. Neither is a reason to set a block read aside.
+it('keeps the keys a block writes where a @return types the key that holds them', function (string $key, string $type, array $sent) {
+    expect(joinFloorKey(TypedBlockRowResource::class, $key))->toBe([$type, $sent]);
+})->with([
+    'a row that spreads labels a join reads' => [
+        'row',
+        '{ a: number; m: { page: number } } | { a: number }',
+        ['{"a":1,"m":{"kind":"a","b":2,"note":null,"page":1}}', '{"a":1,"m":{"kind":"a","note":null,"page":1}}', '{"a":1}'],
+    ],
+    'that row spread' => [
+        'laid',
+        '{ a: number; m: { page: number }; z: number } | { a: number; z: number }',
+        [
+            '{"a":1,"m":{"kind":"a","b":2,"note":null,"page":1},"z":1}',
+            '{"a":1,"m":{"kind":"a","note":null,"page":1},"z":1}',
+            '{"a":1,"z":1}',
+        ],
+    ],
+    'a helper whose write past the block leaves an arm out' => [
+        'seen',
+        '{ a: number; note: unknown; m: number }',
+        ['{"a":1,"note":null,"m":1}', '{"a":1,"note":null,"m":3}', '{"a":1,"note":null,"m":null}'],
+    ],
+]);
+
+/**
+ * Builds each row in steps, one key of it in a block that returns it, under a `@return` that types the rows.
+ *
+ * @property-read CreditLine $resource
+ */
+class TypedBlockRowResource extends JsonResource
+{
+    /** @return array{row: array<string, mixed>, laid: array<string, mixed>, seen: array<string, mixed>} */
+    public function toArray(Request $request): array
+    {
+        $labels = array_merge(['kind' => 'a'], $this->resource->flag ? ['b' => 2] : []);
+        $labels['note'] = $request->input('note');
+        $row = ['a' => 1];
+
+        if ($request->has('c')) {
+            $row['m'] = [...$labels, 'page' => 1];
+
+            return ['row' => $row, 'laid' => [...$row, 'z' => 1], 'seen' => $this->seen($request)];
+        }
+
+        return ['row' => $row, 'laid' => [...$row, 'z' => 1], 'seen' => $this->seen($request)];
+    }
+
+    /** @return array<string, mixed> */
+    private function seen(Request $request): array
+    {
+        $seen = ['a' => 1, 'note' => $request->input('note')];
+
+        if ($request->has('c')) {
+            $seen['m'] = 3;
+
+            return $seen;
+        }
+
+        $seen['m'] = $this->resource->flag ? 1 : $request->input('other');
+
+        return $seen;
     }
 }
 
@@ -2107,6 +2336,114 @@ class ReplacedDefaultResource extends JsonResource
         }
 
         return $row;
+    }
+}
+
+// PR #192 round 6, T1: a join that fails takes its warning back, so the walk that met it still reads every key: a
+// default lands on it, as on develop, and another join takes it as an arm.
+it('reads every key of a helper\'s local past a join that took its warning back', function (string $resource, string $members, array $sent) {
+    [$read, , , $payloads] = joinFloorReading($resource);
+
+    expect([$read, $payloads])->toBe([$members, $sent]);
+})->with([
+    'under a key' => [
+        FilledSummaryRowResource::class,
+        'id: number; row: { id: number; count: number; cur: string }',
+        ['{"id":1,"row":{"id":1,"count":2,"cur":"usd"}}'],
+    ],
+    'returned' => [
+        FilledSummaryResource::class,
+        'id: number; count: number; cur: string',
+        ['{"id":1,"count":2,"cur":"usd"}'],
+    ],
+    'spread' => [
+        FilledSummarySpreadResource::class,
+        'id: number; count: number; cur: string; w: number',
+        ['{"id":1,"count":2,"cur":"usd","w":1}'],
+    ],
+    'as an arm of a join' => [
+        JoinedSummaryResource::class,
+        'row: { id?: number; count?: number; b?: number; k: number }',
+        ['{"row":{"b":1,"k":1}}', '{"row":{"id":1,"count":2,"k":1}}'],
+    ],
+]);
+
+/**
+ * Sums up a page's filters through a local that a second helper counts, one arm of which no reading types.
+ *
+ * @property-read CreditLine $resource
+ */
+abstract class FilterSummaryResource extends JsonResource
+{
+    /** @return array<string, mixed> */
+    protected function summary(): array
+    {
+        $filters = $this->resource->flag ? ['page' => session('page') ?? 1] : ['page' => 1];
+        $filters['active'] = true;
+        $data = ['id' => 1, ...$this->totals($filters)];
+
+        return $data;
+    }
+
+    /**
+     * @param  array<string, mixed>  $filters
+     * @return array<string, mixed>
+     */
+    private function totals(array $filters): array
+    {
+        return ['count' => count($filters)];
+    }
+}
+
+/** Sends the filled summary under a key. */
+class FilledSummaryRowResource extends FilterSummaryResource
+{
+    /** @return array<string, mixed> */
+    public function toArray(Request $request): array
+    {
+        $summary = $this->summary();
+        $summary['cur'] ??= 'usd';
+
+        return ['id' => 1, 'row' => $summary];
+    }
+}
+
+/** Sends the filled summary whole. */
+class FilledSummaryResource extends FilterSummaryResource
+{
+    /** @return array<string, mixed> */
+    public function toArray(Request $request): array
+    {
+        $summary = $this->summary();
+        $summary['cur'] ??= 'usd';
+
+        return $summary;
+    }
+}
+
+/** Spreads the filled summary beside a key. */
+class FilledSummarySpreadResource extends FilterSummaryResource
+{
+    /** @return array<string, mixed> */
+    public function toArray(Request $request): array
+    {
+        $summary = $this->summary();
+        $summary['cur'] ??= 'usd';
+
+        return [...$summary, 'w' => 1];
+    }
+}
+
+/** Joins the summary with a literal. */
+class JoinedSummaryResource extends FilterSummaryResource
+{
+    /** @return array<string, mixed> */
+    public function toArray(Request $request): array
+    {
+        $row = $this->resource->pick === 'x' ? $this->summary() : ['b' => 1];
+        $row['k'] = 1;
+
+        return ['row' => $row];
     }
 }
 
@@ -2717,6 +3054,33 @@ class FilledLineResource extends JsonResource
     {
         $row = ['b' => 's'];
         $row['q'] ??= 2;
+
+        return $row;
+    }
+}
+
+/**
+ * Returns a ternary one arm of which a helper fills from a literal argument.
+ *
+ * @property-read CreditLine $resource
+ */
+class ReturnedHelperFilledArmResource extends JsonResource
+{
+    /** @return array<string, mixed> */
+    public function toArray(Request $request): array
+    {
+        return $this->resource->flag ? $this->filled(['a' => 1]) : ['b' => 'x'];
+    }
+
+    /**
+     * The row given, with a key added.
+     *
+     * @param  array<string, mixed>  $row
+     * @return array<string, mixed>
+     */
+    private function filled(array $row): array
+    {
+        $row['k'] = 1;
 
         return $row;
     }

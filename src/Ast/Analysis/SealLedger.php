@@ -21,13 +21,17 @@ use Throwable;
  * @phpstan-type UnitFrame = array{kind: string, registered: array<int, true>, refusesJoins: bool, floor: bool,
  *     within: bool}
  * @phpstan-type RootState = array{frames: list<UnitFrame>, root: int, inRoot: array<int, true>,
- *     recomputes: array<string, int>, memo: AnalysisMemo|null, bound: array<int, true>, refused: array<int, true>}
+ *     recomputes: array<string, int>, cap: int, memo: AnalysisMemo|null, bound: array<int, true>,
+ *     refused: array<int, true>}
  *
  * @internal
  */
 final class SealLedger
 {
-    /** Sealing computations of one memo key in one root, a unit's re-reads included, before hits read suspended. */
+    /**
+     * Sealing computations of one memo key in one root, a unit's re-reads included, before hits read suspended; a page
+     * of an action is a root that may make as many for each of its render calls (rooted()).
+     */
     public const int RECOMPUTE_CAP = 16;
 
     /** The unit kinds that read a part of the body the unit around them reads, so they are within what it is. */
@@ -93,11 +97,17 @@ final class SealLedger
     /** @var array<int, true> each refusal standing, which only its unit's fallback or a reset clears */
     private static array $refused = [];
 
-    /** @var array<string, int> how many sealing computations each memo key made in the root under way */
+    /** @var array<string, int> each memo key's sealing computations in the root under way */
     private static array $recomputes = [];
+
+    /** How many sealing computations of one memo key the root under way may make. */
+    private static int $cap = self::RECOMPUTE_CAP;
 
     /** How often a read noted that it would have sealed, or minted a seal (noteSealable()). */
     private static int $sealables = 0;
+
+    /** How often a read met a base it may join (noteJoinable()). */
+    private static int $joinables = 0;
 
     /** Whether a misuse throws, as in tests, rather than doing nothing, as in a publish. */
     private static bool $throwsOnMisuse = false;
@@ -114,15 +124,17 @@ final class SealLedger
      * @template T
      *
      * @param  Closure(): T  $publish
+     * @param  int  $parts  how many parts of the read may each make RECOMPUTE_CAP sealing computations of a memo key
      * @return T
      */
-    public static function publishing(Closure $publish): mixed
+    public static function publishing(Closure $publish, int $parts = 1): mixed
     {
         $outer = [
             'frames' => self::$frames,
             'root' => self::$root,
             'inRoot' => self::$inRoot,
             'recomputes' => self::$recomputes,
+            'cap' => self::$cap,
             'memo' => self::$memo,
             'bound' => self::$bound,
             'refused' => self::$refused,
@@ -132,6 +144,7 @@ final class SealLedger
         self::$root = ++self::$roots;
         self::$inRoot = [];
         self::$recomputes = [];
+        self::$cap = self::RECOMPUTE_CAP * max(1, $parts);
         self::$bound = [];
         self::$refused = [];
         self::$publishing++;
@@ -395,6 +408,22 @@ final class SealLedger
     }
 
     /**
+     * Note that a read met a base it may join, which one with joins refused reads otherwise.
+     */
+    public static function noteJoinable(): void
+    {
+        self::$joinables++;
+    }
+
+    /**
+     * How often a read met a base it may join; a remembered answer compares two readings.
+     */
+    public static function joinables(): int
+    {
+        return self::$joinables;
+    }
+
+    /**
      * How many refusals stand, so a remembered read can tell it refused.
      */
     public static function refusals(): int
@@ -408,6 +437,14 @@ final class SealLedger
     public static function sealables(): int
     {
         return self::$sealables;
+    }
+
+    /**
+     * How many reads this run has made past the cap; a memo frame compares two readings.
+     */
+    public static function capped(): int
+    {
+        return self::$stats['capped'];
     }
 
     /**
@@ -443,7 +480,7 @@ final class SealLedger
     {
         $count = self::$recomputes[$key] = (self::$recomputes[$key] ?? 0) + 1;
 
-        if ($count > self::RECOMPUTE_CAP) {
+        if ($count > self::$cap) {
             self::$stats['capped']++;
 
             return false;
@@ -549,26 +586,32 @@ final class SealLedger
     }
 
     /**
-     * Run a read its caller declines where $stands does not take it, for what only a join may have read: the read is
-     * made again with joins refused then, and nothing beside it. Any claim it loses is for the unit around it to miss.
+     * Run a read its caller declines where $stands does not take it, for what only a claim may have read: that read
+     * alone is made again without it, joins first.
      *
      * @template T
      *
      * @param  Closure(): T  $read
      * @param  Closure(T): bool  $stands
+     * @param  'joins'|'claims'  $for  what a declined read is made again for: the joins it may have made, or any claim
      * @return T
      */
-    public static function declinable(Closure $read, Closure $stands): mixed
+    public static function declinable(Closure $read, Closure $stands, string $for = 'joins'): mixed
     {
-        if (! self::joining()) {
+        if ($for === 'joins' ? ! self::joining() : ! self::sealing()) {
             return $read();
         }
 
         $mark = self::mark();
-        $asked = static function () use ($read, $stands): mixed {
+        $asked = static function () use ($read, $stands, $for): mixed {
+            $began = self::mark();
+            $joinables = self::$joinables;
             $value = $read();
+            // A gate that may join changes what is read with no id given; any other claim registers one.
+            $claimed = (self::joining() && self::$joinables !== $joinables)
+                || ($for === 'claims' && self::sealing() && self::mark() !== $began);
 
-            if (self::joining() && ! $stands($value)) {
+            if ($claimed && ! $stands($value)) {
                 self::refuse();
             }
 
@@ -599,6 +642,21 @@ final class SealLedger
         } finally {
             self::$suspended--;
         }
+    }
+
+    /**
+     * Run a part of the root under way as a root of its own, as each page of an action is, so no claim it loses, or
+     * recompute it spends, costs what is read beside it; outside publishing() it is the read.
+     *
+     * @template T
+     *
+     * @param  Closure(): T  $read
+     * @param  int  $parts  as publishing() takes it: a page's render calls
+     * @return T
+     */
+    public static function rooted(Closure $read, int $parts = 1): mixed
+    {
+        return self::$publishing === 0 ? $read() : self::publishing($read, $parts);
     }
 
     /**
@@ -678,7 +736,9 @@ final class SealLedger
         self::$unproven = [];
         self::$refused = [];
         self::$recomputes = [];
+        self::$cap = self::RECOMPUTE_CAP;
         self::$sealables = 0;
+        self::$joinables = 0;
         self::$stats = self::NO_STATS;
         self::$memo = null;
     }
@@ -721,6 +781,7 @@ final class SealLedger
         $mark = self::mark();
         $unread = UnreadSpreads::mark();
         $missed = MissedSelfReads::mark();
+        $joinables = self::$joinables;
         /** @var Throwable|null $thrown */
         $thrown = null;
         /** @var bool|null $delivers */
@@ -789,9 +850,11 @@ final class SealLedger
             self::$stats['fallbacks'][$kind] = (self::$stats['fallbacks'][$kind] ?? 0) + 1;
         }
 
+        // Having met no base to join, a part would fail again with joins refused, on the cap of what is read beside it.
+        $refusesJoins = $frame['refusesJoins'] || ($kind === 'part' && self::$joinables === $joinables);
         $reread = match (true) {
             $kind === self::UNCLAIMED => self::unsealed($unsealedRead),
-            ! $frame['refusesJoins'] => self::sealedUnit($kind, $read, $sealsOf, $unsealedRead, true, 'joinless'),
+            ! $refusesJoins => self::sealedUnit($kind, $read, $sealsOf, $unsealedRead, true, 'joinless'),
             ! $frame['floor'], $unproven => self::sealedUnit($kind, $read, $sealsOf, $unsealedRead, true, 'floored', $unproven),
             default => self::unsealed($unsealedRead),
         };
@@ -862,6 +925,7 @@ final class SealLedger
         self::$root = $state['root'];
         self::$inRoot = $state['inRoot'];
         self::$recomputes = $state['recomputes'];
+        self::$cap = $state['cap'];
         self::$memo = $state['memo'];
         self::$bound = $state['bound'];
         self::$refused = $state['refused'];

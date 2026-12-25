@@ -206,18 +206,28 @@ A method that builds an array in a variable and returns it publishes the keys it
   `when()` value, though the key may be unset there and the default sent: with `@param array{k?: int} $d`,
   `$d['k'] ??= 'x';` publishes `k?: number`, and so does `$d['in']['k'] ??= 'x';` where `$d['in']` took a local whose
   `k` a branch set. Where the branch writes `$d['in']['k'] = 5;` in place, no `k` publishes.
-- A `+=` in a helper publishes its default's type alone over an argument that is a ternary, holds one, or was built by
-  an `if`/`else`, and was given no key: with `$d = $c ? ['a' => 1] : ['b' => 's'];`, a helper that runs
-  `$x += ['a' => 'def', 'b' => 2];` on `$d` publishes `a: string; b: number`. Give `$d` a key first, or write the `+=`
-  where `$d` is built.
+- A `+=` in a helper may publish one side's types alone where its argument is a ternary or a `match`, spreads one, or
+  was built by an `if`/`else`: with `$d = $c ? ['a' => 1] : ['b' => 's'];`, a helper that runs
+  `$x += ['a' => 'def', 'b' => 2];` publishes `a: string; b: number` for `$d`, and `a?: number; b?: string` for
+  `[...$d]`. Write the `+=` where `$d` is built, or spread `$d` over the defaults there,
+  `['a' => 'def', 'b' => 2, ...$d]`, and both types publish.
 - A `??=` of a key the walk proves the variable lacks publishes its default only where every later write, spread,
   `merge()`, join, helper call and closure on its way keeps the variable's keys. Elsewhere it reads as before: past a
   render's or stored response's `with()`, a closure capturing the variable after a write, or a write no scan records, as
   through `$o = $this; $o->fill($d);` (#161).
+- A key a helper fills by `??=`, where the helper is read as a value beside a ternary's array that reads another such
+  helper: `['columns' => $c ? ['a' => $this->table('a')] : null, 'sorting' => $this->sorting()]`, both declared
+  `array<string, mixed>`, publishes `sorting` with `[key: string]: unknown` in place of the key `sorting()` fills. Write
+  that key in the helper's literal, and it publishes (#161).
 - A value that reads a key of the variable, as `$d['k'] = $d['k'] ?? $this->fallback();` does, reads it as the walk
   holds it only where nothing else in the value leaves out an arm, a helper's dropped return or a closure's covered one
   aside. Where a ternary in `fallback()` leaves one out, `$d['k']` is left out and warned of too, so `k: string`
   publishes though a branch set `k` to `5` (#161).
+- A local given a key and then spread into itself as its last write: after `$m = ['a' => 1]; $m['w'] = 's';`,
+  `$m = [...$m, 'n' => 1];` makes `'v' => $m` publish `v: { n: number }` and `...$m` add `n` alone, and nothing warns
+  of it. In a call or beside a `+`, `$m = array_merge([...$m, 'n' => 1], ['o' => 2]);`, a returned `$m` publishes `n`
+  and `o` alone too, given a key or not. A `??=` of a new key past such a spread leaves that key out; `'v' => $m` then
+  publishes `v: unknown`, and `...$m` adds no key. Write `$m['n'] = 1; $m['o'] = 2;`, and every key publishes.
 - A variable the walk does not read completely is skipped, as any other non-literal return is: one whose base is
   `$this->resource->toArray()`, a helper or a parent `toArray()` that returns something the walk cannot read, or a
   literal with a `$this->`, `self::` or `static::` helper spread the analyzer declines, and one with a write the walk
@@ -265,7 +275,10 @@ A method that builds an array in a variable and returns it publishes the keys it
 An `Inertia::render()` props local is read by the same walk, from its writes before the render call, unless every
 write the render call sees assigns it a literal whole. It publishes no props where the walk declines, where a `+=`, a
 `try`, a `switch` or a loop with a `continue` or `break` writes it first, where a value written to it reads a key of it
-the engine cannot type, or where a callback holds the render call.
+the engine cannot type, or where a callback holds the render call. Where an action renders one page from two calls and
+one call's props cannot be read, as a `+` with a helper's call on its right, the page publishes the other call's keys
+alone, each optional: `count?: number`, where the call left out sends `'many'`. Spread the helper,
+`[...$this->shared(), 'count' => 'many']`, and both read.
 
 A local read inside the block that writes it, as `if (…) { $m['k'] = …; return ['row' => $m]; }`, reads the writes
 on its path into that block. It keeps the reading it had where a condition, loop head or case evaluated first may write
@@ -335,29 +348,73 @@ a helper read for a nested value, which the package leaves unread: the keys writ
 built outside any block and given another scalar key (`$d['q'] = 1;`). A local that the branches of an `if` or a loop
 write often joins too, so check the type it publishes.
 
+Under `toArray()`'s `@return`, a joined local given a key keeps what its body reads, as one an `if`/`else` writes does,
+and so does a helper's joined ternary, `match` or `array_merge()` spread under a key, even if its `@return` is exact.
+Declared `array{order: array{by: string, n: int}}`, `$order = $c ? ['by' => $this->author->name] : ['by' => 'x'];` then
+`$order['n'] = 1;` publishes `by: string | null` where `name` is nullable, and a key declared as always sent publishes
+optional where an arm leaves it out for an `if` to write. Build the whole array in a helper with that `@return`, read as
+`'order' => $this->order()`, and it publishes as declared.
+
 A ternary or `match` not joined publishes none of its arms' keys returned. A local holding it, once given a key, reads
 `unknown` as a value and adds no key as a spread. It can also keep the method's other arrays from joining. The common
 cases follow, not all; `$d` holds a ternary that would join:
 
 - An `EnumResource`, a `Record`, a value object or a list of objects in the local:
   `$d['k'] = EnumResource::make($this->status); return $d;` publishes `k` alone.
-- One of those beside `$d` in a returned local:
+- A key whose value the package cannot type, an append, or a key that a `switch` or a `try` writes with unlike types:
+  `$d['q'] = $request->input('q'); return $d;` publishes `q: unknown` alone, `'v' => $d` publishes `v: unknown`, and
+  `$d['rows'][] = 1; return $d;` publishes no key. Write the key in a literal past the spread,
+  `[...$d, 'q' => $request->input('q')]`, and `$d` joins.
+- A local that may stay empty, as one with a `[]` arm that only an `if` gives a key:
+  `$d = $c ? ['a' => 1] : []; if ($x) { $d['n'] = 1; } return $d;` publishes `n?: number` alone, and `'v' => $d`
+  publishes `v: unknown`. Start from `$d = [];` and write `a` in an `if`, or spread `$d` beside a key always sent,
+  `['id' => 1, ...$d]`, and every key publishes.
+- A local a write spreads into itself, `$d = [...$d, 'n' => 1];`. Written in an `if` and returned, it publishes
+  `n?: number` alone; given a key after it, `'v' => $d` publishes `v: unknown`; and as an Inertia page's whole props it
+  publishes none, or, in an `if` that holds the render call, at most the keys held before it. Write the key,
+  `$d['n'] = 1;`, and `$d` joins.
+- One of those beside `$d`, once given a key, in a returned local:
   `$r = ['status' => EnumResource::make($this->status), 'n' => [...$d]]; return $r;` publishes
   `n: Record<string, unknown>`. Return the literal itself and `$d` joins.
-- A statement that writes it under another local's key: `$r['n'] = $d;` publishes `n: unknown`, and
-  `$r['n'] = [...$d];` the same `n` as above. Write it in the literal, `$r = ['n' => $d];`, and `$d` joins.
-- An early `return [];` in `toArray()`: `if ($x) { return []; } return ['id' => 1, ...$d];` publishes `id` alone. Spread
-  `$d` under a key, `'n' => [...$d]`, and it joins.
-- A property's array, a ternary, or one in a local given no key, spread beside `$d`:
+- `$d` once given a key, spread in a literal that a closure returns, a list holds or a ternary's arm is:
+  `'rows' => $items->map(fn ($i): array => ['id' => $i->id, ...$d])` publishes `rows: { id: number }[]`, and a key
+  before the spread keeps its own type. Write the key in that literal, `['id' => $i->id, ...$d, 'q' => 1]`, and `$d`
+  joins. A helper that returns the ternary, spread there, reads the same: return each literal from its own `if` branch.
+- A statement that writes `$d`, once given a key, under another local's key: `$r['n'] = $d;` publishes `n: unknown`,
+  and `$r['n'] = [...$d];` the same `n` as above. Write it in the literal, `$r = ['n' => $d];`, and `$d` joins.
+- An early `return [];` in `toArray()`, with `$d` once given a key: `if ($x) { return []; } return ['id' => 1, ...$d];`
+  publishes `id` alone. Spread `$d` under a key, `'n' => [...$d]`, and it joins.
+- A property's array, a ternary, or one in a local given no key, spread beside `$d` once given a key:
   `return [...$this->resource->labels, 'n' => [...$d]];` publishes the same `n`.
 - An arm that is a `self::` or `static::` helper, or has an int key or a `merge()`.
+- An arm that is a local given a key after its first write, a `+`, a call such as `array_filter()` or a literal that
+  holds a spread: `$r = ['a' => 1]; $r['z'] = 's'; return $c ? $r : ['b' => 1];` publishes no key. Spread the ternary,
+  `return [...($c ? $r : ['b' => 1])];`, and every key publishes.
+- A local that only the cases of a `switch` write, one a `default`: `[...$b]` adds no key, and `'v' => $b` publishes
+  `v: unknown`. Assign it from a `match`, or give it a first value before the `switch`, and it joins.
 - An `array_merge()` that takes a ternary or a `match`, spread in place, held by a local given no key, or read as a
   value: `['id' => 0, ...array_merge(['z' => 1], $c ? ['by' => 's'] : [])]` publishes `id` alone, and a `by` before the
   spread keeps its own type. Return the call from a helper and spread that, `...$this->row()`, and its keys publish.
+- A helper, spread, returned whole or given a key, that returns a `+`, an `array_merge()` of literals alone, or one
+  that takes a `parent::` call: `['id' => 0, ...$this->row()]`, where `row()` returns
+  `array_merge(['a' => 1], ['b' => 's'])`, publishes `id` alone. Return one literal, such as `['a' => 1, 'b' => 's']` or
+  `[...parent::row(), 'b' => 's']`, and its keys publish.
+- An `array_merge()` that takes a local given a key after its first write, and in a resource a `+` too:
+  `$r = ['a' => 1]; $r['b'] = 's'; return array_merge($r, ['k' => 1]);` publishes no key. Return `[...$r, 'k' => 1]`,
+  and every key publishes. An `array_merge()` of a local that holds a model resource's `parent::toArray($request)`
+  publishes none either: write the key, `$data['k'] = 1;`, or pass the call itself.
+- An Inertia page's props rewritten from themselves by an `array_merge()`, a `+`, a `+=` or a spread, or passed to an
+  `array_merge()` or a `+` in the render call. The page may publish none of its props, or only the ones held before the
+  rewrite, and a page rendered after an `if` that rewrites them may lose them too. No warning names it, so check the
+  page's type. One spread in the render call, `[...$props, 'k' => 1]`, reads most props, but not those that `compact()`
+  set; in place of a `+`, whose left side wins, spread the right side first. A literal there that names each key,
+  `['user' => $user, 'k' => 1]`, publishes every key.
+- A closure that returns `$d` once given a key, such as a lazy prop: `'n' => fn () => $d` publishes `n: unknown`. Give
+  the key `$d` itself.
 - A ternary from a helper with no return type that can end without a value, which counts one ending in an `if`/`else`.
   Declare it `: array`.
-- A helper read as a value: `'row' => $this->card()`, where `card()` returns `['id' => 1, ...$d]`, publishes
-  `row: { id: number }`. Spread it, `'row' => [...$this->card()]`, and `$d` joins.
+- A helper read as a value: `'row' => $this->card()`, where `card()` returns `['id' => 1, ...$d]` with `$d` given a
+  key, publishes `row: { id: number }`. Spread it, `'row' => [...$this->card()]`, and `$d` joins.
 
 A ternary read as a value, as `'row' => $this->h()`, keeps the union of its arms, `{ a: number } | { b: string }`, on
 purpose: that says more than one object of optional keys.
@@ -365,9 +422,18 @@ purpose: that says more than one object of optional keys.
 Instead, return each literal from its own branch of an `if`, in a helper of its own, spread under the key:
 `'n' => [...$this->row()]`. That joins beside every case above.
 
+A page's props join `$d`, once given a key, only where the action returns the render call itself, at its top or in an
+`if` or a loop. Chained, as `Inertia::render(…)->withViewData(…)`, held in a variable, in an arm of a ternary or a
+`match`, or inside a `try` or a `switch`, it reads `$d` as one not joined: spread it with the key,
+`[...$d, 'sort' => 'x']`, and it joins.
+
 Only an API resource and an Inertia page's props join. An event's `broadcastWith()` and the middleware's `share()` read
-each such array as one not joined. So does a render call or `with()` given the ternary, a helper that returns it, or an
-`array_merge()`: spread the helper in the props literal, `[...$this->props(), 'id' => 1]`, and it joins.
+each such array as one not joined. A render call joins a ternary of literals it is given. Where an arm is a helper's
+call, as in `$c ? $this->member() : ['guest' => true]`, it publishes the literal's keys alone, as if always sent: spread
+the ternary in the props literal, `[...($c ? $this->member() : ['guest' => true]), 'id' => 1]`, and it joins. Given a
+`match`, an `array_merge()` that takes the ternary, or a helper that returns any of the three, a render call publishes
+no prop: spread the helper, `[...$this->props(), 'id' => 1]`, or hold the value in a local first, and it joins. A prop
+given to a render's `with()` publishes nowhere, whatever its form: write it in the props literal.
 
 ### A key an array writes twice follows PHP and `filter()`, except where the write is out of the literal's sight
 
@@ -403,7 +469,7 @@ writes stay outside that reading:
 - An `unset()` of a key the literal spells and its `merge()` lays too publishes the spelled type, though Laravel sends
   the merged value: `$r = ['a' => 's', $this->merge(['a' => 5])]; if ($c) { unset($r['a']); }` publishes `a?: string`.
   Where the merged array is a ternary, a spread of the local does too.
-- Where a local's merged array is a ternary, a `match`, or a helper's that a `??=` gave a key, a statement that writes or
+- Where a local's merged array is a ternary, a `match` or a helper's that a `??=` gave a key, a statement that writes or
   removes a merged key of the local loses the merged keys, and so does one on any key where the merged array has no key
   it always sends, as past a `[]` arm, arms that share no key or a `return [];` guard. The local read as a value is
   `unknown`, its spread adds no key, save past that `unset()`, and returned whole it publishes only its other keys,
@@ -817,10 +883,11 @@ return `tokenFqcns` for each member naming an enum or a model, or that member pu
 ### A bound `InertiaPageAnalyzer` subclass's `buildPageData()` override is trusted with the page
 
 A page whose props read makes a claim `develop` never made publishes that reading only where the claim reaches the
-page; otherwise the action is read again without it. An override that builds the page without calling the parent
-cannot hand the claim over, so it runs twice and any state its first call changed stays changed. An override that calls
+page; otherwise that page is read again without it. An override that builds the page without calling the parent
+cannot hand the claim over, so it runs again and any state its first call changed stays changed. An override that calls
 the parent and then replaces the page is published as it returns, even where its own join of the branches drops the
-claim. No public subclass of the analyzer was found, so keep an override safe to repeat and build on the parent's page.
+claim. It is given every page of the action at once, so a claim one page loses may cost the others theirs. No public
+subclass of the analyzer was found, so keep an override safe to repeat and build on the parent's page.
 
 ### A `#[TsCasts]` value that spells an imported name inside a string, template or comment keeps the import
 
@@ -1531,11 +1598,11 @@ as an arm of its own type. A list such as `explode()`'s, an enum list, a union o
 adds nothing. A local whose read sees one write reads as the array it holds, in a method's whole `return` as in a
 value, a merge closure's own included. Type the operand with a docblock, or the key with `#[TsCasts]`.
 
-### A named key a `when*()` call can drop beside numeric keys publishes the keyed shape
+### A named key a `when*()` call or a branch can drop beside numeric keys publishes the keyed shape
 
 `['label' => $this->when($c, 'x'), 42 => 'y']` publishes `{ label?: string; "42": string }`. When `$c` is false the API
-resource drops `label`, finds only numeric keys left, and sends `["y"]`. Keep numeric keys apart from a conditional
-named key.
+resource drops `label`, finds only numeric keys left, and sends `["y"]`. So does `$row = $c ? ['label' => 'x'] : [];` then
+`$row[42] = 'y';`. Keep numeric keys apart from a conditional named key.
 
 ### A list holding a `when*()` value publishes a list, where a resource that preserves keys or a `collect()` keeps the gap
 

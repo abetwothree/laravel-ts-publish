@@ -23,6 +23,7 @@ use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\Returne
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\ValueObjects\GapFillBox;
 use AbeTwoThree\LaravelTsPublish\Transformers\ResourceTransformer;
 use Illuminate\Http\Request;
+use Illuminate\Http\Resources\Json\JsonResource;
 use PhpParser\Node;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\MethodCall;
@@ -32,8 +33,12 @@ use PhpParser\Node\Stmt\Expression;
 use PhpParser\NodeTraverser;
 use PhpParser\NodeVisitorAbstract;
 use PhpParser\PrettyPrinter\Standard;
+use Workbench\App\Http\Resources\CommentResource;
 use Workbench\App\Http\Resources\PostResource;
 use Workbench\App\Http\Resources\Spreads\BaseFormsSpreadResource;
+use Workbench\App\Http\Resources\UserResource;
+use Workbench\App\Models\Post;
+use Workbench\Crm\Models\Deal;
 
 beforeEach(function () {
     SealLedger::reset();
@@ -322,6 +327,17 @@ describe('the gate', function () {
             ->and(SealLedger::sealables())->toBe(1);
     });
 
+    // A read its caller declines is made again with joins refused only where it met such a base.
+    it('notes each base it may join, and none where joins are refused or no form is admitted', function (string $source, ?string $kind, int $noted) {
+        armJoinForm($source, $kind);
+
+        expect(SealLedger::joinables())->toBe($noted);
+    })->with([
+        'a base a join may read' => ['$c ? ["a" => 1] : []', 'subject', 1],
+        'a base read with joins refused' => ['$c ? ["a" => 1] : []', 'value', 0],
+        'a base no join reads' => ['$c ? $unread : []', 'subject', 0],
+    ]);
+
     // §13 G6, A5 at the gate: a form an arm of which reads a variable under way is no join, so it reads as before,
     // refusing nothing and noting nothing, whether or not a join may be read there.
     it('admits no form an arm of which reads a variable under way, refusing and noting nothing', function (string $source, array $underWay, ?string $kind) {
@@ -345,6 +361,23 @@ describe('the join', function () {
             'b' => static fn (): MethodAnalysis => armJoinArm(['b' => 'string', 'k' => 'string']),
         ]))->toBe(['a?: number; k: string; b?: string', [[1], [2], true, MergeHold::None, []], []]);
     });
+
+    it('joins every arm of a match and folds every argument of a closed merge', function (string $source, string $members) {
+        $arm = static fn (array $rows): Closure => static fn (): MethodAnalysis => armJoinArm($rows);
+
+        expect(armJoinRead($source, [
+            'a' => $arm(['a' => 'number', 'k' => 'number']),
+            'b' => $arm(['b' => 'number', 'k' => 'number']),
+            'd' => $arm(['d' => 'number', 'k' => 'number']),
+            'e' => $arm(['e' => 'number', 'k' => 'string']),
+        ])[0])->toBe($members);
+    })->with([
+        'a match of four arms' => [
+            'match ($c) { 1 => $a, 2 => $b, 3 => $d, default => $e }',
+            'a?: number; k: number | string; b?: number; d?: number; e?: number',
+        ],
+        'a closed merge of four arguments' => ['array_merge($a, $b, $d, $e)', 'a: number; k: string; b: number; d: number; e: number'],
+    ]);
 
     // §2.5, §14.3 R2: every join owes a second id, as a later write may empty it; its stamp pays it where every arm is
     // never empty, and leaves it unpaid where one may be empty, so the unit that delivers it falls back.
@@ -464,17 +497,17 @@ describe('the join', function () {
 
     // §2.4: the join carries its arms' seals and plain seals; its own seal is never plain.
     it('carries each arm\'s seals and plain seals beside its own, which is never plain', function () {
-        $sealed = static function (): MethodAnalysis {
+        $sealed = static fn (string $type): Closure => static function () use ($type): MethodAnalysis {
             $seal = SealLedger::seal();
             SealLedger::register([$seal]);
-            $analysis = armJoinArm(['a' => 'number']);
+            $analysis = armJoinArm(['a' => $type]);
             KeyMarks::onAnalysis($analysis, true, [$seal], plain: [$seal], merges: MergeHold::None, unsure: false);
 
             return $analysis;
         };
 
-        expect(armJoinRead('$c ? $a : $b', ['a' => $sealed, 'b' => static fn (): MethodAnalysis => armJoinArm(['a' => 'string'])]))
-            ->toBe(['a: number | string', [[1, 2], [3], true, MergeHold::None, [1]], []]);
+        expect(armJoinRead('$c ? $a : $b', ['a' => $sealed('number'), 'b' => $sealed('string')]))
+            ->toBe(['a: number | string', [[1, 2, 3], [4], true, MergeHold::None, [1, 2]], []]);
     });
 
     // J4: an arm A1 admits but whose read is not whole (A2), typed at every depth (A3), or free of drops and warnings
@@ -509,6 +542,20 @@ describe('the join', function () {
 
             return armJoinArm(['b' => 'number']);
         }],
+    ]);
+
+    // A3 asks after the type `unknown`: a key and a literal spelled so name none.
+    it('joins an arm holding a key or a literal spelled unknown', function (string $type) {
+        $read = armJoinRead('$c ? $a : $b', [
+            'a' => static fn (): MethodAnalysis => armJoinArm(['a' => 'number']),
+            'b' => static fn (): MethodAnalysis => armJoinArm(['b' => $type]),
+        ]);
+
+        expect([$read[0], $read[2]])->toBe(["a?: number; b?: {$type}", []]);
+    })->with([
+        'a key at depth' => ['{ active: number; unknown: number }'],
+        'an optional key at depth' => ['{ active: number; unknown?: number }'],
+        'a literal' => ["'known' | 'unknown'"],
     ]);
 
     // A5 stays at read time as a guard: a variable under way since the gate refuses the join.
@@ -595,3 +642,104 @@ it('publishes a joined walked local beside a when() default it cannot type, leav
         ->and($sent(['x' => '1']))->toBe(['row' => ['a' => 2, 'k' => 1]])
         ->and($sent([]))->toBe(['row' => 'str']);
 })->group('gap-mode');
+
+// A key may hold one class itself in one arm and another inside an object in the other: the file imports both.
+// An enum that two arms read into a key prints one token, so the next enum of its name keeps its own.
+it('imports every class a joined key names, its own beside the ones inside its object', function (string $resource, string $row, array $imported) {
+    $published = new ResourceTransformer($resource);
+
+    expect($published->properties['row']['type'])->toBe($row)
+        ->and(collect($published->typeImports)->flatten()->sort()->values()->all())->toBe($imported);
+})->with([
+    'resources' => [
+        JoinedResourceRowResource::class,
+        '{ by: { user: UserResource } | CommentResource[]; id: number }',
+        ['CommentResource', 'UserResource'],
+    ],
+    'models' => [JoinedModelRowResource::class, '{ by: { user: User } | Comment[]; id: number }', ['Comment', 'User']],
+    'two enums of one name, the first read twice' => [
+        JoinedEnumRowResource::class,
+        '{ stage: CrmStatusType | null; status: WorkbenchStatusType }',
+        ['StatusType as CrmStatusType', 'StatusType as WorkbenchStatusType'],
+    ],
+    'two enums of one name, the first read as its value and its name' => [
+        JoinedEnumNameRowResource::class,
+        '{ stage: CrmStatusType | CrmStatusKind; status: WorkbenchStatusType }',
+        ['StatusKind as CrmStatusKind', 'StatusType as CrmStatusType', 'StatusType as WorkbenchStatusType'],
+    ],
+]);
+
+/**
+ * A row whose `by` is a resource collection in one arm and an object holding another resource in the other.
+ *
+ * @mixin Post
+ */
+class JoinedResourceRowResource extends JsonResource
+{
+    /** @return array<string, mixed> */
+    public function toArray(Request $request): array
+    {
+        $row = $this->is_pinned
+            ? ['by' => ['user' => UserResource::make($this->author)]]
+            : ['by' => CommentResource::collection($this->comments)];
+        $row['id'] = $this->id;
+
+        return ['row' => $row];
+    }
+}
+
+/**
+ * The same row with the models themselves, built by a `match`.
+ *
+ * @mixin Post
+ */
+class JoinedModelRowResource extends JsonResource
+{
+    /** @return array<string, mixed> */
+    public function toArray(Request $request): array
+    {
+        $row = match ($this->is_pinned) {
+            true => ['by' => ['user' => $this->author]],
+            default => ['by' => $this->comments],
+        };
+        $row['id'] = $this->id;
+
+        return ['row' => $row];
+    }
+}
+
+/**
+ * A row whose `stage` each arm reads from one enum, beside a `status` of another enum of that name.
+ *
+ * @mixin Deal
+ */
+class JoinedEnumRowResource extends JsonResource
+{
+    /** @return array<string, mixed> */
+    public function toArray(Request $request): array
+    {
+        $row = $this->customer_id
+            ? ['stage' => $this->crm_status]
+            : ['stage' => $request->user() ? $this->crm_status : null];
+        $row['status'] = $this->status;
+
+        return ['row' => $row];
+    }
+}
+
+/**
+ * A row whose `stage` is one enum's value in one arm and its case name in the other, beside another enum of that name.
+ *
+ * @mixin Deal
+ */
+class JoinedEnumNameRowResource extends JsonResource
+{
+    /** @return array<string, mixed> */
+    public function toArray(Request $request): array
+    {
+        $row = $this->customer_id ? ['stage' => $this->crm_status] : ['stage' => $this->crm_status->name];
+        $row['status'] = $this->status;
+
+        return ['row' => $row];
+    }
+}

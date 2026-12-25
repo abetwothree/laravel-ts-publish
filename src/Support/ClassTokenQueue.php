@@ -91,6 +91,7 @@ final class ClassTokenQueue
      * @param  Closure(class-string): string  $nameOf  the name a class's token is spelled with
      * @param  list<string>  $leave  names to leave as they came: a queue joined to this one gives them a class too
      * @param  string  $anchor  the pattern each token follows, as TsTypeString::queuedTokenPattern() reads it
+     * @param  (Closure(class-string): list<string>)|null  $alsoSpelledAs  the class's sibling names
      * @return list<class-string>
      */
     public static function perToken(
@@ -99,6 +100,7 @@ final class ClassTokenQueue
         Closure $nameOf,
         array $leave = [],
         string $anchor = '',
+        ?Closure $alsoSpelledAs = null,
     ): array {
         /** @var array<string, list<class-string>> $classesOf name => the classes queued for it, in order */
         $classesOf = [];
@@ -113,7 +115,8 @@ final class ClassTokenQueue
         foreach ($classesOf as $name => $classes) {
             if (count(array_unique($classes)) === 1 && ! in_array($name, $leave, true)) {
                 // At least one: this rule leaves an entry for a class the type does not spell as it came.
-                $room[$name] = max(1, (int) preg_match_all(TsTypeString::queuedTokenPattern([$name], $anchor), $type));
+                $names = [$name, ...($alsoSpelledAs === null ? [] : $alsoSpelledAs($classes[0]))];
+                $room[$name] = max(1, (int) preg_match_all(TsTypeString::queuedTokenPattern($names, $anchor), $type));
             }
         }
 
