@@ -14,7 +14,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Composition\BranchJoin;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\BranchArms;
 use AbeTwoThree\LaravelTsPublish\Support\AnalysisWarnings;
 use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\IndexSignatureKey;
-use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\TypeScanner;
+use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\ShadowedArms;
 use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\VisibleGaps;
 use Closure;
 use PhpParser\Node\ArrayItem;
@@ -412,7 +412,7 @@ final class ArmJoin
         return array_all(
             $read->properties,
             static fn (array $row): bool => ! VisibleGaps::holdsUntyped($row['type'])
-                && preg_match('/\bunknown\b/', TypeScanner::maskLiterals($row['type'])) !== 1,
+                && ! ShadowedArms::namesUnknown($row['type']),
         );
     }
 }

@@ -511,6 +511,20 @@ describe('the join', function () {
         }],
     ]);
 
+    // A3 asks after the type `unknown`: a key and a literal spelled so name none.
+    it('joins an arm holding a key or a literal spelled unknown', function (string $type) {
+        $read = armJoinRead('$c ? $a : $b', [
+            'a' => static fn (): MethodAnalysis => armJoinArm(['a' => 'number']),
+            'b' => static fn (): MethodAnalysis => armJoinArm(['b' => $type]),
+        ]);
+
+        expect([$read[0], $read[2]])->toBe(["a?: number; b?: {$type}", []]);
+    })->with([
+        'a key at depth' => ['{ active: number; unknown: number }'],
+        'an optional key at depth' => ['{ active: number; unknown?: number }'],
+        'a literal' => ["'known' | 'unknown'"],
+    ]);
+
     // A5 stays at read time as a guard: a variable under way since the gate refuses the join.
     it('refuses a join an arm of which reads a variable that went under way after the gate', function () {
         expect(armJoinRead('$c ? $a : ["b" => $d]', ['a' => static fn (): MethodAnalysis => armJoinArm(['a' => 'number'])], ['d']))
