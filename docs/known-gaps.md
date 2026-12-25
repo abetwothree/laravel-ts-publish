@@ -214,6 +214,10 @@ A method that builds an array in a variable and returns it publishes the keys it
   `merge()`, join, helper call and closure on its way keeps the variable's keys. Elsewhere it reads as before: past a
   render's or stored response's `with()`, a closure capturing the variable after a write, or a write no scan records, as
   through `$o = $this; $o->fill($d);` (#161).
+- A key a helper fills by `??=`, where the helper is read as a value beside a ternary's array that reads another such
+  helper: `['columns' => $c ? ['a' => $this->table('a')] : null, 'sorting' => $this->sorting()]`, both declared
+  `array<string, mixed>`, publishes `sorting` with `[key: string]: unknown` in place of the key `sorting()` fills. Write
+  that key in the helper's literal, and it publishes (#161).
 - A value that reads a key of the variable, as `$d['k'] = $d['k'] ?? $this->fallback();` does, reads it as the walk
   holds it only where nothing else in the value leaves out an arm, a helper's dropped return or a closure's covered one
   aside. Where a ternary in `fallback()` leaves one out, `$d['k']` is left out and warned of too, so `k: string`
