@@ -20,6 +20,9 @@ final class ModelInterfaceKeys
     use ParsesTsCasts;
     use ParsesTsExtends;
 
+    /**
+     * Read a model's columns through the resolver every publisher shares.
+     */
     public function __construct(private readonly ModelAttributeResolver $models) {}
 
     /**

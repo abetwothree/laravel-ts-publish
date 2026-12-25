@@ -245,8 +245,8 @@ final class ArrayShapes
     }
 
     /**
-     * Whether an object's signature holds a class no named key does, under the name a named key prints for another: only
-     * a print of the whole object then tells the two apart.
+     * Whether an object's signature holds a class no named key does, under the name a named key prints for another:
+     * only a print of the whole object then tells the two apart.
      *
      * @param  ValueExpressionResult  $value
      */

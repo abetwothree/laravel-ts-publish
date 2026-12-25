@@ -169,7 +169,7 @@ final class InlineArrayHandler implements ExpressionHandler
     /**
      * The keys a spread writes where it stands, each with its value, as ArrayShapes::keys() reads them, where the item
      * loops read its whole value; null for any other spread, and for one whose signature holds a key's namesake, which
-     * planArms() keeps an arm for. The item loop writes these keys over the keys before the spread, so no arm holds them.
+     * planArms() keeps an arm for. The item loop writes these keys over those before the spread, so no arm holds them.
      *
      * @param  ValueExpressionResult  $result  the spread's value
      * @return KeyedValues|null
