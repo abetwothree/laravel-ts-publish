@@ -9,8 +9,11 @@ use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Read\ArrayShapes;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\ArrayShape;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyValue;
 use AbeTwoThree\LaravelTsPublish\Ast\Composition\IndexSignatureReconciler;
+use AbeTwoThree\LaravelTsPublish\Facades\TsTypeString;
 use AbeTwoThree\LaravelTsPublish\Support\AnalysisWarnings;
 use AbeTwoThree\LaravelTsPublish\Support\VariantRows;
+use Random\Engine\Xoshiro256StarStar;
+use Random\Randomizer;
 use Workbench\App\Enums\Status;
 use Workbench\App\Http\Resources\PostResource;
 use Workbench\App\Models\User;
@@ -562,6 +565,39 @@ test('a union stands under a later reconcile that sees unseen keys, as it only w
         ->and($analysis->properties[0]['bodyType'])->toBe('User | undefined')
         ->and($analysis->channelFqcns(TAG_SIGNATURE))->toBe([CrmUser::class, User::class, PostResource::class]);
 });
+
+test('a second reconcile or another order of the entries changes no type', function (int $seed) {
+    $random = new Randomizer(new Xoshiro256StarStar($seed));
+    $pick = static fn (array $of): string => $of[$random->getInt(0, count($of) - 1)];
+    $signatures = [
+        '[key: string]', '[key: number]', '[key: `x_${string}`]', '[key: `x_a${string}`]', '[key: `${string}_b`]',
+        '[key: `x_${string}${string}`]',
+    ];
+    $types = ['string', 'number', 'boolean', 'null', 'string | null', 'string[]', '{ id: number }'];
+    $arms = static fn (MethodAnalysis $analysis): array => collect($analysis->properties)
+        ->map(static fn (array $row): string => $row['name'].': '
+            .collect(TsTypeString::splitTopLevelUnion($row['type']))->sort()->implode(' | '))
+        ->sort()->values()->all();
+
+    foreach (range(1, 500) as $_) {
+        $entries = [];
+
+        foreach (range(1, $random->getInt(2, 4)) as $_) {
+            $entries[] = [$pick($signatures), $pick($types)];
+        }
+
+        foreach ($random->pickArrayKeys(['x_a' => 1, 'x_a_b' => 1, 'y' => 1, 'z1' => 1], $random->getInt(1, 3)) as $key) {
+            $entries[] = [$key, $pick($types)];
+        }
+
+        $analysis = reconciled($entries);
+        $settled = $arms($analysis);
+        resolve(IndexSignatureReconciler::class)->reconcile($analysis);
+
+        expect($arms($analysis))->toBe($settled, 'again: '.json_encode($entries))
+            ->and($arms(reconciled($random->shuffleArray($entries))))->toBe($settled, 'order: '.json_encode($entries));
+    }
+})->with([1, 2, 3, 193]);
 
 test('a union merged into another analysis starts again from its own value and class', function () {
     $inner = reconciled(
