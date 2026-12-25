@@ -57,8 +57,8 @@ final class SignatureConflicts
      */
     public static function warn(array $members, array $casts, array $declined, string $subject): void
     {
-        foreach (self::between($members, $declined) as [$key, $signature, $keptUnionOut]) {
-            self::warnOf($key, $signature, isset($casts[$signature]), $keptUnionOut, $subject);
+        foreach (self::between($members, $declined) as [$key, $signature, $isUntyped]) {
+            self::warnOf($key, $signature, isset($casts[$signature]), $isUntyped, $subject);
         }
 
         foreach ($members as $name => $member) {
@@ -70,8 +70,8 @@ final class SignatureConflicts
             // A variant row's name is no key, so a path into one of its arms starts at the arm's key.
             $isVariant = VariantRows::isKey((string) $name);
 
-            foreach (self::nested($member, $isVariant ? '' : (string) $name) as [$path, $signature, $keptUnionOut]) {
-                self::warnOf($isVariant ? substr($path, 1) : $path, $signature, false, $keptUnionOut, $subject);
+            foreach (self::nested($member, $isVariant ? '' : (string) $name) as [$path, $signature, $isUntyped]) {
+                self::warnOf($isVariant ? substr($path, 1) : $path, $signature, false, $isUntyped, $subject);
             }
         }
     }
@@ -93,8 +93,8 @@ final class SignatureConflicts
     }
 
     /**
-     * Each key of one shape beside a signature it conflicts with, and whether it kept the signature from its union: the
-     * ones that did, else the ones whose type is sure not to fit.
+     * Each key of one shape beside a signature it conflicts with, and whether it kept the signature from its union as
+     * nothing types it: the ones that kept a union out, else the ones whose type is sure not to fit.
      *
      * @param  array<array-key, KeyValue>  $members
      * @param  array<string, true>|null  $declined  null where the shape is text alone, which any of them may have been
@@ -117,12 +117,20 @@ final class SignatureConflicts
                 $covered, static fn (KeyValue $value): bool => self::misfits($signature, $value),
             );
 
-            foreach (array_keys($conflicting) as $key) {
-                $found[] = [(string) $key, (string) $name, $blocking !== []];
+            foreach ($conflicting as $key => $value) {
+                $found[] = [(string) $key, (string) $name, $blocking !== [] && self::isUntyped($value)];
             }
         }
 
         return $found;
+    }
+
+    /**
+     * Whether nothing types some arm of a value.
+     */
+    private static function isUntyped(KeyValue $value): bool
+    {
+        return in_array('unknown', TsTypeString::splitTopLevelUnion($value->type()), true);
     }
 
     /**
@@ -221,8 +229,8 @@ final class SignatureConflicts
                 array_push($found, ...self::nested($member, $path.'.'.$key));
             }
 
-            foreach (self::between($members) as [$key, $signature, $keptUnionOut]) {
-                $found[] = [$path.'.'.$key, $signature, $keptUnionOut];
+            foreach (self::between($members) as [$key, $signature, $isUntyped]) {
+                $found[] = [$path.'.'.$key, $signature, $isUntyped];
             }
         }
 
@@ -230,15 +238,15 @@ final class SignatureConflicts
     }
 
     /**
-     * Warn about one key a signature cannot hold; a type helps only the one that kept the signature from its union.
+     * Warn about one key a signature cannot hold; a type helps only the one that kept a union out for want of it.
      */
-    private static function warnOf(string $key, string $signature, bool $isCast, bool $keptUnionOut, string $subject): void
+    private static function warnOf(string $key, string $signature, bool $isCast, bool $isUntyped, string $subject): void
     {
         AnalysisWarnings::addOnce($subject, sprintf(
             match (true) {
                 $isCast => 'The key "%s" does not fit the type a #[TsCasts] gives the index signature "%s" it matches; widen '
                     .'that cast to admit the key, or rename the key out of the pattern.',
-                $keptUnionOut => 'The key "%s" cannot share the index signature "%s" it matches, so the signature keeps its '
+                $isUntyped => 'The key "%s" cannot share the index signature "%s" it matches, so the signature keeps its '
                     .'own value; type the key, or rename it out of the pattern.',
                 default => 'The key "%s" does not fit the type of the index signature "%s" it matches, which could not take '
                     .'the key in; give the signature a wider type with #[TsCasts], or rename the key out of the pattern.',

@@ -283,7 +283,7 @@ test('an object inside a variant row\'s arm names its keys by the path from the 
     expect(signatureConflicts([['id', 'number'], [VariantRows::key('kind'), $arms]]))->toBe(['meta.x_a under [key: `x_${string}`]']);
 });
 
-test('a warning says to type only the key that kept a signature from its union', function (array $entries, array $casts, string $expected) {
+test('a warning says to type only a key that nothing types', function (array $entries, array $casts, string $expected) {
     signatureConflicts([['x_a', 'unknown'], ...$entries], $casts);
 
     expect(array_column(AnalysisWarnings::all(), 'message'))->toBe([$expected]);
@@ -293,6 +293,12 @@ test('a warning says to type only the key that kept a signature from its union',
         [],
         'The key "x_a" cannot share the index signature "[key: `x_${string}`]" it matches, so the signature keeps its own value; '
             .'type the key, or rename it out of the pattern.',
+    ],
+    'a key cast to an imported type' => [
+        [['[key: `x_${string}`]', 'number']],
+        ['x_a' => ['type' => 'Money', 'import' => '@/types/money']],
+        'The key "x_a" does not fit the type of the index signature "[key: `x_${string}`]" it matches, which could not take the '
+            .'key in; give the signature a wider type with #[TsCasts], or rename the key out of the pattern.',
     ],
     'a cast signature' => [
         [],
