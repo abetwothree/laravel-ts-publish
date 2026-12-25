@@ -38,6 +38,18 @@ class OptionalCastUnderSignatureController
         return Inertia::render('Totals', ['stats_all.total' => Inertia::optional(fn (): int => 1), ...$this->stats('week')]);
     }
 
+    /** Two arms send a signature a docblock types, and one of them takes a key in. */
+    public function either(bool $all): Response
+    {
+        return Inertia::render('Totals', $all ? [...$this->users('a'), 'user_count' => 1] : [...$this->users('b')]);
+    }
+
+    /** @return array<string, User> */
+    private function users(string $group): array
+    {
+        return ["user_{$group}" => Opaque::value(1)];
+    }
+
     #[TsCasts(['[key: string]' => 'number'])]
     private function counts(): array
     {

@@ -284,6 +284,17 @@ test('two classes of one name in one return both stand beside another return\'s 
         ->and(array_merge(...array_values($transformer->typeImports)))->toContain('User', 'Venue');
 });
 
+test('a docblock\'s class joins a signature that took a key in another return, and neither is left out', function () {
+    $resource = new ResourceTransformer(SignatureEntryClassesResource::class)->properties;
+
+    expect($resource['covered_either']['type'])->toBe('{ [key: `user_${string}`]: WorkbenchUser | boolean | undefined; user_flag?: boolean }')
+        ->and($resource['covered_else']['type'])->toBe('{ [key: `user_${string}`]: WorkbenchUser | CrmUser | boolean | undefined; user_flag?: boolean }')
+        ->and($resource['covered_untyped']['type'])->toBe('{ [key: `user_${string}`]: WorkbenchUser | undefined | unknown; user_flag?: boolean }')
+        ->and(pageData(OptionalCastUnderSignatureController::class.'@either')['pageType'] ?? null)
+        ->toBe('Inertia.SharedData & { [key: `user_${string}`]: User | number | undefined, user_count?: number }')
+        ->and(AnalysisWarnings::all())->toBe([]);
+});
+
 test('an entry a docblock types in a merge keeps its class\'s import beside an untyped one', function () {
     $transformer = new ResourceTransformer(MergedEntryImportsResource::class);
 

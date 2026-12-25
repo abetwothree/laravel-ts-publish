@@ -464,9 +464,11 @@ final readonly class KeyValue
     private static function keepsClassesApart(string $type, array $slots, array $rows, array $classed): bool
     {
         // A strict join's `unknown` stands for a branch a union by class would drop, declared slots name each token's
-        // class themselves, and a fill another branch's value stands beside would lose its arm.
+        // class themselves, and a fill another branch's value stands beside would lose its arm, save where a covered
+        // signature is among them, as its own values join apart.
         return $type !== 'unknown' && $slots === []
-            && array_all($rows, static fn (array $row): bool => ($row['fillType'] ?? $row['type']) === $row['type'])
+            && (array_column($rows, 'ownChannels') !== []
+                || array_all($rows, static fn (array $row): bool => ($row['fillType'] ?? $row['type']) === $row['type']))
             && ClassIdentity::spellsTwoClassesAlike($classed);
     }
 

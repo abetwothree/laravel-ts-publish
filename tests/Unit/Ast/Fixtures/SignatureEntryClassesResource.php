@@ -39,6 +39,9 @@ final class SignatureEntryClassesResource extends JsonResource
             'both' => $this->both($request),
             'both_covered' => $this->bothCovered($request),
             'cast_beside_twice' => $this->castBesideTwice($request),
+            'covered_either' => $this->coveredEither($request),
+            'covered_else' => $this->coveredElse($request),
+            'covered_untyped' => $this->coveredUntyped($request),
             'spread' => ['b' => 2, ...($request->boolean('all') ? $this->pair($request) : [])],
             'spread_variable' => $this->spreadVariable($request),
             'spread_namesake' => ['b' => 2, ...$this->namesake($request)],
@@ -158,6 +161,36 @@ final class SignatureEntryClassesResource extends JsonResource
         }
 
         return ["by_{$request->input('id')}" => $this->resource->owner, "by_{$request->input('name')}" => $this->resource->owner];
+    }
+
+    /** One return's signature takes a key in, and the other's is the docblock's alone. */
+    private function coveredEither(Request $request): array
+    {
+        if ($request->boolean('all')) {
+            return [...$this->lead(), 'user_flag' => $this->resource->flag];
+        }
+
+        return [...$this->lead()];
+    }
+
+    private function coveredElse(Request $request): array
+    {
+        if ($request->boolean('all')) {
+            $users = [...$this->lead()];
+        } else {
+            $users = [...$this->crmLead(), 'user_flag' => $this->resource->flag];
+        }
+
+        return $users;
+    }
+
+    private function coveredUntyped(Request $request): array
+    {
+        if ($request->boolean('all')) {
+            return [...$this->lead(), 'user_flag' => $this->resource->flag];
+        }
+
+        return ["user_{$request->input('id')}" => Opaque::value(1)];
     }
 
     /** One return's cast imports the name of the other's own model. */

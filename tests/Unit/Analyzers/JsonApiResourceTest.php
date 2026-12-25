@@ -182,6 +182,12 @@ test('an attribute a class-level cast types joins the signature that covers it, 
     'a cast on the signature that repeats the method\'s' => [RepeatedCastApiResource::class, '{ x_total: number; [key: `x_${string}`]: string }'],
 ]);
 
+test('a docblock\'s class joins the signature that took a key in another return, without a warning', function () {
+    expect(new ResourceTransformer(CoveredAttributesApiResource::class)->data()->properties['meta']['type'] ?? null)
+        ->toBe('{ [key: `user_${string}`]: User | number | undefined; user_count?: number }')
+        ->and(AnalysisWarnings::all())->toBe([]);
+});
+
 test('an attribute nothing types warns that the signature\'s cast does not admit `unknown`', function () {
     new ResourceTransformer(CastSignatureAttributesApiResource::class);
 

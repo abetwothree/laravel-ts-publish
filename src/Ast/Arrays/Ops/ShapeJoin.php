@@ -41,7 +41,7 @@ final class ShapeJoin
      */
     public static function exclusive(array $branches, JoinOptions $options): ArrayShape
     {
-        $branches = self::withOwnEntries($branches);
+        $branches = self::withJoinableEntries($branches);
 
         if ($options->dropsUntypedBranches) {
             $branches = self::withUnalikeFillsUntyped($branches, $options);
@@ -187,41 +187,53 @@ final class ShapeJoin
     }
 
     /**
-     * The branches with each entry of a pattern one of them sends twice read as its own value, as every entry carries
-     * the classes its whole pattern shares. Beside an untyped entry only a branch's first keeps them, as that union is
-     * `unknown` either way.
+     * The branches with each signature entry read as a join can compare it: by its queues where one of them covered its
+     * pattern, as a covered value has no slots to hold a docblock's against, and as its own value where one sends the
+     * pattern twice, as each entry carries the classes the whole pattern shares.
      *
      * @param  list<ArrayShape>  $branches
      * @return list<ArrayShape>
      */
-    private static function withOwnEntries(array $branches): array
+    private static function withJoinableEntries(array $branches): array
     {
-        $senders = [];
-        $untyped = [];
+        $values = [];
+        $twice = [];
+        $covered = [];
 
-        foreach ($branches as $index => $branch) {
+        foreach ($branches as $branch) {
+            $sent = [];
+
             foreach ($branch->entries as $entry) {
                 if ($entry instanceof ShapeSignature) {
-                    $senders[$entry->pattern][] = $index;
-                    $arms = TsTypeString::splitTopLevelUnion($entry->value->uncovered()->type());
-                    $untyped[$entry->pattern] = ($untyped[$entry->pattern] ?? false) || in_array('unknown', $arms, true);
+                    $twice += isset($sent[$entry->pattern]) ? [$entry->pattern => true] : [];
+                    $covered += isset($entry->value->row['ownChannels']) ? [$entry->pattern => true] : [];
+                    $sent[$entry->pattern] = true;
+                    $values[$entry->pattern][] = $entry->value;
                 }
             }
         }
 
-        $twice = array_filter($senders, static fn (array $by): bool => count(array_unique($by)) < count($by));
+        $read = array_intersect_key($values, $twice + $covered);
 
-        return $twice === [] ? $branches : array_map(static function (ArrayShape $branch) use ($twice, $untyped): ArrayShape {
+        if ($read === []) {
+            return $branches;
+        }
+
+        // Beside an untyped entry the union is `unknown` either way, so only a branch's first entry keeps its classes.
+        $untyped = array_filter($read, static fn (array $of): bool => array_any($of, self::isUntyped(...)));
+
+        return array_map(static function (ArrayShape $branch) use ($read, $twice, $untyped): ArrayShape {
             $entries = [];
             $queued = [];
 
             foreach ($branch->entries as $entry) {
-                if ($entry instanceof ShapeSignature && isset($twice[$entry->pattern])) {
-                    $ownRead = ! $untyped[$entry->pattern];
-                    $holdsOwn = $ownRead && isset($entry->value->row['ownChannels']);
+                if ($entry instanceof ShapeSignature && isset($read[$entry->pattern])) {
+                    $isTyped = ! isset($untyped[$entry->pattern]);
+                    $holdsOwn = $isTyped && isset($entry->value->row['ownChannels']);
                     $value = isset($queued[$entry->pattern]) && ! $holdsOwn ? self::unqueued($entry->value) : $entry->value;
+                    $value = $isTyped && isset($twice[$entry->pattern]) ? $value->uncovered() : $value;
                     $queued[$entry->pattern] = true;
-                    $entry = new ShapeSignature($entry->pattern, $ownRead ? $value->uncovered()->byQueues() : $value);
+                    $entry = new ShapeSignature($entry->pattern, $isTyped ? $value->byQueues() : $value);
                 }
 
                 $entries[] = $entry;
@@ -238,6 +250,14 @@ final class ShapeJoin
                 $branch->list,
             );
         }, $branches);
+    }
+
+    /**
+     * Whether a signature's own value is `unknown`, alone or beside other arms.
+     */
+    private static function isUntyped(KeyValue $value): bool
+    {
+        return in_array('unknown', TsTypeString::splitTopLevelUnion($value->uncovered()->type()), true);
     }
 
     /**
