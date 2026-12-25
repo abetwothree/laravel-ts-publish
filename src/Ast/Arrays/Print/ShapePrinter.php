@@ -445,10 +445,16 @@ final class ShapePrinter
     private static function memberEnumFqcns(array $rows, array $channels): array
     {
         $fqcns = [];
+        $types = array_column($rows, 'type', 'name');
 
         foreach (array_unique(array_column($rows, 'name')) as $name) {
-            $direct = $channels[$name]['directEnumFqcns'] ?? null;
-            array_push($fqcns, ...($direct !== null ? [$direct] : []), ...($channels[$name]['inlineEnumFqcns'] ?? []));
+            $enums = self::channelFqcns($channels[$name]['directEnumFqcns'] ?? null, $channels[$name]['inlineEnumFqcns'] ?? []);
+            array_push($fqcns, ...ClassTokenQueue::perToken(
+                $enums,
+                $types[$name],
+                TokenKind::Enum->nameOf(...),
+                alsoSpelledAs: TokenKind::Enum->siblingNames(...),
+            ));
         }
 
         return $fqcns;

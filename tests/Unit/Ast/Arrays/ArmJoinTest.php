@@ -38,6 +38,7 @@ use Workbench\App\Http\Resources\PostResource;
 use Workbench\App\Http\Resources\Spreads\BaseFormsSpreadResource;
 use Workbench\App\Http\Resources\UserResource;
 use Workbench\App\Models\Post;
+use Workbench\Crm\Models\Deal;
 
 beforeEach(function () {
     SealLedger::reset();
@@ -643,6 +644,7 @@ it('publishes a joined walked local beside a when() default it cannot type, leav
 })->group('gap-mode');
 
 // A key may hold one class itself in one arm and another inside an object in the other: the file imports both.
+// An enum that two arms read into a key prints one token, so the next enum of its name keeps its own.
 it('imports every class a joined key names, its own beside the ones inside its object', function (string $resource, string $row, array $imported) {
     $published = new ResourceTransformer($resource);
 
@@ -655,6 +657,11 @@ it('imports every class a joined key names, its own beside the ones inside its o
         ['CommentResource', 'UserResource'],
     ],
     'models' => [JoinedModelRowResource::class, '{ by: { user: User } | Comment[]; id: number }', ['Comment', 'User']],
+    'two enums of one name, the first read twice' => [
+        JoinedEnumRowResource::class,
+        '{ stage: CrmStatusType | null; status: WorkbenchStatusType }',
+        ['StatusType as CrmStatusType', 'StatusType as WorkbenchStatusType'],
+    ],
 ]);
 
 /**
@@ -691,6 +698,25 @@ class JoinedModelRowResource extends JsonResource
             default => ['by' => $this->comments],
         };
         $row['id'] = $this->id;
+
+        return ['row' => $row];
+    }
+}
+
+/**
+ * A row whose `stage` each arm reads from one enum, beside a `status` of another enum of that name.
+ *
+ * @mixin Deal
+ */
+class JoinedEnumRowResource extends JsonResource
+{
+    /** @return array<string, mixed> */
+    public function toArray(Request $request): array
+    {
+        $row = $this->customer_id
+            ? ['stage' => $this->crm_status]
+            : ['stage' => $request->user() ? $this->crm_status : null];
+        $row['status'] = $this->status;
 
         return ['row' => $row];
     }
