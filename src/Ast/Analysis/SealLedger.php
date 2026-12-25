@@ -28,7 +28,7 @@ use Throwable;
 final class SealLedger
 {
     /**
-     * Sealing computations of one memo key in one root, or in one page of an action (budgeted()), a unit's re-reads
+     * Sealing computations of one memo key in one root, which each page of an action is (rooted()), a unit's re-reads
      * included, before hits read suspended.
      */
     public const int RECOMPUTE_CAP = 16;
@@ -96,7 +96,7 @@ final class SealLedger
     /** @var array<int, true> each refusal standing, which only its unit's fallback or a reset clears */
     private static array $refused = [];
 
-    /** @var array<string, int> each memo key's sealing computations in the root or budgeted() read under way */
+    /** @var array<string, int> each memo key's sealing computations in the root under way */
     private static array $recomputes = [];
 
     /** How often a read noted that it would have sealed, or minted a seal (noteSealable()). */
@@ -448,7 +448,7 @@ final class SealLedger
     }
 
     /**
-     * Count one sealing computation of a memo key in this root, or budgeted() read; false once the key is past the cap.
+     * Count one sealing computation of a memo key in this root; false once the key is past the cap.
      */
     public static function recompute(string $key): bool
     {
@@ -618,22 +618,17 @@ final class SealLedger
     }
 
     /**
-     * Read one page's props on a recompute budget of its own, so what it spends costs the action's next page no claim.
+     * Run a part of the root under way as a root of its own, as each page of an action is, so no claim it loses, or
+     * recompute it spends, costs what is read beside it; outside publishing() it is the read.
      *
      * @template T
      *
      * @param  Closure(): T  $read
      * @return T
      */
-    public static function budgeted(Closure $read): mixed
+    public static function rooted(Closure $read): mixed
     {
-        $spent = self::$recomputes;
-
-        try {
-            return $read();
-        } finally {
-            self::$recomputes = $spent;
-        }
+        return self::$publishing === 0 ? $read() : self::publishing($read);
     }
 
     /**

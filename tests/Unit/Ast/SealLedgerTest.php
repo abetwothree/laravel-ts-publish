@@ -1204,7 +1204,7 @@ describe('the cost guard', function () {
             ]);
     });
 
-    it('gives a budgeted read what the root has left, and the root what it had before, though the read throws', function () {
+    it('gives a root within another a budget of its own, and the outer what it had left, though the read throws', function () {
         $spend = static fn (int $times): array => array_map(
             static fn (): bool => SealLedger::recompute('k'),
             array_fill(0, $times, null),
@@ -1218,16 +1218,18 @@ describe('the cost guard', function () {
                 throw new RuntimeException('unreadable');
             };
 
-            expect(fn () => SealLedger::budgeted($throwing))->toThrow(RuntimeException::class);
+            expect(fn () => SealLedger::rooted($throwing))->toThrow(RuntimeException::class);
 
             return [
-                SealLedger::budgeted(fn (): array => $spend(SealLedger::RECOMPUTE_CAP - 1)),
+                SealLedger::rooted(fn (): array => $spend(SealLedger::RECOMPUTE_CAP + 1)),
                 $spend(SealLedger::RECOMPUTE_CAP - 1),
             ];
         }, sealsOf: static fn (): array => []));
 
-        $left = [...array_fill(0, SealLedger::RECOMPUTE_CAP - 2, true), false];
-        expect($allowed)->toBe([$left, $left]);
+        expect($allowed)->toBe([
+            [...array_fill(0, SealLedger::RECOMPUTE_CAP, true), false],
+            [...array_fill(0, SealLedger::RECOMPUTE_CAP - 2, true), false],
+        ])->and(SealLedger::rooted(SealLedger::root(...)))->toBe(0);
     });
 
     // Past the cap a helper reads with no claim, and so does what holds it, which the memo would replay to a next root.

@@ -30,6 +30,7 @@ use AbeTwoThree\LaravelTsPublish\Ast\Parsing\InertiaRenderLocator;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\MethodContext;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\MethodLocator;
 use AbeTwoThree\LaravelTsPublish\Ast\Parsing\OwnReturns;
+use AbeTwoThree\LaravelTsPublish\Ast\Parsing\RenderCall;
 use AbeTwoThree\LaravelTsPublish\Ast\Values\TokenKind;
 use AbeTwoThree\LaravelTsPublish\Attributes\TsCasts;
 use AbeTwoThree\LaravelTsPublish\Cache\DependencyRecorder;
@@ -104,6 +105,9 @@ class InertiaPageAnalyzer
     /** @var list<int> each seal the page under way prints from; not a parameter, as apps override buildPageData() */
     private array $pageSeals = [];
 
+    /** @var list<RenderCall>|null the render calls of the page under way, null for every call of the action */
+    private ?array $pageCalls = null;
+
     /**
      * Analyze a controller action and extract Inertia page data.
      *
@@ -173,34 +177,29 @@ class InertiaPageAnalyzer
 
         $this->markTableReads($context);
 
-        // One unit from the props reads past the render join and the rewrites after it, any of which may drop a claim
-        // a branch made.
-        $read = function () use ($context, $controllerClass, $methodName): array {
-            $scope = resolve(AstEngine::class)->bindingsFor($context);
-            $analyzer = $this->analyzerFor($context, $scope);
-            // Proof lives for one read, so branches an override built or kept from another read are not vouched for.
-            $this->returnedPages = new WeakMap;
-            $branches = $this->collectComponentBranches($context, $analyzer, $scope);
+        $calls = [];
 
-            if ($branches === []) {
-                return ['page' => null, 'seals' => []];
+        foreach (resolve(InertiaRenderLocator::class)->findRenderCalls($context->method) as $call) {
+            if ($call->nameArg instanceof String_) {
+                $calls[$call->nameArg->value][] = $call;
             }
+        }
 
-            $parsed = $this->parseTsCastsFromMethod($controllerClass, $methodName);
-            $this->pageSeals = [];
-            $page = $this->buildPageData(
-                $branches,
-                $analyzer,
-                $parsed['overrides'],
-                $parsed['importPaths'] ?? [], // @phpstan-ignore nullCoalesce.offset (a 2.7-shaped override omits it)
-                $parsed['optionalOverrides'] ?? [],
-                $controllerClass.'@'.$methodName,
-            );
+        $pages = [];
+        $built = [];
 
-            return ['page' => $page, 'seals' => $this->pageSeals];
-        };
+        // An override may add a component no call names, so an action that names none is asked too.
+        foreach ($calls === [] ? [[]] : $calls as $component => $own) {
+            $others = $built + array_diff_key($calls, [$component => $own]);
+            [$page, $branches] = $this->readPage($context, $controllerClass, $methodName, $own, $others);
+            $built += $branches;
 
-        return SealLedger::unit('page', $read, static fn (array $read): array => $read['seals'], $read)['page'];
+            if ($page !== null) {
+                $pages[] = $page;
+            }
+        }
+
+        return $pages === [] ? null : $this->mergedPages($pages);
     }
 
     /**
@@ -219,7 +218,7 @@ class InertiaPageAnalyzer
     }
 
     /**
-     * Group the action's render calls by component name, one analysis per props array a call may send.
+     * Group the render calls of the page under way by component name, one analysis per props array a call may send.
      *
      * @return array<string, list<ResourceAnalysis>>
      */
@@ -232,7 +231,7 @@ class InertiaPageAnalyzer
         $returned = OwnReturns::sweptValueIds($context->method->stmts ?? []);
         $everyReturned = [];
 
-        foreach (resolve(InertiaRenderLocator::class)->findRenderCalls($context->method) as $call) {
+        foreach ($this->pageCalls ?? resolve(InertiaRenderLocator::class)->findRenderCalls($context->method) as $call) {
             if ($call->nameArg instanceof String_) {
                 $component = $call->nameArg->value;
                 $calls[$component][] = $call->propsArg;
@@ -275,10 +274,8 @@ class InertiaPageAnalyzer
             return [$empty];
         }
 
-        $analyses = SealLedger::budgeted(
-            fn (): array => $this->readProps($propsArg, $context, $analyzer, $scope, $keepsUntypedKeys)
-                ?? [$this->analyzeDelegatedProps($propsArg, $context)],
-        );
+        $analyses = $this->readProps($propsArg, $context, $analyzer, $scope, $keepsUntypedKeys)
+            ?? [$this->analyzeDelegatedProps($propsArg, $context)];
         $this->propsSources ??= new WeakMap;
 
         foreach ($analyses as $analysis) {
@@ -953,6 +950,95 @@ class InertiaPageAnalyzer
                 $item->value->setAttribute(InertiaTableHandler::TYPED_AS_TABLE, true);
             }
         }
+    }
+
+    /**
+     * One component's page, beside the branches it was built from; an override's own components go with the first.
+     *
+     * @param  class-string  $controllerClass
+     * @param  list<RenderCall>  $calls  the component's render calls
+     * @param  array<array-key, mixed>  $others  what other pages of the action build, by component
+     * @return array{InertiaPageData|null, array<string, list<ResourceAnalysis>>}
+     */
+    private function readPage(
+        MethodContext $context,
+        string $controllerClass,
+        string $methodName,
+        array $calls,
+        array $others,
+    ): array {
+        $read = function () use ($context, $controllerClass, $methodName, $calls, $others): array {
+            $scope = resolve(AstEngine::class)->bindingsFor($context);
+            $analyzer = $this->analyzerFor($context, $scope);
+            // Proof lives for one read, so branches an override built or kept from another read are not vouched for.
+            $this->returnedPages = new WeakMap;
+            $this->pageCalls = $calls;
+            $this->pageSeals = [];
+
+            try {
+                $branches = array_diff_key($this->collectComponentBranches($context, $analyzer, $scope), $others);
+            } finally {
+                $this->pageCalls = null;
+            }
+
+            if ($branches === []) {
+                return [null, [], []];
+            }
+
+            $parsed = $this->parseTsCastsFromMethod($controllerClass, $methodName);
+            $page = $this->buildPageData(
+                $branches,
+                $analyzer,
+                $parsed['overrides'],
+                $parsed['importPaths'] ?? [], // @phpstan-ignore nullCoalesce.offset (a 2.7-shaped override omits it)
+                $parsed['optionalOverrides'] ?? [],
+                $controllerClass.'@'.$methodName,
+            );
+
+            return [$page, $branches, $this->pageSeals];
+        };
+
+        // The unit runs from the props reads past the render join and the rewrites after it, any of which may drop a
+        // claim, and in a root of its own, so what this page loses or spends costs no other page of the action.
+        [$page, $branches] = SealLedger::rooted(
+            static fn (): array => SealLedger::unit('page', $read, static fn (array $read): array => $read[2], $read),
+        );
+
+        return [$page, $branches];
+    }
+
+    /**
+     * The pages of one action as one, each list in page order; a lone page is the action's own.
+     *
+     * @param  non-empty-list<InertiaPageData>  $pages
+     * @return InertiaPageData
+     */
+    private function mergedPages(array $pages): array
+    {
+        if (count($pages) === 1) {
+            return $pages[0];
+        }
+
+        $types = array_filter(array_column($pages, 'pageType'), static fn (string|array|null $type): bool => $type !== null);
+        $queues = array_column($pages, 'pageQueues');
+        $consts = array_column($pages, 'pageConstQueues');
+
+        return [
+            'component' => array_merge(...array_map(static fn (array $page): array => (array) $page['component'], $pages)),
+            // An override may give a page no type: each of its components keeps its place, on the type all pages have.
+            'pageType' => $types === [] ? null : array_merge(...array_map(
+                static fn (array $page): array => (array) ($page['pageType']
+                    ?? array_fill(0, count((array) $page['component']), 'Inertia.SharedData')),
+                $pages,
+            )),
+            'classFqcns' => array_values(array_unique(array_merge(...array_column($pages, 'classFqcns')))),
+            // A queue runs beside its page's type, so an override that gives a page none leaves the reader to count.
+            ...(count($queues) === count($pages) && count($consts) === count($pages)
+                ? ['pageQueues' => array_merge(...$queues), 'pageConstQueues' => array_merge(...$consts)]
+                : []),
+            'enumConstFqcns' => array_values(array_unique(array_merge(...array_column($pages, 'enumConstFqcns')))),
+            'externalImports' => array_reduce(array_column($pages, 'externalImports'), $this->withImports(...), []),
+        ];
     }
 
     /**

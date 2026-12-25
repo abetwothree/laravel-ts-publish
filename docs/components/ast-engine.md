@@ -816,10 +816,15 @@ passes prints its warnings in the same order. A page's `+` instead holds each le
 print after its other warnings, and only those go, where it declines for an arm left out; with an operand it cannot read
 it keeps them. While sealing, the memo keeps a sealed answer in a second slot, so a sealed read never replays an
 unsealed one, and computes a key at most `SealLedger::RECOMPUTE_CAP` times a root, past which its reads claim nothing.
-It stores no answer that holds a read past the cap (`AnalysisMemo::store()`), so none reaches the next root, and that
-budget is a page's own in an Inertia action (`SealLedger::budgeted()`), so no page spends another's. A walk's start
-re-mints a passed template's seals and owes, tied to the whole value, none plain and no owe paid, and `ParameterBinder`
-retires the argument's. A `??=` fill mints; a merge closure's body reads its captures as a closure does, incomplete.
+It stores no answer that holds a read past the cap (`AnalysisMemo::store()`), so none reaches the next root. A walk's
+start re-mints a passed template's seals and owes, tied to the whole value, none plain and no owe paid, and
+`ParameterBinder` retires the argument's. A `??=` fill mints; a merge closure's body reads its captures as a closure
+does, incomplete.
+
+Each component of an Inertia action is a root of its own within the action's (`SealLedger::rooted()`), with one page
+unit in it, so its ids, its refusals and its budget are its own: a claim one page loses, in its props, their join or a
+rewrite after it, costs no other page. The budget spans every read of the page, so a page that reads again step by step
+stops claiming what it keeps losing.
 
 - **Owes and `paid`.** A mark's owes say its read may be empty, and every join owes. Each stamp decides afresh whether
   they are paid: a row the read always sends pays them, an exclusive join (a branched base or a joined local) is paid
