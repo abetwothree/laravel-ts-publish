@@ -218,6 +218,9 @@ A method that builds an array in a variable and returns it publishes the keys it
   holds it only where nothing else in the value leaves out an arm, a helper's dropped return or a closure's covered one
   aside. Where a ternary in `fallback()` leaves one out, `$d['k']` is left out and warned of too, so `k: string`
   publishes though a branch set `k` to `5` (#161).
+- A call or a `+` that spreads the local into itself, `$m = array_merge([...$m, 'n' => 1], ['o' => 2]);`, publishes `n`
+  and `o` without the keys `$m` held, and nothing warns of it. Write `$m = [...$m, 'n' => 1, 'o' => 2];`, and every key
+  publishes.
 - A variable the walk does not read completely is skipped, as any other non-literal return is: one whose base is
   `$this->resource->toArray()`, a helper or a parent `toArray()` that returns something the walk cannot read, or a
   literal with a `$this->`, `self::` or `static::` helper spread the analyzer declines, and one with a write the walk
@@ -372,9 +375,10 @@ cases follow, not all; `$d` holds a ternary that would join:
   publishes none either: write the key, `$data['k'] = 1;`, or pass the call itself.
 - An Inertia page's props rewritten by an `array_merge()` of themselves, or a `+` on props that a write spread into
   themselves past a key, `$props = ['n' => 1, ...$props];`, on `$d` once given a key, or with a helper's call on either
-  side, `$props + $this->shared()`. Each publishes no prop. For a `+` in an `if`, on props a ternary or a `match` set
-  first and a key write follows that spread, the keys of the last literal written whole publish, and none the spread
-  adds. Spread instead, `[...$props, 'k' => 1]`, or, as a `+` keeps the left's value, `[...$this->shared(), ...$props]`.
+  side, `$props + $this->shared()`. Each publishes no prop. In an `if`, where a key write comes last, props that such an
+  `array_merge()` rewrote, or that a ternary or a `match` set first, publish the keys they held before the `if` and none
+  written in it, but past a helper's call still none. Spread in place of each, `[...$props, 'k' => 1]`, or, as a `+`
+  keeps the left's value, `[...$this->shared(), ...$props]`.
 - A closure that returns `$d` once given a key, such as a lazy prop: `'n' => fn () => $d` publishes `n: unknown`. Give
   the key `$d` itself.
 - A ternary from a helper with no return type that can end without a value, which counts one ending in an `if`/`else`.
