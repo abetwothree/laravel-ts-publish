@@ -26,6 +26,8 @@ use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\OptionalSignatureModelC
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\OwnClassCastSignatureResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\RecordCastSignatureResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\SamePatternDeclinedResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\SignatureEntryClassesBroadcastEvent;
+use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\SignatureEntryClassesResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\TwoCastsOnSignatureResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\TypedKeyBeforeFillResource;
 use AbeTwoThree\LaravelTsPublish\Transformers\BroadcastEventTransformer;
@@ -231,6 +233,15 @@ test('an entry a docblock types in a merge keeps its class\'s import beside an u
         'StatusType | undefined | unknown',
     ])->and(array_merge(...array_values($transformer->typeImports)))
         ->toEqualCanonicalizing(['StatusType', 'User as WorkbenchUser', 'User as CrmUser']);
+});
+
+test('an entry a docblock types joins another of its pattern by the class both name', function () {
+    $resource = new ResourceTransformer(SignatureEntryClassesResource::class)->properties;
+    $event = app(BroadcastEventTransformer::class, ['findable' => SignatureEntryClassesBroadcastEvent::class])->properties;
+
+    expect($resource['written']['type'])->toBe('{ id: number; [key: `user_${string}`]: WorkbenchUser | undefined }')
+        ->and($resource['written_cast']['type'])->toBe('{ id: number; [key: `user_${string}`]: WorkbenchUser | undefined | null }')
+        ->and($event['[key: `user_${string}`]']['type'])->toBe('Partial<AppUser> | undefined');
 });
 
 test('an event\'s signature takes in each model as the event presents it', function () {

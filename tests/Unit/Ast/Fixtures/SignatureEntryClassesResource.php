@@ -1,0 +1,112 @@
+<?php
+
+declare(strict_types=1);
+
+namespace AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures;
+
+use AbeTwoThree\LaravelTsPublish\Attributes\TsCasts;
+use Illuminate\Http\Request;
+use Illuminate\Http\Resources\Json\JsonResource;
+use Workbench\App\Models\User;
+use Workbench\App\Support\Opaque;
+use Workbench\App\ValueObjects\Spreads\ArmShelf;
+
+/**
+ * Entries of one pattern, and keys two returns send, whose classes a docblock, a cast's import and a body name.
+ *
+ * @property-read ArmShelf $resource
+ */
+final class SignatureEntryClassesResource extends JsonResource
+{
+    public function toArray(Request $request): array
+    {
+        return [
+            'written' => $this->written($request),
+            'written_cast' => $this->writtenCast($request),
+            'spread' => ['b' => 2, ...($request->boolean('all') ? $this->pair($request) : [])],
+            'spread_variable' => $this->spreadVariable($request),
+            'spread_namesake' => ['b' => 2, ...$this->namesake($request)],
+            ...$this->castKey($request),
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    private function written(Request $request): array
+    {
+        $users = ['id' => 1, ...$this->lead()];
+
+        if ($request->boolean('all')) {
+            $users["user_{$request->input('id')}"] = $this->resource->owner;
+        }
+
+        return $users;
+    }
+
+    /** The class of the second entry stands in a cast. */
+    private function writtenCast(Request $request): array
+    {
+        $users = ['id' => 1, ...$this->lead()];
+
+        if ($request->boolean('all')) {
+            $users = [...$users, ...$this->castUsers($request)];
+        }
+
+        return $users;
+    }
+
+    /** One return's cast imports the name of the other's own model. */
+    private function castKey(Request $request): array
+    {
+        if ($request->boolean('all')) {
+            return [...$this->castAuthor(), 'editor' => $this->resource->owner, 'lead' => $this->resource->title];
+        }
+
+        return ['author' => $this->resource->contact, ...$this->castEditor()];
+    }
+
+    private function spreadVariable(Request $request): array
+    {
+        $pair = $this->pair($request);
+
+        return ['b' => 2, ...$pair];
+    }
+
+    /** The CRM's `User` under a key the signature covers, and the app's beside it. */
+    private function pair(Request $request): array
+    {
+        return ['x_a' => $this->resource->contact, "x_{$request->input('id')}" => 'text', 'owner' => $this->resource->owner];
+    }
+
+    /** The CRM's `User` under the signature's own entry alone. */
+    private function namesake(Request $request): array
+    {
+        return ['x_a' => $this->resource->owner, "x_{$request->input('id')}" => $this->resource->contact];
+    }
+
+    /** @return array<string, User> */
+    private function lead(): array
+    {
+        return ["user_{$this->resource->title}" => Opaque::value(1)];
+    }
+
+    #[TsCasts(['[key: `user_${string}`]' => 'User | null'])]
+    private function castUsers(Request $request): array
+    {
+        return ["user_{$request->input('id')}" => $this->resource->owner];
+    }
+
+    #[TsCasts(['author' => ['type' => 'User | null', 'import' => '@/types/user']])]
+    private function castAuthor(): array
+    {
+        return ['author' => $this->resource->owner];
+    }
+
+    #[TsCasts([
+        'editor' => ['type' => 'User | null', 'import' => '@/types/user'],
+        'lead' => ['type' => 'User | null', 'import' => '@/types/user'],
+    ])]
+    private function castEditor(): array
+    {
+        return ['editor' => $this->resource->title, 'lead' => $this->resource->owner];
+    }
+}

@@ -222,7 +222,7 @@ final readonly class KeyValue
 
         // A covered signature's own value joins by itself, as the text it covers with cannot say which class is whose.
         $own = array_column($rows, 'ownChannels') === [] ? null : self::joined(
-            array_map(static fn (self $value): self => $value->uncovered(), $values),
+            array_map(static fn (self $value): self => $value->uncovered()->byQueues(), $values),
             $dropsUntypedBranches,
             $keepsLoneNull,
             $keepsFirstUntyped,
@@ -372,6 +372,23 @@ final readonly class KeyValue
     public function namesClass(): bool
     {
         return array_intersect_key($this->channels, array_flip([...self::CLASS_MAPS, ...self::QUEUES])) !== [];
+    }
+
+    /**
+     * The value without its docblock's class slots, where each names a class, as its queues hold those classes too.
+     * Only queues join with another value's: beside one, a slot's class would count twice.
+     */
+    public function byQueues(): self
+    {
+        $channels = $this->channels;
+
+        if (in_array(null, $channels['declaredTokenFqcns'] ?? [null], true)) {
+            return $this;
+        }
+
+        unset($channels['declaredTokenFqcns']);
+
+        return new self($this->row, $channels, $this->embedded);
     }
 
     /**

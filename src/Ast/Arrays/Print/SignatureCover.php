@@ -91,16 +91,11 @@ final class SignatureCover
             $admitsUndefined = $admitsUndefined || $value->presence()->optional || $held !== $arms;
 
             if ($held !== []) {
-                $channels = $value->channels;
-
-                // The key's queues hold each declared class too, and only they can join with another member's.
-                if (! in_array(null, $channels['declaredTokenFqcns'] ?? [], true)) {
-                    unset($channels['declaredTokenFqcns']);
-                }
+                $own = $value->byQueues();
 
                 // Only the type stays on the row, so two members of one type and one queue bring that queue once.
                 $values[] = new KeyValue(
-                    ['type' => implode(' | ', $held), 'optional' => false, 'description' => ''], $channels, $value->embedded,
+                    ['type' => implode(' | ', $held), 'optional' => false, 'description' => ''], $own->channels, $own->embedded,
                 );
             }
         }

@@ -80,6 +80,10 @@ final class ShapeJoin
             $name = (string) $name;
 
             if ($signatures[$name]) {
+                // Two entries one branch sends each hold a class that both may name, so only their queues may count it.
+                $keyValues = count(array_unique($holders[$name])) < count($keyValues)
+                    ? array_map(static fn (KeyValue $value): KeyValue => $value->byQueues(), $keyValues)
+                    : $keyValues;
                 // An index signature never carries `?:`, a syntax error, whatever its branches say.
                 $entries[] = new ShapeSignature($name, self::joinedValue($keyValues, $options)->withPresence(new KeyPresence));
 
