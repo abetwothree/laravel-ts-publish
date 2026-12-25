@@ -11,6 +11,7 @@ use AbeTwoThree\LaravelTsPublish\Tests\Unit\Analyzers\Inertia\Fixtures\NestedKey
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Analyzers\Inertia\Fixtures\OptionalCastUnderSignatureController;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Analyzers\Inertia\Fixtures\OptionalCastUnderSignatureMiddleware;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\CastKeysUnderSignatureResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\CastThenUntypedEntryResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\ClassCastSignatureResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\ClassCastUnderSignatureResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\CoverModelsBroadcastEvent;
@@ -252,6 +253,12 @@ test('a value of one return keeps its own model where another return\'s cast imp
         ->and($resource['editor']['type'])->toBe('WorkbenchUser | null')
         ->and($resource['lead']['type'])->toBe('string | User | null')
         ->and($event['[key: `by_${string}`]']['type'])->toBe('CrmUser | undefined | AppUser | null');
+});
+
+test('a model\'s cast types a signature a helper casts for only one of its entries', function () {
+    $properties = new ResourceTransformer(CastThenUntypedEntryResource::class)->properties;
+
+    expect($properties['[key: `label_${string}`]']['type'])->toBe('number');
 });
 
 test('an event\'s signature takes in each model as the event presents it', function () {

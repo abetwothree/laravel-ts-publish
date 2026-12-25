@@ -7,6 +7,7 @@ namespace AbeTwoThree\LaravelTsPublish\Ast\Analysis;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Ops\ShapeWrites;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Print\ShapeLowering;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyValue;
+use AbeTwoThree\LaravelTsPublish\Ast\Composition\BranchJoin;
 use AbeTwoThree\LaravelTsPublish\Ast\Composition\TokenSlots;
 use AbeTwoThree\LaravelTsPublish\Ast\Concerns\DispatchesFqcnResults;
 use AbeTwoThree\LaravelTsPublish\Ast\Contracts\ExpressionHandler;
@@ -699,21 +700,20 @@ class MethodAnalysis
     }
 
     /**
-     * The cast a method declares for each key, by name: a signature that took other keys in holds its own beside them.
+     * The cast a method declares for each key, by name: a signature that took other keys in holds its own beside them,
+     * and has one only where every entry of its name does.
      *
      * @return CastMap
      */
     public function methodCasts(): array
     {
-        $casts = $this->casts;
+        $held = [];
 
         foreach ($this->properties as $property) {
-            if (isset($property['ownChannels']['casts'])) {
-                $casts[$property['name']] ??= $property['ownChannels']['casts'];
-            }
+            $held[$property['name']][] = $property['ownChannels']['casts'] ?? null;
         }
 
-        return $casts;
+        return $this->casts + array_filter(array_map(BranchJoin::agreedCast(...), $held));
     }
 
     /**
