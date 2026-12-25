@@ -252,7 +252,7 @@ final class SignatureConflicts
                     .'that cast to admit the key, or rename the key out of the pattern.',
                 $isUntyped => 'The key "%s" cannot share the index signature "%s" it matches, so the signature keeps its '
                     .'own value; type the key, or rename it out of the pattern.',
-                default => 'The key "%s" does not fit the type of the index signature "%s" it matches, which could not take '
+                default => 'The key "%s" may not fit the type of the index signature "%s" it matches, which could not take '
                     .'the key in; give the signature a wider type with #[TsCasts], or rename the key out of the pattern.',
             },
             $key,

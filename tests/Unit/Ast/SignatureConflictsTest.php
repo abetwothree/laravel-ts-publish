@@ -298,7 +298,7 @@ test('a warning says to type only a key that nothing types', function (array $en
     'a key cast to an imported type' => [
         [['[key: `x_${string}`]', 'number']],
         ['x_a' => ['type' => 'Money', 'import' => '@/types/money']],
-        'The key "x_a" does not fit the type of the index signature "[key: `x_${string}`]" it matches, which could not take the '
+        'The key "x_a" may not fit the type of the index signature "[key: `x_${string}`]" it matches, which could not take the '
             .'key in; give the signature a wider type with #[TsCasts], or rename the key out of the pattern.',
     ],
     'a cast signature' => [
