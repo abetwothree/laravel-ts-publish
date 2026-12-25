@@ -1033,12 +1033,12 @@ signature, which that docblock types ([Interpolated keys](./components/resource-
 
 ### An index signature its body types can fail to compile beside a key it cannot take in
 
-`IndexSignatureReconciler` gives a signature its body's value back where a key it covers cannot join it (one nothing
-types, or one a `#[TsCasts]` types with a class its own value does not hold), and where two template patterns may
-overlap. Under any extends clause, including one from `ts_extends.resources` or `ts_extends.broadcast_events`, it
-drops a docblock's fill, since it cannot see inherited keys. The body value can still fail `tsc`: TS2411 when a
-covered key cannot take it, such as `main_tag: unknown` beside ``[key: `${string}_tag`]: string | undefined``, and
-TS2413 when the pattern sits inside another template's that rejects its value. A signature a class-level, model,
+`IndexSignatureReconciler` gives a signature its body's value back where a key or a signature it covers cannot join it
+(one nothing types, or one a `#[TsCasts]` types with a class its own value does not hold). Under any extends clause,
+including one from `ts_extends.resources` or `ts_extends.broadcast_events`, it drops a docblock's fill, since it cannot
+see inherited keys. The body value can still fail `tsc`: TS2411 when a covered key does not fit it, such as
+`main_tag: unknown` beside ``[key: `${string}_tag`]: string | undefined``, and TS2413 when a covered signature does
+not, such as an untyped ``[key: `${string}_a_tag`]`` there. A signature a class-level, model,
 action or middleware `#[TsCasts]` retypes keeps the cast's text beside any key. Where the union is declined, by this
 reconcile or a later one, and the entries' body values cannot join, the signature publishes the last entry's value
 alone. A publisher warns about each covered key that keeps the union out, and each one whose type is sure not to fit

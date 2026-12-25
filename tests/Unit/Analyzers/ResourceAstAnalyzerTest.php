@@ -7040,11 +7040,11 @@ describe('IndexSignatureConflictResource — a docblock-filled signature never c
         'a resource-typed key' => ['declinedResourceKey', 'PostResource', 'string | PostResource | undefined'],
     ]);
 
-    test('fills go back to the body type where another pattern may overlap', function () {
-        $props = ($this->shape)('overlappingPatterns');
+    test('a filled signature takes in another whose pattern its own contains', function () {
+        $props = ($this->shape)('nestedPatterns');
 
-        expect($props['[key: `${string}_tag`]']['type'])->toBe('unknown | undefined')
-            ->and($props['[key: `${string}_a_tag`]']['type'])->toBe('unknown | undefined');
+        expect($props['[key: `${string}_tag`]']['type'])->toBe('string | number | undefined')
+            ->and($props['[key: `${string}_a_tag`]']['type'])->toBe('number | undefined');
     });
 
     test('a fill made after the merge still unions with the keys beside it', function (string $method) {
@@ -7345,10 +7345,16 @@ test('a cast key that spells more than one index signature warns, retypes none a
     $properties = new ResourceTransformer(AmbiguousSpellingResource::class)->properties;
 
     expect(array_column($properties, 'type'))->toBe(['number', 'number | undefined', 'number | undefined', 'string'])
-        ->and(AnalysisWarnings::all())->toBe([[
-            'subject' => AmbiguousSpellingResource::class,
-            'message' => 'The #[TsCasts] key "[key: `${string}\\\\r`]" spells more than one index signature, so it retypes none; cast each by its exact name.',
-        ]]);
+        ->and(AnalysisWarnings::all())->toBe([
+            [
+                'subject' => AmbiguousSpellingResource::class,
+                'message' => 'The #[TsCasts] key "[key: `${string}\\\\r`]" spells more than one index signature, so it retypes none; cast each by its exact name.',
+            ],
+            [
+                'subject' => AmbiguousSpellingResource::class,
+                'message' => 'The key "[key: `${string}\\\\\\\\r`]" does not fit the type a #[TsCasts] gives the index signature "[key: `${string}\\\\r`]" it matches; widen that cast to admit the key, or rename the key out of the pattern.',
+            ],
+        ]);
 
     AnalysisWarnings::reset();
 });

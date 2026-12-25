@@ -56,12 +56,13 @@ final class IndexSignatureReconciler
         }
 
         $names = array_keys($signatures);
-        $isString = static fn (string $name): bool => str_ends_with($name, ': string]');
+        $covers = static fn (string $name): int => count(SignatureCover::coveredBy($name, $signatures));
+        // A signature reads the values the ones it covers settle on, and it covers more than any of them does.
+        usort($names, static fn (string $a, string $b): int => $covers($a) <=> $covers($b));
         $dropped = [];
         $declined = [];
 
-        // A string signature covers the others, so it reads the values they settle on.
-        foreach ([...array_filter($names, fn (string $name): bool => ! $isString($name)), ...array_filter($names, $isString)] as $name) {
+        foreach ($names as $name) {
             $indexes = $signatures[$name];
             $entries = array_map(
                 static fn (int $index): KeyValue => KeyValue::of($analysis, $analysis->properties[$index])->uncovered(),
@@ -73,12 +74,9 @@ final class IndexSignatureReconciler
                 $entries = array_map($this->body(...), $entries);
             }
 
-            if (isset($casts[$name]) || $this->overlapsAnother($name, $names)) {
+            if (isset($casts[$name])) {
                 $dropped += $this->restoreBodyTypes($analysis, $name, $indexes, $entries);
-
-                if (isset($casts[$name])) {
-                    ShapeLowering::layChannels($analysis, $name, self::together($entries));
-                }
+                ShapeLowering::layChannels($analysis, $name, self::together($entries));
 
                 continue;
             }
@@ -426,37 +424,5 @@ final class IndexSignatureReconciler
             static fn (KeyValue $value): bool => ! in_array('unknown', TsTypeString::splitTopLevelUnion($value->type()), true)
                 && ! TsTypeString::shapeValueHasUnimportableToken($value->type(), SignatureConflicts::importableNames($value)),
         );
-    }
-
-    /**
-     * Whether another template signature in the shape may cover a key this one covers. Only two patterns whose leading or
-     * trailing literal text cannot both hold for one key are proven disjoint. A string signature takes this one's value
-     * instead, and TypeScript checks no number signature against a template.
-     *
-     * @param  list<string>  $names  every signature name in the shape
-     */
-    private function overlapsAnother(string $name, array $names): bool
-    {
-        $own = IndexSignatureKey::literalSegments($name);
-
-        return $own !== null && array_any($names, function (string $other) use ($name, $own): bool {
-            $segments = IndexSignatureKey::literalSegments($other);
-
-            return $other !== $name && $segments !== null && ! $this->disjoint($own, $segments);
-        });
-    }
-
-    /**
-     * Whether no key can match both patterns: every match starts with its first literal segment and ends with its last.
-     *
-     * @param  non-empty-list<string>  $a
-     * @param  non-empty-list<string>  $b
-     */
-    private function disjoint(array $a, array $b): bool
-    {
-        [$headA, $tailA, $headB, $tailB] = [$a[0], $a[count($a) - 1], $b[0], $b[count($b) - 1]];
-
-        return ! (str_starts_with($headA, $headB) || str_starts_with($headB, $headA))
-            || ! (str_ends_with($tailA, $tailB) || str_ends_with($tailB, $tailA));
     }
 }

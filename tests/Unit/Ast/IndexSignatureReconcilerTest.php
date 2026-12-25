@@ -185,15 +185,40 @@ test('a body-typed signature beside a key that cannot join is left as it is', fu
         ->and($analysis->properties[0])->not->toHaveKey('bodyType');
 });
 
-test('a fill goes back to its body value where another signature may overlap', function (array $other, string $expected) {
-    $types = reconciledTypes(reconciled([[TAG_SIGNATURE, 'string | undefined', UNTYPED_SIGNATURE_VALUE], $other]));
+test('a template signature takes in each one whose every key its pattern matches, and no other', function (array $entries, array $expected) {
+    $entry = static fn (string $pattern, string $type): array => ["[key: `{$pattern}`]", $type, UNTYPED_SIGNATURE_VALUE];
+    $types = reconciledTypes(reconciled(array_map($entry, array_keys($entries), $entries)));
 
-    expect($types[TAG_SIGNATURE])->toBe(UNTYPED_SIGNATURE_VALUE)
-        ->and($types[$other[0]])->toBe($expected);
+    expect(array_values($types))->toBe($expected);
 })->with([
-    'a narrower suffix, also filled' => [['[key: `${string}_a_tag`]', 'number | undefined', UNTYPED_SIGNATURE_VALUE], UNTYPED_SIGNATURE_VALUE],
-    'a prefix pattern' => [['[key: `x${string}`]', 'number | undefined'], 'number | undefined'],
+    'a longer tail' => [['${string}_tag' => 'string | undefined', '${string}_a_tag' => 'number | undefined'], ['string | number | undefined', 'number | undefined']],
+    'a longer head, written first' => [['ab${string}' => 'string | undefined', 'a${string}' => 'number | undefined'], ['string | undefined', 'number | string | undefined']],
+    'a chain of three' => [
+        ['a${string}' => 'string | undefined', 'abc${string}' => 'boolean | undefined', 'ab${string}' => 'number | undefined'],
+        ['string | boolean | number | undefined', 'boolean | undefined', 'number | boolean | undefined'],
+    ],
+    'two spellings of one pattern' => [
+        ['a${string}' => 'string | undefined', 'a${string}${string}' => 'number | undefined'],
+        ['string | number | undefined', 'number | string | undefined'],
+    ],
+    'text between two placeholders' => [['${string}a${string}' => 'string | undefined', 'b${string}a' => 'number | undefined'], ['string | number | undefined', 'number | undefined']],
+    'patterns that share only some keys' => [['x${string}' => 'number | undefined', '${string}_tag' => 'string | undefined'], ['number | undefined', 'string | undefined']],
+    'patterns that share no key' => [['a${string}_tag' => 'string | undefined', 'b${string}_tag' => 'number | undefined'], ['string | undefined', 'number | undefined']],
 ]);
+
+test('a key two patterns match joins both, though neither pattern holds the other', function () {
+    $types = reconciledTypes(reconciled([['x_tag', 'boolean'], ['[key: `x${string}`]', 'number | undefined'], [TAG_SIGNATURE, 'string | undefined']]));
+
+    expect($types)->toBe([
+        'x_tag' => 'boolean', '[key: `x${string}`]' => 'number | boolean | undefined', TAG_SIGNATURE => 'string | boolean | undefined',
+    ]);
+});
+
+test('a template signature takes in no pattern that is untyped', function () {
+    $types = reconciledTypes(reconciled([[TAG_SIGNATURE, 'string | undefined'], ['[key: `${string}_a_tag`]', 'unknown | undefined']]));
+
+    expect($types[TAG_SIGNATURE])->toBe('string | undefined');
+});
 
 test('a number signature keeps nothing from a template one, which TypeScript never checks against it', function () {
     $types = reconciledTypes(reconciled([
@@ -205,12 +230,6 @@ test('a number signature keeps nothing from a template one, which TypeScript nev
 
     expect($types['[key: `1${string}`]'])->toBe('string | boolean | number | undefined')
         ->and($types['[key: number]'])->toBe('boolean | null');
-});
-
-test('a fill is kept beside a signature whose pattern is proven disjoint', function () {
-    $types = reconciledTypes(reconciled([[TAG_SIGNATURE, 'string | undefined', UNTYPED_SIGNATURE_VALUE], ['[key: `${string}_label`]', 'number | undefined']]));
-
-    expect($types[TAG_SIGNATURE])->toBe('string | undefined');
 });
 
 test('an escaped placeholder is literal text, not a wildcard', function () {
@@ -243,29 +262,6 @@ test('a folded union goes back to the last body value when an outer conflict app
     resolve(IndexSignatureReconciler::class)->reconcile($outer);
 
     expect(reconciledTypes($outer)[TAG_SIGNATURE])->toBe(UNTYPED_SIGNATURE_VALUE);
-});
-
-test('a fill goes back beside an overlapping pattern, whichever literal text is longer', function (string $own, string $other) {
-    $types = reconciledTypes(reconciled([
-        [$own, 'string | undefined', UNTYPED_SIGNATURE_VALUE],
-        [$other, 'number | undefined'],
-    ]));
-
-    expect($types[$own])->toBe(UNTYPED_SIGNATURE_VALUE);
-})->with([
-    'a longer own head' => ['[key: `ab${string}`]', '[key: `a${string}`]'],
-    'a longer other head' => ['[key: `a${string}`]', '[key: `ab${string}`]'],
-    'a longer own tail' => ['[key: `${string}_a_tag`]', '[key: `${string}_tag`]'],
-    'a longer other tail' => ['[key: `${string}_tag`]', '[key: `${string}_a_tag`]'],
-]);
-
-test('a fill is kept beside a pattern whose leading text cannot hold for the same key', function () {
-    $types = reconciledTypes(reconciled([
-        ['[key: `a${string}_tag`]', 'string | undefined', UNTYPED_SIGNATURE_VALUE],
-        ['[key: `b${string}_tag`]', 'number | undefined'],
-    ]));
-
-    expect($types['[key: `a${string}_tag`]'])->toBe('string | undefined');
 });
 
 test('an FQCN channel on the signature\'s own name joins its entries, the channel kept', function () {

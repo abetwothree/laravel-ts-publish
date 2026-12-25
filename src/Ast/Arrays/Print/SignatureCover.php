@@ -11,7 +11,7 @@ use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\IndexSignatureKey;
 /**
  * What TypeScript checks against an index signature, and the value that passes: `[key: string]` takes every named key
  * and every other signature (TS2411, TS2413), `[key: number]` each name JavaScript prints a number as, and a template
- * signature each key its pattern matches.
+ * signature each key its pattern matches and each template all of whose keys it does.
  *
  * @internal
  */
@@ -28,12 +28,22 @@ final class SignatureCover
     }
 
     /**
-     * Whether TypeScript checks another signature's value against a signature's, as a string one's is by every other.
+     * Whether TypeScript checks another signature's value against a signature's: a string one's takes every other, and a
+     * template one's each template whose every key it matches.
      */
     public static function coversSignature(string $outer, string $inner): bool
     {
-        return $outer !== $inner && IndexSignatureKey::is($inner)
-            && IndexSignatureKey::is($outer) && str_ends_with($outer, ': string]');
+        if ($outer === $inner || ! IndexSignatureKey::is($outer) || ! IndexSignatureKey::is($inner)) {
+            return false;
+        }
+
+        $outerText = IndexSignatureKey::literalSegments($outer);
+        $innerText = IndexSignatureKey::literalSegments($inner);
+
+        // A NUL stands for the text a placeholder takes, which no literal text holds.
+        return $outerText === null
+            ? str_ends_with($outer, ': string]')
+            : $innerText !== null && preg_match(IndexSignatureKey::keyPattern($outerText), implode("\0", $innerText)) === 1;
     }
 
     /**
@@ -48,8 +58,9 @@ final class SignatureCover
     {
         return array_filter(
             $members,
-            static fn (int|string $key): bool => (string) $key !== $signature
-                && (self::covers($signature, (string) $key) || self::coversSignature($signature, (string) $key)),
+            static fn (int|string $key): bool => IndexSignatureKey::is((string) $key)
+                ? self::coversSignature($signature, (string) $key)
+                : self::covers($signature, (string) $key),
             ARRAY_FILTER_USE_KEY,
         );
     }

@@ -17,6 +17,7 @@ use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\FoldedPatternResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\MethodCastFillBroadcastEvent;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\MethodCastFillResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\ModelCastFillResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\NestedPatternResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\OptionalCastUnderSignatureResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\OptionalSignatureCastBroadcastEvent;
 use AbeTwoThree\LaravelTsPublish\Tests\Unit\Ast\Fixtures\OptionalSignatureModelCastResource;
@@ -154,6 +155,14 @@ test('a string signature one level down takes in both runtime keys of a pattern'
     expect(array_column(new ResourceTransformer(FoldedPatternResource::class)->data()->properties, 'type'))->toBe([
         '{ [key: `x_${string}`]: boolean | string | undefined; [key: string]: number | boolean | string | undefined }',
         '{ [key: `x_${string}`]: WorkbenchUser | CrmUser | undefined; [key: string]: number | WorkbenchUser | CrmUser | undefined }',
+    ])->and(AnalysisWarnings::all())->toBe([]);
+});
+
+test('a runtime key\'s signature takes in one whose pattern its own contains', function () {
+    expect(array_column(new ResourceTransformer(NestedPatternResource::class)->data()->properties, 'type'))->toBe([
+        'number | string | undefined',
+        'string | undefined',
+        '{ [key: `${string}_by`]: WorkbenchUser | CrmUser | undefined; [key: `${string}_sent_by`]: CrmUser | undefined }',
     ])->and(AnalysisWarnings::all())->toBe([]);
 });
 

@@ -116,23 +116,20 @@ test('a cast that names the signature\'s own model warns about what is no such m
     'another model, where the cast imports its own `User`' => [['type' => 'User', 'import' => '@/types/user'], 'User', [CrmUser::class], []],
 ]);
 
-test('a model whose columns the signature\'s model shares never warns, whichever of the two the signature holds', function (string $shape, bool $cast, string $held, string $own) {
+test('a model whose columns the cast\'s model shares never warns, whichever of the two the cast names', function (string $shape, string $held, string $own) {
     $models = ['Venue' => Venue::class, 'Artist' => Artist::class];
-    [$signature, $other] = ['[key: `x_${string}`]', '[key: `${string}_a`]'];
-    $entries = [['x_a', sprintf($shape, $held)], [$signature, sprintf($shape, $own)], ...($cast ? [] : [[$other, sprintf($shape, $own)]])];
 
     expect(signatureConflicts(
-        $entries,
-        $cast ? [$signature => sprintf($shape, $own).' | null'] : [],
-        static function (MethodAnalysis $analysis) use ($models, $held, $own, $signature, $other): void {
-            $analysis->inlineModelFqcns = ['x_a' => [$models[$held]], $signature => [$models[$own]], $other => [$models[$own]]];
+        [['a', sprintf($shape, $held)], [STRING_SIGNATURE, sprintf($shape, $own)]],
+        [STRING_SIGNATURE => sprintf($shape, $own).' | null'],
+        static function (MethodAnalysis $analysis) use ($models, $held, $own): void {
+            $analysis->inlineModelFqcns = ['a' => [$models[$held]], STRING_SIGNATURE => [$models[$own]]];
         },
     ))->toBe([]);
 })->with([
-    'a cast' => ['%s', true],
-    'a list' => ['%s[]', true],
-    'an object\'s member' => ['{ v: %s }', true],
-    'two signatures and no cast' => ['%s', false],
+    'the model' => ['%s'],
+    'a list' => ['%s[]'],
+    'an object\'s member' => ['{ v: %s }'],
 ])->with([
     'an Artist under a Venue' => ['Artist', 'Venue'],
     'a Venue under an Artist' => ['Venue', 'Artist'],
@@ -226,9 +223,7 @@ test('a signature that kept its own value over typed keys warns about each its t
         static function (MethodAnalysis $analysis): void {
             $analysis->inlineModelFqcns['row'] = [User::class];
         },
-    ))->toBe(['row.a under [key: string]', 'row.b under [key: string]'])
-        ->and(signatureConflicts([['x_a', 'number'], ['x_b', 'string'], ['[key: `x_${string}`]', 'string'], ['[key: `${string}_a`]', 'number']]))
-        ->toBe(['x_a under [key: `x_${string}`]']);
+    ))->toBe(['row.a under [key: string]', 'row.b under [key: string]']);
 });
 
 test('a cast\'s own text never warns about the keys it writes', function () {
@@ -246,13 +241,29 @@ test('two classes of one name each join, so neither warns', function () {
     }))->toBe([]);
 });
 
-test('a signature an overlap keeps from its union warns only about a sure misfit', function () {
-    $entries = [['x_a', 'Money'], ['x_b', 'number | undefined'], ['x_c', 'unknown'], ['x_d', 'boolean'], ['[key: `x_${string}`]', 'number'], ['[key: `${string}_z`]', 'number']];
+test('a signature whose own entries cannot join warns only about a sure misfit', function () {
+    $entries = [['x_a', 'Money'], ['x_b', 'number | undefined'], ['x_c', 'unknown'], ['x_d', 'boolean']];
+    $cast = ['x_a' => ['type' => 'Money', 'import' => '@/types/money']];
 
-    expect(signatureConflicts($entries, ['x_a' => ['type' => 'Money', 'import' => '@/types/money']]))->toBe([
-        'x_b under [key: `x_${string}`]', 'x_c under [key: `x_${string}`]', 'x_d under [key: `x_${string}`]',
-    ]);
+    expect(signatureConflicts($entries, $cast, static function (MethodAnalysis $analysis): void {
+        $analysis->addSignatureEntry('[key: `x_${string}`]', ['type' => 'unknown', 'optional' => false]);
+        $analysis->addSignatureEntry('[key: `x_${string}`]', ['type' => 'number', 'optional' => false]);
+    }))->toBe(['x_c under [key: `x_${string}`]', 'x_d under [key: `x_${string}`]']);
 });
+
+test('a pattern inside another warns only where the outer one cannot take it in', function (string $outer, string $inner, array $casts, array $expected) {
+    $entries = [['[key: `total_${string}`]', $outer], ['[key: `total_label_${string}`]', $inner]];
+    $object = '{ '.implode('; ', array_map(static fn (array $entry): string => implode(': ', $entry), $entries)).' }';
+
+    expect(signatureConflicts($entries, $casts))->toBe($expected)
+        ->and(signatureConflicts([['row', $object]]))->toBe(['row.[key: `total_label_${string}`] under [key: `total_${string}`]']);
+})->with([
+    'typed ones' => ['number', 'string', [], []],
+    'an untyped inner one' => ['number', 'unknown', [], ['[key: `total_label_${string}`] under [key: `total_${string}`]']],
+    'a cast outer one' => [
+        'number', 'string', ['[key: `total_${string}`]' => 'number'], ['[key: `total_label_${string}`] under [key: `total_${string}`] (cast)'],
+    ],
+]);
 
 test('an extends clause keeps no key from a signature', function (string $key, array $expected) {
     expect(signatureConflicts([['x_a', 'boolean'], ['x_b', $key], ['[key: `x_${string}`]', 'number']], unseen: true))->toBe($expected);
@@ -276,12 +287,6 @@ test('a warning says to type only the key that kept a signature from its union',
         [],
         'The key "x_a" cannot share the index signature "[key: `x_${string}`]" it matches, so the signature keeps its own value; '
             .'type the key, or rename it out of the pattern.',
-    ],
-    'a typed key an overlap keeps out' => [
-        [['[key: `x_${string}`]', 'number'], ['[key: `${string}_a`]', 'string']],
-        ['x_a' => 'string'],
-        'The key "x_a" does not fit the type of the index signature "[key: `x_${string}`]" it matches, which could not take the '
-            .'key in; give the signature a wider type with #[TsCasts], or rename the key out of the pattern.',
     ],
     'a cast signature' => [
         [],

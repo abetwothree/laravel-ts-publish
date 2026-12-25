@@ -994,21 +994,23 @@ value: its `fillType`, else its `bodyType`, else its type, so a covered key a ca
 [`SignatureCover`](../../src/Ast/Arrays/Print/SignatureCover.php) says what a signature covers, as TypeScript checks it:
 
 - a template signature covers each key its pattern matches, where `${string}` matches any run of characters, the empty
-  one included
+  one included, and each other template signature all of whose keys its pattern matches
 - `[key: number]` covers each name JavaScript prints a number as: `-1`, `NaN` and `1e+21`, but not `1.0` or `1e3`
-- `[key: string]` covers every key and every other signature, so it is settled last, over the values they end with
+- `[key: string]` covers every key and every other signature
+
+A signature that covers another covers more than it does, so the ones that cover least settle first, and each reads the
+values the ones it covers end with.
 
 Each signature then gets one outcome:
 
 - **Union**: when its entries and everything it covers can join, the entries fold into the first, typed with every arm,
   each class still behind its own token. A template signature's value ends in `| undefined`; another one's holds
   `undefined` only where a covered key may be absent or holds it. The named keys keep their own types.
-- **Put back**: when an entry or a covered key cannot join, or when another template signature may overlap a template
-  one. Each entry a fill or a union changed goes back to its `bodyType`, which for a union holds its entries' body
-  values joined where they can join; then the entries fold into the first where those values can join. The fill stays
-  in `fillType`, and the next reconcile re-arms it before it decides.
-- **Left alone**: a signature with no other entry that covers nothing and overlaps none, or whose own value is `any` or
-  `unknown`.
+- **Put back**: when an entry, a covered key or a covered signature cannot join. Each entry a fill or a union changed
+  goes back to its `bodyType`, which for a union holds its entries' body values joined where they can join; then the
+  entries fold into the first where those values can join. The fill stays in `fillType`, and the next reconcile re-arms
+  it before it decides.
+- **Left alone**: a signature with no other entry that covers nothing, or whose own value is `any` or `unknown`.
 
 Under an extends clause each signature starts from its `bodyType` instead, as a fill may refuse a key the interface
 inherits. A union still forms there: it only widens the body's value, so it admits whatever that value admitted.
@@ -1030,9 +1032,6 @@ A key cannot join a union when any of these holds:
   imports; a string or number literal and a template literal's text are fine
 
 A signature a publisher's own cast types joins nothing: that text publishes as written.
-
-Two patterns are proven disjoint only when their leading literal texts, or their trailing ones, cannot both hold for
-one key. A `[key: number]` signature overlaps no template one, as TypeScript never checks the two against each other.
 
 One analysis is reconciled several times, and is merged, joined and sliced in between, so what a reconcile added must
 come off again. The row keeps the signature's own value for that: `fillType` and `bodyType` its text, and

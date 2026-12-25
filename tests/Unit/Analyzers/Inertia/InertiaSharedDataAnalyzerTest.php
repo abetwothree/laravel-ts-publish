@@ -679,10 +679,16 @@ test('a #[TsCasts] key that spells more than one index signature warns', functio
 
     analyzeSharedDataFor(MiddlewareWithAmbiguousCastSpelling::class);
 
-    expect(AnalysisWarnings::all())->toBe([[
-        'subject' => MiddlewareWithAmbiguousCastSpelling::class,
-        'message' => 'The #[TsCasts] key "[key: `${string}\\\\r`]" spells more than one index signature, so it retypes none; cast each by its exact name.',
-    ]]);
+    expect(AnalysisWarnings::all())->toBe([
+        [
+            'subject' => MiddlewareWithAmbiguousCastSpelling::class,
+            'message' => 'The #[TsCasts] key "[key: `${string}\\\\r`]" spells more than one index signature, so it retypes none; cast each by its exact name.',
+        ],
+        [
+            'subject' => MiddlewareWithAmbiguousCastSpelling::class,
+            'message' => 'The key "[key: `${string}\\\\\\\\r`]" does not fit the type a #[TsCasts] gives the index signature "[key: `${string}\\\\r`]" it matches; widen that cast to admit the key, or rename the key out of the pattern.',
+        ],
+    ]);
 
     AnalysisWarnings::reset();
 });
