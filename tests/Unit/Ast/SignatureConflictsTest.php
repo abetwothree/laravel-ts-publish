@@ -277,6 +277,12 @@ test('a cast\'s signature never warns about a variant row, which prints as an in
         ->toBe([]);
 });
 
+test('an object inside a variant row\'s arm names its keys by the path from the arm\'s key', function () {
+    $arms = "{ kind: 'a'; meta: { x_a: unknown; [key: `x_\${string}`]: string } } | { kind: 'b' }";
+
+    expect(signatureConflicts([['id', 'number'], [VariantRows::key('kind'), $arms]]))->toBe(['meta.x_a under [key: `x_${string}`]']);
+});
+
 test('a warning says to type only the key that kept a signature from its union', function (array $entries, array $casts, string $expected) {
     signatureConflicts([['x_a', 'unknown'], ...$entries], $casts);
 

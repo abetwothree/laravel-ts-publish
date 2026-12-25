@@ -7,6 +7,7 @@ namespace AbeTwoThree\LaravelTsPublish\Ast\Arrays\Print;
 use AbeTwoThree\LaravelTsPublish\Ast\Arrays\Shape\KeyValue;
 use AbeTwoThree\LaravelTsPublish\Facades\TsTypeString;
 use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\IndexSignatureKey;
+use AbeTwoThree\LaravelTsPublish\Support\VariantRows;
 
 /**
  * What TypeScript checks against an index signature, and the value that passes: `[key: string]` takes every named key
@@ -47,7 +48,8 @@ final class SignatureCover
     }
 
     /**
-     * The members TypeScript checks against a signature, by name.
+     * The members TypeScript checks against a signature, by name. A variant row is none, as it prints as an arm of an
+     * intersection.
      *
      * @template TMember
      *
@@ -58,9 +60,11 @@ final class SignatureCover
     {
         return array_filter(
             $members,
-            static fn (int|string $key): bool => IndexSignatureKey::is((string) $key)
-                ? self::coversSignature($signature, (string) $key)
-                : self::covers($signature, (string) $key),
+            static fn (int|string $key): bool => match (true) {
+                VariantRows::isKey((string) $key) => false,
+                IndexSignatureKey::is((string) $key) => self::coversSignature($signature, (string) $key),
+                default => self::covers($signature, (string) $key),
+            },
             ARRAY_FILTER_USE_KEY,
         );
     }

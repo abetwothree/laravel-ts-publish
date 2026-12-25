@@ -16,6 +16,7 @@ use AbeTwoThree\LaravelTsPublish\Support\AnalysisWarnings;
 use AbeTwoThree\LaravelTsPublish\Support\TsTypeShape;
 use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\IndexSignatureKey;
 use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\PrintedKey;
+use AbeTwoThree\LaravelTsPublish\Support\VariantRows;
 
 /**
  * Warns about each key TypeScript will reject beside an index signature it matches (TS2411, TS2413), at any depth of
@@ -66,8 +67,11 @@ final class SignatureConflicts
                 continue;
             }
 
-            foreach (self::nested($member, (string) $name) as [$path, $signature, $keptUnionOut]) {
-                self::warnOf($path, $signature, false, $keptUnionOut, $subject);
+            // A variant row's name is no key, so a path into one of its arms starts at the arm's key.
+            $isVariant = VariantRows::isKey((string) $name);
+
+            foreach (self::nested($member, $isVariant ? '' : (string) $name) as [$path, $signature, $keptUnionOut]) {
+                self::warnOf($isVariant ? substr($path, 1) : $path, $signature, false, $keptUnionOut, $subject);
             }
         }
     }
