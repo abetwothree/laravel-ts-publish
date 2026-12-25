@@ -193,8 +193,19 @@ test('a fill goes back to its body value where another signature may overlap', f
 })->with([
     'a narrower suffix, also filled' => [['[key: `${string}_a_tag`]', 'number | undefined', UNTYPED_SIGNATURE_VALUE], UNTYPED_SIGNATURE_VALUE],
     'a prefix pattern' => [['[key: `x${string}`]', 'number | undefined'], 'number | undefined'],
-    'a number signature, never reconciled itself' => [['[key: number]', 'PostResource'], 'PostResource'],
 ]);
+
+test('a number signature keeps nothing from a template one, which TypeScript never checks against it', function () {
+    $types = reconciledTypes(reconciled([
+        ['[key: `1${string}`]', 'string | undefined', UNTYPED_SIGNATURE_VALUE],
+        ['12', 'boolean'],
+        ['1st', 'number'],
+        ['[key: number]', 'null'],
+    ]));
+
+    expect($types['[key: `1${string}`]'])->toBe('string | boolean | number | undefined')
+        ->and($types['[key: number]'])->toBe('boolean | null');
+});
 
 test('a fill is kept beside a signature whose pattern is proven disjoint', function () {
     $types = reconciledTypes(reconciled([[TAG_SIGNATURE, 'string | undefined', UNTYPED_SIGNATURE_VALUE], ['[key: `${string}_label`]', 'number | undefined']]));

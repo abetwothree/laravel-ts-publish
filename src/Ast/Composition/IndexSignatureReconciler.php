@@ -426,9 +426,9 @@ final class IndexSignatureReconciler
     }
 
     /**
-     * Whether another signature in the shape may cover a key this template one covers. Only two template patterns whose
-     * leading or trailing literal text cannot both hold for one key are proven disjoint; a string signature takes this
-     * one's value instead.
+     * Whether another template signature in the shape may cover a key this one covers. Only two patterns whose leading or
+     * trailing literal text cannot both hold for one key are proven disjoint. A string signature takes this one's value
+     * instead, and TypeScript checks no number signature against a template.
      *
      * @param  list<string>  $names  every signature name in the shape
      */
@@ -439,8 +439,7 @@ final class IndexSignatureReconciler
         return $own !== null && array_any($names, function (string $other) use ($name, $own): bool {
             $segments = IndexSignatureKey::literalSegments($other);
 
-            return $other !== $name && ! str_ends_with($other, ': string]')
-                && ($segments === null || ! $this->disjoint($own, $segments));
+            return $other !== $name && $segments !== null && ! $this->disjoint($own, $segments);
         });
     }
 

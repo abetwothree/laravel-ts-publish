@@ -1029,7 +1029,7 @@ A key cannot join a union when any of these holds:
 A signature a publisher's own cast types joins nothing: that text publishes as written.
 
 Two patterns are proven disjoint only when their leading literal texts, or their trailing ones, cannot both hold for
-one key.
+one key. A `[key: number]` signature overlaps no template one, as TypeScript never checks the two against each other.
 
 One analysis is reconciled several times, and is merged, joined and sliced in between, so what a reconcile added must
 come off again. The row keeps the signature's own value for that: `fillType` and `bodyType` its text, and
