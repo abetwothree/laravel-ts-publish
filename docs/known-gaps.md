@@ -348,6 +348,12 @@ a helper read for a nested value, which the package leaves unread: the keys writ
 built outside any block and given another scalar key (`$d['q'] = 1;`). A local that the branches of an `if` or a loop
 write often joins too, so check the type it publishes.
 
+Under `toArray()`'s `@return`, a joined local given a key keeps what its body reads, as one an `if`/`else` writes does.
+Declared `array{order: array{by: string, n: int}}`, `$order = $c ? ['by' => $this->author->name] : ['by' => 'x'];` then
+`$order['n'] = 1;` publishes `by: string | null` where `name` is nullable, and a key declared as always sent publishes
+optional where an arm leaves it out for an `if` to write. Build the array in a helper with that `@return`, read as
+`'order' => $this->order()`, and it publishes as declared.
+
 A ternary or `match` not joined publishes none of its arms' keys returned. A local holding it, once given a key, reads
 `unknown` as a value and adds no key as a spread. It can also keep the method's other arrays from joining. The common
 cases follow, not all; `$d` holds a ternary that would join:
@@ -1567,11 +1573,11 @@ as an arm of its own type. A list such as `explode()`'s, an enum list, a union o
 adds nothing. A local whose read sees one write reads as the array it holds, in a method's whole `return` as in a
 value, a merge closure's own included. Type the operand with a docblock, or the key with `#[TsCasts]`.
 
-### A named key a `when*()` call can drop beside numeric keys publishes the keyed shape
+### A named key a `when*()` call or a branch can drop beside numeric keys publishes the keyed shape
 
 `['label' => $this->when($c, 'x'), 42 => 'y']` publishes `{ label?: string; "42": string }`. When `$c` is false the API
-resource drops `label`, finds only numeric keys left, and sends `["y"]`. Keep numeric keys apart from a conditional
-named key.
+resource drops `label`, finds only numeric keys left, and sends `["y"]`. So does `$row = $c ? ['label' => 'x'] : [];` then
+`$row[42] = 'y';`. Keep numeric keys apart from a conditional named key.
 
 ### A list holding a `when*()` value publishes a list, where a resource that preserves keys or a `collect()` keeps the gap
 
