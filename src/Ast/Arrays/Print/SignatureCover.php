@@ -121,7 +121,7 @@ final class SignatureCover
     /**
      * Whether a key is a number's name to TypeScript: the text JavaScript prints for the number it spells.
      */
-    public static function isNumericLiteralName(string $key): bool
+    private static function isNumericLiteralName(string $key): bool
     {
         return in_array($key, ['NaN', 'Infinity', '-Infinity'], true)
             || (is_numeric($key) && is_finite((float) $key) && self::printed((float) $key) === $key);

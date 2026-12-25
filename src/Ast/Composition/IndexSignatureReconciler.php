@@ -36,7 +36,7 @@ final class IndexSignatureReconciler
      * @param  CastMap  $casts  each key a publisher lays its own cast over, with that cast
      * @param  bool  $inheritsUnseenKeys  the published type also extends an interface whose keys no analysis sees
      * @param  string  $subject  the class or action a warning names, given only where this reconcile is the last one;
-     *                           each key the settled types still leave beside a signature it does not fit then warns
+     *                           each key the settled types leave beside a signature it does not or may not fit warns
      * @param  array<array-key, bool>  $optionalCasts  each key a publisher's cast makes optional, or required
      * @param  list<string>  $unsent  each key the publisher prints in another form or not at all, which joins nothing
      */

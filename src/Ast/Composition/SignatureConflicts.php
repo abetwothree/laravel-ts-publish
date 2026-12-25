@@ -19,8 +19,8 @@ use AbeTwoThree\LaravelTsPublish\Support\TypeStrings\PrintedKey;
 use AbeTwoThree\LaravelTsPublish\Support\VariantRows;
 
 /**
- * Warns about each key TypeScript will reject beside an index signature it matches (TS2411, TS2413), at any depth of
- * what one class publishes. It reads the settled types, so a key a signature took in never warns.
+ * Warns about each key that TypeScript will, or may, reject beside an index signature it matches (TS2411, TS2413), at
+ * any depth of what one class publishes. It reads the settled types, so a key a signature took in never warns.
  *
  * @phpstan-import-type SpelledNames from CertainMisfit
  *

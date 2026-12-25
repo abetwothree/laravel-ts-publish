@@ -1004,8 +1004,8 @@ the `errors` of shared data, which `@inertiajs/core` types, unless a cast or the
 - `[key: string]` covers every key and every other signature
 
 A signature that covers another covers at least as much as it does, so the ones that cover least settle first, and each
-reads the values the ones it covers end with. Two spellings of one pattern, as with two variables side by side, cover each
-other: the first to settle reads every entry of the second.
+reads the values the ones it covers end with. Two spellings of one pattern, as with two variables side by side, cover
+each other: the first to settle reads every entry of the second.
 
 Each signature then gets one outcome:
 
@@ -1022,16 +1022,16 @@ Under an extends clause each signature starts from its `bodyType` instead, as a 
 inherits. A union still forms there: it only widens the body's value, so it admits whatever that value admitted.
 
 A publisher passes its subject, so [`SignatureConflicts`](../../src/Ast/Composition/SignatureConflicts.php) warns about
-the keys the settled types still leave beside a signature they do not fit (TS2411, TS2413), at any depth of an object
-type, by path (`row.x_a`, `rows[].x_a`). A signature that kept its own value names only the keys that kept the union
-out; where none did, or a publisher's cast types the signature, a key warns only where
-[`CertainMisfit`](../../src/Ast/Composition/CertainMisfit.php) is sure `tsc` rejects it. A cast's text names the
-classes the signature's own value holds; any other name in it settles nothing. One model is no misfit under another
-whose columns it has, as `tsc` compares the columns and not the class
+the keys the settled types still leave beside a signature they do not or may not fit (TS2411, TS2413), at any depth of
+an object type, by path (`row.x_a`, `rows[].x_a`). A signature that kept its own value names only the keys that kept the
+union out; where none did, or a publisher's cast types the signature, a key warns only where
+[`CertainMisfit`](../../src/Ast/Composition/CertainMisfit.php) is sure `tsc` rejects it. A cast's text names the classes
+the signature's own value holds; any other name in it settles nothing. One model is no misfit under another whose
+columns it has, as `tsc` compares the columns and not the class
 ([`ModelInterfaceKeys`](../../src/Ast/Composition/ModelInterfaceKeys.php)). Inside an object type, a JSON:API resource's
-`attributes` included, the text does not say which signature a cast types, so a key nothing types hides the typed misfits
-beside it until it has a type. The analyzer passes no subject, since a later
-write or cast may still make a key joinable.
+`attributes` included, the text does not say which signature a cast types, so a key nothing types hides the typed
+misfits beside it until it has a type. The analyzer passes no subject, since a later write or cast may still make a key
+joinable.
 
 A key cannot join a union when any of these holds:
 
