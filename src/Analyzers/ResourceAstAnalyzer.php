@@ -2661,9 +2661,11 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
      *
      * @param  TsCastMap  $types
      * @param  CastMap|null  $keptCasts  the casts a model's map never replaces
+     * @return list<string> the keys whose type the map gives now
      */
-    private function layTsCasts(array $types, ResourceAnalysis $analysis, ?array $keptCasts = null): void
+    private function layTsCasts(array $types, ResourceAnalysis $analysis, ?array $keptCasts = null): array
     {
+        $laid = [];
         $keys = array_column($analysis->properties, 'name');
         $types = JsEmitter::castsByKey($types, $keys);
 
@@ -2722,6 +2724,7 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
             $analysis->casts[$property] = $optional === null
                 ? ['type' => $type, 'import' => $import]
                 : ['type' => $type, 'import' => $import, 'optional' => $optional];
+            $laid[] = $property;
 
             if ($import !== null) {
                 foreach (TsTypeString::extractImportableTypes($type) as $importName) {
@@ -2729,6 +2732,8 @@ class ResourceAstAnalyzer implements ExpressionEngine, ResolvesReturnedValues
                 }
             }
         }
+
+        return $laid;
     }
 
     /**

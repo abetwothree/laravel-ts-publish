@@ -25,6 +25,7 @@ use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JsonApi\ParentToA
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JsonApi\PartlyReadAttributesDocumentApiResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JsonApi\PartlyReadLinksDocumentApiResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JsonApi\PlainRelationshipApiResource;
+use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JsonApi\RepeatedCastApiResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JsonApi\ResolveSpreadResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JsonApi\SerializingAttributesApiResource;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JsonApi\SummarizedPostApiResource;
@@ -176,6 +177,7 @@ test('an attribute a class-level cast types joins the signature that covers it, 
 })->with([
     'a cast on the covered key' => [CoveredAttributesApiResource::class, '{ x_total?: number; [key: `x_${string}`]: string | number | undefined }'],
     'a cast on the signature' => [CastSignatureAttributesApiResource::class, '{ x_total: number; [key: `x_${string}`]: string | number }'],
+    'a cast on the signature that repeats the method\'s' => [RepeatedCastApiResource::class, '{ x_total: number; [key: `x_${string}`]: string }'],
 ]);
 
 test('an attribute nothing types draws no warning under a signature cast to an alias, which may stand for any', function () {

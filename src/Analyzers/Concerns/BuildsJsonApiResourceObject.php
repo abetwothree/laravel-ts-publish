@@ -123,8 +123,9 @@ trait BuildsJsonApiResourceObject
      *
      * @param  TsCastMap  $types
      * @param  CastMap|null  $keptCasts  the casts a model's map never replaces
+     * @return list<string> the keys whose type the map gives now
      */
-    abstract private function layTsCasts(array $types, ResourceAnalysis $analysis, ?array $keptCasts = null): void;
+    abstract private function layTsCasts(array $types, ResourceAnalysis $analysis, ?array $keptCasts = null): array;
 
     /**
      * Whether this analysis reads the response of a JSON:API resource that runs as itself, not a body a caller located
@@ -383,22 +384,17 @@ trait BuildsJsonApiResourceObject
     {
         $methodCasts = $attributes->methodCasts();
         $modelClass = $this->scope->modelClass;
+        $laid = [];
 
         if ($modelClass !== null && class_exists($modelClass)) {
             foreach ($this->tsCastsAttributes(new ReflectionClass($modelClass)) as $casts) {
-                $this->layTsCasts($casts->types, $attributes, $methodCasts);
+                array_push($laid, ...$this->layTsCasts($casts->types, $attributes, $methodCasts));
             }
         }
 
         foreach ($this->tsCastsAttributes($this->scope->runtime->class) as $casts) {
-            $this->layTsCasts($casts->types, $attributes);
+            array_push($laid, ...$this->layTsCasts($casts->types, $attributes));
         }
-
-        $laid = array_filter(
-            $attributes->casts,
-            static fn (array $cast, int|string $key): bool => $cast !== ($methodCasts[$key] ?? null),
-            ARRAY_FILTER_USE_BOTH,
-        );
 
         if ($laid === []) {
             return;
@@ -407,7 +403,7 @@ trait BuildsJsonApiResourceObject
         $reconciler = resolve(IndexSignatureReconciler::class);
         // Printing the object would do this after the casts, whose text a later reconcile cannot tell from a method's.
         $reconciler->overOwnValues($attributes, static fn () => InlineObjectResult::readFillsClassLess($attributes));
-        $reconciler->reconcile($attributes, $laid);
+        $reconciler->reconcile($attributes, array_intersect_key($attributes->casts, array_flip($laid)));
     }
 
     /**
