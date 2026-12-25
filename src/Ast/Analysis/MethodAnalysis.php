@@ -758,9 +758,6 @@ class MethodAnalysis
      * Publish `unknown` for each member whose own channels name a model with no published file, or a class publishing
      * under a name the custom imports bring, and forget its channels; the other members keep theirs. A signature's
      * union holds other keys' classes too, so a caller runs this through IndexSignatureReconciler::overOwnValues().
-     *
-     * A reader holding these members in one key declines it for such a model (ValueResult::namesOnlyPublishedModels())
-     * and aliases every token of one name alike, so such a class would take the custom import's tokens with it.
      */
     public function forgetUnpublishableMembers(): void
     {

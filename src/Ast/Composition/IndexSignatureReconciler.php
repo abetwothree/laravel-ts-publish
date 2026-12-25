@@ -32,9 +32,7 @@ final class IndexSignatureReconciler
     /**
      * Union each signature with what it covers, or put back its body's value where that cannot join or stay sound.
      *
-     * Each union starts from the own value the row carries (KeyValue::uncovered()), as one analysis is reconciled again
-     * wherever it is merged, joined or published. A method's own cast is one more value a row holds, so its signature
-     * joins like any other; a publisher's cast is the text it writes over the row, so its signature joins nothing.
+     * A method's own cast is one more value a row holds; a publisher's is the text it writes, so it joins nothing.
      *
      * @param  CastMap  $casts  each key a publisher lays its own cast over, with that cast
      * @param  bool  $inheritsUnseenKeys  the published type also extends an interface whose keys no analysis sees
