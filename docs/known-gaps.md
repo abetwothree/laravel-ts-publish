@@ -223,9 +223,11 @@ A method that builds an array in a variable and returns it publishes the keys it
   holds it only where nothing else in the value leaves out an arm, a helper's dropped return or a closure's covered one
   aside. Where a ternary in `fallback()` leaves one out, `$d['k']` is left out and warned of too, so `k: string`
   publishes though a branch set `k` to `5` (#161).
-- A call or a `+` that spreads the local into itself, `$m = array_merge([...$m, 'n' => 1], ['o' => 2]);`, publishes `n`
-  and `o` without the keys `$m` held, and nothing warns of it. Write `$m = [...$m, 'n' => 1, 'o' => 2];`, and every key
-  publishes.
+- A local given a key and then spread into itself as its last write: after `$m = ['a' => 1]; $m['w'] = 's';`,
+  `$m = [...$m, 'n' => 1];` makes `'v' => $m` publish `v: { n: number }` and `...$m` add `n` alone, and nothing warns
+  of it. In a call or beside a `+`, `$m = array_merge([...$m, 'n' => 1], ['o' => 2]);`, a returned `$m` publishes `n`
+  and `o` alone too, given a key or not. A `??=` of a new key past such a spread leaves that key out; `'v' => $m` then
+  publishes `v: unknown`, and `...$m` adds no key. Write `$m['n'] = 1; $m['o'] = 2;`, and every key publishes.
 - A variable the walk does not read completely is skipped, as any other non-literal return is: one whose base is
   `$this->resource->toArray()`, a helper or a parent `toArray()` that returns something the walk cannot read, or a
   literal with a `$this->`, `self::` or `static::` helper spread the analyzer declines, and one with a write the walk
