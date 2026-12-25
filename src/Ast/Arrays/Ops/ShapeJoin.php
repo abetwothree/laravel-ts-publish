@@ -80,12 +80,12 @@ final class ShapeJoin
             $name = (string) $name;
 
             if ($signatures[$name]) {
-                // Two entries one branch sends each hold a class that both may name, so only their queues may count it.
-                $keyValues = count(array_unique($holders[$name])) < count($keyValues)
+                $sentTogether = count(array_unique($holders[$name])) < count($keyValues);
+                $joined = self::joinedValue($sentTogether
                     ? array_map(static fn (KeyValue $value): KeyValue => $value->byQueues(), $keyValues)
-                    : $keyValues;
+                    : $keyValues, $options, sentTogether: $sentTogether);
                 // An index signature never carries `?:`, a syntax error, whatever its branches say.
-                $entries[] = new ShapeSignature($name, self::joinedValue($keyValues, $options)->withPresence(new KeyPresence));
+                $entries[] = new ShapeSignature($name, $joined->withPresence(new KeyPresence));
 
                 continue;
             }
@@ -211,9 +211,14 @@ final class ShapeJoin
      *
      * @param  non-empty-list<KeyValue>  $values
      * @param  string|null  $ownName  the named key the values are each branch's own value of
+     * @param  bool|null  $sentTogether  for a signature's entries, whether one branch sends two of them; null for a key
      */
-    private static function joinedValue(array $values, JoinOptions $options, ?string $ownName = null): KeyValue
-    {
+    private static function joinedValue(
+        array $values,
+        JoinOptions $options,
+        ?string $ownName = null,
+        ?bool $sentTogether = null,
+    ): KeyValue {
         $types = array_map(static fn (KeyValue $value): string => $value->type(), $values);
         $dropsArms = $ownName !== null && $options->dropsArmsAt !== null && ($options->dropsArmsAt)($ownName)
             && ! self::leavesPlaceholder($types);
@@ -225,6 +230,7 @@ final class ShapeJoin
             $options->dropsUntypedBranches || $dropsArms,
             $options->keepsLoneNull,
             $options->keepsFirstUntyped,
+            $sentTogether,
         );
 
         return $shadowed === [] ? $joined : $joined->withPresence(

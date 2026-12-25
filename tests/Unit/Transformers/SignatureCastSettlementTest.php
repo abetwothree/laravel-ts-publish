@@ -244,6 +244,16 @@ test('an entry a docblock types joins another of its pattern by the class both n
         ->and($event['[key: `user_${string}`]']['type'])->toBe('Partial<AppUser> | undefined');
 });
 
+test('a value of one return keeps its own model where another return\'s cast imports that name', function () {
+    $resource = new ResourceTransformer(SignatureEntryClassesResource::class)->properties;
+    $event = app(BroadcastEventTransformer::class, ['findable' => SignatureEntryClassesBroadcastEvent::class])->properties;
+
+    expect($resource['author']['type'])->toBe('WorkbenchUser | CrmUser | null')
+        ->and($resource['editor']['type'])->toBe('WorkbenchUser | null')
+        ->and($resource['lead']['type'])->toBe('string | User | null')
+        ->and($event['[key: `by_${string}`]']['type'])->toBe('CrmUser | undefined | AppUser | null');
+});
+
 test('an event\'s signature takes in each model as the event presents it', function () {
     $transformer = app(BroadcastEventTransformer::class, ['findable' => CoverModelsBroadcastEvent::class]);
 

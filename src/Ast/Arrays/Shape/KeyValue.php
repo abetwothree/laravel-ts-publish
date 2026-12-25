@@ -182,14 +182,16 @@ final readonly class KeyValue
      * @param  bool  $dropsUntypedBranches  drop an untyped value beside a typed one, an unalike fill already untyped
      * @param  bool  $keepsLoneNull  keep the `null` left alone once the untyped values are gone, as a merge call does
      * @param  bool  $keepsFirstUntyped  keep `unknown` where the first value is untyped, as a literal's key does
+     * @param  bool|null  $sentTogether  for a signature's entries, whether one array sends them; null for a named key
      */
     public static function joined(
         array $values,
         bool $dropsUntypedBranches = false,
         bool $keepsLoneNull = false,
         bool $keepsFirstUntyped = false,
+        ?bool $sentTogether = null,
     ): self {
-        $values = self::withoutDisplaced($values);
+        $values = self::withoutDisplaced($values, $sentTogether);
         $rows = array_column($values, 'row');
         $unalike = $keepsFirstUntyped && $rows[0]['type'] === 'unknown';
         // A dropping join has read an unalike fill as untyped already, so only a strict one meets one here.
@@ -226,6 +228,7 @@ final readonly class KeyValue
             $dropsUntypedBranches,
             $keepsLoneNull,
             $keepsFirstUntyped,
+            $sentTogether,
         );
 
         if ($own !== null) {
@@ -656,19 +659,58 @@ final readonly class KeyValue
 
     /**
      * The values as they join once no cast stands for them all: a name one's cast imports is that import's in each, so
-     * no value keeps a class under it, which the name would read as.
+     * no value keeps a class under it. Values of exclusive branches keep theirs where one no cast types holds a class
+     * of that name: for a signature's entries, a class no cast displaced.
      *
      * @param  non-empty-list<self>  $values
      * @return non-empty-list<self>
      */
-    private static function withoutDisplaced(array $values): array
+    private static function withoutDisplaced(array $values, ?bool $sentTogether): array
     {
         $casts = array_map(static fn (self $value): ?array => $value->channels['casts'] ?? null, $values);
         $brought = array_merge(...array_map(CastChannels::brings(...), array_values(array_filter($casts))));
 
-        return $brought === [] || BranchJoin::agreedCast($casts) !== null
+        if ($brought === [] || BranchJoin::agreedCast($casts) !== null) {
+            return $values;
+        }
+
+        $displaced = [];
+        $own = [];
+
+        foreach ($values as $index => $value) {
+            $named = array_filter($value->classes(), static fn (string $class): bool => self::isBrought($class, $brought));
+            $casts[$index] === null ? array_push($own, ...$named) : array_push($displaced, ...$named);
+        }
+
+        return $sentTogether !== true && array_diff($own, $sentTogether === null ? [] : $displaced) !== []
             ? $values
             : array_map(static fn (self $value): self => $value->without($brought), $values);
+    }
+
+    /**
+     * Whether a class publishes under one of the names a cast's import binds.
+     *
+     * @param  list<string>  $brought
+     */
+    private static function isBrought(string $class, array $brought): bool
+    {
+        return in_array(TokenKind::ofClass($class)?->nameOf($class), $brought, true);
+    }
+
+    /**
+     * The class behind each token of the value that a class map or its queue holds.
+     *
+     * @return list<class-string>
+     */
+    private function classes(): array
+    {
+        $classes = [];
+
+        foreach (self::SPLITS as [$map, $queue]) {
+            array_push($classes, ...(isset($this->channels[$map]) ? [$this->channels[$map]] : []), ...$this->channels[$queue] ?? []);
+        }
+
+        return $classes;
     }
 
     /**
@@ -678,7 +720,7 @@ final readonly class KeyValue
      */
     private function without(array $brought): self
     {
-        $kept = static fn (string $class): bool => ! in_array(TokenKind::ofClass($class)?->nameOf($class), $brought, true);
+        $kept = static fn (string $class): bool => ! self::isBrought($class, $brought);
         $channels = $this->channels;
 
         foreach (self::SPLITS as [$map, $queue]) {
