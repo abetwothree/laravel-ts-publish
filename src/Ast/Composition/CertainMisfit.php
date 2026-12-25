@@ -193,8 +193,9 @@ final readonly class CertainMisfit
         }
 
         if (in_array('unknown', $held, true)) {
-            // Together these three are every value.
-            return array_diff(['{}', 'null', 'undefined'], $taken) !== [];
+            // Together these three are every value, and a name no class stands for may alias `any` or `unknown`.
+            return array_diff(['{}', 'null', 'undefined'], $taken) !== []
+                && array_all($taken, fn (string $arm): bool => self::shape($arm, $this->expectedNames) !== null);
         }
 
         // TypeScript splits a literal's own unions over several expected literals, so none of them alone rejects it.
