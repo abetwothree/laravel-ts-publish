@@ -29,7 +29,7 @@ final class SignatureCover
     }
 
     /**
-     * Whether TypeScript checks another signature's value against a signature's: a string one's takes every other, and a
+     * Whether TypeScript checks another signature's value against a signature's: a string one's takes every other, a
      * template one's each template whose every key it matches.
      */
     public static function coversSignature(string $outer, string $inner): bool

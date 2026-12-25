@@ -18,7 +18,7 @@ use Closure;
  * Settles each index signature against the keys and signatures published beside it.
  *
  * TypeScript checks a signature against every key and signature it covers (TS2411, TS2413), so its value takes theirs
- * in. A value the body did not give it, a docblock fill or a union, is kept only where no such check can fail.
+ * in. Where one of them cannot join, the value the body gives it stands, without a docblock's fill.
  *
  * @phpstan-import-type AnalyzedProperty from MethodAnalysis
  * @phpstan-import-type CastInForce from MethodAnalysis

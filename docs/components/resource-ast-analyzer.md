@@ -969,8 +969,8 @@ entry's `bodyType` and the fill in its `fillType`, for the reconcile below.
 
 TypeScript checks a signature against every named key it covers (TS2411), and against each signature it covers
 (TS2413). So `IndexSignatureReconciler::reconcile()` joins to a signature's value the value of everything it covers,
-classes included, and keeps a value the body did not give it, a docblock fill or that union, only where no such check
-can fail. It runs wherever the keys beside a signature are all known:
+classes included, and keeps a docblock's fill only where all of that joins. It runs wherever the keys beside a signature
+are all known:
 
 - **In the analyzer**: at the end of `analyzeReturnArray()`, and again after the refiner and `#[TsCasts]` in
   `analyze()` and `analyzeThisMethodSpread()`.

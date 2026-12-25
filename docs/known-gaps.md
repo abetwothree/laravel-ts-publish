@@ -1038,14 +1038,14 @@ signature, which that docblock types ([Interpolated keys](./components/resource-
 including one from `ts_extends.resources` or `ts_extends.broadcast_events`, it drops a docblock's fill, since it cannot
 see inherited keys. The body value can still fail `tsc`: TS2411 when a covered key does not fit it, such as
 `main_tag: unknown` beside ``[key: `${string}_tag`]: string | undefined``, and TS2413 when a covered signature does
-not, such as an untyped ``[key: `${string}_a_tag`]`` there. A signature a class-level, model,
-action or middleware `#[TsCasts]` retypes keeps the cast's text beside any key. Where the union is declined, by this
-reconcile or a later one, and the entries' body values cannot join, the signature publishes the last entry's value
-alone. A publisher warns about each covered key that keeps the union out, and each one whose type is sure not to fit
-the signature's. Type the untyped key, give the signature a wide enough type with `#[TsCasts]`, or rename the key out
-of the pattern. A key that kept no union out and that the types leave in doubt gets no warning, though it may fail
-`tsc`.
-The common kinds:
+not, such as an untyped ``[key: `${string}_a_tag`]`` there. A signature a class-level, model, action or middleware
+`#[TsCasts]` retypes keeps the cast's text beside any key. Where the union is declined, by this reconcile or a later
+one, or a fill is dropped, and the entries' body values cannot join, only the last entry's value counts.
+
+A publisher warns about each covered key that keeps the union out or, where none does, each one whose type is sure not
+to fit the signature's. Type the untyped key, give the signature a wide enough type with `#[TsCasts]`, or rename the key
+out of the pattern. A key that kept no union out and that the types leave in doubt gets no warning, though it may fail
+`tsc`. The common kinds:
 
 - a name no class of its own value stands for, such as an imported `Money`, or an intersection, on either side
 - anything under a resource, which may publish as an alias, or under a tuple; and either one under a list or an object
