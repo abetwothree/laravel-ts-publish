@@ -395,11 +395,12 @@ cases follow, not all; `$d` holds a ternary that would join:
 - An `array_merge()` that takes a ternary or a `match`, spread in place, held by a local given no key, or read as a
   value: `['id' => 0, ...array_merge(['z' => 1], $c ? ['by' => 's'] : [])]` publishes `id` alone, and a `by` before the
   spread keeps its own type. Return the call from a helper and spread that, `...$this->row()`, and its keys publish.
-- A helper, spread, returned whole or given a key, that returns a `+`, an `array_merge()` of literals alone, or one
-  that takes a `parent::` call: `['id' => 0, ...$this->row()]`, where `row()` returns
-  `array_merge(['a' => 1], ['b' => 's'])`, publishes `id` alone. Return one literal, such as `['a' => 1, 'b' => 's']` or
-  `[...parent::row(), 'b' => 's']`, and its keys publish. A `self::` or `static::` helper returned whole or given a key
-  publishes none, whatever it returns: spread it, `[...self::row()]`.
+- A helper that returns a `+`, an `array_merge()` of literals alone, or one that takes a `parent::` call, where it is
+  spread, returned whole, or held by a local that is then given a key: `['id' => 0, ...$this->row()]`, where `row()`
+  returns `array_merge(['a' => 1], ['b' => 's'])`, publishes `id` alone. Return one literal, such as
+  `['a' => 1, 'b' => 's']` or `[...parent::row(), 'b' => 's']`, and its keys publish. A `self::` or `static::` helper
+  returned whole, or held by a local, publishes none of its keys, whatever it returns: spread it, `[...self::row()]`.
+  Under a key of its own, `'row' => self::row()`, the keys of each of these publish.
 - An `array_merge()` that takes a local given a key after its first write, and in a resource a `+` too:
   `$r = ['a' => 1]; $r['b'] = 's'; return array_merge($r, ['k' => 1]);` publishes no key. Return `[...$r, 'k' => 1]`,
   and every key publishes. An `array_merge()` of a local that holds a model resource's `parent::toArray($request)`
