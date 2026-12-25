@@ -662,6 +662,11 @@ it('imports every class a joined key names, its own beside the ones inside its o
         '{ stage: CrmStatusType | null; status: WorkbenchStatusType }',
         ['StatusType as CrmStatusType', 'StatusType as WorkbenchStatusType'],
     ],
+    'two enums of one name, the first read as its value and its name' => [
+        JoinedEnumNameRowResource::class,
+        '{ stage: CrmStatusType | CrmStatusKind; status: WorkbenchStatusType }',
+        ['StatusKind as CrmStatusKind', 'StatusType as CrmStatusType', 'StatusType as WorkbenchStatusType'],
+    ],
 ]);
 
 /**
@@ -716,6 +721,23 @@ class JoinedEnumRowResource extends JsonResource
         $row = $this->customer_id
             ? ['stage' => $this->crm_status]
             : ['stage' => $request->user() ? $this->crm_status : null];
+        $row['status'] = $this->status;
+
+        return ['row' => $row];
+    }
+}
+
+/**
+ * A row whose `stage` is one enum's value in one arm and its case name in the other, beside another enum of that name.
+ *
+ * @mixin Deal
+ */
+class JoinedEnumNameRowResource extends JsonResource
+{
+    /** @return array<string, mixed> */
+    public function toArray(Request $request): array
+    {
+        $row = $this->customer_id ? ['stage' => $this->crm_status] : ['stage' => $this->crm_status->name];
         $row['status'] = $this->status;
 
         return ['row' => $row];
