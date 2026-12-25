@@ -393,6 +393,7 @@ trait ReadsReturnedVariables
         return SealLedger::declinable(
             fn (): ?MethodAnalysis => $this->standingWalk($name, $stmts, $before, $plain !== null, $keepsUntypedKeys),
             static fn (?MethodAnalysis $walk): bool => $walk !== null,
+            'claims',
         );
     }
 

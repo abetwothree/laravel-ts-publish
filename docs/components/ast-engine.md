@@ -883,12 +883,13 @@ stops claiming what it keeps losing.
   read sealed only where its lone own return is the one value the body can end with.
 - **Declined reads.** A reader may set a finished read aside for what it holds: a value that reads the local it is
   written to, an `unknown` in a block's render, an unread spread. Where only a claim read that, the read without it may
-  stand, so it goes through `SealLedger::declinable()`: a unit that refuses where its caller declines a read that may
-  join or claimed something, so that read alone is made again. A claim lost in it is for the unit around it to miss,
-  which then reads again unsealed, as it would have, save in a page's `+`: its sum carries none, so one lost there costs
-  that `+` alone, and no other page of its action. `walkedAnalysis()`, a local's walk to the block that reads it
-  (`walkedLocal()`), a page's whole `+` (`pathProps()`) and a `parent::` spread (`relativeMethodSpread()`) read so; a new
-  reader that declines a finished read must too.
+  stand, so it goes through `SealLedger::declinable()`: a unit that refuses where its caller declines the read, so that
+  read alone is made again. A new reader that declines a finished read must too, and names what it reads again for:
+  - `'joins'`, for what a join may have read: a local's walk to the block that reads it (`walkedLocal()`) and a
+    `parent::` spread (`relativeMethodSpread()`). Each local read again doubles the reads of the locals below it.
+  - `'claims'`, for that or any id it registered: `walkedAnalysis()` and a page's whole `+` (`pathProps()`).
+
+  A claim lost in a read that stands is for the unit around it to miss, which then reads again without it.
 - **Remembered base reads.** [`BaseReadMemo`], one per scope, keeps the gates and joins of one base read, so a chain of
   locals whose writes read earlier ones reads each link once, not once a path. A session lasts the outermost remembered
   read; a call into the host's readers (a literal, a host base, a walk) is a barrier, and a remembered read behind one

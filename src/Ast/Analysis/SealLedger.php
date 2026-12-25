@@ -567,22 +567,22 @@ final class SealLedger
      *
      * @param  Closure(): T  $read
      * @param  Closure(T): bool  $stands
-     * @param  (Closure(T): SealIds)|null  $sealsOf  the ids the value carries, any other costing this read alone; null
-     *                                               where a claim it loses is for the unit around it to miss
+     * @param  'joins'|'claims'  $for  what a declined read is made again for: the joins it may have made, or any claim
      * @return T
      */
-    public static function declinable(Closure $read, Closure $stands, ?Closure $sealsOf = null): mixed
+    public static function declinable(Closure $read, Closure $stands, string $for = 'joins'): mixed
     {
-        if (! self::sealing()) {
+        if ($for === 'joins' ? ! self::joining() : ! self::sealing()) {
             return $read();
         }
 
         $mark = self::mark();
-        $asked = static function () use ($read, $stands): mixed {
+        $asked = static function () use ($read, $stands, $for): mixed {
             $began = self::mark();
             $value = $read();
             // A gate that may join changes what is read with no id given; any other claim registers one.
-            $claimed = self::joining() || (self::sealing() && self::mark() !== $began);
+            $claimed = self::joining()
+                || ($for === 'claims' && self::sealing() && self::mark() !== $began);
 
             if ($claimed && ! $stands($value)) {
                 self::refuse();
@@ -594,7 +594,7 @@ final class SealLedger
             array_filter(self::since($mark), static fn (int $seal): bool => ! isset(self::$refused[$seal])),
         );
 
-        return self::unit('part', $asked, $sealsOf ?? $claims, $asked);
+        return self::unit('part', $asked, $claims, $asked);
     }
 
     /**

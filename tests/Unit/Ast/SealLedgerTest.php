@@ -541,31 +541,17 @@ describe('the floor (§14.1)', function () {
     });
 
     // Only the read without the claim stands, so the reader is given that one, whatever the unit around it holds.
-    it('reads what its caller declines for a claim again without it, and nothing beside it', function () {
-        $reads = [];
-        $read = static function () use (&$reads): bool {
-            $reads[] = [SealLedger::joining(), SealLedger::sealing()];
+    it('reads what its caller declines for a claim again without it where asked to, and nothing beside it', function (
+        string $for,
+        array $reads,
+        array $fallbacks,
+    ) {
+        $seen = [];
+        $read = static function () use (&$seen): bool {
+            $seen[] = [SealLedger::joining(), SealLedger::sealing()];
 
             if (SealLedger::sealing()) {
-                SealLedger::retire([registeredSeal()]);
-            }
-
-            return SealLedger::sealing();
-        };
-
-        $result = SealLedger::publishing(static fn (): array => sealUnit(
-            static fn (): array => [SealLedger::declinable($read, static fn (bool $sealed): bool => ! $sealed), SealLedger::joining()],
-            static fn (): array => [],
-        ));
-
-        expect([$result, $reads])->toBe([[false, true], [[true, true], [false, true], [false, true], [false, false]]])
-            ->and(SealLedger::stats()['fallbacks'])->toBe(['part' => 1]);
-    });
-
-    it('reads alone again a value that carries none of the ids its read registered', function () {
-        $read = static function (): bool {
-            if (SealLedger::sealing()) {
-                registeredSeal();
+                SealLedger::retire([registeredSeal()], bound: true);
             }
 
             return SealLedger::sealing();
@@ -573,16 +559,18 @@ describe('the floor (§14.1)', function () {
 
         $result = SealLedger::publishing(static fn (): array => sealUnit(
             static fn (): array => [
-                registeredSeal(),
-                SealLedger::declinable($read, static fn (): bool => true, static fn (): array => []),
+                SealLedger::declinable($read, static fn (bool $sealed): bool => ! $sealed, $for),
                 SealLedger::joining(),
             ],
-            static fn (array $result): array => [$result[0]],
+            static fn (): array => [],
         ));
 
-        expect($result)->toBe([1, false, true])
-            ->and(SealLedger::stats()['fallbacks'])->toBe(['part' => 1]);
-    });
+        expect([$result, $seen])->toBe([[$reads[array_key_last($reads)][1], true], $reads])
+            ->and(SealLedger::stats()['fallbacks'])->toBe($fallbacks);
+    })->with([
+        'a reader any claim may cost' => ['claims', [[true, true], [false, true], [false, true], [false, false]], ['part' => 1]],
+        'a reader a join alone may cost' => ['joins', [[true, true], [false, true]], ['part' => 1]],
+    ]);
 
     // The unit around it may read again unsealed, where all of it stands; hiding the loss would keep that from it.
     it('leaves a claim that a read its caller may decline loses for the unit around it to miss', function () {

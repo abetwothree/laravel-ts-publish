@@ -642,6 +642,15 @@ it('keeps a claim beside a local of eight tables in the one page of an action', 
         ->toBe('{"empty":true,"sorting":{"page":1,"dir":"asc"}}');
 });
 
+// A local a search is written to reads again for a join alone: reading for the claim it loses left the page no prop.
+it('keeps the keys of a literal a + adds one of two rows to, beside a local a search is written to', function () {
+    $data = pageData(PageClaimsController::class.'@addedToRow');
+
+    expect($data['pageType'][0])->toBe('Inertia.SharedData & { total: number, row: unknown, h: number }')
+        ->and(inertiaPropsJson(new PageClaimsController()->addedToRow($request = Request::create('/', 'GET', ['x' => 1])), $request))
+        ->toBe('{"total":5,"row":{"a":1,"page":1,"dir":"asc","late":1,"search":null},"h":1}');
+});
+
 // Only the join reads the spread the `+` declines for, so the read without it stands, as on develop.
 it('reads a + declined for what only a join read again without the join', function (string $action) {
     expect(pageData(PropsLocalController::class.'@'.$action)['pageType'])
@@ -3989,6 +3998,21 @@ class PageClaimsController
         return Inertia::render('Held', ['heading' => 'y', 'sorting' => $this->sorting()]);
     }
 
+    /** Adds one of two rows to a literal that holds a local a search is written to. */
+    public function addedToRow(Request $request): Response
+    {
+        $row = ['a' => 1, ...$this->sorting()];
+        $row['late'] = 1;
+
+        if ($request->boolean('x')) {
+            $row['search'] = $request->input('search');
+
+            return Inertia::render('Lost', ['total' => 5, 'row' => $row] + ($request->boolean('y') ? $this->plain() : ['h' => 1]));
+        }
+
+        return Inertia::render('Held', ['heading' => 'y', 'sorting' => $this->sorting()]);
+    }
+
     /** Renders one page: a local of eight tables in one branch, spread beside a table of its own. */
     public function alone(Request $request): Response
     {
@@ -4002,6 +4026,12 @@ class PageClaimsController
         }
 
         return Inertia::render('Held', [...$props, 'sorting' => $this->sorting()]);
+    }
+
+    /** @return array<string, mixed> */
+    private function plain(): array
+    {
+        return ['h' => 2, 'i' => 3];
     }
 
     /** @return array<string, mixed> */

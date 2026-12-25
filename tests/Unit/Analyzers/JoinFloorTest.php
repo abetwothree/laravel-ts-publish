@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use AbeTwoThree\LaravelTsPublish\Ast\Analysis\AnalysisMemo;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\BaseReadMemo;
 use AbeTwoThree\LaravelTsPublish\Ast\Analysis\SealLedger;
 use AbeTwoThree\LaravelTsPublish\Tests\Fixtures\Http\Resources\JoinFloor\ChainedClosureValueLinksResource;
@@ -1977,6 +1978,96 @@ class ParentRowSpreadResource extends ParentRowsResource
             'lifted' => [...parent::lifted(), 'x' => 1],
             'replaced' => [...parent::replaced(), 'x' => 1],
         ];
+    }
+}
+
+// A `parent::` spread is read again for a join alone: reading for the claim its body loses left it none of its keys.
+it('keeps the keys of a parent:: spread whose body loses a claim', function () {
+    expect(joinFloorKey(ParentFiltersSpreadResource::class, 'meta'))->toBe([
+        '{ id: number; filters: { page: number; by: string; dir: string }; x: number }',
+        [
+            '{"id":1,"filters":{"page":1,"by":"name","dir":"asc","search":null},"x":1}',
+            '{"id":1,"filters":{"page":1,"by":"name","dir":"asc"},"x":1}',
+        ],
+    ]);
+});
+
+/** Holds a row a child spreads, one local of it written a search in the block that returns it. */
+class ParentFiltersResource extends JsonResource
+{
+    /** @return array<string, mixed> */
+    protected function meta(Request $request): array
+    {
+        $filters = ['page' => 1, ...$this->sorting()];
+
+        if ($request->has('c')) {
+            $filters['search'] = $request->input('search');
+
+            return ['id' => 1, 'filters' => $filters];
+        }
+
+        return ['id' => 1, 'filters' => $filters];
+    }
+
+    /** @return array<string, mixed> */
+    private function sorting(): array
+    {
+        $sorting = ['by' => 'name'];
+        $sorting['dir'] ??= 'asc';
+
+        return $sorting;
+    }
+}
+
+/** Spreads its parent's row. */
+class ParentFiltersSpreadResource extends ParentFiltersResource
+{
+    /** @return array<string, mixed> */
+    public function toArray(Request $request): array
+    {
+        return ['meta' => [...parent::meta($request), 'x' => 1]];
+    }
+}
+
+// Each local read again doubles the reads of every local below it.
+it('reads a chain of locals that hold each other twice in a bounded count of computations', function () {
+    $memo = resolve(AnalysisMemo::class);
+    $before = $memo->computations();
+
+    expect((new ResourceTransformer(LinkedFiltersResource::class))->properties)->toHaveKey('filters')
+        ->and($memo->computations() - $before)->toBeLessThan(10);
+});
+
+/** Nests filters in a chain of five locals, each of which holds the one before it twice. */
+class LinkedFiltersResource extends JsonResource
+{
+    /** @return array<string, mixed> */
+    public function toArray(Request $request): array
+    {
+        $filters = ['by' => $this->field()];
+
+        if ($request->has('c')) {
+            $filters['search'] = $request->input('search');
+            $first = ['main' => $filters, 'other' => $filters];
+            $first['page'] ??= 1;
+            $second = ['main' => $first, 'other' => $first];
+            $second['page'] ??= 1;
+            $third = ['main' => $second, 'other' => $second];
+            $third['page'] ??= 1;
+            $fourth = ['main' => $third, 'other' => $third];
+            $fourth['page'] ??= 1;
+            $fifth = ['main' => $fourth, 'other' => $fourth];
+            $fifth['page'] ??= 1;
+
+            return ['filters' => $fifth];
+        }
+
+        return ['filters' => $filters];
+    }
+
+    private function field(): string
+    {
+        return 'name';
     }
 }
 

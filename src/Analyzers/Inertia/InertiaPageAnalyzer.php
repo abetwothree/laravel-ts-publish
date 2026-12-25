@@ -1088,8 +1088,7 @@ class InertiaPageAnalyzer
         $sum = DroppedUnionArms::provisional(fn (): ?array => SealLedger::declinable(
             fn (): ?array => $this->plusOperand($propsArg, $context, $analyzer, $scope, $keepsUntypedKeys),
             $stands,
-            // The sum carries no claim, so one an operand made reads this `+` alone again, on its own page's budget.
-            static fn (): array => [],
+            'claims',
         ), $stands);
 
         return $stands($sum) ? $sum['props'] ?? null : null;
